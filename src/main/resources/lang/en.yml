@@ -5,6 +5,12 @@ item:
     lore: |-
       <arrow> Right click gravel to search for resources
       <arrow> Outputs: Flint 40%, Sifted Ore 35%, Clay 20%, Iron Nugget 5%
+  nether_gold_pan:
+    name: "Nether Gold Pan"
+    lore: |-
+      <arrow> Right click Soul Sand to search for resources
+      <arrow> Quartz 50%, Gold Nugget 25%, Nether Wart 10%
+      <arrow> Blaze Powder 8%, Glowstone Dust 5%, Ghast Tear 2%
   sifted_ore:
     name: "Sifted Ore"
     lore: |-

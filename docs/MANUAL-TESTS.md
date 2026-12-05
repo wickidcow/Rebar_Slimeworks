@@ -210,3 +210,7 @@ Enhanced Crafting Table: top row plain Glass x3, middle row native Silicon x3, b
 ## Magical and Ender Lumps
 
 Grind one Nether Wart or Eye of Ender for two corresponding tier I lumps. Four matching native lumps in the top-left 2x2 Enhanced Crafting Table grid craft one next tier (through III). Grind a higher tier to recover four lower-tier items. Do not mix families, use modified or model-only lookalikes, or shift the square. Test a full Output Chest: no input consumed. Verify exact quantity and identity after repeated crafts and recycling; there must be no resource gain from the upgrade/recycle loop. All 65 grinding recipes are exercised by the native harness. Actual connected client rendering is a separate check.
+
+## Nether Gold Pan
+
+Use five plain Nether Brick items, not blocks, around the native Gold Pan: brick/pan/brick, three bricks, then three empty cells. Test stacked crafting and full routed Output Chest. Right-click Soul Sand with an authentic Nether Gold Pan in the main hand. One block disappears; one of six guide rewards drops; the tool remains. Repeat on consumed block, plain/model-only bowl, regular Gold Pan, offhand, Gravel, Soul Soil and a protected claim; none should give a reward. Live protection and spawn-event interference remain manual checks.

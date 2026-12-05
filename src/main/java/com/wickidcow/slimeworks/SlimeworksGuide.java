@@ -80,6 +80,19 @@ public final class SlimeworksGuide {
                         "5. Receive one Gold Pan INSIDE the Dispenser",
                         "Further clicks stack Gold Pans while ingredients remain"
                 )));
+        var netherUpgrade = PanningRecipes.netherUpgrade(items);
+        var netherDetails = new java.util.ArrayList<String>();
+        netherDetails.add("Five plain Nether Brick items and one authentic Gold Pan");
+        netherDetails.add("Right-click the Crafting Table directly above the Dispenser");
+        netherDetails.add("Immediate crafting; no electricity");
+        netherDetails.add("Main hand on Soul Sand: one block, one dropped result");
+        for (var outcome : PanningRecipes.outcomes(items, Material.SOUL_SAND)) {
+            netherDetails.add(outcome.item().getType().getKey().getKey().replace('_', ' ') + ": " + outcome.percent() + "%");
+        }
+        SlimeworksRecipePage netherPanPage = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, netherUpgrade.id()), netherUpgrade.title(),
+                RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
+                netherUpgrade.inputs(), new org.bukkit.inventory.ItemStack[]{netherUpgrade.output()}, netherDetails));
         org.bukkit.inventory.ItemStack[] chunkInputs = new org.bukkit.inventory.ItemStack[9];
         for (int i = 0; i < chunkInputs.length; i++) {
             chunkInputs[i] = i == 4 ? org.bukkit.inventory.ItemStack.of(Material.FLINT) : items.compressedCarbon();
@@ -95,7 +108,7 @@ public final class SlimeworksGuide {
                         "One complete recipe consumes eight Compressed Carbon and one Flint")));
         NamedPage technicalCrafting = page("technical_crafting", "Technical Component Recipes");
         NamedPage lumpCrafting = page("lump_crafting", "Lump Upgrade Recipes");
-        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, chunkRecipe, technicalCrafting, lumpCrafting);
+        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, netherPanPage, chunkRecipe, technicalCrafting, lumpCrafting);
         java.util.Map<String, SlimeworksRecipePage> technicalPages = new java.util.LinkedHashMap<>();
         for (TechnicalCraftingRecipes.Recipe recipe : TechnicalCraftingRecipes.catalog(items)) {
             SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
@@ -141,6 +154,7 @@ public final class SlimeworksGuide {
         chunkRecipe.setStationPage(workbenchPage);
         GuidePage outputChestPage = new OutputChestGuidePage();
         goldPanPage.setStationPage(workbenchPage);
+        netherPanPage.setStationPage(workbenchPage);
 
         // Native washer: one sifted ore gives ONE of nine equally likely dusts.
         org.bukkit.inventory.ItemStack[] oreInputs = new org.bukkit.inventory.ItemStack[9];
@@ -611,7 +625,8 @@ public final class SlimeworksGuide {
                 group.addPage(Material.OAK_TRAPDOOR, panningInfo);
             }
             if (cat.id().equals("tools")) {
-                group.addPage(Material.BOWL, goldPanPage);
+                group.addPage(items.goldPan(), goldPanPage);
+                group.addPage(items.netherGoldPan(), netherPanPage);
             }
             if (cat.id().equals("resources")) {
                 group.addPage(items.siftedOre(), oreRecipe);
@@ -957,14 +972,16 @@ public final class SlimeworksGuide {
 
     private final class EnhancedTablePage implements GuidePage {
         private final GuidePage goldPanPage;
+        private final GuidePage netherPanPage;
 
         private final GuidePage chunkRecipe;
         private final GuidePage technicalCrafting;
         private final GuidePage lumpCrafting;
 
-        private EnhancedTablePage(GuidePage goldPanPage, GuidePage chunkRecipe, GuidePage technicalCrafting,
-                                  GuidePage lumpCrafting) {
+        private EnhancedTablePage(GuidePage goldPanPage, GuidePage netherPanPage, GuidePage chunkRecipe,
+                                  GuidePage technicalCrafting, GuidePage lumpCrafting) {
             this.goldPanPage = goldPanPage;
+            this.netherPanPage = netherPanPage;
             this.chunkRecipe = chunkRecipe;
             this.technicalCrafting = technicalCrafting;
             this.lumpCrafting = lumpCrafting;
@@ -990,7 +1007,7 @@ public final class SlimeworksGuide {
                             ". . . . D . . . .",
                             ". . . . U . . . .",
                             ". V . R . K . M .",
-                            ". . . . . . . . ."
+                            ". . . N . . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
                     .addIngredient('B', RebarGuide.getBackButton())
@@ -1008,7 +1025,8 @@ public final class SlimeworksGuide {
                             "Crafted item appears in the Dispenser",
                             "An authentic Output Chest BESIDE Dispenser routes results",
                             "Output Chest survival recipe awaits confirmed shape"))
-                    .addIngredient('R', new PageButton(Material.BOWL, goldPanPage))
+                    .addIngredient('R', new PageButton(items.goldPan(), goldPanPage))
+                    .addIngredient('N', new PageButton(items.netherGoldPan(), netherPanPage))
                     .addIngredient('K', new PageButton(items.carbonChunk(), chunkRecipe))
                     .addIngredient('V', new PageButton(items.advancedCircuitBoard(), technicalCrafting))
                     .addIngredient('M', new PageButton(items.lump(false, 2), lumpCrafting))

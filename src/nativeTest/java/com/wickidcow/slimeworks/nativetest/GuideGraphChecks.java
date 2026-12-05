@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3")));
+                key("gold_pan"), key("nether_gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -86,6 +86,11 @@ final class GuideGraphChecks {
                 "Basic Machines must link to Enhanced Crafting Table");
         check(recipe.getKey().equals(key("gold_pan_recipe")),
                 "Tools must link to the Gold Pan recipe");
+        GuidePage netherPan = ((PageButton) buttons(((PageButton) categories.get(3)).getPage()).get(1)).getPage();
+        check(netherPan.getKey().equals(key("nether_gold_pan_recipe")) &&
+                machine.getGui(null).getItem(3, 5) instanceof PageButton netherLink && netherLink.getPage() == netherPan &&
+                netherPan.getGui(null).getItem(7, 5) instanceof PageButton stationLink && stationLink.getPage() == machine,
+                "Nether Gold Pan must link to Tools and Enhanced Crafting Table");
         GuidePage outputChestInfo = ((PageButton) buttons(((PageButton) categories.get(2)).getPage())
                 .get(1)).getPage();
         check(outputChestInfo.getKey().equals(key("output_chest_info")),
@@ -354,7 +359,7 @@ final class GuideGraphChecks {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
                 case "basic_machines" -> 10;
-                case "tools" -> 1;
+                case "tools" -> 2;
                 case "miscellaneous_items" -> 3;
                 case "technical_components" -> 5;
                 case "magic_items" -> 6;

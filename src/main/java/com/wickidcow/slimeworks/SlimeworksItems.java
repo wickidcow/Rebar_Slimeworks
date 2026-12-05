@@ -20,6 +20,7 @@ public final class SlimeworksItems {
     private final NamespacedKey outputChestKey;
     private final NamespacedKey schemaVersionKey;
     private final ItemStack goldPan;
+    private final ItemStack netherGoldPan;
     private final ItemStack siftedOre;
     private final ItemStack outputChest;
     private final ItemStack salt;
@@ -75,6 +76,7 @@ public final class SlimeworksItems {
         this.outputChestKey = new NamespacedKey(plugin, "output_chest");
         this.schemaVersionKey = new NamespacedKey(plugin, "item_schema_version");
         this.goldPan = createTemplate(Material.BOWL, goldPanKey);
+        this.netherGoldPan = createTemplate(Material.BOWL, new NamespacedKey(plugin, "nether_gold_pan"));
         this.siftedOre = createTemplate(Material.GUNPOWDER, siftedOreKey);
         this.outputChest = createTemplate(Material.CHEST, outputChestKey);
         this.salt = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "salt"));
@@ -150,6 +152,7 @@ public final class SlimeworksItems {
 
     public void register() {
         RebarItem.register(RebarItem.class, goldPan);
+        RebarItem.register(RebarItem.class, netherGoldPan);
         RebarItem.register(RebarItem.class, siftedOre);
         RebarItem.register(RebarItem.class, salt);
         RebarItem.register(RebarItem.class, solder);
@@ -214,6 +217,8 @@ public final class SlimeworksItems {
     public ItemStack goldPan() {
         return goldPan.clone();
     }
+
+    public ItemStack netherGoldPan() { return netherGoldPan.clone(); }
 
     public ItemStack siftedOre() {
         return siftedOre.clone();

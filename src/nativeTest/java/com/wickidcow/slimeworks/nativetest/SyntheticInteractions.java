@@ -51,7 +51,8 @@ final class SyntheticInteractions {
 
     static void run(World world, SlimeworksItems items, JavaPlugin harness) {
         AtomicReference<Component> actionBar = new AtomicReference<>();
-        Player allowed = mockPlayer(world, true, actionBar);
+        AtomicReference<ItemStack> heldTool = new AtomicReference<>(ItemStack.of(Material.AIR));
+        Player allowed = mockPlayer(world, true, actionBar, heldTool);
         Player forbidden = mockPlayer(world, false, new AtomicReference<>());
         int y = world.getMinHeight() + 12;
 
@@ -151,6 +152,7 @@ final class SyntheticInteractions {
         Block gravel = world.getBlockAt(9, y, 9);
         gravel.setType(Material.GRAVEL, false);
         GoldPanListener pan = new GoldPanListener(items);
+        heldTool.set(items.goldPan());
         BreakProtector protector = new BreakProtector(gravel);
         try {
             ItemStack fake = ItemStack.of(Material.BOWL);
@@ -210,9 +212,69 @@ final class SyntheticInteractions {
             HandlerList.unregisterAll(protector);
             gravel.setType(Material.AIR, false);
         }
+        testNetherPan(world, items, harness, allowed, forbidden, heldTool);
+        heldTool.set(ItemStack.of(Material.AIR));
         testMetalInteractions(world, items, harness, allowed, forbidden);
     }
 
+
+    private static void testNetherPan(World world, SlimeworksItems items, JavaPlugin harness,
+                                      Player allowed, Player forbidden, AtomicReference<ItemStack> held) {
+        Block block = world.getBlockAt(9, world.getMinHeight() + 12, 9);
+        var rolls = new java.util.concurrent.atomic.AtomicInteger();
+        var next = new java.util.concurrent.atomic.AtomicInteger();
+        var pan = new GoldPanListener(items, () -> { rolls.incrementAndGet(); return next.get(); });
+        var rewards = java.util.Map.of(0, Material.QUARTZ, 50, Material.GOLD_NUGGET,
+                75, Material.NETHER_WART, 85, Material.BLAZE_POWDER, 93, Material.GLOWSTONE_DUST, 98, Material.GHAST_TEAR);
+        held.set(items.netherGoldPan());
+        block.setType(Material.SOUL_SAND, false);
+        var protector = new BreakProtector(block);
+        try {
+            pan.onInteract(clicked(allowed, block, items.goldPan(), EquipmentSlot.HAND));
+            pan.onInteract(clicked(allowed, block, ItemStack.of(Material.BOWL), EquipmentSlot.HAND));
+            pan.onInteract(clicked(forbidden, block, items.netherGoldPan(), EquipmentSlot.HAND));
+            pan.onInteract(clicked(allowed, block, items.netherGoldPan(), EquipmentSlot.OFF_HAND));
+            var denied = clicked(allowed, block, items.netherGoldPan(), EquipmentSlot.HAND);
+            denied.setUseItemInHand(Event.Result.DENY);
+            pan.onInteract(denied);
+            held.set(items.goldPan());
+            pan.onInteract(clicked(allowed, block, items.netherGoldPan(), EquipmentSlot.HAND));
+            held.set(items.netherGoldPan());
+            Bukkit.getPluginManager().registerEvents(protector, harness);
+            pan.onInteract(clicked(allowed, block, items.netherGoldPan(), EquipmentSlot.HAND));
+            verify(protector.called && block.getType() == Material.SOUL_SAND && rolls.get() == 0,
+                    "Denied, wrong or stale tool rolled or consumed Soul Sand");
+            HandlerList.unregisterAll(protector);
+
+            for (var entry : rewards.entrySet()) {
+                block.setType(Material.SOUL_SAND, false);
+                next.set(entry.getKey());
+                Set<UUID> existing = rewardEntities(block).stream().map(Item::getUniqueId).collect(Collectors.toSet());
+                try {
+                    pan.onInteract(clicked(allowed, block, items.netherGoldPan(), EquipmentSlot.HAND));
+                    var drops = newRewards(block, existing);
+                    verify(block.getType() == Material.AIR && drops.size() == 1 &&
+                            drops.getFirst().getItemStack().equals(ItemStack.of(entry.getValue())),
+                            "Wrong Nether Gold Pan reward: " + entry.getKey());
+                    pan.onInteract(clicked(allowed, block, items.netherGoldPan(), EquipmentSlot.HAND));
+                    verify(newRewards(block, existing).size() == 1, "Nether Gold Pan replay duplicated");
+                    verify(held.get().equals(items.netherGoldPan()), "Pan tool must not be consumed");
+                } finally {
+                    newRewards(block, existing).forEach(Item::remove);
+                }
+            }
+            verify(rolls.get() == 6, "One roll per successful block");
+            for (Material invalid : List.of(Material.GRAVEL, Material.SOUL_SOIL)) {
+                block.setType(invalid, false);
+                pan.onInteract(clicked(allowed, block, items.netherGoldPan(), EquipmentSlot.HAND));
+                verify(block.getType() == invalid && rolls.get() == 6, "Nether tool processed unsupported block");
+            }
+        } finally {
+            HandlerList.unregisterAll(protector);
+            block.setType(Material.AIR, false);
+        }
+        harness.getLogger().info("SLIMEWORKS_NATIVE_NETHER_PAN_PASS (six outcomes, stale hand, denials and replay)");
+    }
 
     /** Test the public interaction path rather than bypassing permission checks via wash/smelt. */
     private static void testMetalInteractions(World world, SlimeworksItems items, JavaPlugin harness,
@@ -393,6 +455,11 @@ final class SyntheticInteractions {
     }
 
     private static Player mockPlayer(World world, boolean permitted, AtomicReference<Component> actionBar) {
+        return mockPlayer(world, permitted, actionBar, new AtomicReference<>(ItemStack.of(Material.AIR)));
+    }
+
+    private static Player mockPlayer(World world, boolean permitted, AtomicReference<Component> actionBar,
+                                     AtomicReference<ItemStack> held) {
         UUID id = UUID.nameUUIDFromBytes(("slimeworks-ci-" + permitted).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         // Rebar legitimately reads Player.getInventory().getItemInMainHand()
         // when our Gold Pan sends a synthetic BlockBreakEvent. A null proxy
@@ -400,7 +467,8 @@ final class SyntheticInteractions {
         PlayerInventory fakeInventory = (PlayerInventory) Proxy.newProxyInstance(
                 PlayerInventory.class.getClassLoader(), new Class<?>[]{PlayerInventory.class},
                 (self, method, args) -> switch (method.getName()) {
-                    case "getItemInMainHand", "getItemInOffHand" -> ItemStack.of(Material.AIR);
+                    case "getItemInMainHand" -> held.get().clone();
+                    case "getItemInOffHand" -> ItemStack.of(Material.AIR);
                     case "hashCode" -> System.identityHashCode(self);
                     case "equals" -> self == args[0];
                     case "toString" -> "SlimeworksCIEmptyPlayerInventory";

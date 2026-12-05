@@ -18,7 +18,7 @@ permissions:
     description: Use the Slimeworks Enhanced Crafting Table
   slimeworks.tools.goldpan:
     default: true
-    description: Use Slimeworks Gold Pan on gravel
+    description: Use Slimeworks Gold Pan and Nether Gold Pan
   slimeworks.washer.use:
     default: true
     description: Use the Slimeworks Ore Washer

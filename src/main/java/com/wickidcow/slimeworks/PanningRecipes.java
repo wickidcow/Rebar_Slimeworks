@@ -34,6 +34,18 @@ public final class PanningRecipes {
         };
     }
 
+    /** Documented exact grid, with five Nether Brick items and a native Gold Pan. */
+    public static TechnicalCraftingRecipes.Recipe netherUpgrade(SlimeworksItems items) {
+        var brick = new TechnicalCraftingRecipes.Ingredient("minecraft:nether_brick", ItemStack.of(Material.NETHER_BRICK));
+        var pan = new TechnicalCraftingRecipes.Ingredient("slimeworks:gold_pan", items.goldPan());
+        return new TechnicalCraftingRecipes.Recipe("nether_gold_pan_recipe", "Nether Gold Pan",
+                new TechnicalCraftingRecipes.Ingredient[]{
+                        brick, pan, brick,
+                        brick, brick, brick,
+                        null, null, null
+                }, items.netherGoldPan());
+    }
+
     public static int indexForRoll(List<Outcome> outcomes, int roll) {
         if (roll < 0 || roll >= 100) throw new IllegalArgumentException("Expected a 0..99 roll");
         int total = 0;

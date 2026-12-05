@@ -74,6 +74,7 @@ public final class EnhancedCraftingListener implements Listener {
         var nativeInputs = new java.util.LinkedHashMap<String, ItemStack>();
         var shaped = new java.util.ArrayList<>(TechnicalCraftingRecipes.catalog(items));
         shaped.addAll(LumpRecipes.upgrades(items));
+        shaped.add(PanningRecipes.netherUpgrade(items));
         for (var recipe : shaped) {
             catalog.add(new Recipe(recipe.pattern(), recipe.output()));
             for (var ingredient : recipe.grid()) {
@@ -278,8 +279,12 @@ public final class EnhancedCraftingListener implements Listener {
                 id != null && (id.startsWith("slimeworks:magic_lump_") || id.startsWith("slimeworks:ender_lump_")))) {
             return "Unrecognized Lump recipe. Use four matching native lumps in the upper-left 2x2 square; see Magical Items.";
         }
+        if (Arrays.stream(inventory).anyMatch(stack -> stack != null && stack.getType() == Material.NETHER_BRICK)) {
+            return "Nether Gold Pan needs five Nether Brick items and one native Gold Pan. Check Slimeworks > Tools.";
+        }
         if (Arrays.stream(inventory).map(this::ingredientId).anyMatch(id ->
-                id != null && technicalIngredients.stream().anyMatch(ingredient -> ingredient.id().equals(id)))) {
+                id != null && !id.equals("slimeworks:gold_pan") &&
+                        technicalIngredients.stream().anyMatch(ingredient -> ingredient.id().equals(id)))) {
             return "Unrecognized technical recipe. Check the exact 3x3 pattern in Slimeworks > Technical Components.";
         }
         // Match the transaction planner: one authentic result may occupy a
