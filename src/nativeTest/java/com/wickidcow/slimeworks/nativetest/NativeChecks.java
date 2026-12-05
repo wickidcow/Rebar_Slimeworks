@@ -3,6 +3,8 @@ package com.wickidcow.slimeworks.nativetest;
 import com.wickidcow.slimeworks.EnhancedCraftingListener;
 import com.wickidcow.slimeworks.SlimeworksItems;
 import io.github.pylonmc.rebar.item.RebarItem;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -14,30 +16,45 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.logging.Level;
 
 import static com.wickidcow.slimeworks.EnhancedCraftingListener.Outcome.*;
 
-/** Runs only in the disposable CI server, never in the distributed addon. */
+/** CI-only plugin, NEVER packaged in the user installation JAR. */
 public final class NativeChecks extends JavaPlugin {
+    private static final int FAR_X = 256;
+    private static final int FAR_Z = 256;
+
+    private Path marker() {
+        return getDataFolder().toPath().resolve("native-await-restart.marker");
+    }
+
     @Override
     public void onEnable() {
         Bukkit.getScheduler().runTask(this, () -> {
             try {
-                runChecks();
-                getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases)");
+                if (Files.isRegularFile(marker())) {
+                    runRestartCheck();
+                    Files.delete(marker());
+                    getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases incl. restart)");
+                } else {
+                    runFirstBootChecks();
+                    Files.createDirectories(getDataFolder().toPath());
+                    Files.writeString(marker(), "Slimeworks native item persistence v1");
+                    getLogger().info("SLIMEWORKS_NATIVE_PHASE1_PASS (7 cases, restart required)");
+                }
             } catch (Throwable failure) {
-                getLogger().log(java.util.logging.Level.SEVERE,
-                        "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+                getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
             }
         });
     }
 
-    private void runChecks() {
+    private void runFirstBootChecks() {
         JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
-        require(addon != null && addon.isEnabled(), "Slimeworks enabled");
-        // Construct fresh templates with the real addon namespace. The addon
-        // has already registered these IDs; do not register them a second time.
+        require(addon != null && addon.isEnabled(), "Slimeworks must be enabled");
         SlimeworksItems items = new SlimeworksItems(addon);
         EnhancedCraftingListener station = new EnhancedCraftingListener(items, getLogger());
         World world = Bukkit.getWorlds().getFirst();
@@ -62,12 +79,14 @@ public final class NativeChecks extends JavaPlugin {
         require(station.craft(top) == CRAFTED, "Full input stacks with space");
         for (int i = 0; i < 6; i++) require(inventory.getItem(i).getAmount() == 63, "Consume exactly one");
         result = inventory.getItem(6);
-        require(result != null && result.getAmount() == 1 && result.isSimilar(items.goldPan()), "Output in empty slot");
+        require(result != null && result.getAmount() == 1
+                && result.isSimilar(items.goldPan()), "Output in empty slot");
         ItemStack[] before = snapshot(inventory);
         for (int i = 0; i < 64; i++) {
-            require(station.craft(top) == PATTERN_MISMATCH, "Repeated invocation cannot produce output until removed");
+            require(station.craft(top) == PATTERN_MISMATCH,
+                    "Repeated invocation cannot produce output until removed");
         }
-        require(Arrays.equals(before, snapshot(inventory)), "Repeated invocation leaves all contents unchanged");
+        require(Arrays.equals(before, snapshot(inventory)), "Repeated invocation leaves inventory unchanged");
 
         fill(inventory, 2);
         ItemStack renamed = ItemStack.of(Material.BOWL, 2);
@@ -75,55 +94,62 @@ public final class NativeChecks extends JavaPlugin {
         inventory.setItem(1, renamed);
         before = snapshot(inventory);
         require(station.craft(top) == PATTERN_MISMATCH, "Modified bowl rejected");
-        require(Arrays.equals(before, snapshot(inventory)), "Modified ingredient rejection consumes nothing");
+        require(Arrays.equals(before, snapshot(inventory)), "Modified ingredient consumes nothing");
 
         fill(inventory, 2);
         for (int i = 6; i < 9; i++) inventory.setItem(i, ItemStack.of(Material.DIRT, 64));
         before = snapshot(inventory);
-        require(station.craft(top) == PATTERN_MISMATCH, "Occupied required-empty slots rejected");
-        require(Arrays.equals(before, snapshot(inventory)), "Full inventory remains intact");
+        require(station.craft(top) == PATTERN_MISMATCH, "Required-empty slots reject other contents");
+        require(Arrays.equals(before, snapshot(inventory)), "Occupied slots remain unchanged");
 
-
-        // A renamed or visually identical vanilla item is not a native Slimeworks item.
+        // Display name and client item model alone MUST NOT authenticate native PDC identity.
         ItemStack cosmeticFake = ItemStack.of(Material.BOWL);
         cosmeticFake.editMeta(meta -> meta.displayName(Component.text("Gold Pan")));
-        cosmeticFake.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL,
-                net.kyori.adventure.key.Key.key("slimeworks:gold_pan"));
+        cosmeticFake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:gold_pan"));
         require(!RebarItem.isRebarItem(cosmeticFake, items.goldPanKey()),
-                "Model or display name cannot impersonate native Slimeworks PDC identity");
+                "Visual lookalike cannot impersonate a native Slimeworks item");
 
-        // A native result survives a real chunk save, unload, and reload.
-        // Use a remote chunk to avoid spawn-area tickets pinning it in memory.
-        int farX = 256, farZ = 256;
-        int cx = farX >> 4, cz = farZ >> 4;
-        Block farTop = world.getBlockAt(farX, y, farZ);
+        // Stage a remote native result. The CI script will stop the WHOLE server,
+        // then restart the same world before the second phase verifies persistence.
+        Block farTop = world.getBlockAt(FAR_X, y, FAR_Z);
         Block farBottom = farTop.getRelative(BlockFace.DOWN);
         farTop.setType(Material.CRAFTING_TABLE, false);
         farBottom.setType(Material.DISPENSER, false);
-        Inventory farInventory = ((Dispenser) farBottom.getState()).getInventory();
-        fill(farInventory, 1);
-        require(station.craft(farTop) == CRAFTED, "Craft native result in distant chunk");
-        require(world.unloadChunk(cx, cz, true), "Save and unload remote chunk");
-        require(!world.isChunkLoaded(cx, cz), "Remote chunk must actually unload");
-        require(world.loadChunk(cx, cz, true), "Reload remote saved chunk");
-        Block savedTop = world.getBlockAt(farX, y, farZ);
-        Block savedBottom = savedTop.getRelative(BlockFace.DOWN);
-        require(savedTop.getType() == Material.CRAFTING_TABLE
-                && savedBottom.getType() == Material.DISPENSER, "Two-block structure survives chunk reload");
-        ItemStack savedResult = ((Dispenser) savedBottom.getState()).getInventory().getItem(0);
-        require(savedResult != null && savedResult.getAmount() == 1
-                && savedResult.isSimilar(items.goldPan())
-                && RebarItem.isRebarItem(savedResult, items.goldPanKey()),
-                "Native PDC identity, quantity and model survive chunk reload");
-        require(station.craft(savedTop) == PATTERN_MISMATCH,
-                "Reload cannot cause a free second result");
-        ((Dispenser) savedBottom.getState()).getInventory().clear();
-        savedTop.setType(Material.AIR, false);
-        savedBottom.setType(Material.AIR, false);
+        Inventory farInv = ((Dispenser) farBottom.getState()).getInventory();
+        fill(farInv, 1);
+        require(station.craft(farTop) == CRAFTED, "Stage authentic output for server restart");
+        ItemStack staged = farInv.getItem(0);
+        require(staged != null && staged.isSimilar(items.goldPan()),
+                "Expected native output staged in remote chunk");
 
         inventory.clear();
         top.setType(Material.AIR, false);
         bottom.setType(Material.AIR, false);
+    }
+
+    private void runRestartCheck() {
+        JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
+        require(addon != null && addon.isEnabled(), "Slimeworks enabled on second boot");
+        SlimeworksItems items = new SlimeworksItems(addon);
+        EnhancedCraftingListener station = new EnhancedCraftingListener(items, getLogger());
+        World world = Bukkit.getWorlds().getFirst();
+        int y = world.getMinHeight() + 12;
+        Block farTop = world.getBlockAt(FAR_X, y, FAR_Z);
+        Block farBottom = farTop.getRelative(BlockFace.DOWN);
+        require(farTop.getType() == Material.CRAFTING_TABLE
+                && farBottom.getType() == Material.DISPENSER,
+                "Enhanced Crafting Table structure saved across full server restart");
+        Inventory inventory = ((Dispenser) farBottom.getState()).getInventory();
+        ItemStack result = inventory.getItem(0);
+        require(result != null && result.getAmount() == 1
+                && result.isSimilar(items.goldPan())
+                && RebarItem.isRebarItem(result, items.goldPanKey()),
+                "Native model, PDC identity and quantity survive the full server restart");
+        require(station.craft(farTop) == PATTERN_MISMATCH,
+                "A server restart cannot duplicate already-crafted contents");
+        inventory.clear();
+        farTop.setType(Material.AIR, false);
+        farBottom.setType(Material.AIR, false);
     }
 
     private static void fill(Inventory inventory, int amount) {

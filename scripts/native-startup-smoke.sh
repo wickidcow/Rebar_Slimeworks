@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Isolated real-server startup and dispenser transaction checks (no Minecraft client).
+# CI-only: boot real Paper 26.3/Rebar twice against the same disposable world.
+# Tests dispenser crafting, authoritative native PDC identity, and restart survival.
 set -euo pipefail
 ROOT="$(pwd)"
 TMP="$(mktemp -d)"
@@ -40,41 +41,51 @@ simulation-distance=3
 EOF
 mkfifo minecraft.stdin
 exec 3<>minecraft.stdin
-java -Xms512M -Xmx2G -jar paper.jar nogui <&3 >server.log 2>&1 &
-SERVER_PID="$!"
-OK=false
-for n in $(seq 1 210); do
-    if grep -Fq 'Initial milestone only: Enhanced Crafting Table, Gold Pan, Sifted Ore' server.log \
-        && grep -Fq 'Done (' server.log \
-        && grep -Fq 'SLIMEWORKS_NATIVE_DISPENSER_PASS' server.log; then
-        OK=true
-        break
+
+run_phase() {
+    local phase="$1"
+    echo "Starting isolated Paper/Rebar validation phase: $phase"
+    java -Xms512M -Xmx2G -jar paper.jar nogui <&3 >server.log 2>&1 &
+    SERVER_PID="$!"
+    local passed=false
+    for n in $(seq 1 210); do
+        if grep -Fq 'Initial milestone only: Enhanced Crafting Table, Gold Pan, Sifted Ore' server.log \
+            && grep -Fq 'Done (' server.log \
+            && grep -Fq "$phase" server.log; then
+            passed=true
+            break
+        fi
+        if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+        if grep -Fq 'SLIMEWORKS_NATIVE_DISPENSER_FAIL' server.log; then break; fi
+        if grep -Eq 'Error occurred while enabling Slimeworks|Could not load plugin.*Slimeworks|Exception.*Slimeworks|Failed to load plugin.*Slimeworks' server.log; then break; fi
+        sleep 1
+    done
+    if [[ "$passed" != true ]]; then
+        tail -n 170 server.log
+        return 1
     fi
-    if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
-    if grep -Fq 'SLIMEWORKS_NATIVE_DISPENSER_FAIL' server.log; then break; fi
-    if grep -Eq 'Error occurred while enabling Slimeworks|Could not load plugin.*Slimeworks|Exception.*Slimeworks|Failed to load plugin.*Slimeworks' server.log; then break; fi
-    sleep 1
-done
-if [[ "$OK" != "true" ]]; then
-    tail -n 170 server.log
-    exit 1
-fi
-grep -F 'SLIMEWORKS_NATIVE_DISPENSER_PASS' server.log
-echo "Native Slimeworks registration, Paper/Rebar startup and dispenser behavior: PASS"
-echo 'stop' >&3
-for n in $(seq 1 40); do
-    if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
-    sleep 1
-done
-if kill -0 "$SERVER_PID" 2>/dev/null; then
-    tail -n 170 server.log
-    exit 1
-fi
-wait "$SERVER_PID"
-SERVER_PID=""
+    grep -F "$phase" server.log
+    echo 'stop' >&3
+    for n in $(seq 1 45); do
+        if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+        sleep 1
+    done
+    if kill -0 "$SERVER_PID" 2>/dev/null; then
+        tail -n 170 server.log
+        return 1
+    fi
+    wait "$SERVER_PID"
+    SERVER_PID=""
+    if grep -Eq 'Error occurred while (enabling|disabling) Slimeworks|Could not load plugin.*Slimeworks' server.log; then
+        tail -n 170 server.log
+        return 1
+    fi
+}
+
+run_phase SLIMEWORKS_NATIVE_PHASE1_PASS
+test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
+run_phase SLIMEWORKS_NATIVE_DISPENSER_PASS
+test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 exec 3>&-
-if grep -Eq 'Error occurred while (enabling|disabling) Slimeworks|Could not load plugin.*Slimeworks' server.log; then
-    tail -n 170 server.log
-    exit 1
-fi
-echo "Paper/Rebar startup and orderly shutdown: PASS (real dispenser transactions, no real player or GUI tested)"
+echo "PASS: real dispenser crafts, native item identity, full Paper shutdown and saved-world restart"
+echo "NOT VERIFIED: player event permissions, claim integrations, hoppers, in-game GUI, client textures"
