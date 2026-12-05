@@ -115,4 +115,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Native `slimeworks:bronze_ingot`, owner CSV row 80 (BRONZE_INGOT, minecraft:brick, assets/slimeworks/items/bronze_ingot.json). One Copper Dust + one Tin Dust + one authentic native Copper Ingot yields one Bronze Ingot. Observable recipe: https://github.com/Slimefun/Slimefun4/wiki/Bronze-Ingot and https://slimefun.page/item/71-bronze-ingot. No source implementation imported.
 - [x] Reusable ordered alloy list: Solder before Bronze, either before ordinary dusts. Missing recipes may fall through; any complete blocked recipe stops processing. Work remains bounded to two alloy attempts and at most nine dispenser slots per ingredient.
 - [x] Guide links Bronze from Resources > Alloys and the Smeltery. Native regression cases added for repeated crafts, shared Tin priority, model-only counterfeit Copper Ingot and external output backpressure, plus native registry and guide checks.
-- [ ] Exact-head CI pending; connected-client interaction, TPS and licensing still unverified. No platform or pack version change.
+- [x] Exact-head Bronze CI passed on [run 47515249452](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47515249452) at `870bc405`; connected-client interaction, TPS and licensing still unverified. No platform or pack version change.
+
+## Smeltery: Brass — December 5, 2026
+
+- [x] Owner CSV row 83: BRASS_INGOT, slimeworks:brass_ingot, minecraft:gold_ingot, assets/slimeworks/items/brass_ingot.json. Observable recipe: https://beyondhorizonsmc.com/wiki/items/brass_ingot (one Copper Dust + one Zinc Dust + one Copper Ingot → one Brass Ingot). Original implementation only.
+- [x] Registered native Brass and linked both guide pages; bounded processing uses existing transaction path, with Solder > Bronze > Brass > single dusts. Complete blocked recipes stop without fallback.
+- [x] Added native checks for repeated crafting, competing Copper inputs, counterfeit Zinc, external backpressure and exact output, registry and guide topology.
+- [ ] Exact-head CI pending. No connected-client, TPS, artwork license or release verification claimed; no platform or pack changes.

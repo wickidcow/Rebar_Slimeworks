@@ -22,7 +22,7 @@ import java.util.logging.Logger;
 
 /**
  * Native Slimeworks Smeltery: converts one authentic Dust into its matching
- * Ingot or a complete alloy (Solder or Bronze) via the same bounded processor.
+ * Ingot or a complete alloy (Solder, Bronze or Brass) via the same bounded processor.
  *
  * Top fence: Nether Brick Fence directly above Dispenser.
  * Dispenser has Nether Bricks on both E/W sides OR on both N/S sides,
@@ -45,13 +45,15 @@ public final class SmelteryListener implements Listener {
         this.recipes = MetalResource.all().stream()
                 .map(metal -> new DustRecipe(items.dust(metal), items.ingot(metal)))
                 .toList();
-        // Stable order: Solder wins if both recipes are present. Templates
+        // Stable order: Solder, Bronze, then Brass. Templates
         // are private copies; each requirement authenticates full item metadata.
         this.alloys = List.of(
                 alloy(items.solder(), items.dust(MetalResource.LEAD),
                         items.dust(MetalResource.TIN), items.ingot(MetalResource.LEAD)),
                 alloy(items.bronze(), items.dust(MetalResource.COPPER),
-                        items.dust(MetalResource.TIN), items.ingot(MetalResource.COPPER)));
+                        items.dust(MetalResource.TIN), items.ingot(MetalResource.COPPER)),
+                alloy(items.brass(), items.dust(MetalResource.COPPER),
+                        items.dust(MetalResource.ZINC), items.ingot(MetalResource.COPPER)));
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
     }

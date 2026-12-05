@@ -52,3 +52,9 @@ item:
     lore: |-
       <arrow> Smelt Copper Dust, Tin Dust and Copper Ingot together
       <arrow> Alloy crafting ingredient
+
+  brass_ingot:
+    name: "Brass Ingot"
+    lore: |-
+      <arrow> Smelt Copper Dust, Zinc Dust and Copper Ingot together
+      <arrow> Alloy crafting ingredient

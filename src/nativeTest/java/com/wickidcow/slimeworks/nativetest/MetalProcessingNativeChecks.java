@@ -344,6 +344,51 @@ final class MetalProcessingNativeChecks {
                             smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
                     "Repeated Bronze must stack exactly twice without free outputs");
 
+            // Brass uses the mapped GOLD_INGOT base and exact native ingredients.
+            inventory.clear();
+            inventory.setItem(1, stack(items.dust(MetalResource.COPPER), 2));
+            inventory.setItem(4, stack(items.ingot(MetalResource.COPPER), 2));
+            inventory.setItem(8, stack(items.dust(MetalResource.ZINC), 2));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.brass()) &&
+                            inventory.getItem(1).equals(items.dust(MetalResource.COPPER)) &&
+                            inventory.getItem(4).equals(items.ingot(MetalResource.COPPER)) &&
+                            inventory.getItem(8).equals(items.dust(MetalResource.ZINC)),
+                    "Brass must consume exactly one of each ingredient");
+            require(inventory.getItem(0).getType() == Material.GOLD_INGOT &&
+                            RebarItem.isRebarItem(inventory.getItem(0),
+                                    new org.bukkit.NamespacedKey("slimeworks", "brass_ingot")),
+                    "Brass must have the mapped material and native ID");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(stack(items.brass(), 2)) &&
+                            smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
+                    "Repeated Brass must stack twice and stop when inputs are exhausted");
+
+            // Competing Bronze and Brass share Copper inputs; leave Zinc alone.
+            inventory.clear();
+            inventory.setItem(0, items.dust(MetalResource.COPPER));
+            inventory.setItem(1, items.ingot(MetalResource.COPPER));
+            inventory.setItem(2, items.dust(MetalResource.TIN));
+            inventory.setItem(3, items.dust(MetalResource.ZINC));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.bronze()) &&
+                            inventory.getItem(3).equals(items.dust(MetalResource.ZINC)),
+                    "Bronze must precede Brass without consuming Zinc");
+
+            // Model-only Zinc Dust must not satisfy Brass.
+            inventory.clear();
+            ItemStack authenticZinc = items.dust(MetalResource.ZINC);
+            ItemStack fakeZinc = ItemStack.of(authenticZinc.getType());
+            fakeZinc.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:zinc_dust"));
+            inventory.setItem(0, items.dust(MetalResource.COPPER));
+            inventory.setItem(1, items.ingot(MetalResource.COPPER));
+            inventory.setItem(2, fakeZinc);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0) == null &&
+                            inventory.getItem(1).equals(stack(items.ingot(MetalResource.COPPER), 2)) &&
+                            inventory.getItem(2).equals(fakeZinc),
+                    "Model-only Zinc must not enable Brass; ordinary smelting remains available");
+
             // Both alloys share Tin Dust. Solder wins; Bronze must not spend
             // the already-consumed Tin or process instead when Solder is blocked.
             inventory.clear();
@@ -453,6 +498,21 @@ final class MetalProcessingNativeChecks {
                 require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
                                 inventory.isEmpty() && output.getItem(0).equals(items.bronze()),
                         "Bronze must route exactly once to external Output Chest");
+                output.clear();
+                inventory.setItem(2, items.dust(MetalResource.COPPER));
+                inventory.setItem(4, items.dust(MetalResource.ZINC));
+                inventory.setItem(7, items.ingot(MetalResource.COPPER));
+                for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.DIRT, 64));
+                before = snapshot(inventory);
+                outputBefore = snapshot(output);
+                require(routed.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                                Arrays.equals(before, snapshot(inventory)) &&
+                                Arrays.equals(outputBefore, snapshot(output)),
+                        "Blocked Brass must preserve both inventories");
+                output.clear();
+                require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                                inventory.isEmpty() && output.getItem(0).equals(items.brass()),
+                        "Brass must route exactly once to external Output Chest");
             } finally {
                 output.clear();
                 chest.setType(Material.AIR, false);
