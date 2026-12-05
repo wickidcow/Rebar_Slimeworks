@@ -1,0 +1,54 @@
+# Slimeworks v0.0.1 — manual gameplay acceptance checklist
+
+**Status: pending.** This is a human-run acceptance plan, not evidence that these checks passed.
+Perform on a **disposable test server** with Paper 26.3, Java 25, upstream Rebar
+0.46.1-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
+SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this test.
+
+## Fresh-install and guide
+
+- [ ] Boot a never-Slimefun world using only Rebar + Slimeworks. Confirm no Pylon, Slimefun4 or Slimefun Legacy dependency is required.
+- [ ] Open the **Rebar Guide > Slimeworks > Core / Addons > Slimeworks Core**.
+- [ ] Verify exactly twenty categories and the owner's exact order from docs/PROGRESS.md.
+- [ ] Open Basic Machines > Enhanced Crafting Table: visually confirm the labeled **vertical** Crafting Table-over-Dispenser diagram and activation instructions.
+- [ ] Open Tools > Gold Pan: the 3 × 3 grid, station, quantities and output must remain visually separated and legible. Return via Back; check the previous category/page remains where the player left it.
+- [ ] Confirm planned addons do not appear as working crafting items or grant cheat-spawnable placeholders.
+
+## Enhanced Crafting Table — dispenser inventory
+
+Place a **Crafting Table directly above a Dispenser** (not Dropper). Face the Dispenser in several directions.
+
+The first available recipe is:
+
+```text
+  STONE | BOWL  | STONE
+  STONE | STONE | STONE
+  empty | empty | empty
+```
+
+- [ ] Insert one of each and right-click the upper crafting table with the main hand: exactly one native Gold Pan is produced **in the Dispenser**, with precisely 5 Stone and 1 Bowl consumed.
+- [ ] Repeat with each ingredient stack set to 64: exactly one Gold Pan output, five Stone stacks and one Bowl stack decrease from 64 to 63, no other quantities change.
+- [ ] A second fast right-click without replenishing ingredients produces **no** additional Gold Pan.
+- [ ] Try offhand interaction, left click, a Dropper below the table, wrong recipe shape, nonempty bottom row and a renamed Bowl: no unauthorized item consumption or output.
+- [ ] Remove permission `slimeworks.craft.use` and retry: no craft. Restore permission when finished.
+- [ ] Have two connected test players interact rapidly and observe exact total items. Test during normal hopper insertion/extraction; no extra or lost items.
+- [ ] Break/rebuild the structure, unload its chunk naturally, return, and restart the server with a real crafted item still in a container. Check stable native identity and exact counts.
+
+## Gold Pan and protection
+
+- [ ] Right-click gravel with a legitimate native Gold Pan: exactly one gravel block is processed and one documented result occurs.
+- [ ] Use a renamed vanilla Bowl or lookalike model: **no** Gold Pan processing.
+- [ ] Deny `slimeworks.tools.goldpan`: no gravel consumption or reward.
+- [ ] Protect the gravel and crafting station with the actual server's claim plugin; test both owners and outsiders. Denied edits must produce **zero** rewards and leave the block intact.
+- [ ] Test both hands, creative/survival rules and relevant custom item metadata without relying on lore or texture alone for item identity.
+
+## Resources and server load
+
+- [ ] Install SlimeworksResourcepack.zip on a Minecraft **26.3 client**. Confirm Gold Pan and Sifted Ore textures, all relevant guide icons, and displayed multiblock instructions.
+- [ ] Restart the client with the pack enabled and disabled. Confirm graceful vanilla fallback and no missing purple/black textures on relevant items.
+- [ ] Measure TPS/MSPT using spark on an **isolated representative test server** while several players repeatedly craft or use Gold Pans, with and without nearby hopper activity. Save a profiler URL and workloads. Do not infer "lag-free" from one quiet idle test.
+- [ ] Before distributing assets publicly, review third-party image, model and texture licenses individually. Credits alone are not permission.
+
+## Release gate
+
+Mark a check verified only with the real server/client versions, test method and observed result. Core is NOT finished; Output Chest, Ore Washer and all subsequent machinery remain planned. The eventual GitHub Release must have exactly **two installation downloads**: Slimeworks-0.0.1.jar and SlimeworksResourcepack.zip.

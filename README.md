@@ -18,7 +18,7 @@ The active source is in [draft PR #2](https://github.com/wickidcow/Rebar_Slimewo
 
 The candidate registers the **Gold Pan** and **Sifted Ore**, plus a click-operated **Enhanced Crafting Table** multiblock (Crafting Table directly above Dispenser). Its 3×3 dispenser interface recognizes the shaped five-Stone-and-one-Bowl Gold Pan recipe. The Gold Pan processes gravel into Flint, Sifted Ore, Clay Ball or Iron Nugget using the published Slimefun4 probabilities. The Slimeworks section of the Rebar guide includes all twenty requested core category pages, with unimplemented content clearly separated.
 
-A pure Java transaction planner checks every input slot and output capacity before any server inventory write. Tests cover failure cases, but real-player interactions, claims, hopper automation, restart persistence and model rendering have not yet been verified. No performance guarantee or duplication-proof guarantee is made.
+A pure Java transaction planner checks every input slot, **its exact required ingredient quantity**, and output capacity before any inventory write. Native CI has verified real dispenser processing, an isolated vanilla hopper transfer into a chest, native PDC identity and item quantities across a full server restart, and synthetic player/claim-denial events. These do **not** replace connected-player testing, installed claim-plugin verification, standalone chunk-unload tests, real-client guide/model rendering, or representative load profiling. No performance or duplication-proof guarantee is made.
 
 ## Build and testing
 
