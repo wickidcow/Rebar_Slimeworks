@@ -407,6 +407,11 @@ public final class SlimeworksGuide {
                 "Steel Ingot to Steel Plate", quantity(items.steel(), 8), items.steelPlate());
         addCompressionRecipe(carbonRecipes, compressorInfo, "compress_reinforced_alloy",
                 "Reinforced Alloy to Reinforced Plate", quantity(items.reinforcedAlloy(), 8), items.reinforcedPlate());
+        addCompressionRecipe(carbonRecipes, compressorInfo, "compress_stone_chunk",
+                "Stone Chunks to Cobblestone", quantity(items.stoneChunk(), 4), org.bukkit.inventory.ItemStack.of(Material.COBBLESTONE));
+        addCompressionRecipe(carbonRecipes, compressorInfo, "compress_flint",
+                "Flint to Cobblestone", org.bukkit.inventory.ItemStack.of(Material.FLINT, 8),
+                org.bukkit.inventory.ItemStack.of(Material.COBBLESTONE));
 
         NamedPage crystals = page("resources_crystals", "Carbon Chunk and Crystals");
         NamedPage pressureRecipes = page("pressure_recipes", "Pressure Chamber Recipes");
@@ -454,6 +459,26 @@ public final class SlimeworksGuide {
         oreProcessing.addPage(items.sulfate(), crusherPages.get("crush_magma_block"));
         oreProcessing.addPage(Material.NETHERRACK, crusherPages.get("crush_netherrack"));
 
+        NamedPage grindingCatalog = page("grind_stone_recipes", "Grind Stone Recipes");
+        GuidePage grindStoneInfo = new GrindStoneGuidePage(grindingCatalog);
+        java.util.Map<String, SlimeworksRecipePage> grindingPages = new java.util.HashMap<>();
+        for (GrindStoneRecipes.Recipe recipe : GrindStoneRecipes.catalog(items)) {
+            org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
+            inputs[4] = recipe.input();
+            SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title() + " — Grind Stone",
+                    RecipeViewLayout.Style.MACHINE_PROCESSING, Material.OAK_FENCE, "Grind Stone",
+                    inputs, new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    java.util.List.of("Put the displayed quantity in any Dispenser slots",
+                            "Right-click the wooden Fence above an upward-facing Dispenser",
+                            "Complete recipes are chosen in input material slot order",
+                            "Immediate; deterministic output, no electricity",
+                            "A full destination blocks processing without consuming ingredients")));
+            entry.setStationPage(grindStoneInfo);
+            grindingCatalog.addPage(recipe.output(), entry);
+            grindingPages.put(recipe.id(), entry);
+        }
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
@@ -464,6 +489,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.PISTON, compressorInfo);
                 group.addPage(Material.CAULDRON, pressureInfo);
                 group.addPage(Material.IRON_BARS, crusherInfo);
+                group.addPage(Material.OAK_FENCE, grindStoneInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(Material.BOWL, goldPanPage);
@@ -479,6 +505,8 @@ public final class SlimeworksGuide {
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);
+                group.addPage(items.stoneChunk(), grindingPages.get("grind_dirt"));
+                group.addPage(items.wheatFlour(), grindingPages.get("grind_wheat"));
             }
             core.addPage(cat.material(), group);
         }
@@ -663,6 +691,36 @@ public final class SlimeworksGuide {
                             "Place two opposite Iron Bars beside the upward-facing Dispenser",
                             "Nether Brick Fence directly above",
                             "One recipe per click; output must fit",
+                            "An adjacent native Output Chest collects results"))
+                    .build();
+        }
+    }
+
+    private final class GrindStoneGuidePage implements GuidePage {
+        private final GuidePage catalog;
+        private GrindStoneGuidePage(GuidePage catalog) { this.catalog = catalog; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "grind_stone"); }
+        @Override public Component getTitle() {
+            return Component.text("Grind Stone — Multiblock", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder().setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . . T . . . .",
+                            ". . . . D . . . .",
+                            ". . . . . . . . .",
+                            ". . . . R . . . .",
+                            ". . . . I . . . .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('T', icon(Material.OAK_FENCE, "Upper wooden Fence",
+                            "Any wooden fence; right-click to grind"))
+                    .addIngredient('D', icon(Material.DISPENSER, "Dispenser facing UP",
+                            "Load ingredients here"))
+                    .addIngredient('R', new PageButton(items.stoneChunk(), catalog))
+                    .addIngredient('I', icon(Material.PAPER, "How to grind",
+                            "Place a wooden Fence directly above an upward-facing Dispenser",
+                            "Right-click the Fence; one complete recipe per click",
                             "An adjacent native Output Chest collects results"))
                     .build();
         }

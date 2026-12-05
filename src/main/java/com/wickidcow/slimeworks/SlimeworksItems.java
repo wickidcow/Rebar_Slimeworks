@@ -48,6 +48,8 @@ public final class SlimeworksItems {
     private final ItemStack pureOreCluster;
     private final ItemStack tinyUranium;
     private final ItemStack sulfate;
+    private final ItemStack stoneChunk;
+    private final ItemStack wheatFlour;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
@@ -86,6 +88,8 @@ public final class SlimeworksItems {
         this.pureOreCluster = createTemplate(Material.GUNPOWDER, new NamespacedKey(plugin, "pure_ore_cluster"));
         this.tinyUranium = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "tiny_uranium"));
         this.sulfate = createTemplate(Material.GLOWSTONE_DUST, new NamespacedKey(plugin, "sulfate"));
+        this.stoneChunk = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "stone_chunk"));
+        this.wheatFlour = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "wheat_flour"));
         for (int carat = 6; carat <= 24; carat += 2) {
             refinedGold.put(carat, createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "gold_" + carat + "k")));
         }
@@ -137,6 +141,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, pureOreCluster);
         RebarItem.register(RebarItem.class, tinyUranium);
         RebarItem.register(RebarItem.class, sulfate);
+        RebarItem.register(RebarItem.class, stoneChunk);
+        RebarItem.register(RebarItem.class, wheatFlour);
         refinedGold.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
@@ -238,6 +244,10 @@ public final class SlimeworksItems {
     public ItemStack tinyUranium() { return tinyUranium.clone(); }
 
     public ItemStack sulfate() { return sulfate.clone(); }
+
+    public ItemStack stoneChunk() { return stoneChunk.clone(); }
+
+    public ItemStack wheatFlour() { return wheatFlour.clone(); }
 
     /** Keep the existing 4-carat gold registration and identity. */
     public ItemStack gold(int carat) {

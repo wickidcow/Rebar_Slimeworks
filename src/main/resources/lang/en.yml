@@ -209,3 +209,14 @@ item:
 
   sulfate:
     name: "Sulfate"
+
+  stone_chunk:
+    name: "Stone Chunk"
+    lore: |-
+      <arrow> Produced by grinding Dirt
+      <arrow> Compress four Stone Chunks into Cobblestone
+  wheat_flour:
+    name: "Wheat Flour"
+    lore: |-
+      <arrow> Grind one Wheat
+      <arrow> Crafting ingredient

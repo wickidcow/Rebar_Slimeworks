@@ -217,7 +217,7 @@ final class SyntheticInteractions {
     /** Test the public interaction path rather than bypassing permission checks via wash/smelt. */
     private static void testMetalInteractions(World world, SlimeworksItems items, JavaPlugin harness,
                                               Player allowed, Player forbidden) {
-        for (String name : List.of("slimeworks.washer.use", "slimeworks.smeltery.use", "slimeworks.compressor.use", "slimeworks.pressure.use", "slimeworks.crusher.use")) {
+        for (String name : List.of("slimeworks.washer.use", "slimeworks.smeltery.use", "slimeworks.compressor.use", "slimeworks.pressure.use", "slimeworks.crusher.use", "slimeworks.grindstone.use")) {
             var permission = Bukkit.getPluginManager().getPermission(name);
             verify(permission != null && permission.getDefault().getValue(false),
                     "Survival users must have registered default permission: " + name);
@@ -308,6 +308,19 @@ final class SyntheticInteractions {
         } finally {
             crusherInv.clear();
             for (Block block : crusherStructure) block.setType(Material.AIR, false);
+        }
+        Block grindingFence = world.getBlockAt(14, y, 12);
+        Block grindingDispenser = grindingFence.getRelative(BlockFace.DOWN);
+        GrindStoneNativeChecks.buildGrindStone(grindingFence);
+        Inventory grindingInv = ((Dispenser) grindingDispenser.getState()).getInventory();
+        try {
+            var grinder = new com.wickidcow.slimeworks.GrindStoneListener(items, null, harness.getLogger());
+            assertMetalInteraction(grindingInv, grindingFence, allowed, forbidden,
+                    ItemStack.of(Material.WHEAT), items.wheatFlour(), grinder::onInteract);
+        } finally {
+            grindingInv.clear();
+            grindingFence.setType(Material.AIR, false);
+            grindingDispenser.setType(Material.AIR, false);
         }
         harness.getLogger().info("SLIMEWORKS_NATIVE_METAL_PERMISSIONS_PASS (defaults, denials, offhand, replay)");
     }

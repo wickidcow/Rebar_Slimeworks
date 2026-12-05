@@ -37,3 +37,7 @@ permissions:
   slimeworks.crusher.use:
     default: true
     description: Use the Slimeworks Ore Crusher
+
+  slimeworks.grindstone.use:
+    default: true
+    description: Use the Slimeworks Grind Stone

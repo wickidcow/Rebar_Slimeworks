@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -111,8 +111,8 @@ final class GuideGraphChecks {
         check(compressor.getGui(null).getItem(4, 4) instanceof PageButton compressorLink &&
                         compressorLink.getPage() == carbon,
                 "Compressor must link to the shared resource catalog");
-        var compressionKeys = List.of("compress_coal_blocks", "compress_charcoal", "compress_coal", "compress_carbon", "compress_steel", "compress_reinforced_alloy");
-        check(buttons(carbon).size() == compressionKeys.size(), "All six compression recipes must be available");
+        var compressionKeys = List.of("compress_coal_blocks", "compress_charcoal", "compress_coal", "compress_carbon", "compress_steel", "compress_reinforced_alloy", "compress_stone_chunk", "compress_flint");
+        check(buttons(carbon).size() == compressionKeys.size(), "All eight compression recipes must be available");
         for (int i = 0; i < compressionKeys.size(); i++) {
             GuidePage compression = ((PageButton) buttons(carbon).get(i)).getPage();
             check(compression.getKey().equals(key(compressionKeys.get(i))), "Compression recipe missing or out of order");
@@ -237,7 +237,23 @@ final class GuideGraphChecks {
             check(station instanceof PageButton link && link.getPage() == smelteryInfo,
                     "Alloy recipe must link back to its actual Smeltery");
         }
+        GuidePage grindStone = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(7)).getPage();
+        check(grindStone.getKey().equals(key("grind_stone")), "Grind Stone missing");
+        check(grindStone.getGui(null).getItem(4, 4) instanceof PageButton, "Grinding catalog missing");
+        GuidePage grindingCatalog = ((PageButton) grindStone.getGui(null).getItem(4, 4)).getPage();
+        check(grindingCatalog.getKey().equals(key("grind_stone_recipes")) &&
+                buttons(grindingCatalog).size() == 20, "Expected twenty Grind Stone recipes");
+        java.util.Map<String, GuidePage> grindingPages = new java.util.HashMap<>();
+        for (Item button : buttons(grindingCatalog)) {
+            GuidePage entry = ((PageButton) button).getPage();
+            check(entry.getGui(null).getItem(7, 5) instanceof PageButton station && station.getPage() == grindStone,
+                    "Grinding recipe missing station link: " + entry.getKey());
+            check(grindingPages.put(entry.getKey().getKey(), entry) == null, "Duplicate grinding page");
+        }
         GuidePage miscellaneous = ((PageButton) categories.get(13)).getPage();
+        check(((PageButton) buttons(miscellaneous).get(1)).getPage() == grindingPages.get("grind_dirt") &&
+                ((PageButton) buttons(miscellaneous).get(2)).getPage() == grindingPages.get("grind_wheat"),
+                "Stone Chunk and Wheat Flour must link to their real recipes");
         GuidePage saltRecipe = ((PageButton) buttons(miscellaneous).getFirst()).getPage();
         check(saltRecipe.getKey().equals(key("wash_salt")),
                 "Miscellaneous Items must link to Salt washing");
@@ -247,8 +263,9 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 7;
-                case "tools", "miscellaneous_items" -> 1;
+                case "basic_machines" -> 8;
+                case "tools" -> 1;
+                case "miscellaneous_items" -> 3;
                 case "resources" -> 7;
                 default -> 0;
             };

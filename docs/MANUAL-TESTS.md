@@ -156,3 +156,8 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Build two opposite Iron Bars around an upward-facing Dispenser, Nether Brick Fence directly above. Test both axes and incorrect orientation.
 - [ ] Test ore doubling, raw metals, recycling, and aggregate recipes; check exact outputs and full local/external inventory behavior.
 - [ ] Crush Sifted Ore twice, wash Pulverized Ore into Pure Ore Cluster, then crush the cluster into Tiny Pile of Uranium. Reject model-only items. Confirm new resource and machine guide pages, permissions and models.
+
+## Grind Stone and recycling
+- [ ] Place any wooden Fence directly above an upward-facing Dispenser and right-click. Wrong orientation and Nether Brick Fence must not grind.
+- [ ] Grind ordinary aggregates into Gravel; one Dirt into Stone Chunk; Wheat into Wheat Flour; one Diamond into four Carbon. Test all catalog recipes, counterfeit inputs and blocked outputs.
+- [ ] Compress four native Stone Chunks or eight plain Flint into one Cobblestone. Verify split stacks, actual output chest routing, correct resource-pack models and guide pages.
