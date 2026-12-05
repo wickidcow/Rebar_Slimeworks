@@ -155,6 +155,8 @@ final class OutputChestNativeChecks {
             table.setType(Material.AIR, false);
         }
 
+        checkMergePlacement(world, items, chests, y);
+
         // Stage PDC chest marker on a remote chunk, intentionally unmodified
         // until after full Paper shutdown and restart in the test harness.
         Block savedTable = world.getBlockAt(SAVED_X, y, SAVED_Z);
@@ -197,6 +199,56 @@ final class OutputChestNativeChecks {
             chestBlock.setType(Material.AIR, false);
             dispenser.setType(Material.AIR, false);
             table.setType(Material.AIR, false);
+        }
+    }
+
+    private static void checkMergePlacement(World world, SlimeworksItems items,
+                                            OutputChestSupport chests, int y) {
+        Block placed = world.getBlockAt(FIRST_X + 4, y, FIRST_Z + 4);
+        BlockFace[] facings = {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST};
+        Player player = proxyPlayer();
+        for (int i = 0; i < facings.length; i++) {
+            for (var type : List.of(org.bukkit.block.data.type.Chest.Type.LEFT,
+                    org.bukkit.block.data.type.Chest.Type.RIGHT)) {
+                Block partner = placed.getRelative(facings[(i +
+                        (type == org.bukkit.block.data.type.Chest.Type.LEFT ? 1 : 3)) % 4]);
+                try {
+                    placed.setType(Material.CHEST, false);
+                    partner.setType(Material.CHEST, false);
+                    var partnerData = (org.bukkit.block.data.type.Chest) partner.getBlockData();
+                    partnerData.setFacing(facings[i]);
+                    partnerData.setType(org.bukkit.block.data.type.Chest.Type.SINGLE);
+                    partner.setBlockData(partnerData, false);
+                    var data = (org.bukkit.block.data.type.Chest) placed.getBlockData();
+                    data.setFacing(facings[i]);
+                    data.setType(type);
+                    placed.setBlockData(data, false);
+                    BlockPlaceEvent ordinary = new BlockPlaceEvent(placed, placed.getState(), partner,
+                            ItemStack.of(Material.CHEST), player, true);
+                    chests.onPlace(ordinary);
+                    require(!ordinary.isCancelled(), "Ordinary double chest placement must remain allowed");
+                    require(chests.markPlacedBlock(partner, items.outputChest()),
+                            "Could not stage native single chest for merge protection");
+                    BlockPlaceEvent merge = new BlockPlaceEvent(placed, placed.getState(), partner,
+                            ItemStack.of(Material.CHEST), player, true);
+                    chests.onPlace(merge);
+                    require(merge.isCancelled(), "Vanilla chest must not merge with native chest: " + facings[i] + "/" + type);
+                    require(chests.hasNativeMarker(partner.getState()), "Native marker must survive rejection");
+                    BlockPlaceEvent nativeMerge = new BlockPlaceEvent(placed, placed.getState(), partner,
+                            items.outputChest(), player, true);
+                    chests.onPlace(nativeMerge);
+                    require(nativeMerge.isCancelled(), "Native item must still reject double placement");
+                    data.setType(org.bukkit.block.data.type.Chest.Type.SINGLE);
+                    placed.setBlockData(data, false);
+                    BlockPlaceEvent separate = new BlockPlaceEvent(placed, placed.getState(), partner,
+                            ItemStack.of(Material.CHEST), player, true);
+                    chests.onPlace(separate);
+                    require(!separate.isCancelled(), "Adjacent non-merging ordinary chest must remain allowed");
+                } finally {
+                    placed.setType(Material.AIR, false);
+                    partner.setType(Material.AIR, false);
+                }
+            }
         }
     }
 

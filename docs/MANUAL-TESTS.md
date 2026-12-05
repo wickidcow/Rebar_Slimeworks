@@ -163,3 +163,7 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Compress four native Stone Chunks or eight plain Flint into one Cobblestone. Verify split stacks, actual output chest routing, correct resource-pack models and guide pages.
 
 - [ ] Load two Blaze Rods into a Grind Stone with all other slots occupied. With two compatible Blaze Powder stacks at 62 each, one click fills both to 64 and consumes exactly one rod; with 62 and 63, it must consume none. Repeat with an adjacent native Output Chest, including a renamed powder stack which must not count as capacity. A full routed output must not fall back to the dispenser.
+
+## Output Chest double placement protection
+- [ ] Place a native Output Chest as a single chest, then try to merge a vanilla Chest from either side for every facing. The second placement must be rejected and the original chest must retain its contents, marker and machine routing; the placed item must remain in the player's inventory.
+- [ ] Verify ordinary double chests still form, a deliberately separate single chest next to a native chest remains allowed, and placing a native chest to form a double chest is still denied. Repeat near a chunk boundary and with claim plugins. Existing double chests and explosion recovery remain separate test cases.

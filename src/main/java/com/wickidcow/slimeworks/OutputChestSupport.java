@@ -67,21 +67,40 @@ public final class OutputChestSupport implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
-        if (!event.canBuild() ||
-                !RebarItem.isRebarItem(event.getItemInHand(), items.outputChestKey())) return;
+        if (!event.canBuild() || event.isCancelled()) return;
         Block placed = event.getBlockPlaced();
         if (placed.getType() != Material.CHEST) return;
-        if (!(placed.getBlockData() instanceof org.bukkit.block.data.type.Chest chestData) ||
-                chestData.getType() != Type.SINGLE) {
-            // Rebar's native chest cannot safely operate as a double chest yet.
-            // Deny placement so the player keeps the authentic item, instead
-            // of silently consuming it as an unmarked vanilla double chest.
-            event.setCancelled(true);
+        boolean nativeItem = RebarItem.isRebarItem(event.getItemInHand(), items.outputChestKey());
+        if (!(placed.getBlockData() instanceof org.bukkit.block.data.type.Chest chestData)) {
+            if (nativeItem) event.setCancelled(true);
             return;
         }
+        if (chestData.getType() != Type.SINGLE) {
+            // A vanilla chest placed second must not disable an existing native
+            // Output Chest by joining it into an unsupported double chest.
+            if (nativeItem || joinsNativeChest(placed, chestData)) event.setCancelled(true);
+            return;
+        }
+        if (!nativeItem) return;
         if (!markPlacedBlock(placed, event.getItemInHand())) {
             event.setCancelled(true); // Fail closed if tile-PDC update fails.
         }
+    }
+
+    private boolean joinsNativeChest(Block placed, org.bukkit.block.data.type.Chest data) {
+        BlockFace clockwise = switch (data.getFacing()) {
+            case NORTH -> BlockFace.EAST;
+            case EAST -> BlockFace.SOUTH;
+            case SOUTH -> BlockFace.WEST;
+            case WEST -> BlockFace.NORTH;
+            default -> null;
+        };
+        if (clockwise == null) return false;
+        BlockFace direction = data.getType() == Type.LEFT ? clockwise : clockwise.getOppositeFace();
+        Block partner = placed.getRelative(direction);
+        if (!placed.getWorld().isChunkLoaded(partner.getX() >> 4, partner.getZ() >> 4)) return false;
+        // The partner can still be SINGLE during tentative placement.
+        return partner.getType() == Material.CHEST && hasNativeMarker(partner.getState());
     }
 
     /** Preserve the native identity if vanilla drops one chest item. */
