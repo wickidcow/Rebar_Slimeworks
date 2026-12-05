@@ -1,0 +1,203 @@
+addon: "Slimeworks"
+guide:
+  page:
+    selection: "Slimeworks"
+    core: "Slimefun Core"
+    weapons: "Weapons"
+    useful_items: "Useful Items"
+    basic_machines: "Basic Machines"
+    tools: "Tools"
+    resources: "Resources"
+    extra_gear: "ExtraGear"
+    extra_tools: "ExtraTools"
+    armor: "Armor"
+    food: "Food"
+    magic_items: "Magic Items"
+    magical_armor: "Magical Armor"
+    technical_components: "Technical Components"
+    miscellaneous_items: "Miscellaneous Items"
+    talismans_tier_i: "Talismans (Tier I)"
+    magical_gadgets: "Magical Gadgets"
+    talismans_tier_ii: "Talismans (Tier II)"
+    energy_and_electricity: "Energy and Electricity"
+    gps_based_machines: "GPS Based Machines"
+    programmable_androids: "Programmable Androids"
+    cargo_management: "Cargo Management"
+    addon_infinityexpansion2: "InfinityExpansion2 (Planned)"
+    addon_supreme: "Supreme (Planned)"
+    addon_fastmachines: "FastMachines (Planned)"
+    addon_alchimiavitae: "AlchimiaVitae (Planned)"
+    addon_betterchests: "BetterChests (Planned)"
+    addon_betterfarming: "BetterFarming (Planned)"
+    addon_cultivationlegacy: "Cultivation (Planned)"
+    addon_crystamaehistoria: "CrystamaeHistoria (Planned)"
+    addon_danktech2: "DankTech2 (Planned)"
+    addon_dracfunreborn: "DracFunReborn (Planned)"
+    addon_dynatech: "DynaTech (Planned)"
+    addon_electricspawners: "ElectricSpawners (Planned)"
+    addon_exoticgarden: "ExoticGarden (Planned)"
+    addon_extraheads: "ExtraHeads (Planned)"
+    addon_finaltech: "FinalTECH (Planned)"
+    addon_flowerpower: "FlowerPower (Planned)"
+    addon_fluffymachines: "FluffyMachines (Planned)"
+    addon_fnamplifications: "FNAmplifications (Planned)"
+    addon_foxymachines: "FoxyMachines (Planned)"
+    addon_galactifun: "Galactifun (Planned)"
+    addon_gastronomicon: "Gastronomicon (Planned)"
+    addon_geneticchickengineering: "GeneticChickEngineering (Planned)"
+    addon_hotbarpets: "HotbarPets (Planned)"
+    addon_idreamofeasy: "IDreamOfEasy (Planned)"
+    addon_infernalexpansion: "InfernalExpansion (Planned)"
+    addon_litexpansion: "LiteXpansion (Planned)"
+    addon_luckyblocks: "LuckyBlocks (Planned)"
+    addon_justenoughguide: "JustEnoughGuide (Planned)"
+    addon_magicexpansion: "MagicExpansion (Planned)"
+    addon_militaryarsenal: "MilitaryArsenal (Planned)"
+    addon_mobcapturer: "MobCapturer (Planned)"
+    addon_mobdrops: "MobDrops (Planned)"
+    addon_networksexp: "Networks (Planned)"
+    addon_relicsofcthonia: "RelicsOfCthonia (Planned)"
+    addon_rykenslimecustomizer: "RykenSlimeCustomizer (Planned)"
+    addon_slimeeasy: "SlimeEasy (Planned)"
+    addon_slimefunadvancements: "SlimefunAdvancements (Planned)"
+    addon_slimefunwarfare: "SlimefunWarfare (Planned)"
+    addon_slimeglue: "SlimeGlue (Planned)"
+    addon_slimehud: "SlimeHUD (Planned)"
+    addon_slimetinkerie2: "SlimeTinker (Planned)"
+    addon_slimytreetaps: "SlimyTreeTaps (Planned)"
+    addon_smg: "SMG (Planned)"
+    addon_souljars: "SoulJars (Planned)"
+    addon_worldeditslimefun: "SFWorldEdit (Planned)"
+  button:
+    core:
+      lore: "<gray>Core content is under development."
+    weapons:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    useful_items:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    basic_machines:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    tools:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    resources:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    extra_gear:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    extra_tools:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    armor:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    food:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    magic_items:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    magical_armor:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    technical_components:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    miscellaneous_items:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    talismans_tier_i:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    magical_gadgets:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    talismans_tier_ii:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    energy_and_electricity:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    gps_based_machines:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    programmable_androids:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    cargo_management:
+      lore: "<gray>Planned - no gameplay items implemented yet."
+    addon_infinityexpansion2:
+      lore: "<gray>Planned - core must be completed first."
+    addon_supreme:
+      lore: "<gray>Planned - core must be completed first."
+    addon_fastmachines:
+      lore: "<gray>Planned - core must be completed first."
+    addon_alchimiavitae:
+      lore: "<gray>Planned - core must be completed first."
+    addon_betterchests:
+      lore: "<gray>Planned - core must be completed first."
+    addon_betterfarming:
+      lore: "<gray>Planned - core must be completed first."
+    addon_cultivationlegacy:
+      lore: "<gray>Planned - core must be completed first."
+    addon_crystamaehistoria:
+      lore: "<gray>Planned - core must be completed first."
+    addon_danktech2:
+      lore: "<gray>Planned - core must be completed first."
+    addon_dracfunreborn:
+      lore: "<gray>Planned - core must be completed first."
+    addon_dynatech:
+      lore: "<gray>Planned - core must be completed first."
+    addon_electricspawners:
+      lore: "<gray>Planned - core must be completed first."
+    addon_exoticgarden:
+      lore: "<gray>Planned - core must be completed first."
+    addon_extraheads:
+      lore: "<gray>Planned - core must be completed first."
+    addon_finaltech:
+      lore: "<gray>Planned - core must be completed first."
+    addon_flowerpower:
+      lore: "<gray>Planned - core must be completed first."
+    addon_fluffymachines:
+      lore: "<gray>Planned - core must be completed first."
+    addon_fnamplifications:
+      lore: "<gray>Planned - core must be completed first."
+    addon_foxymachines:
+      lore: "<gray>Planned - core must be completed first."
+    addon_galactifun:
+      lore: "<gray>Planned - core must be completed first."
+    addon_gastronomicon:
+      lore: "<gray>Planned - core must be completed first."
+    addon_geneticchickengineering:
+      lore: "<gray>Planned - core must be completed first."
+    addon_hotbarpets:
+      lore: "<gray>Planned - core must be completed first."
+    addon_idreamofeasy:
+      lore: "<gray>Planned - core must be completed first."
+    addon_infernalexpansion:
+      lore: "<gray>Planned - core must be completed first."
+    addon_litexpansion:
+      lore: "<gray>Planned - core must be completed first."
+    addon_luckyblocks:
+      lore: "<gray>Planned - core must be completed first."
+    addon_justenoughguide:
+      lore: "<gray>Planned - core must be completed first."
+    addon_magicexpansion:
+      lore: "<gray>Planned - core must be completed first."
+    addon_militaryarsenal:
+      lore: "<gray>Planned - core must be completed first."
+    addon_mobcapturer:
+      lore: "<gray>Planned - core must be completed first."
+    addon_mobdrops:
+      lore: "<gray>Planned - core must be completed first."
+    addon_networksexp:
+      lore: "<gray>Planned - core must be completed first."
+    addon_relicsofcthonia:
+      lore: "<gray>Planned - core must be completed first."
+    addon_rykenslimecustomizer:
+      lore: "<gray>Planned - core must be completed first."
+    addon_slimeeasy:
+      lore: "<gray>Planned - core must be completed first."
+    addon_slimefunadvancements:
+      lore: "<gray>Planned - core must be completed first."
+    addon_slimefunwarfare:
+      lore: "<gray>Planned - core must be completed first."
+    addon_slimeglue:
+      lore: "<gray>Planned - core must be completed first."
+    addon_slimehud:
+      lore: "<gray>Planned - core must be completed first."
+    addon_slimetinkerie2:
+      lore: "<gray>Planned - core must be completed first."
+    addon_slimytreetaps:
+      lore: "<gray>Planned - core must be completed first."
+    addon_smg:
+      lore: "<gray>Planned - core must be completed first."
+    addon_souljars:
+      lore: "<gray>Planned - core must be completed first."
+    addon_worldeditslimefun:
+      lore: "<gray>Planned - core must be completed first."

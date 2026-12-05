@@ -1,0 +1,6 @@
+# Status — 2026-12-04
+Fresh repository initialized independently; old PR34 and former project are unavailable (404). Do not carry prior CI or item counts into this repository.
+Candidate version 0.2.0-dev.1: native guide foundation, 20 ordered core categories and 45 planned addon entries from maintained bundle revision 160. No gameplay items or recipes registered. 534 Slimefun/Slimefun4 static declarations; 536 wickidcow/Slimefun-Legacy static declarations indexed without claiming exhaustiveness.
+Target: Minecraft 26.3, Paper API 26.3.build.273-stable, Rebar 0.46.1-26.3 release JAR (SHA-256 in scripts/fetch-rebar.sh). Target selected from published releases; runtime not yet booted for this project.
+Local environment Java 21 only, no Gradle/Maven, github.com DNS failed. Build and native validation pending. No install downloads; resource pack deliberately pending first audited item.
+Next: verify compilation and guide startup on exact Paper/Rebar. Then Enhanced Crafting Table structure/transaction prerequisite and Portable Crafter (docs/parity/portable-crafter.md). Verify native ingredient restrictions, protection, research costs, close/disconnect/death, full inventories, and artwork before registering complete gameplay.

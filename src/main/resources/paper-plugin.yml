@@ -1,0 +1,12 @@
+name: Slimeworks
+version: '${version}'
+main: io.github.wickidcow.slimeworks.Slimeworks
+api-version: '26.3'
+authors: [wickidcow]
+description: Native Rebar addon inspired by Slimefun gameplay
+dependencies:
+  server:
+    Rebar:
+      load: BEFORE
+      required: true
+      join-classpath: true
