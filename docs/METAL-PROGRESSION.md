@@ -70,3 +70,8 @@ Aluminum Bronze gameplay reference: https://github-wiki-see.page/m/Slimefun5/Sli
 Corinthian Bronze gameplay reference: https://github.com/Slimefun/Slimefun4/wiki/Corinthian-Bronze-Ingot. Available owner CSV index 86 specifies minecraft:gold_ingot and slimeworks:corinthian_bronze_ingot. Gameplay facts only; exact-head CI passed on [47548301045](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47548301045).
 
 **Bounded alloy preflight:** incomplete candidates use a single read-only dispenser view and integer per-slot reservations rather than a fresh full transaction per candidate. Complete candidates still receive full transaction validation and capacity preflight. Exact-head CI pending; no real-server profiling claim.
+
+## Steel progression
+- [ ] Smeltery: 1 native Iron Dust + 1 native Carbon + 1 plain Iron Ingot gives 1 native Steel Ingot.
+- [ ] Compressor: 8 native Steel Ingots, including split stacks, gives 1 native Steel Plate. Reject vanilla Iron and model-only Steel, and preserve both inventories with a full Output Chest.
+- [ ] Verify both guide entries and native resource-pack appearances.

@@ -181,4 +181,12 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Single bounded inventory preflight with cached requirements; first complete recipe follows documented catalog order. No fallback after a selected recipe fails. Strict item identity and quantity reservations, including native Output Chest routing.
 - [x] Shared guide catalog with exact ingredient/result quantities and station links. Fixed five newer alloy localization entries accidentally declared at YAML root; native YAML key regression for all registered item names.
 - [x] Native tests added for split stacks, exact amounts, repeated processing, fake Carbon, malformed structures, both orientations, priority, output backpressure, and synthetic permission/interaction.
-- [ ] Exact-head CI pending; live player tests, performance and asset rights not verified. Output Chest shaped survival recipe remains gated because final empty-slot positions could not be confirmed from available public text. Steel, Carbon Chunk and more Compressor recipes remain future work.
+- [x] Exact-head Compressor/Carbon CI passed on [run 47556895854](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47556895854) at `65d48f60`. Live player tests, TPS and asset rights not verified. Output Chest shaped survival recipe remains gated pending exact grid evidence.
+
+## Steel and Steel Plate — December 5, 2026
+
+- [x] Owner mapping rows 79 and 114: slimeworks:steel_ingot (minecraft:iron_ingot) and slimeworks:steel_plate (minecraft:paper). Native registration, item model and English localization.
+- [x] Steel: one native Iron Dust + one native Carbon + one plain Iron Ingot in the Smeltery. Steel Plate: eight native Steel Ingots in the Compressor. Observable references: https://github.com/Slimefun/Slimefun4/wiki/Steel-Ingot and https://slimefun.furryrefuge.com/item/COMPRESSOR. Original code only.
+- [x] Existing recipe priority and guide order preserved; Steel and Steel Plate appended to their shared machine/resource catalogs. Existing bounded preflight and transactional output path reused. No timers, scans, new dependencies or asset ZIP changes.
+- [x] Native regression source covers exact split-stack quantities, repeated stacking, counterfeit Carbon/Steel, wrong native and vanilla ingredients, full local/external destinations, registry, guide and English localization. Startup smoke script explicitly requires the Compressor regression marker.
+- [ ] Exact-head CI pending. Carbon Chunk, Pressure Chamber, advanced alloys and further recipes remain planned; real-client and TPS tests outstanding.

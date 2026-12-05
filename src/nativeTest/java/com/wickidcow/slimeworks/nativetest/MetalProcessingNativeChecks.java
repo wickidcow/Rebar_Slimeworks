@@ -767,6 +767,60 @@ final class MetalProcessingNativeChecks {
                             Arrays.equals(before, snapshot(inventory)),
                     "Blocked complete alloy must preserve all ingredients");
 
+            // Steel requires native Iron Dust and Carbon plus a plain vanilla Iron Ingot.
+            inventory.clear();
+            inventory.setItem(1, stack(items.dust(MetalResource.IRON), 2));
+            inventory.setItem(4, stack(items.carbon(), 2));
+            inventory.setItem(8, ItemStack.of(Material.IRON_INGOT, 2));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.steel()) &&
+                            inventory.getItem(1).equals(items.dust(MetalResource.IRON)) &&
+                            inventory.getItem(4).equals(items.carbon()) &&
+                            inventory.getItem(8).equals(ItemStack.of(Material.IRON_INGOT)),
+                    "Steel must consume precisely one of each required ingredient");
+            require(RebarItem.isRebarItem(inventory.getItem(0),
+                            new org.bukkit.NamespacedKey("slimeworks", "steel_ingot")) &&
+                            inventory.getItem(0).getType() == Material.IRON_INGOT,
+                    "Steel must have authentic native identity and mapped material");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(stack(items.steel(), 2)) &&
+                            smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
+                    "Steel must stack on repeated smelts and stop after ingredients are exhausted");
+
+            // A fake Carbon must not enable Steel; the ordinary Iron Dust recipe remains available.
+            inventory.clear();
+            ItemStack fakeCarbon = ItemStack.of(Material.PLAYER_HEAD);
+            fakeCarbon.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:carbon"));
+            inventory.setItem(0, items.dust(MetalResource.IRON));
+            inventory.setItem(1, fakeCarbon);
+            inventory.setItem(2, ItemStack.of(Material.IRON_INGOT));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0) == null && inventory.getItem(1).equals(fakeCarbon) &&
+                            inventory.getItem(2).equals(ItemStack.of(Material.IRON_INGOT, 2)),
+                    "Counterfeit Carbon must not enable Steel");
+
+            // Another native ingot sharing the vanilla base is not plain Iron Ingot.
+            inventory.clear();
+            inventory.setItem(0, items.dust(MetalResource.IRON));
+            inventory.setItem(1, items.carbon());
+            inventory.setItem(2, items.billon());
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(ItemStack.of(Material.IRON_INGOT)) &&
+                            inventory.getItem(1).equals(items.carbon()) &&
+                            inventory.getItem(2).equals(items.billon()),
+                    "Native Billon cannot substitute for vanilla Iron in the Steel recipe");
+
+            // A full local destination must block a complete Steel recipe without falling back.
+            inventory.clear();
+            for (int i = 0; i < 9; i++) inventory.setItem(i, ItemStack.of(Material.DIRT, 64));
+            inventory.setItem(1, stack(items.dust(MetalResource.IRON), 2));
+            inventory.setItem(4, stack(items.carbon(), 2));
+            inventory.setItem(8, ItemStack.of(Material.IRON_INGOT, 2));
+            before = snapshot(inventory);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                            Arrays.equals(before, snapshot(inventory)),
+                    "Blocked Steel must leave the inventory unchanged");
+
             // Native output route into a marked adjacent Output Chest.
             Block chest = dispenserBlock.getRelative(BlockFace.NORTH);
             chest.setType(Material.CHEST, false);
@@ -904,6 +958,21 @@ final class MetalProcessingNativeChecks {
                 require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
                                 inventory.isEmpty() && output.getItem(0).equals(items.corinthianBronze()),
                         "Corinthian Bronze must route exactly once to external Output Chest");
+                output.clear();
+                inventory.setItem(2, items.dust(MetalResource.IRON));
+                inventory.setItem(4, items.carbon());
+                inventory.setItem(7, ItemStack.of(Material.IRON_INGOT));
+                for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.DIRT, 64));
+                before = snapshot(inventory);
+                outputBefore = snapshot(output);
+                require(routed.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                                Arrays.equals(before, snapshot(inventory)) &&
+                                Arrays.equals(outputBefore, snapshot(output)),
+                        "Blocked Steel must preserve both inventories");
+                output.clear();
+                require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                                inventory.isEmpty() && output.getItem(0).equals(items.steel()),
+                        "Steel must route exactly once to external Output Chest");
             } finally {
                 output.clear();
                 chest.setType(Material.AIR, false);

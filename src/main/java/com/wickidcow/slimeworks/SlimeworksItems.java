@@ -32,6 +32,8 @@ public final class SlimeworksItems {
     private final ItemStack corinthianBronze;
     private final ItemStack carbon;
     private final ItemStack compressedCarbon;
+    private final ItemStack steel;
+    private final ItemStack steelPlate;
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
 
@@ -54,6 +56,8 @@ public final class SlimeworksItems {
         this.corinthianBronze = createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "corinthian_bronze_ingot"));
         this.carbon = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "carbon"));
         this.compressedCarbon = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "compressed_carbon"));
+        this.steel = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "steel_ingot"));
+        this.steelPlate = createTemplate(Material.PAPER, new NamespacedKey(plugin, "steel_plate"));
         for (MetalResource metal : MetalResource.values()) {
             dusts.put(metal, createTemplate(
                     Material.valueOf(metal.dustBase()),
@@ -87,6 +91,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, corinthianBronze);
         RebarItem.register(RebarItem.class, carbon);
         RebarItem.register(RebarItem.class, compressedCarbon);
+        RebarItem.register(RebarItem.class, steel);
+        RebarItem.register(RebarItem.class, steelPlate);
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
         RebarItem.register(OutputChestItem.class, outputChest);
@@ -157,6 +163,10 @@ public final class SlimeworksItems {
     public ItemStack carbon() { return carbon.clone(); }
 
     public ItemStack compressedCarbon() { return compressedCarbon.clone(); }
+
+    public ItemStack steel() { return steel.clone(); }
+
+    public ItemStack steelPlate() { return steelPlate.clone(); }
 
     public ItemStack dust(MetalResource type) {
         return dusts.get(type).clone();

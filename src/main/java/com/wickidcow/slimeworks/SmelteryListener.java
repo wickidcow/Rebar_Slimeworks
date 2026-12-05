@@ -22,7 +22,7 @@ import java.util.logging.Logger;
 
 /**
  * Native Slimeworks Smeltery: converts one authentic Dust into its matching
- * Ingot or a complete alloy (Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze or Corinthian Bronze) via the same bounded processor.
+ * Ingot or a complete alloy (Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze, Corinthian Bronze or Steel) via the same bounded processor.
  *
  * Top fence: Nether Brick Fence directly above Dispenser.
  * Dispenser has Nether Bricks on both E/W sides OR on both N/S sides,
@@ -45,7 +45,7 @@ public final class SmelteryListener implements Listener {
         this.recipes = MetalResource.all().stream()
                 .map(metal -> new DustRecipe(items.dust(metal), items.ingot(metal)))
                 .toList();
-        // Stable order: Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze, then Corinthian Bronze. Templates
+        // Stable order: Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze, Corinthian Bronze, then Steel. Templates
         // are private copies; each requirement authenticates full item metadata.
         this.alloys = List.of(
                 alloy(items.solder(), items.dust(MetalResource.LEAD),
@@ -63,7 +63,9 @@ public final class SmelteryListener implements Listener {
                 alloy(items.aluminumBronze(), items.dust(MetalResource.ALUMINUM),
                         items.bronze(), items.ingot(MetalResource.ALUMINUM)),
                 alloy(items.corinthianBronze(), items.dust(MetalResource.SILVER),
-                        items.dust(MetalResource.GOLD), items.dust(MetalResource.COPPER), items.bronze()));
+                        items.dust(MetalResource.GOLD), items.dust(MetalResource.COPPER), items.bronze()),
+                alloy(items.steel(), items.dust(MetalResource.IRON), items.carbon(),
+                        items.ingot(MetalResource.IRON)));
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
     }

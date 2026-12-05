@@ -115,6 +115,38 @@ final class CompressorNativeChecks {
             check(machine.compress(fence) == Status.OUTPUT_BLOCKED && Arrays.equals(before, snapshot(inv)),
                     "Blocked local Compressor consumed input");
 
+            // Native Steel Plates: exact split-stack quantities, no vanilla substitutes.
+            inv.clear();
+            inv.setItem(1, amount(items.steel(), 7));
+            before = snapshot(inv);
+            check(machine.compress(fence) == Status.INPUT_MISSING && Arrays.equals(before, snapshot(inv)),
+                    "Seven Steel Ingots must not create a Plate");
+            inv.setItem(8, amount(items.steel(), 9));
+            check(machine.compress(fence) == Status.CRAFTED && inv.getItem(0).equals(items.steelPlate()) &&
+                    inv.getItem(1) == null && inv.getItem(8).equals(amount(items.steel(), 8)),
+                    "Steel Plate recipe must reserve exactly eight native Steel Ingots");
+            check(machine.compress(fence) == Status.CRAFTED && inv.getItem(0).equals(amount(items.steelPlate(), 2)) &&
+                    machine.compress(fence) == Status.INPUT_MISSING,
+                    "Repeated Steel Plate compression must stack and stop");
+            check(RebarItem.isRebarItem(inv.getItem(0), new NamespacedKey("slimeworks", "steel_plate")) &&
+                    inv.getItem(0).getType() == Material.PAPER, "Steel Plate identity or mapped material incorrect");
+
+            inv.clear();
+            inv.setItem(0, amount(items.steel(), 7));
+            ItemStack fakeSteel = ItemStack.of(Material.IRON_INGOT);
+            fakeSteel.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:steel_ingot"));
+            inv.setItem(1, fakeSteel);
+            inv.setItem(2, ItemStack.of(Material.IRON_INGOT, 64));
+            before = snapshot(inv);
+            check(machine.compress(fence) == Status.INPUT_MISSING && Arrays.equals(before, snapshot(inv)),
+                    "Model-only Steel or ordinary Iron cannot satisfy the native recipe");
+            inv.clear();
+            for (int i = 0; i < 9; i++) inv.setItem(i, ItemStack.of(Material.DIRT, 64));
+            inv.setItem(4, amount(items.steel(), 16));
+            before = snapshot(inv);
+            check(machine.compress(fence) == Status.OUTPUT_BLOCKED && Arrays.equals(before, snapshot(inv)),
+                    "A full local destination must preserve all Steel");
+
             north.setType(Material.CHEST, false);
             Inventory output = ((Chest) north.getState()).getInventory();
             try {
@@ -132,6 +164,18 @@ final class CompressorNativeChecks {
                 output.clear();
                 check(routed.compress(fence) == Status.CRAFTED && inv.isEmpty()
                         && output.getItem(0).equals(amount(items.carbon(), 9)), "Routed nine-carbon yield incorrect");
+                output.clear();
+                inv.setItem(4, amount(items.steel(), 8));
+                for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.DIRT, 64));
+                before = snapshot(inv);
+                destinationBefore = snapshot(output);
+                check(routed.compress(fence) == Status.OUTPUT_BLOCKED &&
+                        Arrays.equals(before, snapshot(inv)) && Arrays.equals(destinationBefore, snapshot(output)),
+                        "Blocked external Steel Plate recipe mutated inventories");
+                output.clear();
+                check(routed.compress(fence) == Status.CRAFTED && inv.isEmpty()
+                        && output.getItem(0).equals(items.steelPlate()), "Incorrect routed Steel Plate");
+                check(routed.compress(fence) == Status.INPUT_MISSING, "External result duplicated");
             } finally {
                 output.clear();
                 north.setType(Material.AIR, false);

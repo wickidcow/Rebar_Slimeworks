@@ -98,3 +98,14 @@ item:
     name: "Compressed Carbon"
     lore: |-
       <arrow> Compress 4 Carbon in a Compressor
+
+  steel_ingot:
+    name: "Steel Ingot"
+    lore: |-
+      <arrow> Smelt Iron Dust, Carbon and Iron Ingot together
+      <arrow> Compress eight Steel Ingots to create a Steel Plate
+  steel_plate:
+    name: "Steel Plate"
+    lore: |-
+      <arrow> Compress eight Steel Ingots
+      <arrow> Crafting component

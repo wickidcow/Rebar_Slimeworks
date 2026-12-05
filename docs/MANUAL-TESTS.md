@@ -128,3 +128,8 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Compress 8 Coal split across slots to 1 Carbon; 8 Coal Blocks to 9 Carbon; 4 Charcoal to 1 Coal; 4 native Carbon to 1 Compressed Carbon.
 - [ ] Test repeated clicks, insufficient ingredients, counterfeit Carbon and full local/external output inventories. Verify no loss and no extra output.
 - [ ] Verify the shared recipe catalog through Basic Machines and Resources, English alloy names and Carbon textures on a real client.
+
+## Steel and Steel Plate
+- [ ] In the lit Smeltery, use one Iron Dust, one Carbon and one ordinary Iron Ingot; verify one native Steel Ingot. Repeat with stacked ingredients and fake Carbon.
+- [ ] In the Compressor, insert seven Steel Ingots (no result), then add one native Steel Ingot (one Steel Plate). Test full local and external destinations without ingredient loss.
+- [ ] Verify both guide recipe pages, their station links, English names and models.
