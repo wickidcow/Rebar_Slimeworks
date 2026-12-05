@@ -122,4 +122,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Owner CSV row 83: BRASS_INGOT, slimeworks:brass_ingot, minecraft:gold_ingot, assets/slimeworks/items/brass_ingot.json. Observable recipe: https://beyondhorizonsmc.com/wiki/items/brass_ingot (one Copper Dust + one Zinc Dust + one Copper Ingot → one Brass Ingot). Original implementation only.
 - [x] Registered native Brass and linked both guide pages; bounded processing uses existing transaction path, with Solder > Bronze > Brass > single dusts. Complete blocked recipes stop without fallback.
 - [x] Added native checks for repeated crafting, competing Copper inputs, counterfeit Zinc, external backpressure and exact output, registry and guide topology.
-- [ ] Exact-head CI pending. No connected-client, TPS, artwork license or release verification claimed; no platform or pack changes.
+- [x] Exact-head Brass CI passed on [run 47519868007](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47519868007) at `97c23954`. No connected-client, TPS, artwork license or release verification claimed; no platform or pack changes.
+
+## Smeltery: Duralumin — December 5, 2026
+
+- [x] Owner mapping row 81: DURALUMIN_INGOT, slimeworks:duralumin_ingot, minecraft:iron_ingot, assets/slimeworks/items/duralumin_ingot.json. One Aluminum Dust + one Copper Dust + one native Aluminum Ingot yields one Duralumin Ingot. Observable recipe reference: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Duralumin-Ingot (gameplay facts only).
+- [x] Registered the native item, English localization and both guide links. Ordered recipes remain Solder, Bronze, Brass, Duralumin, then ordinary dusts; complete blocked recipes never fall through. No timers, chunk tickets or changed identities.
+- [x] Added native regression checks for exact input consumption, repeated stacking, competing Brass, counterfeit Aluminum Ingot, local and external backpressure and exact routed output, plus native registry and guide checks.
+- [ ] Exact-head build and native integration test result pending. No release or player/TPS verification claimed.

@@ -85,3 +85,9 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] As a fresh non-OP with no extra permission grants, successfully operate both machines.
 - [ ] Explicitly deny `slimeworks.washer.use` and `slimeworks.smeltery.use` separately; a denied click must leave the dispenser unchanged. Restore permissions afterward.
 - [ ] With a claim plugin, deny interaction with each activation fence and verify no input consumption or output. Offhand and left-click interactions must not process recipes.
+
+## Smeltery: Duralumin
+- [ ] Load two each of native Aluminum Dust, Copper Dust and Aluminum Ingot in separate dispenser slots. Right-click twice; two native Duralumin Ingots should stack, with no ingredients left. A third click must not produce another ingot.
+- [ ] Try a model-only fake Aluminum Ingot; it must not satisfy the Duralumin recipe. A valid dust can still be smelted individually.
+- [ ] Fill the local dispenser with nonmatching stacks and two of each ingredient; processing must be blocked without consuming ingredients. Repeat with a full adjacent native Output Chest, then clear space and ensure exactly one result is routed.
+- [ ] Verify the Duralumin model, English name and recipe via both the Smeltery and Resources > Alloys, including back navigation.

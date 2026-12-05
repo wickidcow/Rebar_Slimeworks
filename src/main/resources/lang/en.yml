@@ -58,3 +58,9 @@ item:
     lore: |-
       <arrow> Smelt Copper Dust, Zinc Dust and Copper Ingot together
       <arrow> Alloy crafting ingredient
+
+duralumin_ingot:
+    name: "Duralumin Ingot"
+    lore: |-
+      <arrow> Smelt Aluminum Dust, Copper Dust and Aluminum Ingot together
+      <arrow> Alloy crafting ingredient
