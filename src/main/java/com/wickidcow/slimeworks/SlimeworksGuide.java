@@ -100,7 +100,7 @@ public final class SlimeworksGuide {
                         "2. Place authentic Sifted Ore into upper Dispenser",
                         "3. Close inventory and RIGHT-CLICK the central Fence",
                         "4. ONE random dust is produced per Sifted Ore",
-                        "5. All nine metal dust types are equally likely",
+                        "5. All nine dusts equally likely; output must fit ANY of them",
                         "6. Output Chest next to Dispenser collects the result"
                 )));
         GuidePage washerInfo = new OreWasherGuidePage(oreRecipe);

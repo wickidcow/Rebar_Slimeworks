@@ -93,6 +93,28 @@ final class MetalProcessingNativeChecks {
                     "Full input inventory must not lose a Sifted Ore");
             require(Arrays.equals(before, snapshot(inventory)), "Blocked wash consumed Sifted Ore");
 
+            // Selective capacity must not let a player reroll until a favored
+            // dust happens to fit. Even the deterministic test roll is not
+            // invoked when the other eight outcomes cannot fit.
+            java.util.concurrent.atomic.AtomicInteger draws = new java.util.concurrent.atomic.AtomicInteger();
+            OreWasherListener fairWasher = new OreWasherListener(items, null, logger, () -> {
+                draws.incrementAndGet();
+                return 6;
+            });
+            inventory.clear();
+            for (int i = 0; i < 9; i++) inventory.setItem(i, ItemStack.of(Material.DIRT, 64));
+            inventory.setItem(0, stack(items.siftedOre(), 2));
+            inventory.setItem(1, items.dust(MetalResource.LEAD));
+            before = snapshot(inventory);
+            require(fairWasher.wash(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                            draws.get() == 0 && Arrays.equals(before, snapshot(inventory)),
+                    "Selective local capacity must block before drawing or consuming");
+            inventory.setItem(0, items.siftedOre());
+            require(fairWasher.wash(fence) == SingleInputMachine.Status.CRAFTED &&
+                            draws.get() == 1 &&
+                            inventory.getItem(1).equals(stack(items.dust(MetalResource.LEAD), 2)),
+                    "Consumed last ore frees a slot for every outcome; roll exactly once");
+
             Block chest = top.getRelative(BlockFace.EAST);
             chest.setType(Material.CHEST, false);
             Inventory outputInventory = ((Chest) chest.getState()).getInventory();
@@ -122,6 +144,23 @@ final class MetalProcessingNativeChecks {
                 require(Arrays.equals(before, snapshot(inventory)) &&
                                 Arrays.equals(chestBefore, snapshot(outputInventory)),
                         "Blocked washer must leave both inventories unchanged");
+
+                // Same selective-capacity exploit via native Output Chest.
+                outputInventory.setItem(0, items.dust(MetalResource.LEAD));
+                chestBefore = snapshot(outputInventory);
+                OreWasherListener routedFair = new OreWasherListener(items, chests, logger, () -> {
+                    draws.incrementAndGet();
+                    return 6;
+                });
+                require(routedFair.wash(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                                draws.get() == 1 && Arrays.equals(before, snapshot(inventory)) &&
+                                Arrays.equals(chestBefore, snapshot(outputInventory)),
+                        "Selective external capacity must block before drawing or consuming");
+                outputInventory.setItem(1, null);
+                require(routedFair.wash(fence) == SingleInputMachine.Status.CRAFTED &&
+                                draws.get() == 2 && inventory.isEmpty() &&
+                                outputInventory.getItem(0).equals(stack(items.dust(MetalResource.LEAD), 2)),
+                        "Available external slot permits every outcome and exactly one draw");
             } finally {
                 outputInventory.clear();
                 chest.setType(Material.AIR, false);

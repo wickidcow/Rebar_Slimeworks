@@ -16,6 +16,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Objects;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.IntSupplier;
 import java.util.logging.Logger;
@@ -29,7 +30,8 @@ import java.util.logging.Logger;
  * An adjacent genuine Output Chest receives the result when available.
  */
 public final class OreWasherListener implements Listener {
-    private final SlimeworksItems items;
+    private final ItemStack siftedOre;
+    private final List<ItemStack> dustResults;
     private final OutputChestSupport outputChests;
     private final Logger logger;
     private final IntSupplier dustRoll;
@@ -42,7 +44,9 @@ public final class OreWasherListener implements Listener {
     /** Deterministic roller for isolated server tests; never used for player commands. */
     public OreWasherListener(SlimeworksItems items, OutputChestSupport outputChests,
                              Logger logger, IntSupplier dustRoll) {
-        this.items = Objects.requireNonNull(items);
+        Objects.requireNonNull(items);
+        this.siftedOre = items.siftedOre();
+        this.dustResults = MetalResource.all().stream().map(items::dust).toList();
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
         this.dustRoll = Objects.requireNonNull(dustRoll);
@@ -65,7 +69,7 @@ public final class OreWasherListener implements Listener {
         player.sendActionBar(Component.text(switch (status) {
             case CRAFTED -> "Ore Washer: one Sifted Ore processed into metal dust";
             case INPUT_MISSING -> "Place authentic Sifted Ore inside the upper Dispenser";
-            case OUTPUT_BLOCKED -> "Ore Washer output is full; nothing consumed";
+            case OUTPUT_BLOCKED -> "Ore Washer needs room for any possible dust; nothing consumed";
             case CHANGED -> "Ore Washer inventory changed; retry";
             case INVALID_INVENTORY -> "Ore Washer dispenser inventory is invalid";
             case COMMIT_FAILED -> "Ore Washer commit failed; inspect inventory";
@@ -74,16 +78,10 @@ public final class OreWasherListener implements Listener {
 
     public SingleInputMachine.Status wash(Block fence) {
         if (!hasStructure(fence)) return SingleInputMachine.Status.INVALID_INVENTORY;
-        int roll = dustRoll.getAsInt();
-        if (roll < 0 || roll >= MetalResource.values().length) {
-            return SingleInputMachine.Status.INVALID_INVENTORY;
-        }
-        MetalResource metal = MetalResource.fromRoll(roll);
         Block dispenser = fence.getRelative(BlockFace.UP);
-        ItemStack siftedOre = items.siftedOre();
-        return SingleInputMachine.process(dispenser,
+        return SingleInputMachine.processRandom(dispenser,
                 stack -> stack.isSimilar(siftedOre),
-                items.dust(metal), outputChests, logger);
+                dustResults, dustRoll, outputChests, logger);
     }
 
     public static boolean hasStructure(Block fence) {

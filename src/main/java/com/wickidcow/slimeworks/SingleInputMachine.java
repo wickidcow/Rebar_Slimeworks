@@ -7,6 +7,8 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Arrays;
+import java.util.List;
+import java.util.function.IntSupplier;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
@@ -33,16 +35,33 @@ public final class SingleInputMachine {
 
     public static Status process(Block dispenserBlock, Predicate<ItemStack> matchesInput,
                                  ItemStack result, OutputChestSupport outputChests, Logger logger) {
+        return processRandom(dispenserBlock, matchesInput, List.of(result),
+                () -> 0, outputChests, logger);
+    }
+
+    /**
+     * Require capacity for EVERY possible result before drawing a random
+     * outcome. Otherwise a full inventory with room only for Lead Dust lets
+     * players repeatedly click until they obtain Lead, defeating the odds.
+     * The capacity checks share snapshots and do not mutate live inventories.
+     */
+    public static Status processRandom(Block dispenserBlock, Predicate<ItemStack> matchesInput,
+                                       List<ItemStack> results, IntSupplier roll,
+                                       OutputChestSupport outputChests, Logger logger) {
         Objects.requireNonNull(dispenserBlock, "dispenserBlock");
         Objects.requireNonNull(matchesInput, "matchesInput");
-        Objects.requireNonNull(result, "result");
+        Objects.requireNonNull(results, "results");
+        Objects.requireNonNull(roll, "roll");
         Objects.requireNonNull(logger, "logger");
         if (!(dispenserBlock.getState() instanceof Dispenser dispenser)) {
             return Status.INVALID_INVENTORY;
         }
-        if (result.getType().isAir() || result.getAmount() < 1 ||
-                result.getAmount() > result.getMaxStackSize()) {
-            return Status.INVALID_INVENTORY;
+        if (results.isEmpty() || results.size() > 9) return Status.INVALID_INVENTORY;
+        for (ItemStack candidate : results) {
+            if (candidate == null || candidate.getType().isAir() || candidate.getAmount() < 1 ||
+                    candidate.getAmount() > candidate.getMaxStackSize()) {
+                return Status.INVALID_INVENTORY;
+            }
         }
 
         Inventory sourceInventory = dispenser.getInventory();
@@ -68,11 +87,23 @@ public final class SingleInputMachine {
         }
 
         Chest chest = outputChests == null ? null : outputChests.findNearby(dispenserBlock);
+        Inventory destination = chest == null ? sourceInventory : chest.getInventory();
+        ItemStack[] capacitySnapshot = chest == null ? sourceAfter : copy(destination.getContents());
+        int limit = destination.getMaxStackSize();
+        if (!valid(capacitySnapshot, limit)) return Status.OUTPUT_BLOCKED;
+        for (ItemStack candidate : results) {
+            if (!canInsert(capacitySnapshot, candidate, limit)) return Status.OUTPUT_BLOCKED;
+        }
+
+        int selected = roll.getAsInt();
+        if (selected < 0 || selected >= results.size()) return Status.INVALID_INVENTORY;
+        ItemStack result = results.get(selected);
         if (chest != null) {
             OutputChestSupport.Delivery delivery =
-                    OutputChestSupport.previewInsertion(chest.getInventory(), result);
+                    OutputChestSupport.previewInsertion(destination, result);
             if (delivery == null) return Status.OUTPUT_BLOCKED;
             if (!Arrays.equals(sourceBefore, sourceInventory.getContents()) ||
+                    !Arrays.equals(capacitySnapshot, delivery.before()) ||
                     !OutputChestSupport.stillMatches(delivery) ||
                     !outputChests.isNativeChest(chest.getBlock().getState())) {
                 return Status.CHANGED;
@@ -127,6 +158,19 @@ public final class SingleInputMachine {
             restore(sourceInventory, sourceBefore, logger, "input/output Dispenser");
             return Status.COMMIT_FAILED;
         }
+    }
+
+    private static boolean canInsert(ItemStack[] snapshot, ItemStack result, int limit) {
+        if (result.getAmount() > limit) return false;
+        for (ItemStack stack : snapshot) {
+            if (stack == null || stack.getType().isAir()) return true;
+            if (stack.isSimilar(result) &&
+                    (long) stack.getAmount() + result.getAmount() <=
+                            Math.min(Math.min(stack.getMaxStackSize(), result.getMaxStackSize()), limit)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ItemStack[] copy(ItemStack[] stacks) {

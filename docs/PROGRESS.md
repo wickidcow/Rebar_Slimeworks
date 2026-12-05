@@ -86,5 +86,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 
 - [x] Cache private dust/ingot templates once per Smeltery listener rather than cloning all nine input templates for every occupied dispenser slot. Material prefilter precedes full metadata equality; only the selected output is cloned for the transaction. Preserve deterministic slot-order selection and strict native identity checks.
 - [x] Guard horizontal Nether Brick support reads with loaded-chunk checks (no implicit neighbor block material access for unloaded chunks). Existing loaded-cross-chunk test structures remain valid. No region-thread compatibility claim.
-- [x] Add native mixed-slot regression: fake dust and unrelated items untouched, select first authentic dust, merge repeated output, switch metals, refuse exhausted input. Exact-head CI pending; standalone unload and real-server profiling remain unverified.
+- [x] Add native mixed-slot regression: fake dust and unrelated items untouched, select first authentic dust, merge repeated output, switch metals, refuse exhausted input. Exact-head CI passed on `45a0cb63` ([run 47494694018](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47494694018)); standalone unload and real-server profiling remain unverified.
 - [ ] Output Chest ingredient quantities are documented by public gameplay guides, but exact empty-slot placement was not confirmed from the available text-only recipe reference. Keep the survival recipe gated until the visual grid is established.
+
+## Ore Washer unbiased capacity — December 5, 2026
+
+- [x] Preflight capacity for all nine possible dust outputs before drawing the outcome. Previously selective free stack space could bias successful washes toward a chosen metal by repeatedly retrying blocked rolls. A blocked or missing-input attempt does not consume input or draw RNG; a valid attempt draws once. Capacity uses a bounded shared snapshot and accounts for the input slot freed by consuming the final ore. Native Output Chest routing obeys the same rule.
+- [x] Cache private washer input/output templates; retain strict metadata equality and one-result insertion. Deterministic Smeltery still uses the same transaction path with a single possible output.
+- [x] Native regression covers selective capacity in the dispenser and marked Output Chest, unchanged inventory and zero draws on rejection, and one draw after sufficient room is available. New exact-head CI pending. This is a deliberate fairness/backpressure rule, not a claim of exact historical full-inventory behavior.
