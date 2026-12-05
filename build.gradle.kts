@@ -13,11 +13,10 @@ repositories {
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:${providers.gradleProperty("minecraft.version").get()}-R0.1-SNAPSHOT")
+    // Paper changed Maven coordinates starting with Minecraft 26.1; pin the stable API build.
+    compileOnly("io.papermc.paper:paper-api:${providers.gradleProperty("paper-api.version").get()}")
     compileOnly("io.github.pylonmc:rebar:${providers.gradleProperty("rebar.version").get()}")
-    // Rebar exposes InvUI guide pages; the runtime library belongs to Rebar.
     compileOnly("xyz.xenondevs.invui:invui:${providers.gradleProperty("invui.version").get()}")
-
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
