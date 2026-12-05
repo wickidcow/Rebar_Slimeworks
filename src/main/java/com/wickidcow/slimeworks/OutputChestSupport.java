@@ -87,7 +87,10 @@ public final class OutputChestSupport implements Listener {
     /** Preserve the native identity if vanilla drops one chest item. */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDrop(BlockDropItemEvent event) {
-        if (!isNativeChest(event.getBlockState())) return;
+        // Preserve item identity even if another plugin (or later vanilla
+        // placement) changes the native tile into a double chest. Double
+        // chests cannot route outputs, but must never lose their native drop.
+        if (!hasNativeMarker(event.getBlockState())) return;
         for (Item dropped : event.getItems()) {
             ItemStack original = dropped.getItemStack();
             if (original != null && original.getType() == Material.CHEST) {
@@ -97,17 +100,21 @@ public final class OutputChestSupport implements Listener {
         }
     }
 
-    public boolean isNativeChest(BlockState state) {
+    /** Identity is stored on the tile, independently of the Chest block shape. */
+    public boolean hasNativeMarker(BlockState state) {
         if (!(state instanceof Chest chest) || state.getType() != Material.CHEST) return false;
-        // Bukkit's single-inventory API does not cover safely merging two
-        // distinct chest halves during a crafting transaction.
-        if (!(chest.getBlockData() instanceof org.bukkit.block.data.type.Chest data) ||
-                data.getType() != Type.SINGLE) {
-            return false;
-        }
         Integer version = chest.getPersistentDataContainer()
                 .get(marker, PersistentDataType.INTEGER);
         return version != null && version == 1;
+    }
+
+    public boolean isNativeChest(BlockState state) {
+        if (!hasNativeMarker(state)) return false;
+        Chest chest = (Chest) state;
+        // Routing is allowed only for a single inventory tile, even though
+        // recovery of the native item from a broken double chest still works.
+        return chest.getBlockData() instanceof org.bukkit.block.data.type.Chest data
+                && data.getType() == Type.SINGLE;
     }
 
     /** Deterministic, bounded horizontal search; never force-load a chunk. */
