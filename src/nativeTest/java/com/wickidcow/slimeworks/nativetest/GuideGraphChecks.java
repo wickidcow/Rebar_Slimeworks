@@ -34,12 +34,13 @@ final class GuideGraphChecks {
         List<PageButton> slimeworks = root.getButtons().stream()
                 .filter(item -> item instanceof PageButton)
                 .map(item -> (PageButton) item)
-                .filter(button -> button.getPage().getKey().equals(key("landing")))
+                .filter(button -> button.getPage().getKey().equals(key("core_addons")))
                 .toList();
         check(slimeworks.size() == 1,
-                "Rebar root must contain exactly one Slimeworks landing page");
-        GuidePage landing = slimeworks.getFirst().getPage();
-        GuidePage selection = onlyChildPage(landing, "core_addons");
+                "Rebar root must contain exactly one Slimeworks Core / Addons entry");
+        // There is NO extra landing page between the Rebar root button
+        // and the Core / Addons selector.
+        GuidePage selection = slimeworks.getFirst().getPage();
         var selections = buttons(selection);
         check(selections.size() == 2, "Core/Addons selector should have exactly two entries");
         check(selections.get(0) instanceof PageButton &&
@@ -71,6 +72,15 @@ final class GuideGraphChecks {
         check(workingItems.equals(Set.of(key("gold_pan"), key("sifted_ore"))),
                 "The first milestone must not register 565 asset placeholders as gameplay items");
 
+        GuidePage machine = ((PageButton) buttons(((PageButton) categories.get(2)).getPage())
+                .getFirst()).getPage();
+        GuidePage recipe = ((PageButton) buttons(((PageButton) categories.get(3)).getPage())
+                .getFirst()).getPage();
+        check(machine.getKey().equals(key("enhanced_crafting_table")),
+                "Basic Machines must link to Enhanced Crafting Table");
+        check(recipe.getKey().equals(key("gold_pan_recipe")),
+                "Tools must link to the Gold Pan recipe");
+
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
@@ -80,15 +90,6 @@ final class GuideGraphChecks {
             check(buttons(category.getPage()).size() == expectedCount,
                     "Unexpected planned or missing content in category " + CORE_ORDER.get(index));
         }
-    }
-
-    private static GuidePage onlyChildPage(GuidePage parent, String key) {
-        var buttons = buttons(parent);
-        check(buttons.size() == 1 && buttons.getFirst() instanceof PageButton,
-                "Expected one nested guide navigation button");
-        var page = ((PageButton) buttons.getFirst()).getPage();
-        check(page.getKey().equals(key(key)), "Incorrect nested guide page");
-        return page;
     }
 
     private static List<Item> buttons(GuidePage page) {

@@ -8,10 +8,10 @@ SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this te
 ## Fresh-install and guide
 
 - [ ] Boot a never-Slimefun world using only Rebar + Slimeworks. Confirm no Pylon, Slimefun4 or Slimefun Legacy dependency is required.
-- [ ] Open the **Rebar Guide > Slimeworks > Core / Addons > Slimeworks Core**.
+- [ ] In the Rebar Guide click **Slimeworks** and confirm it opens **Core / Addons immediately** (no extra empty landing page), then choose **Slimeworks Core** to see the category list.
 - [ ] Verify exactly twenty categories and the owner's exact order from docs/PROGRESS.md.
 - [ ] Open Basic Machines > Enhanced Crafting Table: visually confirm the labeled **vertical** Crafting Table-over-Dispenser diagram and activation instructions.
-- [ ] Open Tools > Gold Pan: the 3 × 3 grid, station, quantities and output must remain visually separated and legible. Return via Back; check the previous category/page remains where the player left it.
+- [ ] Open Tools > Gold Pan: the 3 × 3 Dispenser inputs are on the left, the crafting arrow/station link is in the middle, and the native Gold Pan output is on the right. The bottom three slots must show as REQUIRED empty. Return via Back; check the previous category/page remains where the player left it.
 - [ ] Confirm planned addons do not appear as working crafting items or grant cheat-spawnable placeholders.
 
 ## Enhanced Crafting Table — dispenser inventory

@@ -13,8 +13,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import xyz.xenondevs.invui.gui.Gui;
 import xyz.xenondevs.invui.item.Item;
+import xyz.xenondevs.invui.item.ItemProvider;
 
-/** Rebar Guide > Slimeworks > Core / Addons > Slimeworks Core > 20 familiar categories. */
+/** Rebar Guide > Slimeworks (Core / Addons) > Slimeworks Core > 20 categories. */
 public final class SlimeworksGuide {
     private record Category(String id, String title, Material material) {}
 
@@ -50,17 +51,18 @@ public final class SlimeworksGuide {
         this.plugin = plugin;
         this.items = items;
 
-        landing = page("landing", "Slimeworks");
-        NamedPage selection = page("core_addons", "Core / Addons");
+        // The first click on Slimeworks opens Core / Addons DIRECTLY.
+        // No additional empty "Slimeworks" landing page before the selector.
+        landing = page("core_addons", "Core / Addons");
         NamedPage core = page("core", "Slimeworks Core");
         NamedPage addons = page("addons_planned", "Addons (planned — not yet functional)");
 
-        landing.addPage(Material.BOOK, selection);
-        selection.addPage(Material.SLIME_BLOCK, core);
-        selection.addPage(Material.BARRIER, addons);
+        landing.addPage(Material.SLIME_BLOCK, core);
+        landing.addPage(Material.BARRIER, addons);
 
-        GuidePage goldPanPage = new GoldPanRecipePage();
+        GoldPanRecipePage goldPanPage = new GoldPanRecipePage();
         GuidePage workbenchPage = new EnhancedTablePage(goldPanPage);
+        goldPanPage.setStationPage(workbenchPage);
 
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
@@ -76,7 +78,17 @@ public final class SlimeworksGuide {
             core.addPage(cat.material(), group);
         }
 
-        this.rootButton = new PageButton(Material.SLIME_BLOCK, landing);
+        // Rebar normally names PageButtons after the target page. Keep the
+        // root entry labelled "Slimeworks", while that target page is titled
+        // "Core / Addons" and directly shows the two actual choices.
+        this.rootButton = new PageButton(Material.SLIME_BLOCK, landing) {
+            @Override
+            public ItemProvider getItemProvider(Player viewer) {
+                return ItemStackBuilder.of(Material.SLIME_BLOCK)
+                        .name(Component.text("Slimeworks", NamedTextColor.DARK_GREEN))
+                        .lore(Component.text("Core / Addons", NamedTextColor.GRAY));
+            }
+        };
     }
 
     public void install() {
@@ -161,7 +173,14 @@ public final class SlimeworksGuide {
         }
     }
 
+    /** Dispenser crafting recipe with a Legacy-style input -> output presentation. */
     private final class GoldPanRecipePage implements GuidePage {
+        private GuidePage stationPage;
+
+        void setStationPage(GuidePage stationPage) {
+            this.stationPage = stationPage;
+        }
+
         @Override
         public NamespacedKey getKey() {
             return new NamespacedKey(plugin, "gold_pan_recipe");
@@ -169,45 +188,58 @@ public final class SlimeworksGuide {
 
         @Override
         public Component getTitle() {
-            return Component.text("Gold Pan — Shaped 3 x 3 Recipe", NamedTextColor.DARK_GREEN);
+            return Component.text("Gold Pan — Enhanced Crafting Recipe", NamedTextColor.DARK_GREEN);
         }
 
         @Override
         public Gui getGui(Player player) {
-            // Keep the 3x3 matrix intact; station and output are visually separated.
-            Item empty = icon(Material.BLACK_STAINED_GLASS_PANE, "Empty recipe slot", "Leave this dispenser slot empty");
+            // Left: exact dispenser slots 1..9, including a REQUIRED empty bottom row.
+            // Center: a crafting arrow / required station. Right: actual native output.
+            // Structure never presents the output as an ingredient slot.
+            Item empty = icon(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
+                    "Leave empty", "This Dispenser slot must be empty");
             return Gui.builder()
                     .setStructure(
-                            ". . . . B . . . .",
-                            ". a b c . S . O .",
-                            ". d e f . . . . .",
+                            "B . L . . . . H .",
+                            ". a b c . . . . .",
+                            ". d e f . A . O .",
                             ". g h i . . . . .",
-                            ". . . . I . . . .",
-                            ". . . . . . . . ."
+                            ". . . . . S . . .",
+                            ". . . . . I . . ."
                     )
                     .addIngredient('B', RebarGuide.getBackButton())
-                    .addIngredient('a', icon(Material.STONE, "Stone x1", "Dispenser: row 1, column 1"))
-                    .addIngredient('b', icon(Material.BOWL, "Bowl x1", "Dispenser: row 1, column 2"))
-                    .addIngredient('c', icon(Material.STONE, "Stone x1", "Dispenser: row 1, column 3"))
-                    .addIngredient('d', icon(Material.STONE, "Stone x1", "Dispenser: row 2, column 1"))
-                    .addIngredient('e', icon(Material.STONE, "Stone x1", "Dispenser: row 2, column 2"))
-                    .addIngredient('f', icon(Material.STONE, "Stone x1", "Dispenser: row 2, column 3"))
+                    .addIngredient('L', icon(Material.DISPENSER, "INPUTS: Dispenser 3 x 3",
+                            "Top row: Stone | Bowl | Stone",
+                            "Middle row: Stone | Stone | Stone",
+                            "Bottom row: Empty | Empty | Empty"))
+                    .addIngredient('H', icon(Material.OAK_SIGN, "OUTPUT",
+                            "Exactly one Gold Pan appears inside the Dispenser",
+                            "Remove the output before loading another recipe"))
+                    .addIngredient('a', icon(Material.STONE, "Stone x1", "Row 1, slot 1"))
+                    .addIngredient('b', icon(Material.BOWL, "Bowl x1", "Row 1, slot 2"))
+                    .addIngredient('c', icon(Material.STONE, "Stone x1", "Row 1, slot 3"))
+                    .addIngredient('d', icon(Material.STONE, "Stone x1", "Row 2, slot 4"))
+                    .addIngredient('e', icon(Material.STONE, "Stone x1", "Row 2, slot 5"))
+                    .addIngredient('f', icon(Material.STONE, "Stone x1", "Row 2, slot 6"))
                     .addIngredient('g', empty)
                     .addIngredient('h', empty)
                     .addIngredient('i', empty)
-                    .addIngredient('S', icon(Material.CRAFTING_TABLE, "Required station",
-                            "Enhanced Crafting Table",
-                            "Crafting Table directly ABOVE a Dispenser",
-                            "Right-click upper table after loading 3 x 3 grid"))
+                    .addIngredient('A', icon(Material.ARROW, "CRAFT INTO",
+                            "Click the Crafting Table directly ABOVE the Dispenser",
+                            "The Dispenser itself only opens its inventory"))
                     .addIngredient('O', Item.simple(ItemStackBuilder.of(items.goldPan())
-                            .name(Component.text("OUTPUT: Gold Pan x1", NamedTextColor.GREEN))
-                            .lore(Component.text("Output appears inside the Dispenser", NamedTextColor.GRAY))))
-                    .addIngredient('I', icon(Material.PAPER, "Recipe and interaction",
-                            "Type: shaped; 5 Stone + 1 Bowl",
-                            "No processing time, power, or fuel",
-                            "No random output: exactly 1 Gold Pan",
-                            "Gold Pan on Gravel: Flint 40%, Sifted Ore 35%,",
-                            "Clay Ball 20%, Iron Nugget 5%"))
+                            .name(Component.text("Gold Pan x1", NamedTextColor.GREEN))
+                            .lore(Component.text("Recipe output: slimeworks:gold_pan", NamedTextColor.GRAY))
+                            .lore(Component.text("Crafts instantly with 5 Stone + 1 Bowl", NamedTextColor.GRAY))
+                            .lore(Component.text("Appears inside the Dispenser", NamedTextColor.GRAY))))
+                    .addIngredient('S', new PageButton(Material.CRAFTING_TABLE, stationPage))
+                    .addIngredient('I', icon(Material.PAPER, "How to craft",
+                            "1. Place a Dispenser on the ground",
+                            "2. Place a Crafting Table DIRECTLY ABOVE it",
+                            "3. Load the six materials in the exact grid",
+                            "4. Close Dispenser; right-click TOP Crafting Table",
+                            "5. Collect Gold Pan from the Dispenser",
+                            "Right-clicking the Dispenser DOES NOT craft"))
                     .build();
         }
     }
