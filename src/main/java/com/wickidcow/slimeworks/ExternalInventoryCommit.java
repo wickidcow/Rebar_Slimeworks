@@ -8,8 +8,8 @@ import java.util.logging.Logger;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
 
-/** Bounded synchronous two-inventory commit; not crash-durable.
- * Callers preflight and recheck both snapshots on the owning server thread. */
+/** Bounded synchronous local and two-inventory commits; not crash-durable.
+ * Callers preflight and recheck snapshots on the owning server thread. */
 public final class ExternalInventoryCommit {
     private ExternalInventoryCommit() {}
 
@@ -63,19 +63,30 @@ public final class ExternalInventoryCommit {
         }
     }
 
-    /** Commit a single storage snapshot; use the same verified rollback semantics. */
+    /** Commit a single storage snapshot; never write equipment or offhand slots. */
     public static boolean commitStorageOnly(PlayerInventory source, ItemStack[] before, ItemStack[] after,
                                             Logger logger, String context) {
+        return commitSingle(source::getStorageContents, source::setStorageContents,
+                before, after, logger, context);
+    }
+
+    /** Commit a single dispenser snapshot, including both input debit and output. */
+    public static boolean commitLocal(Inventory inventory, ItemStack[] before, ItemStack[] after,
+                                      Logger logger, String context) {
+        return commitSingle(inventory::getContents, inventory::setContents, before, after, logger, context);
+    }
+
+    private static boolean commitSingle(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                        ItemStack[] before, ItemStack[] after, Logger logger, String context) {
         try {
-            source.setStorageContents(copy(after));
-            if (Arrays.equals(after, source.getStorageContents())) return true;
-            throw new IllegalStateException("Storage write did not match the planned snapshot");
+            write.accept(copy(after));
+            if (Arrays.equals(after, read.get())) return true;
+            throw new IllegalStateException("Local write did not match the planned snapshot");
         } catch (RuntimeException failure) {
-            logger.severe("SLIMEWORKS storage commit failed (" + context + "): " + failure);
-            if (!restoreAndVerify(source::getStorageContents, source::setStorageContents,
-                    before, logger, context)) {
+            logger.severe("SLIMEWORKS local inventory commit failed (" + context + "): " + failure);
+            if (!restoreAndVerify(read, write, before, logger, context)) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
-                        + "): storage rollback unconfirmed; inspect inventory.");
+                        + "): local rollback unconfirmed; inspect inventory before any manual correction.");
             }
             return false;
         }

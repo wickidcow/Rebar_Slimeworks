@@ -180,15 +180,9 @@ public final class SingleInputMachine {
         if (!Arrays.equals(sourceBefore, sourceInventory.getContents())) {
             return Status.CHANGED;
         }
-        try {
-            sourceInventory.setContents(sourceAfter);
-            return Status.CRAFTED;
-        } catch (RuntimeException exception) {
-            logger.severe("Slimeworks machine output commit failed at "
-                    + dispenserBlock.getLocation() + ": " + exception);
-            restore(sourceInventory, sourceBefore, logger, "input/output Dispenser");
-            return Status.COMMIT_FAILED;
-        }
+        return ExternalInventoryCommit.commitLocal(sourceInventory, sourceBefore, sourceAfter,
+                logger, "Manual machine at " + dispenserBlock.getLocation())
+                ? Status.CRAFTED : Status.COMMIT_FAILED;
     }
 
     private static ItemStack[] copy(ItemStack[] stacks) {
@@ -208,12 +202,4 @@ public final class SingleInputMachine {
         return true;
     }
 
-    private static void restore(Inventory inventory, ItemStack[] before,
-                                Logger logger, String target) {
-        try {
-            inventory.setContents(before);
-        } catch (RuntimeException rollback) {
-            logger.severe("SLIMEWORKS ROLLBACK FAILED for " + target + ": " + rollback);
-        }
-    }
 }

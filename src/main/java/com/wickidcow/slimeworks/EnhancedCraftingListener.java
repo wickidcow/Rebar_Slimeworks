@@ -234,19 +234,9 @@ public final class EnhancedCraftingListener implements Listener {
             return Outcome.CHANGED;
         }
 
-        try {
-            inventory.setContents(after);
-        } catch (RuntimeException exception) {
-            logger.severe("Enhanced Crafting Table inventory commit failed; attempting rollback: " + exception);
-            try {
-                inventory.setContents(before);
-            } catch (RuntimeException rollback) {
-                logger.severe("Enhanced Crafting Table inventory rollback FAILED; investigate dispenser at "
-                        + bottom.getLocation() + ": " + rollback);
-            }
-            return Outcome.COMMIT_FAILED;
-        }
-        return Outcome.CRAFTED;
+        return ExternalInventoryCommit.commitLocal(inventory, before, after, logger,
+                "Enhanced Crafting Table at " + bottom.getLocation())
+                ? Outcome.CRAFTED : Outcome.COMMIT_FAILED;
     }
 
     private static ItemStack[] cloneContents(ItemStack[] source) {
