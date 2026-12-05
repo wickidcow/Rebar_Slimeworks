@@ -65,6 +65,19 @@ final class SyntheticInteractions {
             crafting.onInteract(clicked(forbidden, table, null, EquipmentSlot.HAND));
             verify(Arrays.equals(original, inventory.getContents()), "missing crafting permission consumed items");
 
+            PlayerInteractEvent deniedItem = clicked(allowed, table, null, EquipmentSlot.HAND);
+            deniedItem.setUseInteractedBlock(Event.Result.ALLOW);
+            deniedItem.setUseItemInHand(Event.Result.DENY);
+            crafting.onInteract(deniedItem);
+            verify(Arrays.equals(original, inventory.getContents()),
+                    "denied held-item use must not craft when the clicked block was allowed");
+
+            PlayerInteractEvent cancelled = clicked(allowed, table, null, EquipmentSlot.HAND);
+            cancelled.setCancelled(true);
+            crafting.onInteract(cancelled);
+            verify(Arrays.equals(original, inventory.getContents()),
+                    "an already-cancelled event must not craft");
+
             crafting.onInteract(clicked(allowed, table, null, EquipmentSlot.OFF_HAND));
             verify(Arrays.equals(original, inventory.getContents()), "offhand duplicate click crafted");
 

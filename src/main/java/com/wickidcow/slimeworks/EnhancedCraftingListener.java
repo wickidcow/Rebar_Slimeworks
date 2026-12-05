@@ -19,7 +19,11 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.EquipmentSlot;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 import java.util.logging.Logger;
 
 /**
@@ -39,16 +43,18 @@ public final class EnhancedCraftingListener implements Listener {
 
     private final SlimeworksItems items;
     private final Logger logger;
+    // Chat messages are rate-limited; action bars still show every result.
+    // This is a main-thread event listener, and entries are capped to avoid growth.
+    private final Map<UUID, Long> lastNotice = new HashMap<>();
 
     public EnhancedCraftingListener(SlimeworksItems items, Logger logger) {
         this.items = items;
         this.logger = logger;
     }
 
-    @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGHEST)
+    @EventHandler(ignoreCancelled = false, priority = EventPriority.HIGHEST)
     public void onInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
-        if (event.useInteractedBlock() == Event.Result.DENY) return;
 
         Block top = event.getClickedBlock();
         if (top == null || top.getType() != Material.CRAFTING_TABLE) return;
@@ -56,7 +62,16 @@ public final class EnhancedCraftingListener implements Listener {
         if (bottom.getType() != Material.DISPENSER) return;
 
         Player player = event.getPlayer();
-        event.setCancelled(true);
+        // Paper exposes separate block and held-item cancellation results.
+        // Listening even when the event is cancelled lets us explain denial
+        // without ever overriding another plugin's protection decision.
+        if (event.useInteractedBlock() == Event.Result.DENY ||
+                event.useItemInHand() == Event.Result.DENY) {
+            notice(player, "Crafting blocked by an interaction rule or protection plugin.", NamedTextColor.RED);
+            return;
+        }
+
+        event.setCancelled(true); // suppress vanilla crafting GUI only for our multiblock
         if (!player.hasPermission("slimeworks.craft.use")) {
             notice(player, "You do not have permission to use Slimeworks crafting.", NamedTextColor.RED);
             return;
@@ -65,7 +80,7 @@ public final class EnhancedCraftingListener implements Listener {
         Outcome outcome = craft(top);
         switch (outcome) {
             case CRAFTED -> notice(player, "Crafted Gold Pan x1. Retrieve it from the dispenser.", NamedTextColor.GREEN);
-            case PATTERN_MISMATCH -> notice(player, "Unrecognized recipe. See Slimeworks > Tools > Gold Pan.", NamedTextColor.GRAY);
+            case PATTERN_MISMATCH -> notice(player, recipeMismatch(top), NamedTextColor.YELLOW);
             case OUTPUT_BLOCKED -> notice(player, "Output is blocked; no ingredients were consumed.", NamedTextColor.RED);
             case INSUFFICIENT_INGREDIENTS -> notice(player, "Not enough ingredients; no items were consumed.", NamedTextColor.GRAY);
             case INVALID_INVENTORY -> notice(player, "Invalid dispenser inventory; no ingredients were consumed.", NamedTextColor.RED);
@@ -182,7 +197,46 @@ public final class EnhancedCraftingListener implements Listener {
         return "minecraft:" + stack.getType().name().toLowerCase(Locale.ROOT);
     }
 
-    private static void notice(Player player, String text, NamedTextColor color) {
-        player.sendActionBar(Component.text(text, color));
+    /** A bounded diagnostic describing the first mismatch in the dispenser. */
+    private static String recipeMismatch(Block top) {
+        if (!(top.getRelative(BlockFace.DOWN).getState() instanceof Dispenser dispenser)) {
+            return "Crafting station changed; a Dispenser must be below the Crafting Table.";
+        }
+        ItemStack[] inventory = dispenser.getInventory().getContents();
+        for (int i = 0; i < Math.min(9, inventory.length); i++) {
+            ItemStack actual = inventory[i];
+            String expected = GOLD_PAN.at(i);
+            String found = ingredientId(actual);
+            if (Objects.equals(expected, found)) continue;
+            String expectedName = expected == null ? "empty"
+                    : expected.substring(expected.indexOf(':') + 1).replace('_', ' ');
+            String foundName;
+            if (actual == null || actual.getType().isAir()) {
+                foundName = "empty";
+            } else {
+                foundName = actual.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ')
+                        + (found.startsWith("invalid:") ? " (modified/custom)" : "");
+            }
+            return "Recipe slot " + (i + 1) + ": expected " + expectedName
+                    + ", found " + foundName + ". Check Slimeworks > Tools > Gold Pan.";
+        }
+        return "Unrecognized recipe. Check the Gold Pan 3x3 guide.";
+    }
+
+    /**
+     * Send a persistent but rate-limited chat message as well as an action bar.
+     * Action bars are often overwritten on large servers by unrelated plugins.
+     */
+    private void notice(Player player, String message, NamedTextColor color) {
+        Component text = Component.text(message, color);
+        player.sendActionBar(text);
+        long now = System.nanoTime();
+        UUID id = player.getUniqueId();
+        Long previous = lastNotice.get(id);
+        if (previous == null || now - previous >= 2_000_000_000L) {
+            if (lastNotice.size() >= 4096) lastNotice.clear();
+            lastNotice.put(id, now);
+            player.sendMessage(Component.text("[Slimeworks] ", NamedTextColor.DARK_GREEN).append(text));
+        }
     }
 }
