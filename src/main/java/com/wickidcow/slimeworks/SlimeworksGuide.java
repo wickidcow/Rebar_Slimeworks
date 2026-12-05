@@ -120,7 +120,26 @@ public final class SlimeworksGuide {
         oreRecipe.setStationPage(washerInfo);
         saltRecipe.setStationPage(washerInfo);
 
-        GuidePage smelteryInfo = new SmelteryGuidePage();
+        org.bukkit.inventory.ItemStack[] solderInputs = new org.bukkit.inventory.ItemStack[9];
+        solderInputs[3] = items.dust(MetalResource.LEAD);
+        solderInputs[4] = items.dust(MetalResource.TIN);
+        solderInputs[5] = items.ingot(MetalResource.LEAD);
+        SlimeworksRecipePage solderRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "smelt_solder"), "Solder Ingot — Smeltery",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.FURNACE, "Smeltery",
+                solderInputs, new org.bukkit.inventory.ItemStack[]{items.solder()},
+                java.util.List.of(
+                        "Load 1 Lead Dust, 1 Tin Dust and 1 Lead Ingot in any slots",
+                        "Right-click Nether Brick Fence with fire below Dispenser",
+                        "Complete Solder recipe takes priority over single-dust smelting",
+                        "Incomplete alloy inputs may be smelted as ordinary dusts",
+                        "Manual, immediate processing; 100% output, no electricity",
+                        "A full Output Chest blocks the recipe without consuming inputs"
+                )));
+        GuidePage smelteryInfo = new SmelteryGuidePage(solderRecipe);
+        solderRecipe.setStationPage(smelteryInfo);
+        NamedPage alloys = page("resources_alloys", "Alloys — Smeltery");
+        alloys.addPage(items.solder(), solderRecipe);
         NamedPage metalDusts = page("resources_dusts", "Dusts — Ore Washer");
         NamedPage metalIngots = page("resources_ingots", "Ingots — Smeltery");
         for (MetalResource metal : MetalResource.values()) {
@@ -160,6 +179,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.siftedOre(), oreRecipe);
                 group.addPage(Material.GUNPOWDER, metalDusts);
                 group.addPage(Material.IRON_INGOT, metalIngots);
+                group.addPage(items.solder(), alloys);
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);
@@ -259,7 +279,7 @@ public final class SlimeworksGuide {
                             "Close the Dispenser and right-click the upper table",
                             "Crafted item appears in the Dispenser",
                             "An authentic Output Chest BESIDE Dispenser routes results",
-                            "Output Chest survival recipe awaits native Lead Ingots"))
+                            "Output Chest survival recipe awaits confirmed shape"))
                     .addIngredient('R', new PageButton(Material.BOWL, goldPanPage))
                     .build();
         }
@@ -269,7 +289,7 @@ public final class SlimeworksGuide {
     /**
      * Output Chest info, not a claimed survival crafting recipe.
      * First deployment is testable using the native registered Rebar item.
-     * The canonical 5-lead-ingot recipe must wait until real Lead Ingots exist.
+     * The canonical 5-lead-ingot recipe awaits confirmation of its exact shape.
      */
     private final class OutputChestGuidePage implements GuidePage {
         @Override
@@ -314,7 +334,7 @@ public final class SlimeworksGuide {
                             "Double Chests are not supported in this milestone"))
                     .addIngredient('L', icon(Material.BARRIER, "Survival recipe not yet available",
                             "Traditional recipe: 5 Lead Ingots + Chest + Hopper",
-                            "Lead Ingots are a future Slimeworks core resource",
+                            "Lead Ingots are available from the Smeltery",
                             "Use a native test item via Rebar admin tools only",
                             "Do not substitute Iron Ingots or fake Lead Ingots"))
                     .build();
@@ -372,12 +392,18 @@ public final class SlimeworksGuide {
 
     /** Smeltery: Nether Brick Fence above Dispenser, two side supports, fire below. */
     private final class SmelteryGuidePage implements GuidePage {
+        private final GuidePage solderRecipe;
+
+        private SmelteryGuidePage(GuidePage solderRecipe) {
+            this.solderRecipe = solderRecipe;
+        }
+
         @Override public NamespacedKey getKey() {
             return new NamespacedKey(plugin, "smeltery");
         }
 
         @Override public Component getTitle() {
-            return Component.text("Smeltery — Metal Dust to Ingots", NamedTextColor.DARK_GREEN);
+            return Component.text("Smeltery — Ingots and Alloys", NamedTextColor.DARK_GREEN);
         }
 
         @Override public Gui getGui(Player player) {
@@ -387,7 +413,7 @@ public final class SlimeworksGuide {
                             ". . . . T . . . .",
                             ". . W D E . . . .",
                             ". . . . A . . . .",
-                            ". . . . L . . . .",
+                            ". . . L R . . . .",
                             ". . . . I . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -408,10 +434,12 @@ public final class SlimeworksGuide {
                             "Smelt Iron, Gold, Copper, Tin, Silver, Aluminum,",
                             "Lead, Zinc and Magnesium Dust into matching Ingots",
                             "Gold Dust produces a genuine 4-Carat Gold Ingot"))
+                    .addIngredient('R', new PageButton(items.solder(), solderRecipe))
                     .addIngredient('I', icon(Material.PAPER, "How to smelt",
                             "Build Dispenser with 2 opposite Nether Brick supports",
                             "Nether Brick Fence directly ABOVE, fire directly BELOW",
-                            "Right-click Fence; one Dust converts to one Ingot",
+                            "Right-click Fence; complete Solder recipe takes priority",
+                            "Otherwise one Dust converts to one Ingot",
                             "Native Output Chest beside Dispenser collects results"))
                     .build();
         }

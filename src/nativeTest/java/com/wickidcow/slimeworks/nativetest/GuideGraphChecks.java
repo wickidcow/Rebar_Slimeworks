@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -101,8 +101,14 @@ final class GuideGraphChecks {
         check(washerInfo.getGui(null) != null && smelteryInfo.getGui(null) != null,
                 "Native Ore Washer / Smeltery GUI structure failed");
         GuidePage resources = ((PageButton) categories.get(4)).getPage();
-        check(buttons(resources).size() == 3,
-                "Resources must have Sifted Ore, Dusts and Ingots");
+        check(buttons(resources).size() == 4,
+                "Resources must have Sifted Ore, Dusts, Ingots and Alloys");
+        GuidePage alloys = ((PageButton) buttons(resources).get(3)).getPage();
+        check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 1,
+                "Only implemented Solder should appear in Alloys");
+        GuidePage solder = ((PageButton) buttons(alloys).getFirst()).getPage();
+        check(solder.getKey().equals(key("smelt_solder")) && solder.getGui(null) != null,
+                "Solder recipe page must build");
         GuidePage dustGroup = ((PageButton) buttons(resources).get(1)).getPage();
         GuidePage ingotGroup = ((PageButton) buttons(resources).get(2)).getPage();
         check(buttons(dustGroup).size() == 9 && buttons(ingotGroup).size() == 9,
@@ -119,7 +125,7 @@ final class GuideGraphChecks {
             int expectedCount = switch (CORE_ORDER.get(index)) {
                 case "basic_machines" -> 4;
                 case "tools", "miscellaneous_items" -> 1;
-                case "resources" -> 3;
+                case "resources" -> 4;
                 default -> 0;
             };
             check(buttons(category.getPage()).size() == expectedCount,

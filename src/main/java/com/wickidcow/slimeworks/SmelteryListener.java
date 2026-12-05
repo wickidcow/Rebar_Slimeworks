@@ -22,7 +22,7 @@ import java.util.logging.Logger;
 
 /**
  * Native Slimeworks Smeltery: converts one authentic Dust into its matching
- * Ingot, and will later support alloy recipes via the same bounded processor.
+ * Ingot or the first implemented alloy, Solder, via the same bounded processor.
  *
  * Top fence: Nether Brick Fence directly above Dispenser.
  * Dispenser has Nether Bricks on both E/W sides OR on both N/S sides,
@@ -35,6 +35,8 @@ public final class SmelteryListener implements Listener {
     // Private snapshots are built once, never returned or mutated by processing.
     private record DustRecipe(ItemStack input, ItemStack output) {}
     private final List<DustRecipe> recipes;
+    private final List<SingleInputMachine.Requirement> solderIngredients;
+    private final ItemStack solder;
     private final OutputChestSupport outputChests;
     private final Logger logger;
 
@@ -43,6 +45,14 @@ public final class SmelteryListener implements Listener {
         this.recipes = MetalResource.all().stream()
                 .map(metal -> new DustRecipe(items.dust(metal), items.ingot(metal)))
                 .toList();
+        ItemStack leadDust = items.dust(MetalResource.LEAD);
+        ItemStack tinDust = items.dust(MetalResource.TIN);
+        ItemStack leadIngot = items.ingot(MetalResource.LEAD);
+        this.solderIngredients = List.of(
+                new SingleInputMachine.Requirement(leadDust::isSimilar, 1),
+                new SingleInputMachine.Requirement(tinDust::isSimilar, 1),
+                new SingleInputMachine.Requirement(leadIngot::isSimilar, 1));
+        this.solder = items.solder();
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
     }
@@ -62,9 +72,9 @@ public final class SmelteryListener implements Listener {
         }
         SingleInputMachine.Status status = smelt(fence);
         player.sendActionBar(Component.text(switch (status) {
-            case CRAFTED -> "Smeltery: one Metal Dust converted to its Ingot";
+            case CRAFTED -> "Smeltery: one Ingot produced";
             case INPUT_MISSING -> "Place authentic Metal Dust inside the Dispenser";
-            case OUTPUT_BLOCKED -> "Smeltery output is full; no dust consumed";
+            case OUTPUT_BLOCKED -> "Smeltery output is full; no ingredients consumed";
             case CHANGED -> "Smeltery inventory changed; retry";
             case INVALID_INVENTORY -> "Smeltery needs fence, Dispenser, Nether Bricks and fire";
             case COMMIT_FAILED -> "Smeltery commit failed; inspect inventory";
@@ -77,6 +87,12 @@ public final class SmelteryListener implements Listener {
         if (!(dispenserBlock.getState() instanceof Dispenser dispenser)) {
             return SingleInputMachine.Status.INVALID_INVENTORY;
         }
+        // A complete alloy takes priority. A missing ingredient leaves the
+        // inventory unchanged; normal dust smelting then remains available.
+        // A blocked complete alloy never falls back to consuming its dusts.
+        SingleInputMachine.Status alloy = SingleInputMachine.processIngredients(
+                dispenserBlock, solderIngredients, solder, outputChests, logger);
+        if (alloy != SingleInputMachine.Status.INPUT_MISSING) return alloy;
         // A mixed-input dispenser deterministically processes the first
         // matching authentic dust stack in slot order.
         ItemStack[] contents = dispenser.getInventory().getContents();

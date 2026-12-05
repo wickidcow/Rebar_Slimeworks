@@ -14,10 +14,10 @@ import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 /**
- * Bounded transaction planner/commit for one-input machines:
+ * Bounded shapeless transaction planner/commit for manual machines:
  * Ore Washer, Smeltery, and subsequent dust/ingot processing stations.
  *
- * The machine takes a declared positive quantity of one matching ingredient and inserts one result
+ * The machine takes declared positive quantities of matching ingredients and inserts one result
  * (or one declared stack) either in its dispenser or in an adjacent native
  * Output Chest. No async work, timers, tick scans, or chunk tickets.
  *
@@ -36,6 +36,20 @@ public final class SingleInputMachine {
     public static Status process(Block dispenserBlock, Predicate<ItemStack> matchesInput,
                                  ItemStack result, OutputChestSupport outputChests, Logger logger) {
         return process(dispenserBlock, matchesInput, 1, result, outputChests, logger);
+    }
+
+    /** A bounded quantity of an ingredient, matched against exact item identity by the caller. */
+    public record Requirement(Predicate<ItemStack> matches, int amount) {
+        public Requirement {
+            Objects.requireNonNull(matches, "matches");
+            if (amount < 1 || amount > 9 * 64) throw new IllegalArgumentException("Invalid ingredient quantity");
+        }
+    }
+
+    /** One shapeless recipe with distinct ingredients; all must fit before any write. */
+    public static Status processIngredients(Block dispenserBlock, List<Requirement> ingredients,
+                                            ItemStack result, OutputChestSupport outputChests, Logger logger) {
+        return processRequirements(dispenserBlock, ingredients, List.of(result), () -> 0, outputChests, logger);
     }
 
     /** Consume a bounded quantity of one ingredient across slots, in slot order. */
@@ -62,8 +76,16 @@ public final class SingleInputMachine {
                                         int inputAmount, List<ItemStack> results, IntSupplier roll,
                                         OutputChestSupport outputChests, Logger logger) {
         if (inputAmount < 1 || inputAmount > 9 * 64) return Status.INVALID_INVENTORY;
+        return processRequirements(dispenserBlock, List.of(new Requirement(matchesInput, inputAmount)),
+                results, roll, outputChests, logger);
+    }
+
+    private static Status processRequirements(Block dispenserBlock, List<Requirement> ingredients,
+                                              List<ItemStack> results, IntSupplier roll,
+                                              OutputChestSupport outputChests, Logger logger) {
         Objects.requireNonNull(dispenserBlock, "dispenserBlock");
-        Objects.requireNonNull(matchesInput, "matchesInput");
+        Objects.requireNonNull(ingredients, "ingredients");
+        if (ingredients.isEmpty() || ingredients.size() > 9) return Status.INVALID_INVENTORY;
         Objects.requireNonNull(results, "results");
         Objects.requireNonNull(roll, "roll");
         Objects.requireNonNull(logger, "logger");
@@ -84,16 +106,22 @@ public final class SingleInputMachine {
             return Status.INVALID_INVENTORY;
         }
         ItemStack[] sourceAfter = copy(sourceBefore);
-        int remaining = inputAmount;
-        for (int i = 0; i < sourceAfter.length && remaining > 0; i++) {
-            ItemStack stack = sourceAfter[i];
-            if (stack == null || stack.getType().isAir() || !matchesInput.test(stack)) continue;
-            int consumed = Math.min(remaining, stack.getAmount());
-            remaining -= consumed;
-            if (consumed == stack.getAmount()) sourceAfter[i] = null;
-            else stack.setAmount(stack.getAmount() - consumed);
+        // Reserve each requirement from the same independent working snapshot.
+        // Previously reserved items cannot be counted twice, even if predicates overlap.
+        // No partial reservation is ever applied to the actual inventory.
+        for (Requirement ingredient : ingredients) {
+            if (ingredient == null) return Status.INVALID_INVENTORY;
+            int remaining = ingredient.amount();
+            for (int i = 0; i < sourceAfter.length && remaining > 0; i++) {
+                ItemStack stack = sourceAfter[i];
+                if (stack == null || stack.getType().isAir() || !ingredient.matches().test(stack)) continue;
+                int consumed = Math.min(remaining, stack.getAmount());
+                remaining -= consumed;
+                if (consumed == stack.getAmount()) sourceAfter[i] = null;
+                else stack.setAmount(stack.getAmount() - consumed);
+            }
+            if (remaining != 0) return Status.INPUT_MISSING;
         }
-        if (remaining != 0) return Status.INPUT_MISSING;
 
         Chest chest = outputChests == null ? null : outputChests.findNearby(dispenserBlock);
         Inventory destination = chest == null ? sourceInventory : chest.getInventory();

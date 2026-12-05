@@ -303,6 +303,58 @@ final class MetalProcessingNativeChecks {
             require(smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
                     "Finished ingots and fake dust must never be reprocessed as dust");
 
+            // A complete shapeless alloy must take priority over single dusts.
+            inventory.clear();
+            inventory.setItem(1, stack(items.dust(MetalResource.LEAD), 2));
+            inventory.setItem(4, stack(items.ingot(MetalResource.LEAD), 2));
+            inventory.setItem(8, stack(items.dust(MetalResource.TIN), 2));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED,
+                    "Complete Solder recipe must take priority");
+            require(inventory.getItem(0).equals(items.solder()) &&
+                            inventory.getItem(1).equals(items.dust(MetalResource.LEAD)) &&
+                            inventory.getItem(4).equals(items.ingot(MetalResource.LEAD)) &&
+                            inventory.getItem(8).equals(items.dust(MetalResource.TIN)),
+                    "Solder must consume exactly one of each distinct ingredient");
+            require(RebarItem.isRebarItem(inventory.getItem(0),
+                            new org.bukkit.NamespacedKey("slimeworks", "solder_ingot")),
+                    "Solder must be an authentic native item");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(stack(items.solder(), 2)),
+                    "Second Solder must merge into first output stack");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
+                    "Finished Solder cannot generate more alloy");
+
+            // Missing or overlapping requirements cannot consume partial inputs.
+            inventory.clear();
+            inventory.setItem(0, items.dust(MetalResource.LEAD));
+            before = snapshot(inventory);
+            var duplicate = new SingleInputMachine.Requirement(items.dust(MetalResource.LEAD)::isSimilar, 1);
+            require(SingleInputMachine.processIngredients(dispenserBlock,
+                            java.util.List.of(duplicate, duplicate), items.solder(), null, logger)
+                            == SingleInputMachine.Status.INPUT_MISSING &&
+                            Arrays.equals(before, snapshot(inventory)),
+                    "A single stack must not satisfy two requirements twice");
+            ItemStack fakeIngot = ItemStack.of(Material.IRON_INGOT);
+            fakeIngot.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:lead_ingot"));
+            inventory.setItem(1, items.dust(MetalResource.TIN));
+            inventory.setItem(2, fakeIngot);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.ingot(MetalResource.LEAD)) &&
+                            inventory.getItem(1).equals(items.dust(MetalResource.TIN)) &&
+                            inventory.getItem(2).equals(fakeIngot),
+                    "Fake Lead Ingot must not enable alloy; ordinary dust recipe remains available");
+
+            // Complete alloy with no output slot must not fall back to a dust recipe.
+            inventory.clear();
+            for (int i = 0; i < 9; i++) inventory.setItem(i, ItemStack.of(Material.DIRT, 64));
+            inventory.setItem(1, stack(items.dust(MetalResource.LEAD), 2));
+            inventory.setItem(4, stack(items.ingot(MetalResource.LEAD), 2));
+            inventory.setItem(8, stack(items.dust(MetalResource.TIN), 2));
+            before = snapshot(inventory);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                            Arrays.equals(before, snapshot(inventory)),
+                    "Blocked complete alloy must preserve all ingredients");
+
             // Native output route into a marked adjacent Output Chest.
             Block chest = dispenserBlock.getRelative(BlockFace.NORTH);
             chest.setType(Material.CHEST, false);
@@ -318,6 +370,22 @@ final class MetalProcessingNativeChecks {
                 require(inventory.isEmpty() && output.getItem(0) != null &&
                                 output.getItem(0).isSimilar(items.ingot(MetalResource.LEAD)),
                         "Incorrect native Lead Ingot Output Chest routing");
+                output.clear();
+                inventory.setItem(2, items.dust(MetalResource.LEAD));
+                inventory.setItem(4, items.dust(MetalResource.TIN));
+                inventory.setItem(7, items.ingot(MetalResource.LEAD));
+                for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.DIRT, 64));
+                before = snapshot(inventory);
+                ItemStack[] outputBefore = snapshot(output);
+                SmelteryListener routed = new SmelteryListener(items, chests, logger);
+                require(routed.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                                Arrays.equals(before, snapshot(inventory)) &&
+                                Arrays.equals(outputBefore, snapshot(output)),
+                        "Full external Output Chest must preserve complete alloy ingredients");
+                output.clear();
+                require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                                inventory.isEmpty() && output.getItem(0).equals(items.solder()),
+                        "Alloy must route exactly once to external Output Chest");
             } finally {
                 output.clear();
                 chest.setType(Material.AIR, false);

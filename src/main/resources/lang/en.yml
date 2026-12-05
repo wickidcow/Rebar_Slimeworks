@@ -40,3 +40,9 @@ item:
     lore: |-
       <arrow> Wash two plain Sand in an Ore Washer
       <arrow> Crafting ingredient
+
+  solder_ingot:
+    name: "Solder Ingot"
+    lore: |-
+      <arrow> Smelt Lead Dust, Tin Dust and Lead Ingot together
+      <arrow> Alloy crafting ingredient
