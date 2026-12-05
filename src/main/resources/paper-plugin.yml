@@ -19,3 +19,9 @@ permissions:
   slimeworks.tools.goldpan:
     default: true
     description: Use Slimeworks Gold Pan on gravel
+  slimeworks.washer.use:
+    default: true
+    description: Use the Slimeworks Ore Washer
+  slimeworks.smeltery.use:
+    default: true
+    description: Use the Slimeworks Smeltery

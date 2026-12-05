@@ -2,6 +2,9 @@ package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.EnhancedCraftingListener;
 import com.wickidcow.slimeworks.GoldPanListener;
+import com.wickidcow.slimeworks.MetalResource;
+import com.wickidcow.slimeworks.OreWasherListener;
+import com.wickidcow.slimeworks.SmelteryListener;
 import com.wickidcow.slimeworks.SlimeworksItems;
 import io.github.pylonmc.rebar.item.RebarItem;
 import net.kyori.adventure.text.Component;
@@ -207,6 +210,106 @@ final class SyntheticInteractions {
             HandlerList.unregisterAll(protector);
             gravel.setType(Material.AIR, false);
         }
+        testMetalInteractions(world, items, harness, allowed, forbidden);
+    }
+
+
+    /** Test the public interaction path rather than bypassing permission checks via wash/smelt. */
+    private static void testMetalInteractions(World world, SlimeworksItems items, JavaPlugin harness,
+                                              Player allowed, Player forbidden) {
+        for (String name : List.of("slimeworks.washer.use", "slimeworks.smeltery.use")) {
+            var permission = Bukkit.getPluginManager().getPermission(name);
+            verify(permission != null && permission.getDefault().getValue(false),
+                    "Survival users must have registered default permission: " + name);
+        }
+        int y = world.getMinHeight() + 45;
+        Block washer = world.getBlockAt(10, y, 10);
+        Block top = washer.getRelative(BlockFace.UP);
+        Block cauldron = washer.getRelative(BlockFace.DOWN);
+        washer.setType(Material.OAK_FENCE, false);
+        top.setType(Material.DISPENSER, false);
+        cauldron.setType(Material.CAULDRON, false);
+        Inventory inv = ((Dispenser) top.getState()).getInventory();
+        try {
+            var listener = new OreWasherListener(items, null, harness.getLogger(), () -> MetalResource.LEAD.ordinal());
+            assertMetalInteraction(inv, washer, allowed, forbidden, items.siftedOre(),
+                    items.dust(MetalResource.LEAD), listener::onInteract);
+        } finally {
+            inv.clear();
+            top.setType(Material.AIR, false);
+            washer.setType(Material.AIR, false);
+            cauldron.setType(Material.AIR, false);
+        }
+
+        Block fence = world.getBlockAt(10, y, 12);
+        Block dispenser = fence.getRelative(BlockFace.DOWN);
+        Block east = dispenser.getRelative(BlockFace.EAST);
+        Block west = dispenser.getRelative(BlockFace.WEST);
+        Block fire = dispenser.getRelative(BlockFace.DOWN);
+        Block base = fire.getRelative(BlockFace.DOWN);
+        base.setType(Material.NETHERRACK, false);
+        fire.setType(Material.FIRE, false);
+        dispenser.setType(Material.DISPENSER, false);
+        east.setType(Material.NETHER_BRICKS, false);
+        west.setType(Material.NETHER_BRICKS, false);
+        fence.setType(Material.NETHER_BRICK_FENCE, false);
+        Inventory smeltInv = ((Dispenser) dispenser.getState()).getInventory();
+        try {
+            var listener = new SmelteryListener(items, null, harness.getLogger());
+            assertMetalInteraction(smeltInv, fence, allowed, forbidden, items.dust(MetalResource.LEAD),
+                    items.ingot(MetalResource.LEAD), listener::onInteract);
+        } finally {
+            smeltInv.clear();
+            for (Block block : List.of(fence, dispenser, east, west, fire, base)) {
+                block.setType(Material.AIR, false);
+            }
+        }
+        harness.getLogger().info("SLIMEWORKS_NATIVE_METAL_PERMISSIONS_PASS (defaults, denials, offhand, replay)");
+    }
+
+    private static void assertMetalInteraction(Inventory inventory, Block station, Player allowed,
+                                                Player forbidden, ItemStack input, ItemStack output,
+                                                java.util.function.Consumer<PlayerInteractEvent> handler) {
+        inventory.clear();
+        inventory.setItem(0, input.clone());
+        ItemStack[] original = snapshot(inventory);
+
+        PlayerInteractEvent deniedBlock = clicked(allowed, station, null, EquipmentSlot.HAND);
+        deniedBlock.setUseInteractedBlock(Event.Result.DENY);
+        handler.accept(deniedBlock);
+        verify(Arrays.equals(original, snapshot(inventory)), "Denied metal machine block interaction consumed input");
+
+        PlayerInteractEvent deniedItem = clicked(allowed, station, null, EquipmentSlot.HAND);
+        deniedItem.setUseInteractedBlock(Event.Result.ALLOW);
+        deniedItem.setUseItemInHand(Event.Result.DENY);
+        handler.accept(deniedItem);
+        verify(Arrays.equals(original, snapshot(inventory)), "Denied metal machine held-item interaction consumed input");
+
+        handler.accept(clicked(forbidden, station, null, EquipmentSlot.HAND));
+        verify(Arrays.equals(original, snapshot(inventory)), "Missing machine permission consumed input");
+        handler.accept(clicked(allowed, station, null, EquipmentSlot.OFF_HAND));
+        verify(Arrays.equals(original, snapshot(inventory)), "Offhand machine event consumed input");
+        handler.accept(new PlayerInteractEvent(allowed, Action.LEFT_CLICK_BLOCK, null,
+                station, BlockFace.UP, EquipmentSlot.HAND));
+        verify(Arrays.equals(original, snapshot(inventory)), "Left-click machine event consumed input");
+
+        PlayerInteractEvent authorized = clicked(allowed, station, null, EquipmentSlot.HAND);
+        handler.accept(authorized);
+        ItemStack result = inventory.getItem(0);
+        verify(result != null && result.isSimilar(output) && result.getAmount() == 1,
+                "Authorized mainhand click must replace one input with one authentic result");
+        verify(authorized.useInteractedBlock() == Event.Result.DENY, "Authorized event must suppress vanilla interaction");
+        ItemStack[] after = snapshot(inventory);
+        handler.accept(clicked(allowed, station, null, EquipmentSlot.HAND));
+        verify(Arrays.equals(after, snapshot(inventory)), "Repeated click duplicated a metal machine output");
+    }
+
+    private static ItemStack[] snapshot(Inventory inventory) {
+        ItemStack[] contents = inventory.getContents();
+        for (int i = 0; i < contents.length; i++) {
+            if (contents[i] != null) contents[i] = contents[i].clone();
+        }
+        return contents;
     }
 
     private static PlayerInteractEvent clicked(Player player, Block block, ItemStack item, EquipmentSlot hand) {

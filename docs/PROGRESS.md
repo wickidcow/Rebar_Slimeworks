@@ -62,3 +62,9 @@ New, independent Rebar addon. No deleted Rebar Slimefun implementation, old PRs,
 - Remaining Slimefun Legacy core before Infinity Expansion 2, Supreme, Fast Machines.
 
 No performance claims beyond click-only bounded work (9 slots, no server-wide tick scans). Do not claim anti-duplication is impossible without more real-world testing.
+
+## Metal machine interaction permissions
+
+- [x] Register `slimeworks.washer.use` and `slimeworks.smeltery.use` with default true (consistent with the existing manual crafting and Gold Pan permissions). Previously the listeners checked undeclared nodes; ordinary non-operators could be denied access even though direct machine tests passed.
+- [x] Add native synthetic PlayerInteractEvent coverage for both metal machines: registered default permissions, denied block use, denied held-item use, explicit missing permission, offhand, left click, authorized exact one-input conversion and repeated click after exhaustion.
+- [ ] New interaction fixture CI pending; actual connected non-operator and third-party claim/permission plugin testing still required. No platform or asset changes.

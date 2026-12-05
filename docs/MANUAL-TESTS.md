@@ -79,3 +79,9 @@ The first available recipe is:
 ## Release gate
 
 Mark a check verified only with the real server/client versions, test method and observed result. Core is NOT finished; Output Chest, Ore Washer and all subsequent machinery remain planned. The eventual GitHub Release must have exactly **two installation downloads**: Slimeworks-0.0.1.jar and SlimeworksResourcepack.zip.
+
+### Metal machine survival permissions
+
+- [ ] As a fresh non-OP with no extra permission grants, successfully operate both machines.
+- [ ] Explicitly deny `slimeworks.washer.use` and `slimeworks.smeltery.use` separately; a denied click must leave the dispenser unchanged. Restore permissions afterward.
+- [ ] With a claim plugin, deny interaction with each activation fence and verify no input consumption or output. Offhand and left-click interactions must not process recipes.
