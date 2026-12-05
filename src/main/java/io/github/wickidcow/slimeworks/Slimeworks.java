@@ -3,6 +3,8 @@ package io.github.wickidcow.slimeworks;
 import io.github.pylonmc.rebar.addon.RebarAddon;
 import io.github.pylonmc.rebar.content.guide.RebarGuide;
 import io.github.pylonmc.rebar.guide.button.AddonPageButton;
+import io.github.pylonmc.rebar.guide.button.PageButton;
+import io.github.pylonmc.rebar.registry.RebarRegistry;
 import io.github.pylonmc.rebar.guide.pages.base.SimpleStaticGuidePage;
 import io.github.wickidcow.slimeworks.guide.GuideCatalog;
 import org.bukkit.Material;
@@ -39,6 +41,7 @@ public final class Slimeworks extends JavaPlugin implements RebarAddon {
         }
         guideButton = new AddonPageButton(this, selection);
         RebarGuide.getRootPage().addButton(guideButton);
+        verifyFoundation(catalog, selection, core);
         getLogger().info("Slimeworks guide initialized: " + catalog.categories().size() + " core categories, "
                 + catalog.addons().size() + " planned addons; zero gameplay items.");
     }
@@ -47,6 +50,40 @@ public final class Slimeworks extends JavaPlugin implements RebarAddon {
         if (guideButton != null) {
             RebarGuide.getRootPage().getButtons().remove(guideButton);
             guideButton = null;
+        }
+    }
+
+    /** Startup validation against the real Rebar registry and guide graph. */
+    private void verifyFoundation(GuideCatalog catalog, SimpleStaticGuidePage selection, SimpleStaticGuidePage core) {
+        if (RebarRegistry.ADDONS.get(getKey()) != this) {
+            throw new IllegalStateException("Slimeworks addon not registered in Rebar");
+        }
+        long rootEntries = RebarGuide.getRootPage().getButtons().stream()
+                .filter(b -> b instanceof AddonPageButton a && a.getAddon().getKey().equals(getKey())).count();
+        if (rootEntries != 1 || guideButton.getPage() != selection) {
+            throw new IllegalStateException("Missing or duplicate Slimeworks root entry");
+        }
+        var expectedSelection = new java.util.ArrayList<String>();
+        expectedSelection.add("core");
+        catalog.addons().forEach(a -> expectedSelection.add("addon_" + a.id()));
+        verifyPages(selection, expectedSelection);
+        verifyPages(core, catalog.categories().stream().map(GuideCatalog.Category::id).toList());
+        if (RebarRegistry.ITEMS.getKeys().stream().anyMatch(key -> key.getNamespace().equals("slimeworks"))) {
+            throw new IllegalStateException("Foundation must not register placeholder gameplay items");
+        }
+        getLogger().info("Slimeworks native foundation verification: PASS");
+    }
+
+    private static void verifyPages(SimpleStaticGuidePage parent, java.util.List<String> expected) {
+        var actual = parent.getButtons().stream().map(button -> {
+            if (!(button instanceof PageButton pageButton)
+                    || !pageButton.getPage().getKey().getNamespace().equals("slimeworks")) {
+                throw new IllegalStateException("Unexpected guide entry in " + parent.getKey());
+            }
+            return pageButton.getPage().getKey().getKey();
+        }).toList();
+        if (!actual.equals(expected)) {
+            throw new IllegalStateException("Incorrect guide page order: " + parent.getKey());
         }
     }
 

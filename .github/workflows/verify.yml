@@ -1,7 +1,7 @@
 name: Verify foundation
 on:
   push:
-    branches: [main, "foundation/**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -33,3 +33,5 @@ jobs:
           grep -Fx catalog/core.tsv entries.txt
           grep -Fx catalog/addons.tsv entries.txt
           ! grep -E '^(org/bukkit/|io/github/pylonmc/|xyz/xenondevs/)' entries.txt
+      - name: Boot pinned Paper and Rebar with Slimeworks
+        run: bash scripts/native-smoke.sh
