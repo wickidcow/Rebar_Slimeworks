@@ -15,7 +15,7 @@ import xyz.xenondevs.invui.gui.Gui;
 import xyz.xenondevs.invui.item.Item;
 import xyz.xenondevs.invui.item.ItemProvider;
 
-/** Rebar Guide > Slimeworks (Core / Addons) > Slimeworks Core > 20 categories. */
+/** Rebar Guide > Slimeworks > 20 core categories > optional subcategory / item. */
 public final class SlimeworksGuide {
     private record Category(String id, String title, Material material) {}
 
@@ -51,14 +51,9 @@ public final class SlimeworksGuide {
         this.plugin = plugin;
         this.items = items;
 
-        // The first click on Slimeworks opens Core / Addons DIRECTLY.
-        // No additional empty "Slimeworks" landing page before the selector.
-        landing = page("core_addons", "Core / Addons");
-        NamedPage core = page("core", "Slimeworks Core");
-        NamedPage addons = page("addons_planned", "Addons (planned — not yet functional)");
-
-        landing.addPage(Material.SLIME_BLOCK, core);
-        landing.addPage(Material.BARRIER, addons);
+        // The first click on Slimeworks opens the full category list directly.
+        // Back and Search are supplied by Rebar's standard page header.
+        landing = page("core", "Slimeworks Core");
 
         GoldPanRecipePage goldPanPage = new GoldPanRecipePage();
         GuidePage workbenchPage = new EnhancedTablePage(goldPanPage);
@@ -75,7 +70,7 @@ public final class SlimeworksGuide {
             if (cat.id().equals("resources")) {
                 group.addItem(items.siftedOre());
             }
-            core.addPage(cat.material(), group);
+            landing.addPage(cat.material(), group);
         }
 
         // Rebar normally names PageButtons after the target page. Keep the
@@ -86,7 +81,7 @@ public final class SlimeworksGuide {
             public ItemProvider getItemProvider(Player viewer) {
                 return ItemStackBuilder.of(Material.SLIME_BLOCK)
                         .name(Component.text("Slimeworks", NamedTextColor.DARK_GREEN))
-                        .lore(Component.text("Core / Addons", NamedTextColor.GRAY));
+                        .lore(Component.text("Browse core categories", NamedTextColor.GRAY));
             }
         };
     }
@@ -148,7 +143,7 @@ public final class SlimeworksGuide {
             // This is a VERTICAL layer diagram: top must be directly over bottom.
             return Gui.builder()
                     .setStructure(
-                            ". . . . B . . . .",
+                            "B . . . . . . . Q",
                             ". . . . T . . . .",
                             ". . . . D . . . .",
                             ". . . . U . . . .",
@@ -156,6 +151,7 @@ public final class SlimeworksGuide {
                             ". . . . . . . . ."
                     )
                     .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
                     .addIngredient('T', icon(Material.CRAFTING_TABLE, "UPPER BLOCK: Crafting Table",
                             "Position: 1 block ABOVE the Dispenser",
                             "Interaction: RIGHT-CLICK this Crafting Table"))
@@ -200,7 +196,7 @@ public final class SlimeworksGuide {
                     "Leave empty", "This Dispenser slot must be empty");
             return Gui.builder()
                     .setStructure(
-                            "B . L . . . . H .",
+                            "B . L . . . . H Q",
                             ". a b c . . . . .",
                             ". d e f . A . O .",
                             ". g h i . . . . .",
@@ -208,6 +204,7 @@ public final class SlimeworksGuide {
                             ". . . . . I . . ."
                     )
                     .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
                     .addIngredient('L', icon(Material.DISPENSER, "INPUTS: Dispenser 3 x 3",
                             "Top row: Stone | Bowl | Stone",
                             "Middle row: Stone | Stone | Stone",

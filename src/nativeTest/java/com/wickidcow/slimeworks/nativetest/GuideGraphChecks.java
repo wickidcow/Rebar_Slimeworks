@@ -34,25 +34,13 @@ final class GuideGraphChecks {
         List<PageButton> slimeworks = root.getButtons().stream()
                 .filter(item -> item instanceof PageButton)
                 .map(item -> (PageButton) item)
-                .filter(button -> button.getPage().getKey().equals(key("core_addons")))
+                .filter(button -> button.getPage().getKey().equals(key("core")))
                 .toList();
         check(slimeworks.size() == 1,
-                "Rebar root must contain exactly one Slimeworks Core / Addons entry");
-        // There is NO extra landing page between the Rebar root button
-        // and the Core / Addons selector.
-        GuidePage selection = slimeworks.getFirst().getPage();
-        var selections = buttons(selection);
-        check(selections.size() == 2, "Core/Addons selector should have exactly two entries");
-        check(selections.get(0) instanceof PageButton &&
-                ((PageButton) selections.get(0)).getPage().getKey().equals(key("core")),
-                "Core must be first selection");
-        check(selections.get(1) instanceof PageButton &&
-                ((PageButton) selections.get(1)).getPage().getKey().equals(key("addons_planned")),
-                "Planned addons must be clearly separated");
-        GuidePage addons = ((PageButton) selections.get(1)).getPage();
-        check(buttons(addons).isEmpty(), "No addon content may masquerade as implemented");
-
-        GuidePage core = ((PageButton) selections.get(0)).getPage();
+                "Rebar root must contain exactly one Slimeworks category entry");
+        GuidePage core = slimeworks.getFirst().getPage();
+        // The core category grid must be FIRST; no redundant Core/Addons or
+        // Slimeworks Core selection pages may separate players from categories.
         var categories = buttons(core);
         check(categories.size() == CORE_ORDER.size(), "All twenty core categories must exist");
         var actualKeys = new ArrayList<String>();
