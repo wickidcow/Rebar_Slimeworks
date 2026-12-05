@@ -69,6 +69,13 @@ class PackAuditTests(unittest.TestCase):
         _, errors = verify(self.mapping, self.zip)
         self.assertTrue(any("missing model" in e for e in errors))
 
+    def test_mapping_model_list_must_match_conditional_definitions(self):
+        row = dict(self.row)
+        row["model_resources"] = "slimeworks:item/incorrect_model"
+        self.write(rows=[row])
+        _, errors = verify(self.mapping, self.zip)
+        self.assertTrue(any("CSV model_resources differs" in e for e in errors))
+
     def test_duplicate_item_ids_fail(self):
         self.write(rows=[self.row, self.row])
         _, errors = verify(self.mapping, self.zip)

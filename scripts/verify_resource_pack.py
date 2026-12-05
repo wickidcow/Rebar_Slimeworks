@@ -96,6 +96,11 @@ def verify(mapping, resource_pack):
                 errors.append(f"{native}: wrong item_definition path")
             if expected not in names:
                 errors.append(f"{native}: missing item definition {expected}")
+            elif expected in json_docs:
+                listed_models = {v.strip() for v in row["model_resources"].split(";") if v.strip()}
+                actual_models = {v for v in nested_models(json_docs[expected]) if isinstance(v, str)}
+                if listed_models and listed_models != actual_models:
+                    errors.append(f"{native}: CSV model_resources differs from item definition models")
             base = row["base_material"].strip()
             if base and not KEY.fullmatch(base):
                 errors.append(f"{native}: invalid vanilla base material")
