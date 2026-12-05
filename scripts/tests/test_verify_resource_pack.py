@@ -1,4 +1,4 @@
-"""Tests for the offline Slimeworks pack auditor; binary pack is NOT in the repo."""
+"""Synthetic tests for the offline auditor; CI separately checks the staged binary pack."""
 import csv
 import json
 import sys

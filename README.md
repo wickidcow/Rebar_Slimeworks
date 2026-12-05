@@ -28,11 +28,11 @@ Install **JDK 25** and **Gradle 9.1**. Run:
 gradle --no-daemon clean test installationJar
 ```
 
-Build output: `build/libs/Slimeworks-0.0.1.jar`. The source's GitHub Actions also checks the plugin descriptor and GPL notices, and starts/stops a clean Paper 26.3 server with Rebar to verify initialization. This is not the same as testing recipes with an actual Minecraft client.
+Build outputs (side by side): `build/libs/Slimeworks-0.0.1.jar` (standalone, no outer ZIP) and `build/libs/SlimeworksResourcepack.zip` (the Minecraft resource pack). The source's GitHub Actions also checks the plugin descriptor and GPL notices, and starts/stops a clean Paper 26.3 server with Rebar to verify initialization. This is not the same as testing recipes with an actual Minecraft client.
 
 New build runs now provide the plugin JAR directly without an extra download ZIP. See [direct release files](docs/RELEASE-ASSETS.md) for the two-file artifact and release workflow.
 
-The eventual release must contain **exactly two installation assets**: `Slimeworks-0.0.1.jar` (directly installable JAR) and `SlimeworksResourcepack.zip` (separate resource pack). The user's full resource pack and item-ID CSV were provided in the kickoff conversation; their complete binaries are **not committed** to this repository. Third-party art permissions must be reviewed before publishing the pack publicly.
+The eventual release must contain **exactly two installation assets**: `Slimeworks-0.0.1.jar` (directly installable JAR) and `SlimeworksResourcepack.zip` (separate resource pack). The owner-provided, repaired Slimeworks resource pack is staged at `release-assets/SlimeworksResourcepack.zip` in the active development branch and copied beside every build JAR. Its 565-entry item mapping and credits are inside that ZIP. Third-party artwork licensing remains distinct from the Java source GPL, and connected-client rendering still requires testing.
 
 See [platform compatibility](docs/PLATFORM.md), [implementation and verification checklist](docs/PROGRESS.md), [gameplay baseline](docs/REFERENCE-BASELINE.md), and [resource pack mapping](docs/RESOURCE-PACK.md).
 

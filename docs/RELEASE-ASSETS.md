@@ -7,7 +7,7 @@ Every Slimeworks GitHub Release must contain **exactly two installation assets**
 
 ## GitHub Actions / PR downloads
 
-The build workflow now uses `actions/upload-artifact@v7` with `archive: false`. Clicking the artifact downloads the actual `.jar`, **not a ZIP containing a JAR**. The matching resource pack is also uploaded as an independent direct ZIP whenever it is staged in `release-assets/`.
+The build workflow now uses `actions/upload-artifact@v7` with `archive: false`. Clicking the artifact downloads the actual `.jar`, **not a ZIP containing a JAR**. The matching resource pack is **required** and uploaded as an independent direct ZIP on every successful build. Gradle copies the checked-in pack beside the JAR: `build/libs/SlimeworksResourcepack.zip`.
 
 Previous Actions runs remain ZIP-wrapped; use a new build after this workflow change.
 
@@ -15,11 +15,11 @@ Previous Actions runs remain ZIP-wrapped; use a new build after this workflow ch
 
 The `.github/workflows/release.yml` workflow runs when a version tag `v<version>` is pushed **from a commit already merged to main**. Before creating any draft it validates the version, compiles/tests the JAR, launches the real Paper/Rebar native integration tests, and requires an approved `release-assets/SlimeworksResourcepack.zip` in the same tagged source. It refuses a one-file release. It creates a **draft** with two direct assets, checks their exact names, and does not publish publicly.
 
-The original RP ZIP is not currently in this public GitHub repository. Do not stage or publicly redistribute third-party artwork until applicable permissions have been reviewed. Credits alone do not establish redistribution permission. As a result, automatic tag publishing remains intentionally blocked until the pack is staged.
+The owner-provided, repaired ZIP is now staged in the active Slimeworks development branch. The release workflow verifies its embedded 565-item mapping and refuses missing or corrupted content. Only a tagged commit **merged into main** can create an unpublished draft release. Third-party artwork permissions must still be reviewed before publishing a public release; the pack credits do not establish a blanket GPL license for the art.
 
-## Local publishing without adding the pack to Git
+## Local publishing with an explicit pack file
 
-The alternative Windows script `scripts/Publish-SlimeworksRelease.ps1` reads the direct JAR and matching owner-approved pack from your computer. It uses authenticated GitHub CLI to upload both files **as individual GitHub Release assets**. It requires an existing release tag and creates a draft by default.
+The alternative Windows script `scripts/Publish-SlimeworksRelease.ps1` reads a direct JAR and matching owner-approved pack from your computer. It uses authenticated GitHub CLI to upload both files **as individual GitHub Release assets**. It requires an existing release tag and creates a draft by default.
 
 Example (after copying both downloaded files into your current directory and checking out the new repository):
 

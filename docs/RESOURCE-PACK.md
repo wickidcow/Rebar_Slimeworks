@@ -2,7 +2,8 @@
 
 Owner-provided sources for this milestone:
 - Slimeworks-Item-ID-Mapping(1).csv (565 entries; source_id, slimeworks_id, custom_model_data, base_material, appearance, equipment_asset, item_definition, model_resources, legacy_materials).
-- SlimeworksRPv0.0.1.zip (2,724 ZIP entries, includes credits and resource model definitions).
+- Original SlimeworksRPv0.0.1.zip (2,724 ZIP entries, initial credits and resource model definitions).
+- **Current staged build pack:** `release-assets/SlimeworksResourcepack.zip` (3,836 entries; repaired trim textures and compatibility assets; contains the 565-row mapping CSV, credits and `pack.png`). SHA-256: `714fe751ee52284b31b2f3c40a8b80c70631a4fca713e353fa4487042b7ab918`.
 
 Confirmed native identifiers used in the first Java implementation (copied as data from owner mapping, not from old implementation code):
 
@@ -14,12 +15,12 @@ Confirmed native identifiers used in the first Java implementation (copied as da
 
 Use Paper's minecraft:item_model data component for item rendering. Rebar uses PDC keys for actual native item identity. A model alone is **not** an authenticated Slimeworks item.
 
-The full binary pack and CSV were uploaded in the kickoff conversation, not to this Git repository. They are not silently reconstructed and will not be declared present in a GitHub release until actually staged as files and attribution reviewed. The supplied pack identifies many third-party asset creators but listing credits alone does not prove redistribution permission or GPL compatibility. Do not relicense artwork as GPL-3.0 without verification.
+The owner-provided repaired binary ZIP is now staged in `release-assets/` and includes the full CSV as `docs/Slimeworks-Item-ID-Mapping.csv`. The artifact has not been Minecraft-client tested. The pack identifies multiple third-party art creators; credit alone does not establish redistribution permission or GPL compatibility. Do not relicense third-party artwork as GPL-3.0 without verification.
 
 The resource-pack ZIP's pack.mcmeta lists pack_format 75, min [75,0], max [97,1], with a 26.1+ overlay. Its embedded static validation report states no live Minecraft client test. This is not gameplay verification.
 ## 26.3 static pack audit (2026-12-04)
 
-Run against the owner's original files when accessible (they are **not** bundled in the Git repository):
+The first-run baseline used the original owner-uploaded files:
 
 ```sh
 python3 scripts/verify_resource_pack.py "Slimeworks-Item-ID-Mapping(1).csv" SlimeworksRPv0.0.1.zip
@@ -35,3 +36,7 @@ Actual owner upload checked in the kickoff environment:
 - Offline integrity **does not validate actual rendered models, player HUD, server pack delivery, armor trim appearance, or client crashes**.
 
 CI runs five synthetic-fixture tests for the validator; CI cannot validate the original full ZIP until the owner-provided binary and CSV are supplied to that environment intentionally.
+
+## Checked-in repaired pack used by every build
+
+The active branch stores the exact owner-provided repaired ZIP at `release-assets/SlimeworksResourcepack.zip`, separate from the plugin JAR. Gradle stages `build/libs/SlimeworksResourcepack.zip` without recompressing it; the CI and release workflows extract its embedded mapping CSV and run `scripts/verify_resource_pack.py` on the full staged binary. These are offline structural checks, not an ItemsAdder regeneration, Minecraft client visual check, or artwork license clearance.

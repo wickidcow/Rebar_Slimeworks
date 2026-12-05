@@ -69,8 +69,18 @@ jobs:
           set -euo pipefail
           VERSION="$(sed -n 's/^slimeworks.version=//p' gradle.properties)"
           JAR="build/libs/Slimeworks-$VERSION.jar"
-          PACK="release-assets/SlimeworksResourcepack.zip"
+          PACK="build/libs/SlimeworksResourcepack.zip"
           test -s "$JAR" && test -s "$PACK"
+          cmp release-assets/SlimeworksResourcepack.zip "$PACK"
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile("build/libs/SlimeworksResourcepack.zip") as archive:
+              assert "pack.png" in archive.namelist()
+              Path("build/Slimeworks-Item-ID-Mapping.csv").write_bytes(
+                  archive.read("docs/Slimeworks-Item-ID-Mapping.csv"))
+          PY
+          python3 scripts/verify_resource_pack.py build/Slimeworks-Item-ID-Mapping.csv "$PACK"
           python3 - "$JAR" "$PACK" <<'PY'
           import sys
           from zipfile import ZipFile
@@ -95,7 +105,7 @@ jobs:
           VERSION="$(sed -n 's/^slimeworks.version=//p' gradle.properties)"
           TAG="v$VERSION"
           JAR="build/libs/Slimeworks-$VERSION.jar"
-          PACK="release-assets/SlimeworksResourcepack.zip"
+          PACK="build/libs/SlimeworksResourcepack.zip"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Release already exists; will not overwrite or modify assets"
             exit 1
