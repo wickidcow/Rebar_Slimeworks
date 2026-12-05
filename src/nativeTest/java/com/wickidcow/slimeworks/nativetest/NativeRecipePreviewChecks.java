@@ -1,0 +1,97 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.RecipeViewDefinition;
+import com.wickidcow.slimeworks.RecipeViewLayout;
+import com.wickidcow.slimeworks.SlimeworksRecipePage;
+import io.github.pylonmc.rebar.guide.pages.base.GuidePage;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Native Paper/Rebar runtime probe for the SHARED recipe page renderer.
+ *
+ * The first Gold Pan recipe is real registered content. Other examples are
+ * synthetic display-only test data and NEVER become craftable items.
+ */
+final class NativeRecipePreviewChecks {
+    private NativeRecipePreviewChecks() {}
+
+    static void run(GuidePage registeredGoldPan) {
+        require(registeredGoldPan instanceof SlimeworksRecipePage,
+                "Gold Pan must use the reusable recipe page, not a one-off UI");
+        require(registeredGoldPan.getGui(null) != null,
+                "Gold Pan recipe page failed to build its 6x9 native GUI");
+
+        for (RecipeViewLayout.Style style : RecipeViewLayout.Style.values()) {
+            ItemStack[] inputs = new ItemStack[9];
+            inputs[0] = ItemStack.of(Material.STONE, 2);
+            inputs[1] = ItemStack.of(Material.BOWL);
+            ItemStack[] outputs = new ItemStack[]{
+                    ItemStack.of(Material.IRON_INGOT),
+                    ItemStack.of(Material.REDSTONE, 2),
+                    ItemStack.of(Material.GOLD_NUGGET)
+            };
+            var view = new RecipeViewDefinition(
+                    new NamespacedKey("slimeworks",
+                            "ci_only_" + style.name().toLowerCase(Locale.ROOT)),
+                    "CI-only recipe UI probe",
+                    style,
+                    Material.CRAFTING_TABLE,
+                    "CI-only station (no gameplay registration)",
+                    inputs,
+                    outputs,
+                    List.of("GUI preview only", "Never registered for gameplay")
+            );
+
+            // Must not expose caller-owned mutable ItemStacks or return live
+            // references to the stored icon templates.
+            inputs[0].setAmount(17);
+            outputs[0].setAmount(50);
+            require(view.inputAt(0).getAmount() == 2,
+                    "Recipe view inputs were not defensively cloned");
+            require(view.outputAt(0).getAmount() == 1,
+                    "Recipe view outputs were not defensively cloned");
+            view.outputAt(0).setAmount(20);
+            require(view.outputAt(0).getAmount() == 1,
+                    "Output accessor returned a mutable internal template");
+
+            var page = new SlimeworksRecipePage(view);
+            require(page.getKey().equals(view.key()),
+                    "Shared recipe renderer lost its stable namespaced key");
+            require(page.getGui(null) != null,
+                    "Shared recipe renderer failed for " + style);
+        }
+
+        ItemStack[] badInputs = new ItemStack[9];
+        badInputs[0] = ItemStack.of(Material.STONE);
+        boolean rejected = false;
+        try {
+            new RecipeViewDefinition(
+                    new NamespacedKey("slimeworks", "invalid_ci_preview"),
+                    "Invalid preview",
+                    RecipeViewLayout.Style.SHAPED,
+                    Material.CRAFTING_TABLE,
+                    "Test",
+                    badInputs,
+                    new ItemStack[]{
+                            ItemStack.of(Material.DIRT),
+                            ItemStack.of(Material.DIRT),
+                            ItemStack.of(Material.DIRT),
+                            ItemStack.of(Material.DIRT)
+                    },
+                    List.of("Rejected as four outputs")
+            );
+        } catch (IllegalArgumentException expected) {
+            rejected = true;
+        }
+        require(rejected, "Four-result recipe previews must fail closed");
+    }
+
+    private static void require(boolean valid, String reason) {
+        if (!valid) throw new AssertionError(reason);
+    }
+}

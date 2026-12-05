@@ -68,6 +68,7 @@ final class GuideGraphChecks {
                 "Basic Machines must link to Enhanced Crafting Table");
         check(recipe.getKey().equals(key("gold_pan_recipe")),
                 "Tools must link to the Gold Pan recipe");
+        NativeRecipePreviewChecks.run(recipe);
 
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
