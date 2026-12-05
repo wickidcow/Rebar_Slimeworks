@@ -128,6 +128,54 @@ class CraftingTransactionTest {
     }
 
     @Test
+    void recipeConsumesExplicitQuantitiesWithoutTouchingInputSnapshot() {
+        String[] ids = {STONE, BOWL, STONE, STONE, STONE, STONE, null, null, null};
+        GridPattern quantities = new GridPattern(ids,
+                new int[]{3, 2, 4, 1, 5, 1, 0, 0, 0});
+        var before = goldPanInventory(16);
+        var plan = CraftingTransaction.plan(quantities, before, 2, 64);
+        assertEquals(CraftingTransaction.Status.READY, plan.status());
+        assertEquals(13, plan.remainingAt(0));
+        assertEquals(14, plan.remainingAt(1));
+        assertEquals(12, plan.remainingAt(2));
+        assertEquals(15, plan.remainingAt(3));
+        assertEquals(11, plan.remainingAt(4));
+        assertEquals(15, plan.remainingAt(5));
+        assertEquals(6, plan.outputSlot());
+        assertEquals(16, before[0].amount());
+        assertEquals(16, before[4].amount());
+    }
+
+    @Test
+    void insufficientCountNeverConsumesOtherIngredientsOrCreatesAnOutputPlan() {
+        String[] ids = {STONE, BOWL, STONE, STONE, STONE, STONE, null, null, null};
+        var quantities = new GridPattern(ids, new int[]{3, 2, 4, 1, 5, 1, 0, 0, 0});
+        var before = goldPanInventory(8);
+        before[4] = item(STONE, 4, 64);
+        var plan = CraftingTransaction.plan(quantities, before, 1, 64);
+        assertEquals(CraftingTransaction.Status.INSUFFICIENT_INPUT, plan.status());
+        assertThrows(IllegalStateException.class, plan::outputSlot);
+        assertThrows(IllegalStateException.class, () -> plan.remainingAt(0));
+        assertEquals(8, before[0].amount());
+        assertEquals(4, before[4].amount());
+        assertEquals(8, before[5].amount());
+    }
+
+    @Test
+    void exactRequiredAmountCanFreeSlotForResult() {
+        String[] ids = {STONE, BOWL, STONE, STONE, STONE, STONE, null, null, null};
+        GridPattern quantities = new GridPattern(ids,
+                new int[]{3, 2, 4, 1, 5, 1, 0, 0, 0});
+        var before = goldPanInventory(8);
+        before[4] = item(STONE, 5, 64);
+        var plan = CraftingTransaction.plan(quantities, before, 1, 64);
+        assertEquals(CraftingTransaction.Status.READY, plan.status());
+        assertEquals(0, plan.remainingAt(4));
+        assertEquals(4, plan.outputSlot());
+        assertFalse(plan.mergeWithExisting());
+    }
+
+    @Test
     void invalidGridAndZeroOutputFailClosed() {
         assertEquals(CraftingTransaction.Status.INVALID_STACK,
                 CraftingTransaction.plan(GOLD_PAN, null, 1, 64).status());

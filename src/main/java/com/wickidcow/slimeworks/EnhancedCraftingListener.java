@@ -67,6 +67,7 @@ public final class EnhancedCraftingListener implements Listener {
             case CRAFTED -> notice(player, "Crafted Gold Pan x1. Retrieve it from the dispenser.", NamedTextColor.GREEN);
             case PATTERN_MISMATCH -> notice(player, "Unrecognized recipe. See Slimeworks > Tools > Gold Pan.", NamedTextColor.GRAY);
             case OUTPUT_BLOCKED -> notice(player, "Output is blocked; no ingredients were consumed.", NamedTextColor.RED);
+            case INSUFFICIENT_INGREDIENTS -> notice(player, "Not enough ingredients; no items were consumed.", NamedTextColor.GRAY);
             case INVALID_INVENTORY -> notice(player, "Invalid dispenser inventory; no ingredients were consumed.", NamedTextColor.RED);
             case CHANGED -> notice(player, "Inventory changed while crafting; try again.", NamedTextColor.RED);
             case COMMIT_FAILED -> notice(player, "Crafting failed without confirmation; check dispenser contents.", NamedTextColor.RED);
@@ -75,7 +76,7 @@ public final class EnhancedCraftingListener implements Listener {
     }
 
     public enum Outcome {
-        CRAFTED, INVALID_STRUCTURE, PATTERN_MISMATCH, OUTPUT_BLOCKED,
+        CRAFTED, INVALID_STRUCTURE, PATTERN_MISMATCH, INSUFFICIENT_INGREDIENTS, OUTPUT_BLOCKED,
         INVALID_INVENTORY, CHANGED, COMMIT_FAILED
     }
 
@@ -121,6 +122,7 @@ public final class EnhancedCraftingListener implements Listener {
         if (plan.status() != CraftingTransaction.Status.READY) {
             return switch (plan.status()) {
                 case PATTERN_MISMATCH -> Outcome.PATTERN_MISMATCH;
+                case INSUFFICIENT_INPUT -> Outcome.INSUFFICIENT_INGREDIENTS;
                 case OUTPUT_BLOCKED -> Outcome.OUTPUT_BLOCKED;
                 case INVALID_STACK -> Outcome.INVALID_INVENTORY;
                 case READY -> throw new IllegalStateException("Unexpected ready plan");

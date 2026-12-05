@@ -10,7 +10,7 @@ import java.util.Objects;
 public final class CraftingTransaction {
     private CraftingTransaction() {}
 
-    public enum Status { READY, PATTERN_MISMATCH, INVALID_STACK, OUTPUT_BLOCKED }
+    public enum Status { READY, PATTERN_MISMATCH, INSUFFICIENT_INPUT, INVALID_STACK, OUTPUT_BLOCKED }
 
     /**
      * Represents one input slot. Null id is an empty slot; nonempty slots must have
@@ -86,8 +86,8 @@ public final class CraftingTransaction {
 
         int[] remaining = new int[9];
         for (int i = 0; i < 9; i++) {
-            int consume = recipe.at(i) == null ? 0 : 1;
-            if (slots[i].amount() < consume) return failed(Status.INVALID_STACK);
+            int consume = recipe.requiredAmountAt(i);
+            if (slots[i].amount() < consume) return failed(Status.INSUFFICIENT_INPUT);
             remaining[i] = slots[i].amount() - consume;
         }
 

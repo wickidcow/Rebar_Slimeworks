@@ -4,6 +4,7 @@ The first milestone uses the Slimefun4 public wiki's January 12, 2025 pages as t
 
 - Enhanced Crafting Table: vanilla Crafting Table directly above a vanilla Dispenser (not Dropper); facing of dispenser irrelevant. Right-click table to process dispenser inventory.
 - Input: exact shaped 3x3 arrangement in the dispenser; for this milestone, one validated recipe is registered.
+- The native recipe matcher records required quantities per occupied slot rather than assuming one item per occupied slot. For the **current Gold Pan recipe, every occupied slot still requires exactly one**, as specified by the selected baseline. Multi-quantity recipes are only tested as planner fixtures; they are not registered as new content.
 - Output: goes into dispenser; output chest integration is postponed until Output Chest is separately implemented and verified.
 - Gold Pan: five Stone in top-left/top-right and all three positions in middle row, Bowl top-middle; bottom row empty. Output: one native slimeworks:gold_pan.
 - Gold Pan on Gravel: consume one gravel block on authorized interaction; returns Flint 40%, native slimeworks:sifted_ore 35%, Clay Ball 20%, or Iron Nugget 5%.
