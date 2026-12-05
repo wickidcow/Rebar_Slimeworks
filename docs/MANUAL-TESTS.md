@@ -188,3 +188,9 @@ Native harness tests exceptions before/after debit, credit and rollback, plus ig
 ## Photovoltaic Cell
 
 Enhanced Crafting Table: top row plain Glass x3, middle row native Silicon x3, bottom row native Ferrosilicon x3 (one item per cell). Click once for one native Photovoltaic Cell (slimeworks:solar_panel). Swap rows or substitute a model-only Ferrosilicon: no craft, inventory unchanged. Stacked full-grid inputs must use an adjacent native Output Chest; a blocked destination consumes nothing. Collect the output before retrying. This component does not generate energy and is not a placeable daylight detector.
+
+## Table Saw
+- [ ] Place an Iron Block beneath a Stonecutter with Smooth Stone Slabs on two opposite sides at Stonecutter height. Test both orientations.
+- [ ] Hold plain logs, wood, stripped logs, nether stems/hyphae or planks. Right-click with main hand. Verify eight planks per log variant and four sticks per plank, no dropped entities or armor/offhand writes.
+- [ ] Fill inventory and retry with a stacked input. If the output cannot fit, no input is consumed. Test the same with an adjacent marked Output Chest and a full destination.
+- [ ] Check ordinary Stonecutter behavior outside the multiblock, counterfeit wood, offhand, permission denials and every supported guide recipe. Confirm actual client behavior and claim plugins.

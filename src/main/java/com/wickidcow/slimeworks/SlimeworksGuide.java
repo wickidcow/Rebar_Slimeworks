@@ -520,6 +520,31 @@ public final class SlimeworksGuide {
             grindingPages.put(recipe.id(), entry);
         }
 
+        NamedPage tableSawRecipes = page("table_saw_recipes", "Table Saw Recipes");
+        GuidePage tableSawInfo = new TableSawGuidePage(tableSawRecipes);
+        // Each family has a small catalog, rather than one oversized page.
+        java.util.Map<String, NamedPage> woodGroups = new java.util.LinkedHashMap<>();
+        for (TableSawRecipes.Recipe recipe : TableSawRecipes.catalog()) {
+            NamedPage family = woodGroups.computeIfAbsent(recipe.family(), name -> {
+                NamedPage created = page("saw_family_" + name, TableSawRecipes.displayName(name));
+                tableSawRecipes.addPage(Material.valueOf(name.toUpperCase(java.util.Locale.ROOT) + "_PLANKS"), created);
+                return created;
+            });
+            org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
+            inputs[4] = recipe.input();
+            SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
+                    RecipeViewLayout.Style.MACHINE_PROCESSING, Material.STONECUTTER, "Table Saw",
+                    inputs, new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    java.util.List.of("Hold one displayed plain input in your main hand",
+                            "Right-click the Stonecutter in the Table Saw structure",
+                            "Consumes exactly one item per successful click",
+                            "An adjacent native Output Chest receives the result; otherwise your inventory",
+                            "If the destination is full, nothing is consumed")));
+            entry.setStationPage(tableSawInfo);
+            family.addPage(recipe.input(), entry);
+        }
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
@@ -531,6 +556,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.CAULDRON, pressureInfo);
                 group.addPage(Material.IRON_BARS, crusherInfo);
                 group.addPage(Material.OAK_FENCE, grindStoneInfo);
+                group.addPage(Material.STONECUTTER, tableSawInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(Material.BOWL, goldPanPage);
@@ -774,6 +800,38 @@ public final class SlimeworksGuide {
                             "Place a wooden Fence directly above an upward-facing Dispenser",
                             "Right-click the Fence; one complete recipe per click",
                             "An adjacent native Output Chest collects results"))
+                    .build();
+        }
+    }
+
+    private final class TableSawGuidePage implements GuidePage {
+        private final GuidePage catalog;
+        private TableSawGuidePage(GuidePage catalog) { this.catalog = catalog; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "table_saw"); }
+        @Override public Component getTitle() {
+            return Component.text("Table Saw — Multiblock", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder().setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . . . . . . .",
+                            ". . . X C X . . .",
+                            ". . . . I . . . .",
+                            ". . . . R . . . .",
+                            ". . . . P . . . .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('X', icon(Material.SMOOTH_STONE_SLAB, "Smooth Stone Slab",
+                            "Two opposite horizontal supports"))
+                    .addIngredient('C', icon(Material.STONECUTTER, "Stonecutter", "Right-click with logs or planks"))
+                    .addIngredient('I', icon(Material.IRON_BLOCK, "Iron Block", "Directly below Stonecutter"))
+                    .addIngredient('R', new PageButton(Material.OAK_PLANKS, catalog))
+                    .addIngredient('P', icon(Material.PAPER, "How to saw",
+                            "Iron Block at bottom, Stonecutter directly above",
+                            "Smooth Stone Slabs on two opposite sides at Stonecutter height",
+                            "Hold supported material; right-click once per input",
+                            "Outputs go to adjacent native Output Chest, otherwise player storage",
+                            "No item entities, timers or electricity"))
                     .build();
         }
     }

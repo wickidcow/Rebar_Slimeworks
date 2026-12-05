@@ -183,6 +183,7 @@ public final class NativeChecks extends JavaPlugin {
         GrindStoneNativeChecks.run(world, items, addon, getLogger());
         SupplementalSmelteryNativeChecks.run(world, items, addon, getLogger());
         TechnicalNativeChecks.run(world, items, addon, getLogger());
+        TableSawNativeChecks.run(world, items, addon, getLogger());
         ExternalCommitChecks.run(getLogger());
         OutputChestNativeChecks.runFirstBoot(world, items, addon, getLogger());
         getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS (native marker, routing, full blocking)");

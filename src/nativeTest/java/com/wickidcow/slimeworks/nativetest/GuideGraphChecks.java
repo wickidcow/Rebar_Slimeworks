@@ -287,6 +287,23 @@ final class GuideGraphChecks {
                     "Grinding recipe missing station link: " + entry.getKey());
             check(grindingPages.put(entry.getKey().getKey(), entry) == null, "Duplicate grinding page");
         }
+        GuidePage saw = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(8)).getPage();
+        check(saw.getKey().equals(key("table_saw")), "Table Saw missing");
+        check(saw.getGui(null).getItem(4, 4) instanceof PageButton, "Table Saw catalog missing");
+        GuidePage sawCatalog = ((PageButton) saw.getGui(null).getItem(4, 4)).getPage();
+        check(sawCatalog.getKey().equals(key("table_saw_recipes")), "Wrong Table Saw catalog");
+        var expectedSawKeys = new java.util.HashSet<String>();
+        for (var entry : com.wickidcow.slimeworks.TableSawRecipes.catalog()) expectedSawKeys.add(entry.id());
+        var actualSawKeys = new java.util.HashSet<String>();
+        for (Item familyButton : buttons(sawCatalog)) {
+            for (Item entryButton : buttons(((PageButton) familyButton).getPage())) {
+                GuidePage entry = ((PageButton) entryButton).getPage();
+                check(entry.getGui(null).getItem(7, 5) instanceof PageButton link && link.getPage() == saw,
+                        "Saw recipe lacks station link");
+                check(actualSawKeys.add(entry.getKey().getKey()), "Duplicate Table Saw recipe");
+            }
+        }
+        check(actualSawKeys.equals(expectedSawKeys), "Table Saw guide and gameplay catalog differ");
         GuidePage miscellaneous = ((PageButton) categories.get(13)).getPage();
         check(((PageButton) buttons(miscellaneous).get(1)).getPage() == grindingPages.get("grind_dirt") &&
                 ((PageButton) buttons(miscellaneous).get(2)).getPage() == grindingPages.get("grind_wheat"),
@@ -300,7 +317,7 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 8;
+                case "basic_machines" -> 9;
                 case "tools" -> 1;
                 case "miscellaneous_items" -> 3;
                 case "technical_components" -> 5;

@@ -1,9 +1,12 @@
 package com.wickidcow.slimeworks;
 
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.ItemStack;
 import java.util.Arrays;
 import java.util.logging.Logger;
+import java.util.function.Supplier;
+import java.util.function.Consumer;
 
 /** Bounded synchronous two-inventory commit; not crash-durable.
  * Callers preflight and recheck both snapshots on the owning server thread. */
@@ -13,11 +16,26 @@ public final class ExternalInventoryCommit {
     public static boolean commit(Inventory source, ItemStack[] sourceBefore,
                                  ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
                                  Logger logger, String context) {
+        return commitSource(source::getContents, source::setContents,
+                sourceBefore, sourceAfter, delivery, logger, context);
+    }
+
+    /** Only storage slots are debited; armor, offhand and cursor are never written. */
+    public static boolean commitStorage(PlayerInventory source, ItemStack[] sourceBefore,
+                                        ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
+                                        Logger logger, String context) {
+        return commitSource(source::getStorageContents, source::setStorageContents,
+                sourceBefore, sourceAfter, delivery, logger, context);
+    }
+
+    private static boolean commitSource(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                        ItemStack[] sourceBefore, ItemStack[] sourceAfter,
+                                        OutputChestSupport.Delivery delivery, Logger logger, String context) {
         Inventory destination = delivery.inventory();
         boolean creditAttempted = false;
         try {
-            source.setContents(copy(sourceAfter));
-            if (!Arrays.equals(sourceAfter, source.getContents())) {
+            write.accept(copy(sourceAfter));
+            if (!Arrays.equals(sourceAfter, read.get())) {
                 throw new IllegalStateException("Input debit did not match the planned snapshot");
             }
             creditAttempted = true;
@@ -30,14 +48,14 @@ public final class ExternalInventoryCommit {
             logger.severe("SLIMEWORKS external inventory commit failed (" + context + "): " + failure);
             // A setter can throw AFTER applying a write. Never refund inputs
             // while the corresponding output may still be in the destination.
-            if (creditAttempted && !restoreAndVerify(destination, delivery.before(), logger,
-                    context + " / Output Chest")) {
+            if (creditAttempted && !restoreAndVerify(destination::getContents,
+                    destination::setContents, delivery.before(), logger, context + " / Output Chest")) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): output rollback unconfirmed; input refund withheld to avoid duplication. "
                         + "Inspect both inventories before any manual correction.");
                 return false;
             }
-            if (!restoreAndVerify(source, sourceBefore, logger, context + " / Dispenser")) {
+            if (!restoreAndVerify(read, write, sourceBefore, logger, context + " / source inventory")) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): input rollback unconfirmed; inspect both inventories.");
             }
@@ -45,21 +63,39 @@ public final class ExternalInventoryCommit {
         }
     }
 
-    private static boolean restoreAndVerify(Inventory inventory, ItemStack[] before,
+    /** Commit a single storage snapshot; use the same verified rollback semantics. */
+    public static boolean commitStorageOnly(PlayerInventory source, ItemStack[] before, ItemStack[] after,
                                             Logger logger, String context) {
-        if (matches(inventory, before, logger, context)) return true;
         try {
-            inventory.setContents(copy(before));
+            source.setStorageContents(copy(after));
+            if (Arrays.equals(after, source.getStorageContents())) return true;
+            throw new IllegalStateException("Storage write did not match the planned snapshot");
+        } catch (RuntimeException failure) {
+            logger.severe("SLIMEWORKS storage commit failed (" + context + "): " + failure);
+            if (!restoreAndVerify(source::getStorageContents, source::setStorageContents,
+                    before, logger, context)) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
+                        + "): storage rollback unconfirmed; inspect inventory.");
+            }
+            return false;
+        }
+    }
+
+    private static boolean restoreAndVerify(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                            ItemStack[] before, Logger logger, String context) {
+        if (matches(read, before, logger, context)) return true;
+        try {
+            write.accept(copy(before));
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS rollback write failed (" + context + "): " + failure);
         }
-        return matches(inventory, before, logger, context);
+        return matches(read, before, logger, context);
     }
 
-    private static boolean matches(Inventory inventory, ItemStack[] expected,
+    private static boolean matches(Supplier<ItemStack[]> read, ItemStack[] expected,
                                    Logger logger, String context) {
         try {
-            return Arrays.equals(expected, inventory.getContents());
+            return Arrays.equals(expected, read.get());
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS rollback verification failed (" + context + "): " + failure);
             return false;
