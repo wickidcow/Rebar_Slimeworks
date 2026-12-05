@@ -335,6 +335,13 @@ public final class SlimeworksGuide {
         alloys.addPage(items.corinthianBronze(), corinthianRecipe);
         alloys.addPage(items.damascusSteel(), damascusRecipe);
         alloys.addPage(items.steel(), steelRecipe);
+        addSmelteryRecipe(alloys, smelteryInfo, "smelt_hardened_metal", "Hardened Metal",
+                items.hardenedMetal(), "Load one each of Damascus Steel, Duralumin, Compressed Carbon and Aluminum Bronze",
+                items.damascusSteel(), items.duralumin(), items.compressedCarbon(), items.aluminumBronze());
+        addSmelteryRecipe(alloys, smelteryInfo, "smelt_reinforced_alloy", "Reinforced Alloy Ingot",
+                items.reinforcedAlloy(), "Load Damascus Steel, Hardened Metal, Corinthian Bronze, Solder, Billon and 24-Carat Gold",
+                items.damascusSteel(), items.hardenedMetal(), items.corinthianBronze(),
+                items.solder(), items.billon(), items.gold(24));
         NamedPage metalDusts = page("resources_dusts", "Dusts — Ore Washer");
         for (MetalResource metal : MetalResource.values()) {
             org.bukkit.inventory.ItemStack[] smeltInputs = new org.bukkit.inventory.ItemStack[9];
@@ -362,6 +369,15 @@ public final class SlimeworksGuide {
             metalIngots.addPage(items.ingot(metal), smeltRecipe);
         }
 
+        NamedPage refinedGold = page("resources_refined_gold", "Gold Refining — 6 to 24 Carat");
+        for (int carat = 4; carat < 24; carat += 2) {
+            addSmelteryRecipe(refinedGold, smelteryInfo, "refine_gold_" + (carat + 2) + "k",
+                    "Gold Ingot (" + (carat + 2) + "-Carat)", items.gold(carat + 2),
+                    "Load one native " + carat + "-Carat Gold Ingot and one Gold Dust",
+                    items.gold(carat), items.dust(MetalResource.GOLD));
+        }
+        metalIngots.addPage(items.gold(24), refinedGold);
+
         // One shared processing catalog from Resources and the multiblock.
         NamedPage carbonRecipes = page("resources_carbon", "Compressor Recipes");
         GuidePage compressorInfo = new CompressorGuidePage(carbonRecipes);
@@ -377,6 +393,8 @@ public final class SlimeworksGuide {
                 "Carbon to Compressed Carbon", quantity(items.carbon(), 4), items.compressedCarbon());
         addCompressionRecipe(carbonRecipes, compressorInfo, "compress_steel",
                 "Steel Ingot to Steel Plate", quantity(items.steel(), 8), items.steelPlate());
+        addCompressionRecipe(carbonRecipes, compressorInfo, "compress_reinforced_alloy",
+                "Reinforced Alloy to Reinforced Plate", quantity(items.reinforcedAlloy(), 8), items.reinforcedPlate());
 
         NamedPage crystals = page("resources_crystals", "Carbon Chunk and Crystals");
         NamedPage pressureRecipes = page("pressure_recipes", "Pressure Chamber Recipes");
@@ -444,6 +462,29 @@ public final class SlimeworksGuide {
         org.bukkit.inventory.ItemStack copy = item.clone();
         copy.setAmount(amount);
         return copy;
+    }
+
+    private void addSmelteryRecipe(NamedPage catalog, GuidePage station, String id, String name,
+                                   org.bukkit.inventory.ItemStack output, String ingredientsDescription,
+                                   org.bukkit.inventory.ItemStack... ingredients) {
+        org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
+        int[] positions = switch (ingredients.length) {
+            case 2 -> new int[]{3, 5};
+            case 4 -> new int[]{1, 3, 5, 7};
+            case 6 -> new int[]{0, 1, 2, 3, 4, 5};
+            default -> throw new IllegalArgumentException("Unexpected Smeltery recipe size");
+        };
+        for (int i = 0; i < ingredients.length; i++) inputs[positions[i]] = ingredients[i];
+        SlimeworksRecipePage recipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, id), name + " — Smeltery",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.FURNACE, "Smeltery",
+                inputs, new org.bukkit.inventory.ItemStack[]{output},
+                java.util.List.of(ingredientsDescription, "Inputs may be in any Dispenser slots",
+                        "Right-click Nether Brick Fence with fire below Dispenser",
+                        "Complete alloys precede gold refining; both precede individual dusts",
+                        "One result per click, no electricity; blocked output consumes nothing")));
+        recipe.setStationPage(station);
+        catalog.addPage(output, recipe);
     }
 
     private void addCompressionRecipe(NamedPage catalog, GuidePage station, String id, String title,

@@ -77,3 +77,10 @@ Corinthian Bronze gameplay reference: https://github.com/Slimefun/Slimefun4/wiki
 - [ ] Verify both guide entries and native resource-pack appearances.
 
 Damascus Steel: owner mapping index 78 specifies minecraft:iron_ingot and slimeworks:damascus_steel_ingot. Recipe source https://github.com/Slimefun/Slimefun4/wiki/Damascus-Steel-Ingot (gameplay only). Native CI pending. The catalog follows processing priority, not material unlock order.
+
+## Advanced alloys and gold refining
+- A native Gold Ingot of 4–22 carat plus one Gold Dust produces the next purity; 24-carat is the maximum.
+- Collect plain Steel between crafts, or use Output Chest routing. A Steel result left inside the Dispenser can satisfy Damascus Steel on the next click when the other ingredients remain.
+- Hardened Metal: Damascus Steel, Duralumin, Compressed Carbon and Aluminum Bronze.
+- Reinforced Alloy: Damascus Steel, Hardened Metal, Corinthian Bronze, Solder, Billon and 24-carat Gold.
+- Reinforced Plate: 8 native Reinforced Alloy Ingots in Compressor.

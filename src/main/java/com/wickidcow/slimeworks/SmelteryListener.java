@@ -17,12 +17,13 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Objects;
 import java.util.logging.Logger;
 
 /**
  * Native Slimeworks Smeltery: converts one authentic Dust into its matching
- * Ingot or a complete alloy (Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze, Corinthian Bronze, Damascus Steel or Steel) via the same bounded processor.
+ * Ingot, a complete alloy, refined gold or Raw Carbonado through the same bounded processor.
  *
  * Top fence: Nether Brick Fence directly above Dispenser.
  * Dispenser has Nether Bricks on both E/W sides OR on both N/S sides,
@@ -45,9 +46,9 @@ public final class SmelteryListener implements Listener {
         this.recipes = MetalResource.all().stream()
                 .map(metal -> new DustRecipe(items.dust(metal), items.ingot(metal)))
                 .toList();
-        // Stable order: Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze, Corinthian Bronze, Damascus Steel, Steel, then Raw Carbonado. Templates
-        // are private copies; each requirement authenticates full item metadata.
-        this.alloys = List.of(
+        // Preserve existing recipe priority, including Damascus before Steel.
+        // Complete alloy/crystal recipes precede gold refinement and single dusts.
+        List<AlloyRecipe> candidates = new ArrayList<>(List.of(
                 alloy(items.solder(), items.dust(MetalResource.LEAD),
                         items.dust(MetalResource.TIN), items.ingot(MetalResource.LEAD)),
                 alloy(items.bronze(), items.dust(MetalResource.COPPER),
@@ -71,7 +72,15 @@ public final class SmelteryListener implements Listener {
                 alloy(items.steel(), items.dust(MetalResource.IRON), items.carbon(),
                         items.ingot(MetalResource.IRON)),
                 alloy(items.rawCarbonado(), items.syntheticDiamond(), items.carbonChunk(),
-                        ItemStack.of(Material.GLASS_PANE)));
+                        ItemStack.of(Material.GLASS_PANE)),
+                alloy(items.hardenedMetal(), items.damascusSteel(), items.duralumin(),
+                        items.compressedCarbon(), items.aluminumBronze()),
+                alloy(items.reinforcedAlloy(), items.damascusSteel(), items.hardenedMetal(),
+                        items.corinthianBronze(), items.solder(), items.billon(), items.gold(24))));
+        for (int carat = 4; carat < 24; carat += 2) {
+            candidates.add(alloy(items.gold(carat + 2), items.gold(carat), items.dust(MetalResource.GOLD)));
+        }
+        this.alloys = List.copyOf(candidates);
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
     }

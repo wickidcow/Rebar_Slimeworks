@@ -145,3 +145,9 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Substitute model-only Steel: it cannot satisfy Damascus. The complete basic Steel recipe may still run and must preserve the fake.
 - [ ] Fill local and adjacent native output inventories separately, leaving room only for basic Steel. A complete Damascus recipe must not fall back; both inventories must remain unchanged. Free space and verify exactly one result.
 - [ ] Check English localization, item model, Alloys recipe order and station return link on a connected client.
+
+## Advanced alloy progression
+- [ ] Refine eleven Gold Dust into one 24-carat Gold Ingot, through all ten intermediate refinement recipes.
+- [ ] Collect Steel between clicks for ordinary Steel; leave it in the Dispenser with remaining ingredients to produce Damascus on the next click.
+- [ ] Craft Hardened Metal, then Reinforced Alloy with all six native ingredients. Reject lower-purity or model-only gold.
+- [ ] Compress eight Reinforced Alloy Ingots, including split stacks, into one native Reinforced Plate. Test full output inventories and guide/model rendering.

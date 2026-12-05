@@ -10,6 +10,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Only register native items with working behavior; 565 pack assets are NOT 565 gameplay items. */
@@ -39,6 +40,10 @@ public final class SlimeworksItems {
     private final ItemStack syntheticDiamond;
     private final ItemStack rawCarbonado;
     private final ItemStack carbonado;
+    private final ItemStack hardenedMetal;
+    private final ItemStack reinforcedAlloy;
+    private final ItemStack reinforcedPlate;
+    private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
 
@@ -68,6 +73,12 @@ public final class SlimeworksItems {
         this.syntheticDiamond = createTemplate(Material.DIAMOND, new NamespacedKey(plugin, "synthetic_diamond"));
         this.rawCarbonado = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "raw_carbonado"));
         this.carbonado = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "carbonado"));
+        this.hardenedMetal = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "hardened_metal_ingot"));
+        this.reinforcedAlloy = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "reinforced_alloy_ingot"));
+        this.reinforcedPlate = createTemplate(Material.PAPER, new NamespacedKey(plugin, "reinforced_plate"));
+        for (int carat = 6; carat <= 24; carat += 2) {
+            refinedGold.put(carat, createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "gold_" + carat + "k")));
+        }
         for (MetalResource metal : MetalResource.values()) {
             dusts.put(metal, createTemplate(
                     Material.valueOf(metal.dustBase()),
@@ -108,6 +119,10 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, syntheticDiamond);
         RebarItem.register(RebarItem.class, rawCarbonado);
         RebarItem.register(RebarItem.class, carbonado);
+        RebarItem.register(RebarItem.class, hardenedMetal);
+        RebarItem.register(RebarItem.class, reinforcedAlloy);
+        RebarItem.register(RebarItem.class, reinforcedPlate);
+        refinedGold.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
         RebarItem.register(OutputChestItem.class, outputChest);
@@ -192,6 +207,20 @@ public final class SlimeworksItems {
     public ItemStack rawCarbonado() { return rawCarbonado.clone(); }
 
     public ItemStack carbonado() { return carbonado.clone(); }
+
+    public ItemStack hardenedMetal() { return hardenedMetal.clone(); }
+
+    public ItemStack reinforcedAlloy() { return reinforcedAlloy.clone(); }
+
+    public ItemStack reinforcedPlate() { return reinforcedPlate.clone(); }
+
+    /** Keep the existing 4-carat gold registration and identity. */
+    public ItemStack gold(int carat) {
+        if (carat == 4) return ingot(MetalResource.GOLD);
+        ItemStack template = refinedGold.get(carat);
+        if (template == null) throw new IllegalArgumentException("Gold carat must be even and in 4..24");
+        return template.clone();
+    }
 
     public ItemStack dust(MetalResource type) {
         return dusts.get(type).clone();

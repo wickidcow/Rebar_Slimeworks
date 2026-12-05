@@ -131,3 +131,66 @@ item:
     name: "Carbonado"
     lore: |-
       <arrow> Press one Raw Carbonado in a Pressure Chamber
+
+  hardened_metal_ingot:
+    name: "Hardened Metal"
+    lore: |-
+      <arrow> Alloy Damascus Steel, Duralumin, Compressed Carbon and Aluminum Bronze
+  reinforced_alloy_ingot:
+    name: "Reinforced Alloy Ingot"
+    lore: |-
+      <arrow> Advanced alloy produced by the Smeltery
+  reinforced_plate:
+    name: "Reinforced Plate"
+    lore: |-
+      <arrow> Compress eight Reinforced Alloy Ingots
+
+  gold_6k:
+    name: "Gold Ingot (6-Carat)"
+    lore: |-
+      <arrow> Refined from 4-Carat Gold and one Gold Dust
+
+  gold_8k:
+    name: "Gold Ingot (8-Carat)"
+    lore: |-
+      <arrow> Refined from 6-Carat Gold and one Gold Dust
+
+  gold_10k:
+    name: "Gold Ingot (10-Carat)"
+    lore: |-
+      <arrow> Refined from 8-Carat Gold and one Gold Dust
+
+  gold_12k:
+    name: "Gold Ingot (12-Carat)"
+    lore: |-
+      <arrow> Refined from 10-Carat Gold and one Gold Dust
+
+  gold_14k:
+    name: "Gold Ingot (14-Carat)"
+    lore: |-
+      <arrow> Refined from 12-Carat Gold and one Gold Dust
+
+  gold_16k:
+    name: "Gold Ingot (16-Carat)"
+    lore: |-
+      <arrow> Refined from 14-Carat Gold and one Gold Dust
+
+  gold_18k:
+    name: "Gold Ingot (18-Carat)"
+    lore: |-
+      <arrow> Refined from 16-Carat Gold and one Gold Dust
+
+  gold_20k:
+    name: "Gold Ingot (20-Carat)"
+    lore: |-
+      <arrow> Refined from 18-Carat Gold and one Gold Dust
+
+  gold_22k:
+    name: "Gold Ingot (22-Carat)"
+    lore: |-
+      <arrow> Refined from 20-Carat Gold and one Gold Dust
+
+  gold_24k:
+    name: "Gold Ingot (24-Carat)"
+    lore: |-
+      <arrow> Refined from 22-Carat Gold and one Gold Dust

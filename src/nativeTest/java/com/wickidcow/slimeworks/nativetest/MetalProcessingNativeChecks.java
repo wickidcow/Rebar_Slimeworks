@@ -782,10 +782,24 @@ final class MetalProcessingNativeChecks {
                             new org.bukkit.NamespacedKey("slimeworks", "steel_ingot")) &&
                             inventory.getItem(0).getType() == Material.IRON_INGOT,
                     "Steel must have authentic native identity and mapped material");
+            // A locally retained Steel output is also a real ingredient for
+            // Damascus. Collect it before crafting more plain Steel.
+            inventory.setItem(0, null);
             require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
-                            inventory.getItem(0).equals(stack(items.steel(), 2)) &&
+                            inventory.getItem(0).equals(items.steel()) &&
                             smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
-                    "Steel must stack on repeated smelts and stop after ingredients are exhausted");
+                    "Collecting Steel must allow another plain Steel craft without duplicates");
+            // Explicitly cover automatic promotion when a result stays in the dispenser.
+            inventory.clear();
+            inventory.setItem(1, stack(items.dust(MetalResource.IRON), 2));
+            inventory.setItem(4, stack(items.carbon(), 2));
+            inventory.setItem(8, ItemStack.of(Material.IRON_INGOT, 2));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.steel()), "First Steel failed");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.damascusSteel()) &&
+                            smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
+                    "Retained Steel plus remaining ingredients must produce Damascus");
 
             // A fake Carbon must not enable Steel; the ordinary Iron Dust recipe remains available.
             inventory.clear();

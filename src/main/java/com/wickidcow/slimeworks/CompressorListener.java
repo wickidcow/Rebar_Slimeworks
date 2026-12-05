@@ -38,7 +38,8 @@ public final class CompressorListener implements Listener {
                 recipe(ItemStack.of(Material.CHARCOAL), 4, ItemStack.of(Material.COAL)),
                 recipe(ItemStack.of(Material.COAL), 8, items.carbon()),
                 recipe(items.carbon(), 4, items.compressedCarbon()),
-                recipe(items.steel(), 8, items.steelPlate()));
+                recipe(items.steel(), 8, items.steelPlate()),
+                recipe(items.reinforcedAlloy(), 8, items.reinforcedPlate()));
     }
 
     private static Recipe recipe(ItemStack input, int count, ItemStack output) {
