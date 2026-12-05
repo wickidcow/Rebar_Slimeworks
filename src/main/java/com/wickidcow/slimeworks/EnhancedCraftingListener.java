@@ -62,12 +62,39 @@ public final class EnhancedCraftingListener implements Listener {
             return;
         }
 
-        if (!(bottom.getState() instanceof Dispenser dispenser)) return;
+        Outcome outcome = craft(top);
+        switch (outcome) {
+            case CRAFTED -> notice(player, "Crafted Gold Pan x1. Retrieve it from the dispenser.", NamedTextColor.GREEN);
+            case PATTERN_MISMATCH -> notice(player, "Unrecognized recipe. See Slimeworks > Tools > Gold Pan.", NamedTextColor.GRAY);
+            case OUTPUT_BLOCKED -> notice(player, "Output is blocked; no ingredients were consumed.", NamedTextColor.RED);
+            case INVALID_INVENTORY -> notice(player, "Invalid dispenser inventory; no ingredients were consumed.", NamedTextColor.RED);
+            case CHANGED -> notice(player, "Inventory changed while crafting; try again.", NamedTextColor.RED);
+            case COMMIT_FAILED -> notice(player, "Crafting failed without confirmation; check dispenser contents.", NamedTextColor.RED);
+            case INVALID_STRUCTURE -> { /* Structure no longer exists. */ }
+        }
+    }
+
+    public enum Outcome {
+        CRAFTED, INVALID_STRUCTURE, PATTERN_MISMATCH, OUTPUT_BLOCKED,
+        INVALID_INVENTORY, CHANGED, COMMIT_FAILED
+    }
+
+    /**
+     * Machine operation on the owning server thread. The event entry point is
+     * responsible for interaction authorization before invoking this operation.
+     * Also exercised directly by the isolated native-server test plugin.
+     */
+    public Outcome craft(Block top) {
+        if (top == null || top.getType() != Material.CRAFTING_TABLE) return Outcome.INVALID_STRUCTURE;
+        Block bottom = top.getRelative(BlockFace.DOWN);
+        if (bottom.getType() != Material.DISPENSER ||
+                !(bottom.getState() instanceof Dispenser dispenser)) return Outcome.INVALID_STRUCTURE;
         Inventory inventory = dispenser.getInventory();
-        ItemStack[] before = inventory.getContents();
+        // Bukkit implementations may return live stack references: copy before
+        // planning so the recheck and rollback use an independent snapshot.
+        ItemStack[] before = cloneContents(inventory.getContents());
         if (before.length != 9) {
-            notice(player, "Unexpected dispenser inventory size; crafting stopped.", NamedTextColor.RED);
-            return;
+            return Outcome.INVALID_INVENTORY;
         }
 
         // Matching real metadata matters: renamed tools or other plugin items
@@ -92,14 +119,12 @@ public final class EnhancedCraftingListener implements Listener {
                 GOLD_PAN, slots, result.getAmount(), result.getMaxStackSize()
         );
         if (plan.status() != CraftingTransaction.Status.READY) {
-            if (plan.status() == CraftingTransaction.Status.PATTERN_MISMATCH) {
-                notice(player, "Unrecognized recipe. See Slimeworks > Tools > Gold Pan.", NamedTextColor.GRAY);
-            } else if (plan.status() == CraftingTransaction.Status.OUTPUT_BLOCKED) {
-                notice(player, "Output is blocked; no ingredients were consumed.", NamedTextColor.RED);
-            } else {
-                notice(player, "Invalid dispenser inventory; no ingredients were consumed.", NamedTextColor.RED);
-            }
-            return;
+            return switch (plan.status()) {
+                case PATTERN_MISMATCH -> Outcome.PATTERN_MISMATCH;
+                case OUTPUT_BLOCKED -> Outcome.OUTPUT_BLOCKED;
+                case INVALID_STACK -> Outcome.INVALID_INVENTORY;
+                case READY -> throw new IllegalStateException("Unexpected ready plan");
+            };
         }
 
         ItemStack[] after = cloneContents(before);
@@ -122,8 +147,7 @@ public final class EnhancedCraftingListener implements Listener {
         // Recheck the snapshot after planning. This is still the same server
         // thread, but rejects unexpected synchronous inventory changes.
         if (!Arrays.equals(before, inventory.getContents())) {
-            notice(player, "Inventory changed while crafting; try again.", NamedTextColor.RED);
-            return;
+            return Outcome.CHANGED;
         }
 
         try {
@@ -136,10 +160,9 @@ public final class EnhancedCraftingListener implements Listener {
                 logger.severe("Enhanced Crafting Table inventory rollback FAILED; investigate dispenser at "
                         + bottom.getLocation() + ": " + rollback);
             }
-            notice(player, "Crafting failed without confirmation; check dispenser contents.", NamedTextColor.RED);
-            return;
+            return Outcome.COMMIT_FAILED;
         }
-        notice(player, "Crafted Gold Pan x1. Retrieve it from the dispenser.", NamedTextColor.GREEN);
+        return Outcome.CRAFTED;
     }
 
     private static ItemStack[] cloneContents(ItemStack[] source) {

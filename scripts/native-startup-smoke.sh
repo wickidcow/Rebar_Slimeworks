@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restricted clean-server startup check: does not claim client/gameplay verification.
+# Isolated real-server startup and dispenser transaction checks (no Minecraft client).
 set -euo pipefail
 ROOT="$(pwd)"
 TMP="$(mktemp -d)"
@@ -17,6 +17,7 @@ curl -fL --retry 3 --max-time 80 \
     -o "$TMP/plugins/rebar-0.46.1-26.3.jar"
 echo "d4f1d30640b814c26f275ffa5b05686cf25e561518448bd5c4780e9973ef6b13  $TMP/plugins/rebar-0.46.1-26.3.jar" | sha256sum -c -
 cp "$ROOT/build/libs/Slimeworks-0.0.1.jar" "$TMP/plugins/"
+cp "$ROOT/build/native-test/SlimeworksNativeChecks.jar" "$TMP/plugins/"
 curl -fL --retry 3 --max-time 60 \
     -H 'User-Agent: Slimeworks-CI/0.0.1 (https://github.com/wickidcow/Rebar_Slimeworks)' \
     https://fill.papermc.io/v3/projects/paper/versions/26.3/builds/273 \
@@ -44,11 +45,13 @@ SERVER_PID="$!"
 OK=false
 for n in $(seq 1 210); do
     if grep -Fq 'Initial milestone only: Enhanced Crafting Table, Gold Pan, Sifted Ore' server.log \
-        && grep -Fq 'Done (' server.log; then
+        && grep -Fq 'Done (' server.log \
+        && grep -Fq 'SLIMEWORKS_NATIVE_DISPENSER_PASS' server.log; then
         OK=true
         break
     fi
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+    if grep -Fq 'SLIMEWORKS_NATIVE_DISPENSER_FAIL' server.log; then break; fi
     if grep -Eq 'Error occurred while enabling Slimeworks|Could not load plugin.*Slimeworks|Exception.*Slimeworks|Failed to load plugin.*Slimeworks' server.log; then break; fi
     sleep 1
 done
@@ -56,7 +59,8 @@ if [[ "$OK" != "true" ]]; then
     tail -n 170 server.log
     exit 1
 fi
-echo "Native Slimeworks registration and Paper/Rebar server startup: PASS"
+grep -F 'SLIMEWORKS_NATIVE_DISPENSER_PASS' server.log
+echo "Native Slimeworks registration, Paper/Rebar startup and dispenser behavior: PASS"
 echo 'stop' >&3
 for n in $(seq 1 40); do
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
@@ -73,4 +77,4 @@ if grep -Eq 'Error occurred while (enabling|disabling) Slimeworks|Could not load
     tail -n 170 server.log
     exit 1
 fi
-echo "Paper/Rebar startup and orderly shutdown: PASS (no real player or GUI tested)"
+echo "Paper/Rebar startup and orderly shutdown: PASS (real dispenser transactions, no real player or GUI tested)"

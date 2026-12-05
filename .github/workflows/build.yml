@@ -28,13 +28,23 @@ jobs:
         with:
           gradle-version: '9.1.0'
       - name: Unit tests + direct-install JAR
-        run: gradle --no-daemon clean test installationJar
+        run: gradle --no-daemon clean test installationJar nativeTestJar
       - name: Verify package has GPL license and exactly one main plugin descriptor
         run: |
           jar tf build/libs/Slimeworks-0.0.1.jar | grep -Fxq META-INF/LICENSE
           jar tf build/libs/Slimeworks-0.0.1.jar | grep -Fxq META-INF/COPYRIGHT.md
-          test "$(jar tf build/libs/Slimeworks-0.0.1.jar | grep -Ec '^(paper-plugin.yml|plugin.yml)$')" -eq 1
-      - name: Verify actual Paper and Rebar startup
+          test "$(jar tf build/libs/Slimeworks-0.0.1.jar | grep -Ec '^(paper-plugin.yml|plugin.yml)
+      - name: Verify actual Paper, Rebar and dispenser transactions
+        run: bash scripts/native-startup-smoke.sh
+      - name: Upload a CI-only test JAR (not a GitHub Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: slimeworks-jar-ci
+          path: build/libs/Slimeworks-0.0.1.jar
+          if-no-files-found: error
+)" -eq 1
+          ! jar tf build/libs/Slimeworks-0.0.1.jar | grep -Fq NativeChecks
+      - name: Verify actual Paper, Rebar and dispenser transactions
         run: bash scripts/native-startup-smoke.sh
       - name: Upload a CI-only test JAR (not a GitHub Release)
         uses: actions/upload-artifact@v4

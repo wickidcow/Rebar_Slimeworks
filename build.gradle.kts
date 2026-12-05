@@ -51,3 +51,15 @@ tasks.register("installationJar") {
         check(artifact.isFile && artifact.length() > 0)
     }
 }
+
+// A separate, CI-only plugin exercises the production transaction against
+// real Paper dispenser inventories. Never package it into the installation JAR.
+val nativeTest by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output + configurations.compileClasspath.get()
+}
+tasks.register<Jar>("nativeTestJar") {
+    dependsOn(tasks.named(nativeTest.classesTaskName))
+    archiveFileName = "SlimeworksNativeChecks.jar"
+    destinationDirectory = layout.buildDirectory.dir("native-test")
+    from(nativeTest.output)
+}
