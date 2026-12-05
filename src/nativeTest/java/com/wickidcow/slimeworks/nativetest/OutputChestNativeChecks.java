@@ -10,6 +10,13 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Dispenser;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.event.block.BlockDropItemEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -56,10 +63,43 @@ final class OutputChestNativeChecks {
             require(chests.findNearby(dispenser) == null,
                     "Unmarked ordinary chests must not intercept machine outputs");
 
-            require(chests.markPlacedBlock(nativeChest, items.outputChest()),
-                    "An authentic native chest must retain the placed block marker");
+            // Simulate the actual Bukkit placement callback instead of
+            // bypassing it through a helper; the placed item has native PDC.
+            Player synthetic = proxyPlayer();
+            BlockPlaceEvent placed = new BlockPlaceEvent(nativeChest,
+                    nativeChest.getState(), dispenser, items.outputChest(), synthetic, true);
+            chests.onPlace(placed);
             require(chests.isNativeChest(nativeChest.getState()),
-                    "Native Output Chest marker was not persisted");
+                    "Native block-placement event did not persist the Output Chest marker");
+
+            // During a real survival break Bukkit calculates one vanilla chest
+            // drop and fires BlockDropItemEvent. Only that drop may be replaced.
+            Item rawChestDrop = world.dropItem(nativeChest.getLocation().add(0.5, 0.5, 0.5),
+                    ItemStack.of(Material.CHEST));
+            try {
+                BlockDropItemEvent dropEvent = new BlockDropItemEvent(nativeChest,
+                        nativeChest.getState(), synthetic,
+                        new ArrayList<>(List.of(rawChestDrop)));
+                chests.onDrop(dropEvent);
+                require(RebarItem.isRebarItem(rawChestDrop.getItemStack(), items.outputChestKey()),
+                        "Survival chest drop must retain native Output Chest item identity");
+                require(rawChestDrop.getItemStack().getAmount() == 1,
+                        "Output Chest drop must remain exactly one item");
+            } finally {
+                rawChestDrop.remove();
+            }
+
+            Item vanillaDrop = world.dropItem(vanillaChest.getLocation().add(0.5, 0.5, 0.5),
+                    ItemStack.of(Material.CHEST));
+            try {
+                chests.onDrop(new BlockDropItemEvent(vanillaChest,
+                        vanillaChest.getState(), synthetic,
+                        new ArrayList<>(List.of(vanillaDrop))));
+                require(!RebarItem.isRebarItem(vanillaDrop.getItemStack()),
+                        "Vanilla chest drop must not be converted to Slimeworks Output Chest");
+            } finally {
+                vanillaDrop.remove();
+            }
             require(chests.findNearby(dispenser) != null,
                     "Four-side loaded-neighbor detection must find the native Output Chest");
 
@@ -154,6 +194,18 @@ final class OutputChestNativeChecks {
             dispenser.setType(Material.AIR, false);
             table.setType(Material.AIR, false);
         }
+    }
+
+    private static Player proxyPlayer() {
+        return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
+                new Class<?>[]{Player.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getName" -> "SlimeworksOutputChestCI";
+                    case "isOnline" -> true;
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    default -> null;
+                });
     }
 
     private static void fill(Inventory inventory, int amount) {
