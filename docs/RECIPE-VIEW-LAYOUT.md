@@ -4,10 +4,10 @@ Every playable or explanatory recipe is displayed with the same 6-row × 9-colum
 
 ## Fixed grid
 
-Legend: B = Back, Q = Search, L = input label, H = output label, G = green glass border, a–i = ordered input slots, A = processing arrow, S = clickable crafting station or machine explanation, I = recipe instructions, 1–9 = output-grid slots.
+Legend: B = Back, Q = Search, F = neutral Rebar header glass, L = input label, H = output label, G = green glass border, a–i = ordered input slots, A = processing arrow, S = clickable crafting station or machine explanation, I = recipe instructions, 1–9 = output-grid slots.
 
 ```text
-  B . L . . . . H Q     ← fixed header
+  F B L F F F H Q F     ← Back 2nd from left; Search 2nd from right
   G G G G G . . . .
   G a b c G . 1 2 3
   G d e f G A 4 5 6     ← processing arrow immediately left of output grid
@@ -19,7 +19,7 @@ The input grid is lowered one row. The right panel contains **nine possible outp
 
 The five supported **preview** styles are SHAPED, SHAPELESS, MULTIBLOCK, MACHINE_PROCESSING, SPECIAL. The data model requires 1–9 valid input positions and 1–9 output items; the renderer defensively clones ItemStacks and enforces an identical arrangement. A future machine must separately implement and validate its actual gameplay logic and persistence; a recipe preview does not register an item.
 
-Rebar native Back and Search buttons remain at opposite ends of the top row and keep their normal navigation behavior. The crafting station is clickable when it has its own page. The Gold Pan result remains at the center of the output grid; right clicking the Crafting Table **above** its Dispenser performs the actual craft.
+Rebar native Back and Search buttons are the **second** and **eighth** top-row slots, matching the normal Rebar guide header (not the two corners) and keep their normal navigation behavior. The crafting station is clickable when it has its own page. The Gold Pan result remains at the center of the output grid; right clicking the Crafting Table **above** its Dispenser performs the actual craft.
 
 ### Verification gates
 

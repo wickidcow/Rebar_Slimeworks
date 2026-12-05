@@ -4,6 +4,7 @@ import io.github.pylonmc.rebar.content.guide.RebarGuide;
 import io.github.pylonmc.rebar.guide.button.PageButton;
 import io.github.pylonmc.rebar.guide.pages.base.GuidePage;
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder;
+import io.github.pylonmc.rebar.util.gui.GuiItems;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
@@ -22,6 +23,7 @@ import java.util.Objects;
  * categories. Every recipe uses the same 6x9 navigation/header/input/output
  * locations and the same glass border, regardless of actual processing style.
  * A 3x3 (nine-cell) output preview reserves room for up to nine results.
+ * All recipe pages use Rebar's native Back/Search positions (2/8), not the corners.
  */
 public final class SlimeworksRecipePage implements GuidePage {
     private final RecipeViewDefinition definition;
@@ -53,6 +55,7 @@ public final class SlimeworksRecipePage implements GuidePage {
 
         return Gui.builder()
                 .setStructure(RecipeViewLayout.structure())
+                .addIngredient('F', GuiItems.background())
                 .addIngredient('B', RebarGuide.getBackButton())
                 .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
                 .addIngredient('G', frame)

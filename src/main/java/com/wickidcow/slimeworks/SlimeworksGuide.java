@@ -5,6 +5,7 @@ import io.github.pylonmc.rebar.guide.button.PageButton;
 import io.github.pylonmc.rebar.guide.pages.base.GuidePage;
 import io.github.pylonmc.rebar.guide.pages.base.SimpleStaticGuidePage;
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder;
+import io.github.pylonmc.rebar.util.gui.GuiItems;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
@@ -165,13 +166,14 @@ public final class SlimeworksGuide {
             // This is a VERTICAL layer diagram: top must be directly over bottom.
             return Gui.builder()
                     .setStructure(
-                            "B . . . . . . . Q",
+                            RecipeViewLayout.detailHeader(),
                             ". . . . T . . . .",
                             ". . . . D . . . .",
                             ". . . . U . . . .",
                             ". . . . R . . . .",
                             ". . . . . . . . ."
                     )
+                    .addIngredient('F', GuiItems.background())
                     .addIngredient('B', RebarGuide.getBackButton())
                     .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
                     .addIngredient('T', icon(Material.CRAFTING_TABLE, "UPPER BLOCK: Crafting Table",

@@ -13,7 +13,7 @@ import java.util.Set;
  * placeholders, never registered or dropped as items.
  *
  * A = processing arrow, S = clickable station, I = instructions.
- * B = Rebar Back, Q = Rebar Search; both permanently in the header.
+ * B = Rebar Back (slot 2), Q = Rebar Search (slot 8), F = neutral header glass.
  */
 public final class RecipeViewLayout {
     private RecipeViewLayout() {}
@@ -27,13 +27,20 @@ public final class RecipeViewLayout {
     }
 
     private static final String[] STRUCTURE = {
-            "B . L . . . . H Q",
+            "F B L F F F H Q F",
             "G G G G G . . . .",
             "G a b c G . 1 2 3",
             "G d e f G A 4 5 6",
             "G g h i G . 7 8 9",
             "G G G G G . . S I"
     };
+
+    /** Neutral Rebar header with Back in slot 2 and Search in slot 8. */
+    private static final String DETAIL_HEADER = "F B F F F F F Q F";
+
+    public static String detailHeader() {
+        return DETAIL_HEADER;
+    }
 
     private static final char[] INPUTS = {'a','b','c','d','e','f','g','h','i'};
 
@@ -86,6 +93,19 @@ public final class RecipeViewLayout {
         }
     }
 
+    /**
+     * Rebar's normal non-root header places Back at zero-based 1 and Search
+     * at zero-based 7. Keep empty/paging corners visually neutral.
+     */
+    private static boolean standardHeader(String header) {
+        String[] cells = header.split(" ");
+        return cells.length == 9
+                && "F".equals(cells[0])
+                && "B".equals(cells[1])
+                && "Q".equals(cells[7])
+                && "F".equals(cells[8]);
+    }
+
     /** Detect layout regressions before the in-game Rebar guide is opened. */
     public static void assertValidStructure() {
         if (STRUCTURE.length != 6) throw new IllegalStateException("Recipe GUI must have 6 rows");
@@ -112,8 +132,8 @@ public final class RecipeViewLayout {
         }
 
         if (counts['B'] != 1 || counts['Q'] != 1 ||
-                STRUCTURE[0].charAt(0) != 'B' || !STRUCTURE[0].endsWith(" Q")) {
-            throw new IllegalStateException("Back and Search must be at top corners");
+                !standardHeader(STRUCTURE[0]) || !standardHeader(DETAIL_HEADER)) {
+            throw new IllegalStateException("Back and Search must occupy Rebar slots 2 and 8");
         }
         for (char marker : new char[]{'L','H','A','S','I'}) {
             if (counts[marker] != 1) throw new IllegalStateException("Missing or duplicate marker: " + marker);

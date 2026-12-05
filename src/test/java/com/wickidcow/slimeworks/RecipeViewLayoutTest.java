@@ -17,9 +17,26 @@ class RecipeViewLayoutTest {
         }
         assertEquals(6, RecipeViewLayout.structure().length);
         String[] top = RecipeViewLayout.structure()[0].split(" ");
-        assertEquals("B", top[0]);
-        assertEquals("Q", top[8]);
-        assertEquals("B . L . . . . H Q", RecipeViewLayout.structure()[0]);
+        assertEquals("F", top[0]);
+        assertEquals("B", top[1], "Back is one slot in from the left");
+        assertEquals("Q", top[7], "Search is one slot in from the right");
+        assertEquals("F", top[8]);
+        assertEquals("F B L F F F H Q F", RecipeViewLayout.structure()[0]);
+    }
+
+    @Test
+    void stationPageAndRecipePageUseIdenticalNativeRebarNavigationSlots() {
+        String[] recipe = RecipeViewLayout.structure()[0].split(" ");
+        String[] station = RecipeViewLayout.detailHeader().split(" ");
+        assertEquals(9, recipe.length);
+        assertEquals(9, station.length);
+        assertEquals("F B F F F F F Q F", RecipeViewLayout.detailHeader());
+        for (int position : new int[]{0, 1, 7, 8}) {
+            assertEquals(recipe[position], station[position],
+                    "Station and recipe Back/Search layout differs at slot " + (position + 1));
+        }
+        assertEquals("B", station[1]);
+        assertEquals("Q", station[7]);
     }
 
     @Test
@@ -109,6 +126,6 @@ class RecipeViewLayoutTest {
     void returnedStructureIsDefensivelyCopied() {
         String[] result = RecipeViewLayout.structure();
         result[0] = "INVALID";
-        assertEquals("B . L . . . . H Q", RecipeViewLayout.structure()[0]);
+        assertEquals("F B L F F F H Q F", RecipeViewLayout.structure()[0]);
     }
 }

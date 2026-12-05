@@ -5,7 +5,7 @@ New, independent Rebar addon. No deleted Rebar Slimefun implementation, old PRs,
 ## Implemented in draft PR #2 (not yet a release)
 
 - [x] Native Rebar plugin registration and `slimeworks:*` PDC item identity.
-- [x] Rebar Guide > Slimeworks > **20-category Slimeworks Core screen directly**; Back/Search in the top row on category, subcategory and recipe pages. Native topology assertions updated; exact-head CI pending.
+- [x] Rebar Guide > Slimeworks > **20-category Slimeworks Core screen directly**; Back in top-row slot 2 and Search in slot 8 on category, subcategory, machine detail and recipe pages, matching Rebar's native header. Native topology assertions updated; exact-head CI pending.
 - [x] Enhanced Crafting Table: 2-block multiblock recognition, one shaped Gold Pan recipe, server-owned dispenser inventory transaction planning, output preflight, single-thread commit and best-effort rollback if the inventory API throws.
 - [x] Follow-up AlbionMC usability report: when ingredients remain stacked, an authentic pre-existing Gold Pan in **one otherwise empty recipe slot** can merge another crafted result without manual extraction. Full output stacks, spoofed items, wrong-slot outputs and multiple existing result stacks fail closed. One click consumes one recipe set. Automated Java + native real-dispenser regression tests passed on `217b2c82` ([CI 47473021838](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47473021838)).
 - [x] Native Gold Pan and Sifted Ore item registration and gravel processing event path.
