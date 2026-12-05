@@ -1,0 +1,5 @@
+# Slimeworks settings. Read at startup; restart after editing.
+drops:
+  # Player-credited Iron Golem death: chance of one native Basic Circuit Board.
+  # Valid range 0..100 (values outside the range are clamped).
+  basic-circuit-board-percent: 75

@@ -50,6 +50,8 @@ public final class EnhancedCraftingListener implements Listener {
     private record Recipe(GridPattern pattern, ItemStack output) {}
     private final SlimeworksItems items;
     private final ItemStack compressedCarbon;
+    private record NativeIngredient(String id, ItemStack template) {}
+    private final List<NativeIngredient> technicalIngredients;
     private final List<Recipe> recipes;
     private final Logger logger;
     private final OutputChestSupport outputChests;
@@ -66,8 +68,22 @@ public final class EnhancedCraftingListener implements Listener {
                                     OutputChestSupport outputChests) {
         this.items = Objects.requireNonNull(items);
         this.compressedCarbon = items.compressedCarbon();
-        this.recipes = List.of(new Recipe(GOLD_PAN, items.goldPan()),
-                new Recipe(CARBON_CHUNK, items.carbonChunk()));
+        var catalog = new java.util.ArrayList<Recipe>();
+        catalog.add(new Recipe(GOLD_PAN, items.goldPan()));
+        catalog.add(new Recipe(CARBON_CHUNK, items.carbonChunk()));
+        var nativeInputs = new java.util.LinkedHashMap<String, ItemStack>();
+        for (var recipe : TechnicalCraftingRecipes.catalog(items)) {
+            catalog.add(new Recipe(recipe.pattern(), recipe.output()));
+            for (var ingredient : recipe.grid()) {
+                if (ingredient != null && ingredient.id().startsWith("slimeworks:")) {
+                    nativeInputs.putIfAbsent(ingredient.id(), ingredient.stack());
+                }
+            }
+        }
+        this.technicalIngredients = nativeInputs.entrySet().stream()
+                .map(entry -> new NativeIngredient(entry.getKey(), entry.getValue()))
+                .toList();
+        this.recipes = List.copyOf(catalog);
         this.logger = logger;
         this.outputChests = outputChests;
     }
@@ -266,6 +282,11 @@ public final class EnhancedCraftingListener implements Listener {
         if (stack.getType() == compressedCarbon.getType() && stack.isSimilar(compressedCarbon)) {
             return COMPRESSED_CARBON_ID;
         }
+        for (NativeIngredient ingredient : technicalIngredients) {
+            if (stack.getType() == ingredient.template().getType() && stack.isSimilar(ingredient.template())) {
+                return ingredient.id();
+            }
+        }
         if (RebarItem.isRebarItem(stack) || stack.hasItemMeta()) {
             return "invalid:custom_ingredient";
         }
@@ -280,6 +301,10 @@ public final class EnhancedCraftingListener implements Listener {
         ItemStack[] inventory = dispenser.getInventory().getContents();
         if (Arrays.stream(inventory).anyMatch(stack -> COMPRESSED_CARBON_ID.equals(ingredientId(stack)))) {
             return "Carbon Chunk needs native Compressed Carbon in all eight outer slots and plain Flint in the center.";
+        }
+        if (Arrays.stream(inventory).map(this::ingredientId).anyMatch(id ->
+                id != null && technicalIngredients.stream().anyMatch(ingredient -> ingredient.id().equals(id)))) {
+            return "Unrecognized technical recipe. Check the exact 3x3 pattern in Slimeworks > Technical Components.";
         }
         // Match the transaction planner: one authentic result may occupy a
         // required-empty slot. It must not hide a missing or incorrect input.

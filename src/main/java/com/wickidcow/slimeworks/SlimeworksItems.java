@@ -58,6 +58,10 @@ public final class SlimeworksItems {
     private final ItemStack redstoneAlloy;
     private final ItemStack syntheticSapphire;
     private final ItemStack syntheticEmerald;
+    private final ItemStack basicCircuitBoard;
+    private final ItemStack advancedCircuitBoard;
+    private final ItemStack magnet;
+    private final ItemStack powerCrystal;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
@@ -106,6 +110,10 @@ public final class SlimeworksItems {
         this.redstoneAlloy = createTemplate(Material.BRICK, new NamespacedKey(plugin, "redstone_alloy"));
         this.syntheticSapphire = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "synthetic_sapphire"));
         this.syntheticEmerald = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "synthetic_emerald"));
+        this.basicCircuitBoard = createTemplate(Material.ACTIVATOR_RAIL, new NamespacedKey(plugin, "basic_circuit_board"));
+        this.advancedCircuitBoard = createTemplate(Material.POWERED_RAIL, new NamespacedKey(plugin, "advanced_circuit_board"));
+        this.magnet = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "magnet"));
+        this.powerCrystal = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "power_crystal"));
         for (int carat = 6; carat <= 24; carat += 2) {
             refinedGold.put(carat, createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "gold_" + carat + "k")));
         }
@@ -167,6 +175,10 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, redstoneAlloy);
         RebarItem.register(RebarItem.class, syntheticSapphire);
         RebarItem.register(RebarItem.class, syntheticEmerald);
+        RebarItem.register(RebarItem.class, basicCircuitBoard);
+        RebarItem.register(RebarItem.class, advancedCircuitBoard);
+        RebarItem.register(RebarItem.class, magnet);
+        RebarItem.register(RebarItem.class, powerCrystal);
         refinedGold.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
@@ -288,6 +300,14 @@ public final class SlimeworksItems {
     public ItemStack syntheticSapphire() { return syntheticSapphire.clone(); }
 
     public ItemStack syntheticEmerald() { return syntheticEmerald.clone(); }
+
+    public ItemStack basicCircuitBoard() { return basicCircuitBoard.clone(); }
+
+    public ItemStack advancedCircuitBoard() { return advancedCircuitBoard.clone(); }
+
+    public ItemStack magnet() { return magnet.clone(); }
+
+    public ItemStack powerCrystal() { return powerCrystal.clone(); }
 
     /** Keep the existing 4-carat gold registration and identity. */
     public ItemStack gold(int carat) {

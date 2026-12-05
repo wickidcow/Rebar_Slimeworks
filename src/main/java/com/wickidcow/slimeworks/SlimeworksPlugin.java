@@ -33,6 +33,7 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
 
     @Override
     public void onEnable() {
+        saveDefaultConfig();
         registerWithRebar();
         SlimeworksItems items = new SlimeworksItems(this);
         items.register();
@@ -43,6 +44,8 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         getServer().getPluginManager().registerEvents(
                 new EnhancedCraftingListener(items, getLogger(), outputChests), this);
         getServer().getPluginManager().registerEvents(new GoldPanListener(items), this);
+        getServer().getPluginManager().registerEvents(new BasicCircuitBoardDrops(items,
+                BasicCircuitBoardDrops.configuredPercent(this)), this);
         getServer().getPluginManager().registerEvents(new OreWasherListener(items, outputChests, getLogger()), this);
         getServer().getPluginManager().registerEvents(new SmelteryListener(items, outputChests, getLogger()), this);
         getServer().getPluginManager().registerEvents(new CompressorListener(items, outputChests, getLogger()), this);

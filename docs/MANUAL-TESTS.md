@@ -174,3 +174,9 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Produce Gilded Iron from 24-carat gold and Iron Dust; reject lower-purity gold.
 - [ ] Smelt Sapphire and Emerald using the guide recipes; verify English names, texture rendering and authentic item stacking. Vanilla villager/enchanting parity is a separate test.
 - [ ] Verify every new recipe with full local/external destinations and no ingredient consumption on rejection.
+
+## Technical components
+- [ ] Kill Iron Golems with a player; observe a configurable Basic Circuit Board drop (75% default). Other mobs and deaths without a credited player must not produce boards. Test the 0 and 100 settings after restart.
+- [ ] Fill all nine slots with the displayed Advanced Circuit Board or Power Crystal recipe. Verify one native result. Reject wrong slots, ordinary vanilla rails/diamonds, and model-only fake items.
+- [ ] With stacked ingredients in all nine cells, local crafting must refuse to consume ingredients when no result slot can be freed. Repeat with an adjacent native Output Chest; block a full destination and verify exact routed output.
+- [ ] Smelt native Nickel Ingot, Aluminum Dust, Iron Dust and Cobalt Ingot into Magnet. Verify shared guide entries and actual client textures.

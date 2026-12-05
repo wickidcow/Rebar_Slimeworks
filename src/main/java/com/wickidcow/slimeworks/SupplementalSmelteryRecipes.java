@@ -55,7 +55,10 @@ public final class SupplementalSmelteryRecipes {
                         pane, ItemStack.of(Material.LAPIS_LAZULI)),
                 recipe("smelt_synthetic_emerald", "Synthetic Emerald", Group.MATERIAL,
                         "Load Aluminum Dust, Aluminum Ingot, Glass Pane and native Synthetic Sapphire",
-                        items.syntheticEmerald(), aluminumDust, aluminum, pane, items.syntheticSapphire()));
+                        items.syntheticEmerald(), aluminumDust, aluminum, pane, items.syntheticSapphire()),
+                recipe("smelt_magnet", "Magnet", Group.MATERIAL,
+                        "Load one Nickel Ingot, Aluminum Dust, Iron Dust and Cobalt Ingot",
+                        items.magnet(), items.nickel(), aluminumDust, ironDust, items.cobalt()));
     }
 
     private static Recipe recipe(String id, String title, Group group, String description,

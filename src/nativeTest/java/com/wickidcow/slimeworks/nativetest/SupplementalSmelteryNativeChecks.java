@@ -44,7 +44,7 @@ final class SupplementalSmelteryNativeChecks {
         var chests = new OutputChestSupport(addon, items);
         try {
             var catalog = SupplementalSmelteryRecipes.catalog(items);
-            check(catalog.size() == 8, "Expected eight supplemental Smeltery recipes");
+            check(catalog.size() == 9, "Expected nine supplemental Smeltery recipes");
             var ids = new HashSet<String>();
             for (var recipe : catalog) {
                 check(ids.add(recipe.id()), "Duplicate supplemental recipe: " + recipe.id());
@@ -134,7 +134,7 @@ final class SupplementalSmelteryNativeChecks {
             inv.clear();
             for (Block b : List.of(fence, dispenser, east, west, fire, base)) b.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_SUPPLEMENTAL_SMELTERY_PASS (8 recipes, 17 core alloys, native identity and capacity)");
+        logger.info("SLIMEWORKS_NATIVE_SUPPLEMENTAL_SMELTERY_PASS (9 recipes, 17 core alloys and Magnet, native identity and capacity)");
     }
 
     private static ItemStack amount(ItemStack item, int n) {

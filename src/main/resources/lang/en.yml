@@ -244,3 +244,15 @@ item:
 
   synthetic_emerald:
     name: "Synthetic Emerald"
+
+  basic_circuit_board:
+    name: "Basic Circuit Board"
+
+  advanced_circuit_board:
+    name: "Advanced Circuit Board"
+
+  magnet:
+    name: "Magnet"
+
+  power_crystal:
+    name: "Power Crystal"

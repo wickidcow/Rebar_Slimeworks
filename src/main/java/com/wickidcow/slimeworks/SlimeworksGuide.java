@@ -93,7 +93,34 @@ public final class SlimeworksGuide {
                         "Right-click the Crafting Table above the Dispenser",
                         "For stacked ingredients use an adjacent native Output Chest or clear a result slot",
                         "One complete recipe consumes eight Compressed Carbon and one Flint")));
-        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, chunkRecipe);
+        NamedPage technicalCrafting = page("technical_crafting", "Technical Component Recipes");
+        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, chunkRecipe, technicalCrafting);
+        java.util.Map<String, SlimeworksRecipePage> technicalPages = new java.util.LinkedHashMap<>();
+        for (TechnicalCraftingRecipes.Recipe recipe : TechnicalCraftingRecipes.catalog(items)) {
+            SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
+                    RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
+                    recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    java.util.List.of("Place each displayed ingredient in its exact Dispenser slot",
+                            "Use authentic native Slimeworks components",
+                            "Right-click the Crafting Table directly above the Dispenser",
+                            "Consumes one complete grid; no electricity",
+                            "Stacked full-grid inputs need an adjacent native Output Chest")));
+            entry.setStationPage(workbenchPage);
+            technicalCrafting.addPage(recipe.output(), entry);
+            technicalPages.put(recipe.id(), entry);
+        }
+        org.bukkit.inventory.ItemStack[] golemInput = new org.bukkit.inventory.ItemStack[9];
+        golemInput[4] = org.bukkit.inventory.ItemStack.of(Material.IRON_GOLEM_SPAWN_EGG);
+        SlimeworksRecipePage basicBoardPage = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "obtain_basic_circuit_board"), "Basic Circuit Board — Mob Drop",
+                RecipeViewLayout.Style.SPECIAL, Material.IRON_GOLEM_SPAWN_EGG, "Player-credited Iron Golem kill",
+                golemInput, new org.bukkit.inventory.ItemStack[]{items.basicCircuitBoard()},
+                java.util.List.of("The spawn egg icon represents an Iron Golem; it is NOT a crafting ingredient",
+                        "Kill an Iron Golem as a player",
+                        "Configured drop chance: " + BasicCircuitBoardDrops.configuredPercent(plugin) + "%",
+                        "At most one native Basic Circuit Board is added per eligible death",
+                        "Non-player deaths do not roll for this drop")));
         chunkRecipe.setStationPage(workbenchPage);
         GuidePage outputChestPage = new OutputChestGuidePage();
         goldPanPage.setStationPage(workbenchPage);
@@ -325,7 +352,7 @@ public final class SlimeworksGuide {
                         "Complete recipes take priority over ordinary dusts",
                         "Manual, immediate, 100% output; no electrical energy",
                         "Full output destination blocks without ingredient loss")));
-        NamedPage specialSmelting = page("smeltery_materials", "Smeltery — Silicon and Synthetic Gems");
+        NamedPage specialSmelting = page("smeltery_materials", "Smeltery — Special Materials");
         GuidePage smelteryInfo = new SmelteryGuidePage(metalIngots, alloys, rawRecipe, specialSmelting);
         rawRecipe.setStationPage(smelteryInfo);
         solderRecipe.setStationPage(smelteryInfo);
@@ -515,6 +542,12 @@ public final class SlimeworksGuide {
                 group.addPage(items.carbon(), carbonRecipes);
                 group.addPage(items.syntheticDiamond(), crystals);
                 group.addPage(items.crushedOre(), oreProcessing);
+            }
+            if (cat.id().equals("technical_components")) {
+                group.addPage(items.basicCircuitBoard(), basicBoardPage);
+                group.addPage(items.advancedCircuitBoard(), technicalPages.get("craft_advanced_circuit_board"));
+                group.addPage(items.magnet(), supplementalPages.get("smelt_magnet"));
+                group.addPage(items.powerCrystal(), technicalPages.get("craft_power_crystal"));
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);
@@ -774,10 +807,12 @@ public final class SlimeworksGuide {
         private final GuidePage goldPanPage;
 
         private final GuidePage chunkRecipe;
+        private final GuidePage technicalCrafting;
 
-        private EnhancedTablePage(GuidePage goldPanPage, GuidePage chunkRecipe) {
+        private EnhancedTablePage(GuidePage goldPanPage, GuidePage chunkRecipe, GuidePage technicalCrafting) {
             this.goldPanPage = goldPanPage;
             this.chunkRecipe = chunkRecipe;
+            this.technicalCrafting = technicalCrafting;
         }
 
         @Override
@@ -799,7 +834,7 @@ public final class SlimeworksGuide {
                             ". . . . T . . . .",
                             ". . . . D . . . .",
                             ". . . . U . . . .",
-                            ". . . R . K . . .",
+                            ". V . R . K . . .",
                             ". . . . . . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -820,6 +855,7 @@ public final class SlimeworksGuide {
                             "Output Chest survival recipe awaits confirmed shape"))
                     .addIngredient('R', new PageButton(Material.BOWL, goldPanPage))
                     .addIngredient('K', new PageButton(items.carbonChunk(), chunkRecipe))
+                    .addIngredient('V', new PageButton(items.advancedCircuitBoard(), technicalCrafting))
                     .build();
         }
     }
