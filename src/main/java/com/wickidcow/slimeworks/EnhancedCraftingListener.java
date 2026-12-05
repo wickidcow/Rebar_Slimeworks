@@ -215,29 +215,9 @@ public final class EnhancedCraftingListener implements Listener {
                     !outputChests.isNativeChest(external.getBlock().getState())) {
                 return Outcome.CHANGED;
             }
-            try {
-                // Input FIRST: never credit a result before ingredients are
-                // consumed. Bukkit has no true two-inventory transaction.
-                inventory.setContents(after);
-                delivery.inventory().setContents(delivery.after());
-            } catch (RuntimeException exception) {
-                logger.severe("Output Chest transfer failed; rolling back both inventories at "
-                        + bottom.getLocation() + ": " + exception);
-                // Best effort. A rollback failure is logged explicitly and
-                // should be investigated before resuming this test machine.
-                try { delivery.inventory().setContents(delivery.before()); }
-                catch (RuntimeException rollback) {
-                    logger.severe("OUTPUT CHEST rollback FAILED at " + external.getLocation()
-                            + ": " + rollback);
-                }
-                try { inventory.setContents(before); }
-                catch (RuntimeException rollback) {
-                    logger.severe("DISPENSER rollback FAILED at " + bottom.getLocation()
-                            + ": " + rollback);
-                }
-                return Outcome.COMMIT_FAILED;
-            }
-            return Outcome.CRAFTED;
+            return ExternalInventoryCommit.commit(inventory, before, after, delivery,
+                    logger, "Enhanced Crafting Table at " + bottom.getLocation())
+                    ? Outcome.CRAFTED : Outcome.COMMIT_FAILED;
         }
 
         int outputSlot = plan.outputSlot();

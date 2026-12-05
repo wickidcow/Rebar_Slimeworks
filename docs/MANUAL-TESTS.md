@@ -180,3 +180,7 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Fill all nine slots with the displayed Advanced Circuit Board or Power Crystal recipe. Verify one native result. Reject wrong slots, ordinary vanilla rails/diamonds, and model-only fake items.
 - [ ] With stacked ingredients in all nine cells, local crafting must refuse to consume ingredients when no result slot can be freed. Repeat with an adjacent native Output Chest; block a full destination and verify exact routed output.
 - [ ] Smelt native Nickel Ingot, Aluminum Dust, Iron Dust and Cobalt Ingot into Magnet. Verify shared guide entries and actual client textures.
+
+## External inventory commit failure recovery
+
+Native harness tests exceptions before/after debit, credit and rollback, plus ignored writes. If the destination can be verified at its original contents, refund the input; otherwise report a failed craft and withhold the refund to prevent duplication of a possibly credited result. Inspect both inventories and logs containing `SLIMEWORKS RECONCILIATION REQUIRED` before any manual refund. No automatic repair or crash-durable guarantee. Injected tests do not replace live claim-plugin tests.

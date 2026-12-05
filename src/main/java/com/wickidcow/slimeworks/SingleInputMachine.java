@@ -23,8 +23,9 @@ import java.util.logging.Logger;
  *
  * Bukkit does not expose a durable atomic commit spanning two inventories.
  * Both inventories are preflighted and rechecked on the owning server thread;
- * on API failures both snapshots are restored on a best-effort basis and any
- * rollback failure is logged. Do not claim this is DB-atomic.
+ * the shared external commit verifies debit and credit and refunds ingredients
+ * only after confirming the output rollback. Uncertain failures require manual
+ * reconciliation. Do not claim this is DB-atomic.
  */
 public final class SingleInputMachine {
     private SingleInputMachine() {}
@@ -167,18 +168,9 @@ public final class SingleInputMachine {
                     !outputChests.isNativeChest(chest.getBlock().getState())) {
                 return Status.CHANGED;
             }
-            try {
-                // Consume input first; never credit output before consuming it.
-                sourceInventory.setContents(sourceAfter);
-                delivery.inventory().setContents(delivery.after());
-                return Status.CRAFTED;
-            } catch (RuntimeException exception) {
-                logger.severe("Slimeworks external machine output commit failed at "
-                        + dispenserBlock.getLocation() + ": " + exception);
-                restore(delivery.inventory(), delivery.before(), logger, "Output Chest");
-                restore(sourceInventory, sourceBefore, logger, "input Dispenser");
-                return Status.COMMIT_FAILED;
-            }
+            return ExternalInventoryCommit.commit(sourceInventory, sourceBefore, sourceAfter,
+                    delivery, logger, "Manual machine at " + dispenserBlock.getLocation())
+                    ? Status.CRAFTED : Status.COMMIT_FAILED;
         }
 
         // Use the same capacity rules for local and routed output.
