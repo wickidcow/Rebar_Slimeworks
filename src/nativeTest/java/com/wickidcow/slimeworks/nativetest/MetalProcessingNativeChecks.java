@@ -422,6 +422,64 @@ final class MetalProcessingNativeChecks {
                             Arrays.equals(before, snapshot(inventory)),
                     "Blocked Duralumin must preserve all source items");
 
+            // Billon uses the owner's IRON_INGOT base and native Silver.
+            inventory.clear();
+            inventory.setItem(1, stack(items.dust(MetalResource.SILVER), 2));
+            inventory.setItem(4, stack(items.ingot(MetalResource.SILVER), 2));
+            inventory.setItem(8, stack(items.dust(MetalResource.COPPER), 2));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.billon()) &&
+                            inventory.getItem(1).equals(items.dust(MetalResource.SILVER)) &&
+                            inventory.getItem(4).equals(items.ingot(MetalResource.SILVER)) &&
+                            inventory.getItem(8).equals(items.dust(MetalResource.COPPER)),
+                    "Billon must consume exactly one of each native ingredient");
+            require(inventory.getItem(0).getType() == Material.IRON_INGOT &&
+                            RebarItem.isRebarItem(inventory.getItem(0),
+                                    new org.bukkit.NamespacedKey("slimeworks", "billon_ingot")),
+                    "Billon must have the mapped material and authentic ID");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(stack(items.billon(), 2)) &&
+                            smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
+                    "Repeated Billon must stack exactly twice and stop");
+
+            // Competing Duralumin and Billon share Copper Dust. Earlier recipe wins.
+            inventory.clear();
+            inventory.setItem(0, items.dust(MetalResource.COPPER));
+            inventory.setItem(1, items.dust(MetalResource.ALUMINUM));
+            inventory.setItem(2, items.ingot(MetalResource.ALUMINUM));
+            inventory.setItem(3, items.dust(MetalResource.SILVER));
+            inventory.setItem(4, items.ingot(MetalResource.SILVER));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.duralumin()) &&
+                            inventory.getItem(1) == null && inventory.getItem(2) == null &&
+                            inventory.getItem(3).equals(items.dust(MetalResource.SILVER)) &&
+                            inventory.getItem(4).equals(items.ingot(MetalResource.SILVER)),
+                    "Duralumin must precede Billon without spending Silver");
+
+            // Same material/model without native identity cannot satisfy an alloy.
+            inventory.clear();
+            ItemStack fakeSilver = ItemStack.of(Material.IRON_INGOT);
+            fakeSilver.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:silver_ingot"));
+            inventory.setItem(0, items.dust(MetalResource.SILVER));
+            inventory.setItem(1, fakeSilver);
+            inventory.setItem(2, items.dust(MetalResource.COPPER));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.ingot(MetalResource.SILVER)) &&
+                            inventory.getItem(1).equals(fakeSilver) &&
+                            inventory.getItem(2).equals(items.dust(MetalResource.COPPER)),
+                    "Fake Silver Ingot must not enable Billon; ordinary smelting remains available");
+
+            // Local backpressure must not silently fall back to ordinary dust.
+            inventory.clear();
+            for (int i = 0; i < 9; i++) inventory.setItem(i, ItemStack.of(Material.DIRT, 64));
+            inventory.setItem(1, stack(items.dust(MetalResource.SILVER), 2));
+            inventory.setItem(4, stack(items.ingot(MetalResource.SILVER), 2));
+            inventory.setItem(8, stack(items.dust(MetalResource.COPPER), 2));
+            before = snapshot(inventory);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                            Arrays.equals(before, snapshot(inventory)),
+                    "Blocked Billon must preserve all source items");
+
             // Competing Bronze and Brass share Copper inputs; leave Zinc alone.
             inventory.clear();
             inventory.setItem(0, items.dust(MetalResource.COPPER));
@@ -586,6 +644,21 @@ final class MetalProcessingNativeChecks {
                 require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
                                 inventory.isEmpty() && output.getItem(0).equals(items.duralumin()),
                         "Duralumin must route exactly once to external Output Chest");
+                output.clear();
+                inventory.setItem(2, items.dust(MetalResource.SILVER));
+                inventory.setItem(4, items.dust(MetalResource.COPPER));
+                inventory.setItem(7, items.ingot(MetalResource.SILVER));
+                for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.DIRT, 64));
+                before = snapshot(inventory);
+                outputBefore = snapshot(output);
+                require(routed.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                                Arrays.equals(before, snapshot(inventory)) &&
+                                Arrays.equals(outputBefore, snapshot(output)),
+                        "Blocked Billon must preserve both inventories");
+                output.clear();
+                require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                                inventory.isEmpty() && output.getItem(0).equals(items.billon()),
+                        "Billon must route exactly once to external Output Chest");
             } finally {
                 output.clear();
                 chest.setType(Material.AIR, false);

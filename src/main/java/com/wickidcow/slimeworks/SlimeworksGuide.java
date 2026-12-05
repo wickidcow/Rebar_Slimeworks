@@ -148,7 +148,7 @@ public final class SlimeworksGuide {
                         "Load 1 Copper Dust, 1 Tin Dust and 1 Copper Ingot in any slots",
                         "Right-click Nether Brick Fence with fire below Dispenser",
                         "Complete Bronze takes priority over single-dust smelting",
-                        "Order: Solder, Bronze, Brass, then Duralumin",
+                        "Order: Solder, Bronze, Brass, Duralumin, Billon",
                         "Manual, immediate processing; 100% output, no electricity",
                         "A full Output Chest blocks the recipe without consuming inputs"
                 )));
@@ -164,7 +164,7 @@ public final class SlimeworksGuide {
                         "Load 1 Copper Dust, 1 Zinc Dust and 1 Copper Ingot in any slots",
                         "Right-click Nether Brick Fence with fire below Dispenser",
                         "Complete Brass takes priority over single-dust smelting",
-                        "Order: Solder, Bronze, Brass, then Duralumin",
+                        "Order: Solder, Bronze, Brass, Duralumin, Billon",
                         "Manual, immediate processing; 100% output, no electricity",
                         "A full Output Chest blocks the recipe without consuming inputs"
                 )));
@@ -180,20 +180,38 @@ public final class SlimeworksGuide {
                         "Load 1 Aluminum Dust, 1 Copper Dust and 1 Aluminum Ingot in any slots",
                         "Right-click Nether Brick Fence with fire below Dispenser",
                         "Complete Duralumin takes priority over single-dust smelting",
-                        "Order: Solder, Bronze, Brass, then Duralumin",
+                        "Order: Solder, Bronze, Brass, Duralumin, Billon",
                         "Manual, immediate processing; 100% output, no electricity",
                         "A full Output Chest blocks the recipe without consuming inputs"
                 )));
-        GuidePage smelteryInfo = new SmelteryGuidePage(solderRecipe, bronzeRecipe, brassRecipe, duraluminRecipe);
+        org.bukkit.inventory.ItemStack[] billonInputs = new org.bukkit.inventory.ItemStack[9];
+        billonInputs[3] = items.dust(MetalResource.SILVER);
+        billonInputs[4] = items.dust(MetalResource.COPPER);
+        billonInputs[5] = items.ingot(MetalResource.SILVER);
+        SlimeworksRecipePage billonRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "smelt_billon"), "Billon Ingot — Smeltery",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.FURNACE, "Smeltery",
+                billonInputs, new org.bukkit.inventory.ItemStack[]{items.billon()},
+                java.util.List.of(
+                        "Load 1 Silver Dust, 1 Copper Dust and 1 Silver Ingot in any slots",
+                        "Right-click Nether Brick Fence with fire below Dispenser",
+                        "Complete Billon takes priority over single-dust smelting",
+                        "Order: Solder, Bronze, Brass, Duralumin, Billon",
+                        "Manual, immediate processing; 100% output, no electricity",
+                        "A full Output Chest blocks the recipe without consuming inputs"
+                )));
+        GuidePage smelteryInfo = new SmelteryGuidePage(solderRecipe, bronzeRecipe, brassRecipe, duraluminRecipe, billonRecipe);
         solderRecipe.setStationPage(smelteryInfo);
         bronzeRecipe.setStationPage(smelteryInfo);
         brassRecipe.setStationPage(smelteryInfo);
         duraluminRecipe.setStationPage(smelteryInfo);
+        billonRecipe.setStationPage(smelteryInfo);
         NamedPage alloys = page("resources_alloys", "Alloys — Smeltery");
         alloys.addPage(items.solder(), solderRecipe);
         alloys.addPage(items.bronze(), bronzeRecipe);
         alloys.addPage(items.brass(), brassRecipe);
         alloys.addPage(items.duralumin(), duraluminRecipe);
+        alloys.addPage(items.billon(), billonRecipe);
         NamedPage metalDusts = page("resources_dusts", "Dusts — Ore Washer");
         NamedPage metalIngots = page("resources_ingots", "Ingots — Smeltery");
         for (MetalResource metal : MetalResource.values()) {
@@ -450,12 +468,14 @@ public final class SlimeworksGuide {
         private final GuidePage bronzeRecipe;
         private final GuidePage brassRecipe;
         private final GuidePage duraluminRecipe;
+        private final GuidePage billonRecipe;
 
-        private SmelteryGuidePage(GuidePage solderRecipe, GuidePage bronzeRecipe, GuidePage brassRecipe, GuidePage duraluminRecipe) {
+        private SmelteryGuidePage(GuidePage solderRecipe, GuidePage bronzeRecipe, GuidePage brassRecipe, GuidePage duraluminRecipe, GuidePage billonRecipe) {
             this.solderRecipe = solderRecipe;
             this.bronzeRecipe = bronzeRecipe;
             this.brassRecipe = brassRecipe;
             this.duraluminRecipe = duraluminRecipe;
+            this.billonRecipe = billonRecipe;
         }
 
         @Override public NamespacedKey getKey() {
@@ -473,7 +493,7 @@ public final class SlimeworksGuide {
                             ". . . . T . . . .",
                             ". . W D E . . . .",
                             ". . . . A . . . .",
-                            ". . . L R N C U .",
+                            ". . L R N C U V .",
                             ". . . . I . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -498,10 +518,11 @@ public final class SlimeworksGuide {
                     .addIngredient('N', new PageButton(items.bronze(), bronzeRecipe))
                     .addIngredient('C', new PageButton(items.brass(), brassRecipe))
                     .addIngredient('U', new PageButton(items.duralumin(), duraluminRecipe))
+                    .addIngredient('V', new PageButton(items.billon(), billonRecipe))
                     .addIngredient('I', icon(Material.PAPER, "How to smelt",
                             "Build Dispenser with 2 opposite Nether Brick supports",
                             "Nether Brick Fence directly ABOVE, fire directly BELOW",
-                            "Right-click Fence; alloy priority: Solder, Bronze, Brass, Duralumin",
+                            "Right-click Fence; alloy priority: Solder, Bronze, Brass, Duralumin, Billon",
                             "Otherwise one Dust converts to one Ingot",
                             "Native Output Chest beside Dispenser collects results"))
                     .build();

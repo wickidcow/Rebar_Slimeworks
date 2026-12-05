@@ -26,6 +26,7 @@ public final class SlimeworksItems {
     private final ItemStack bronze;
     private final ItemStack brass;
     private final ItemStack duralumin;
+    private final ItemStack billon;
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
 
@@ -42,6 +43,7 @@ public final class SlimeworksItems {
         this.bronze = createTemplate(Material.BRICK, new NamespacedKey(plugin, "bronze_ingot"));
         this.brass = createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "brass_ingot"));
         this.duralumin = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "duralumin_ingot"));
+        this.billon = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "billon_ingot"));
         for (MetalResource metal : MetalResource.values()) {
             dusts.put(metal, createTemplate(
                     Material.valueOf(metal.dustBase()),
@@ -69,6 +71,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, bronze);
         RebarItem.register(RebarItem.class, brass);
         RebarItem.register(RebarItem.class, duralumin);
+        RebarItem.register(RebarItem.class, billon);
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
         RebarItem.register(OutputChestItem.class, outputChest);
@@ -118,6 +121,10 @@ public final class SlimeworksItems {
 
     public ItemStack duralumin() {
         return duralumin.clone();
+    }
+
+    public ItemStack billon() {
+        return billon.clone();
     }
 
     public ItemStack dust(MetalResource type) {

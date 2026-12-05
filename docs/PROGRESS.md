@@ -129,4 +129,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Owner mapping row 81: DURALUMIN_INGOT, slimeworks:duralumin_ingot, minecraft:iron_ingot, assets/slimeworks/items/duralumin_ingot.json. One Aluminum Dust + one Copper Dust + one native Aluminum Ingot yields one Duralumin Ingot. Observable recipe reference: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Duralumin-Ingot (gameplay facts only).
 - [x] Registered the native item, English localization and both guide links. Ordered recipes remain Solder, Bronze, Brass, Duralumin, then ordinary dusts; complete blocked recipes never fall through. No timers, chunk tickets or changed identities.
 - [x] Added native regression checks for exact input consumption, repeated stacking, competing Brass, counterfeit Aluminum Ingot, local and external backpressure and exact routed output, plus native registry and guide checks.
-- [ ] Exact-head build and native integration test result pending. No release or player/TPS verification claimed.
+- [x] Exact-head Duralumin CI passed on [run 47522313865](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47522313865) at `74203e00`. No release or player/TPS verification claimed.
+
+## Smeltery: Billon — December 5, 2026
+
+- [x] Mapping row 82: BILLON_INGOT, slimeworks:billon_ingot, minecraft:iron_ingot, assets/slimeworks/items/billon_ingot.json. Observable recipe: https://github.com/Slimefun/Slimefun4/wiki/Billon-Ingot (one Silver Dust + one Copper Dust + one native Silver Ingot → one Billon Ingot). Original implementation only.
+- [x] Registered native Billon, localization and both guide links. Bounded recipe order Solder, Bronze, Brass, Duralumin, Billon, then ordinary dusts; blocked complete recipes stop without fallback.
+- [x] Native tests added for exact consumption, repeated stacking, competing Duralumin, counterfeit Silver Ingot, local and external backpressure, exact routed output and guide registration.
+- [ ] Exact-head CI pending. No live player or TPS verification claimed. No platform or asset version change.

@@ -64,3 +64,9 @@ duralumin_ingot:
     lore: |-
       <arrow> Smelt Aluminum Dust, Copper Dust and Aluminum Ingot together
       <arrow> Alloy crafting ingredient
+
+billon_ingot:
+    name: "Billon Ingot"
+    lore: |-
+      <arrow> Smelt Silver Dust, Copper Dust and Silver Ingot together
+      <arrow> Alloy crafting ingredient

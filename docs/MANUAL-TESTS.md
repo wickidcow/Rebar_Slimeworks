@@ -91,3 +91,9 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Try a model-only fake Aluminum Ingot; it must not satisfy the Duralumin recipe. A valid dust can still be smelted individually.
 - [ ] Fill the local dispenser with nonmatching stacks and two of each ingredient; processing must be blocked without consuming ingredients. Repeat with a full adjacent native Output Chest, then clear space and ensure exactly one result is routed.
 - [ ] Verify the Duralumin model, English name and recipe via both the Smeltery and Resources > Alloys, including back navigation.
+
+## Smeltery: Billon
+- [ ] Load two each of native Silver Dust, Copper Dust and Silver Ingot in separate dispenser slots. Right-click twice; two native Billon Ingots should stack, with no ingredients left. A third click must not produce another ingot.
+- [ ] Try a model-only fake Silver Ingot; it must not satisfy the Billon recipe. A valid dust can still be smelted individually.
+- [ ] Fill the local dispenser with nonmatching stacks and two of each ingredient; processing must be blocked without consuming ingredients. Repeat with a full adjacent native Output Chest, then clear space and ensure exactly one result is routed.
+- [ ] Verify the Billon model, English name and recipe via both the Smeltery and Resources > Alloys, including back navigation.
