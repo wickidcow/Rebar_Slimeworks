@@ -595,6 +595,66 @@ final class MetalProcessingNativeChecks {
                             inventory.getItem(3).equals(items.bronze()),
                     "Aluminum Brass must precede Aluminum Bronze without spending Bronze");
 
+            // Four distinct native ingredients, including a previously made Bronze.
+            inventory.clear();
+            inventory.setItem(1, stack(items.dust(MetalResource.SILVER), 2));
+            inventory.setItem(3, stack(items.dust(MetalResource.GOLD), 2));
+            inventory.setItem(5, stack(items.dust(MetalResource.COPPER), 2));
+            inventory.setItem(8, stack(items.bronze(), 2));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.corinthianBronze()) &&
+                            inventory.getItem(1).equals(items.dust(MetalResource.SILVER)) &&
+                            inventory.getItem(3).equals(items.dust(MetalResource.GOLD)) &&
+                            inventory.getItem(5).equals(items.dust(MetalResource.COPPER)) &&
+                            inventory.getItem(8).equals(items.bronze()),
+                    "Corinthian Bronze must consume exactly one of each of four ingredients");
+            require(inventory.getItem(0).getType() == Material.GOLD_INGOT &&
+                            RebarItem.isRebarItem(inventory.getItem(0),
+                                    new org.bukkit.NamespacedKey("slimeworks", "corinthian_bronze_ingot")),
+                    "Corinthian Bronze must have mapped material and native identity");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(stack(items.corinthianBronze(), 2)) &&
+                            smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
+                    "Repeated Corinthian Bronze must stack exactly twice and stop");
+
+            // Billon shares both Silver and Copper Dust with Corinthian Bronze.
+            inventory.clear();
+            inventory.setItem(0, items.dust(MetalResource.SILVER));
+            inventory.setItem(1, items.dust(MetalResource.COPPER));
+            inventory.setItem(2, items.ingot(MetalResource.SILVER));
+            inventory.setItem(3, items.dust(MetalResource.GOLD));
+            inventory.setItem(4, items.bronze());
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.billon()) &&
+                            inventory.getItem(3).equals(items.dust(MetalResource.GOLD)) &&
+                            inventory.getItem(4).equals(items.bronze()),
+                    "Billon must retain precedence without spending Gold Dust or Bronze");
+
+            inventory.clear();
+            ItemStack fakeCorinthianBronzeInput = ItemStack.of(Material.BRICK);
+            fakeCorinthianBronzeInput.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:bronze_ingot"));
+            inventory.setItem(0, items.dust(MetalResource.SILVER));
+            inventory.setItem(1, items.dust(MetalResource.GOLD));
+            inventory.setItem(2, items.dust(MetalResource.COPPER));
+            inventory.setItem(3, fakeCorinthianBronzeInput);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.ingot(MetalResource.SILVER)) &&
+                            inventory.getItem(1).equals(items.dust(MetalResource.GOLD)) &&
+                            inventory.getItem(2).equals(items.dust(MetalResource.COPPER)) &&
+                            inventory.getItem(3).equals(fakeCorinthianBronzeInput),
+                    "Model-only Bronze must not enable Corinthian Bronze; ordinary smelting remains available");
+
+            inventory.clear();
+            for (int i = 0; i < 9; i++) inventory.setItem(i, ItemStack.of(Material.DIRT, 64));
+            inventory.setItem(1, stack(items.dust(MetalResource.SILVER), 2));
+            inventory.setItem(3, stack(items.dust(MetalResource.GOLD), 2));
+            inventory.setItem(5, stack(items.dust(MetalResource.COPPER), 2));
+            inventory.setItem(8, stack(items.bronze(), 2));
+            before = snapshot(inventory);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                            Arrays.equals(before, snapshot(inventory)),
+                    "Blocked Corinthian Bronze must preserve every source ingredient");
+
             // Competing Bronze and Brass share Copper inputs; leave Zinc alone.
             inventory.clear();
             inventory.setItem(0, items.dust(MetalResource.COPPER));
@@ -804,6 +864,22 @@ final class MetalProcessingNativeChecks {
                 require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
                                 inventory.isEmpty() && output.getItem(0).equals(items.aluminumBronze()),
                         "Aluminum Bronze must route exactly once to external Output Chest");
+                output.clear();
+                inventory.setItem(1, items.dust(MetalResource.SILVER));
+                inventory.setItem(3, items.dust(MetalResource.GOLD));
+                inventory.setItem(5, items.dust(MetalResource.COPPER));
+                inventory.setItem(8, items.bronze());
+                for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.DIRT, 64));
+                before = snapshot(inventory);
+                outputBefore = snapshot(output);
+                require(routed.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                                Arrays.equals(before, snapshot(inventory)) &&
+                                Arrays.equals(outputBefore, snapshot(output)),
+                        "Blocked Corinthian Bronze must preserve both inventories");
+                output.clear();
+                require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                                inventory.isEmpty() && output.getItem(0).equals(items.corinthianBronze()),
+                        "Corinthian Bronze must route exactly once to external Output Chest");
             } finally {
                 output.clear();
                 chest.setType(Material.AIR, false);

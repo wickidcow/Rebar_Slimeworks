@@ -115,3 +115,10 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] With both Brass and Bronze Ingots present and only one Aluminum Dust and Aluminum Ingot, Aluminum Brass takes priority; Bronze remains untouched.
 - [ ] Test complete inputs with a full local dispenser and marked Output Chest separately. Ingredients must remain unchanged when blocked. Clear space and verify one routed result.
 - [ ] Verify the item model, name and both recipe paths including back navigation.
+
+## Smeltery: Corinthian Bronze
+- [ ] Load two each of authentic Silver Dust, Gold Dust, Copper Dust and Bronze Ingot in separate slots. Two clicks yield two stacked native Corinthian Bronze Ingots; a third must not produce another.
+- [ ] A model-only Bronze Ingot must not satisfy the alloy; ordinary dust smelting may still occur.
+- [ ] Add authentic Silver Ingot to a complete Corinthian Bronze recipe; Billon must retain priority and leave Gold Dust and Bronze untouched.
+- [ ] Test blocked local and native external output separately. Both inventories must remain unchanged when blocked. Clear space and confirm exactly one output.
+- [ ] Confirm model, localized name, all four inputs, and both recipe paths with back navigation.

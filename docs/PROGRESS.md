@@ -157,4 +157,12 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Available owner mapping CSV index 85: ALUMINUM_BRONZE_INGOT, slimeworks:aluminum_bronze_ingot, minecraft:gold_ingot, assets/slimeworks/items/aluminum_bronze_ingot.json. Observable recipe: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Aluminum-Bronze-Ingot (one Aluminum Dust + one Bronze Ingot + one Aluminum Ingot yields one Aluminum Bronze Ingot). Original Slimeworks implementation only.
 - [x] Native item registration, localization, shared guide catalog and recipe link. Seven ordered alloy candidates; Aluminum Brass retains precedence. Complete blocked recipes never fall back.
 - [x] Native regression source covers repeated stacking, exact consumption, counterfeit Bronze, competing alloys, local and external output capacity, registry and guide page.
-- [ ] Exact-head CI, connected-client testing, TPS profiling and artwork rights verification. No platform or pack version change.
+- [x] Exact-head Aluminum Bronze CI passed on [run 47542231533](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47542231533) at `936709d6`: Java 25, staged resource-pack mapping, packaging and native Paper/Rebar transaction checks passed.
+- [ ] Connected-client testing, TPS profiling and artwork rights verification. No platform or pack version change.
+
+## Smeltery: Corinthian Bronze — December 5, 2026
+
+- [x] Available owner mapping CSV (Slimeworks-Item-ID-Mapping.csv) index 86: CORINTHIAN_BRONZE_INGOT, slimeworks:corinthian_bronze_ingot, minecraft:gold_ingot, assets/slimeworks/items/corinthian_bronze_ingot.json. Observable recipe: https://github.com/Slimefun/Slimefun4/wiki/Corinthian-Bronze-Ingot (one Silver Dust + one Gold Dust + one Copper Dust + one Bronze Ingot yields one Corinthian Bronze Ingot). Original implementation only.
+- [x] Native registration, localization and guide links through the shared catalog; eight bounded alloy candidates, preserving existing priority. Complete blocked recipes do not fall back.
+- [x] Native regression source covers four distinct requirements, repeated stacking, counterfeit Bronze, competing Billon, blocked local and external inventories, exact routed output, mapped material, registry identity and guide topology.
+- [ ] Exact-head CI, connected-player testing, TPS profiling and artwork rights verification. No platform or pack change.

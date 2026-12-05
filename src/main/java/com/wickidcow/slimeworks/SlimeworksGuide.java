@@ -232,6 +232,23 @@ public final class SlimeworksGuide {
                         "Manual, immediate processing; 100% output, no electricity",
                         "A full Output Chest blocks the recipe without consuming inputs"
                 )));
+        org.bukkit.inventory.ItemStack[] corinthianInputs = new org.bukkit.inventory.ItemStack[9];
+        corinthianInputs[1] = items.dust(MetalResource.SILVER);
+        corinthianInputs[3] = items.dust(MetalResource.GOLD);
+        corinthianInputs[5] = items.dust(MetalResource.COPPER);
+        corinthianInputs[7] = items.bronze();
+        SlimeworksRecipePage corinthianRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "smelt_corinthian_bronze"), "Corinthian Bronze Ingot — Smeltery",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.FURNACE, "Smeltery",
+                corinthianInputs, new org.bukkit.inventory.ItemStack[]{items.corinthianBronze()},
+                java.util.List.of(
+                        "Load 1 Silver Dust, 1 Gold Dust, 1 Copper Dust and 1 Bronze Ingot in any slots",
+                        "Right-click Nether Brick Fence with fire below Dispenser",
+                        "Complete Corinthian Bronze takes priority over single-dust smelting",
+                        "Complete alloys are tried in the order shown in Alloys",
+                        "Manual, immediate processing; 100% output, no electricity",
+                        "A full Output Chest blocks the recipe without consuming inputs"
+                )));
         // Reuse the same catalogs from Resources and the machine page. The
         // multiblock diagram no longer needs one slot per new alloy.
         NamedPage alloys = page("resources_alloys", "Alloys — Smeltery");
@@ -244,6 +261,7 @@ public final class SlimeworksGuide {
         billonRecipe.setStationPage(smelteryInfo);
         aluminumBrassRecipe.setStationPage(smelteryInfo);
         aluminumBronzeRecipe.setStationPage(smelteryInfo);
+        corinthianRecipe.setStationPage(smelteryInfo);
         alloys.addPage(items.solder(), solderRecipe);
         alloys.addPage(items.bronze(), bronzeRecipe);
         alloys.addPage(items.brass(), brassRecipe);
@@ -251,6 +269,7 @@ public final class SlimeworksGuide {
         alloys.addPage(items.billon(), billonRecipe);
         alloys.addPage(items.aluminumBrass(), aluminumBrassRecipe);
         alloys.addPage(items.aluminumBronze(), aluminumBronzeRecipe);
+        alloys.addPage(items.corinthianBronze(), corinthianRecipe);
         NamedPage metalDusts = page("resources_dusts", "Dusts — Ore Washer");
         for (MetalResource metal : MetalResource.values()) {
             org.bukkit.inventory.ItemStack[] smeltInputs = new org.bukkit.inventory.ItemStack[9];

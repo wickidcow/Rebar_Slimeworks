@@ -82,3 +82,9 @@ aluminum_bronze_ingot:
     lore: |-
       <arrow> Smelt Aluminum Dust, Bronze Ingot and Aluminum Ingot together
       <arrow> Alloy crafting ingredient
+
+corinthian_bronze_ingot:
+    name: "Corinthian Bronze Ingot"
+    lore: |-
+      <arrow> Smelt Silver Dust, Gold Dust, Copper Dust and Bronze Ingot together
+      <arrow> Alloy crafting ingredient

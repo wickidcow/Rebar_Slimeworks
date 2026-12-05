@@ -13,7 +13,7 @@ Gold Pan + Gravel
       ↓  RIGHT-CLICK Nether Brick Fence of lit Smeltery
   One corresponding Ingot
       ↓
-  Alloys: Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass and Aluminum Bronze; future advanced machines
+  Alloys: Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze and Corinthian Bronze; future advanced machines
 ```
 
 The owner’s corrected `SlimeworksResourcepack.zip` already contains the nine dust item definitions and metal ingot models. The server uses **native Rebar/PDC item identity** instead of trusting model-only lookalikes.
@@ -34,7 +34,7 @@ The owner’s corrected `SlimeworksResourcepack.zip` already contains the nine d
 
 **Ore Washer**: Cauldron (bottom), wooden Fence (middle), Dispenser (top). Place real Sifted Ore in the top Dispenser and right-click the Fence. Generates only one random dust per click. A native Output Chest next to the Dispenser captures the result when it has room.
 
-**Smeltery**: Dispenser with two Nether Bricks on opposite sides, Nether Brick Fence above, normal fire below. Place an authentic Metal Dust in the Dispenser and right-click the top Fence. Converts one Dust into one corresponding ingot. Alloys (any slots): 1 Lead Dust + 1 Tin Dust + 1 Lead Ingot → 1 native Solder Ingot; 1 Copper Dust + 1 Tin Dust + 1 native Copper Ingot → 1 native Bronze Ingot. 1 Copper Dust + 1 Zinc Dust + 1 native Copper Ingot → 1 native Brass Ingot. 1 Aluminum Dust + 1 Copper Dust + 1 native Aluminum Ingot → 1 native Duralumin Ingot. 1 Silver Dust + 1 Copper Dust + 1 native Silver Ingot → 1 native Billon Ingot. 1 Aluminum Dust + 1 native Brass Ingot + 1 native Aluminum Ingot → 1 native Aluminum Brass Ingot. 1 Aluminum Dust + 1 native Bronze Ingot + 1 native Aluminum Ingot → 1 native Aluminum Bronze Ingot. Complete recipes are attempted in the order Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze, then ordinary dust smelting. Incomplete recipes may fall through. A blocked complete alloy consumes nothing. Other alloys remain planned. Future parity work covers the chance of fire going out.
+**Smeltery**: Dispenser with two Nether Bricks on opposite sides, Nether Brick Fence above, normal fire below. Place an authentic Metal Dust in the Dispenser and right-click the top Fence. Converts one Dust into one corresponding ingot. Alloys (any slots): 1 Lead Dust + 1 Tin Dust + 1 Lead Ingot → 1 native Solder Ingot; 1 Copper Dust + 1 Tin Dust + 1 native Copper Ingot → 1 native Bronze Ingot. 1 Copper Dust + 1 Zinc Dust + 1 native Copper Ingot → 1 native Brass Ingot. 1 Aluminum Dust + 1 Copper Dust + 1 native Aluminum Ingot → 1 native Duralumin Ingot. 1 Silver Dust + 1 Copper Dust + 1 native Silver Ingot → 1 native Billon Ingot. 1 Aluminum Dust + 1 native Brass Ingot + 1 native Aluminum Ingot → 1 native Aluminum Brass Ingot. 1 Aluminum Dust + 1 native Bronze Ingot + 1 native Aluminum Ingot → 1 native Aluminum Bronze Ingot. 1 Silver Dust + 1 Gold Dust + 1 Copper Dust + 1 native Bronze Ingot → 1 native Corinthian Bronze Ingot. Complete recipes are attempted in the order Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze, Corinthian Bronze, then ordinary dust smelting. Incomplete recipes may fall through. A blocked complete alloy consumes nothing. Other alloys remain planned. Future parity work covers the chance of fire going out.
 
 ## Performance / anti-duplication model
 
@@ -65,4 +65,6 @@ Aluminum Brass gameplay reference: https://github-wiki-see.page/m/Slimefun5/Slim
 
 **Guide navigation:** the Smeltery links to the same Ingots and Alloys catalogs as Resources; the alloy catalog is in processing-priority order. Each individual recipe links back to the multiblock diagram. Recipe inputs retain their original item names with required quantities in tooltip lore. Guide-only change passed native CI 47536490789; connected-client verification remains pending.
 
-Aluminum Bronze gameplay reference: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Aluminum-Bronze-Ingot. Available owner CSV index 85 specifies minecraft:gold_ingot and slimeworks:aluminum_bronze_ingot. Gameplay facts only; exact-head CI pending.
+Aluminum Bronze gameplay reference: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Aluminum-Bronze-Ingot. Available owner CSV index 85 specifies minecraft:gold_ingot and slimeworks:aluminum_bronze_ingot. Gameplay facts only; exact-head CI passed on [47542231533](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47542231533).
+
+Corinthian Bronze gameplay reference: https://github.com/Slimefun/Slimefun4/wiki/Corinthian-Bronze-Ingot. Available owner CSV index 86 specifies minecraft:gold_ingot and slimeworks:corinthian_bronze_ingot. Gameplay facts only; exact-head CI pending.
