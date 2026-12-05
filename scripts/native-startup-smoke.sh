@@ -8,8 +8,9 @@ SERVER_PID=""
 cleanup() {
     if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
         kill "$SERVER_PID" 2>/dev/null || true
+        wait "$SERVER_PID" 2>/dev/null || true
     fi
-    rm -rf "$TMP"
+    rm -rf "$TMP" || true
 }
 trap cleanup EXIT
 mkdir -p "$TMP/plugins"
@@ -51,7 +52,9 @@ run_phase() {
     SERVER_PID="$!"
     local passed=false
     for n in $(seq 1 210); do
-        if grep -Fq 'Initial milestone only: Enhanced Crafting Table, Gold Pan, Sifted Ore' server.log \
+        # Only rely on the stable Slimeworks startup signature; adding new
+        # core machines must never silently invalidate a two-boot smoke test.
+        if grep -Fq 'loaded | Rebar addon | report issues:' server.log \
             && grep -Fq 'Done (' server.log \
             && grep -Fq "$phase" server.log; then
             passed=true

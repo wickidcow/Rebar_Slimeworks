@@ -27,6 +27,7 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -232,6 +233,18 @@ final class SyntheticInteractions {
 
     private static Player mockPlayer(World world, boolean permitted, AtomicReference<Component> actionBar) {
         UUID id = UUID.nameUUIDFromBytes(("slimeworks-ci-" + permitted).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        // Rebar legitimately reads Player.getInventory().getItemInMainHand()
+        // when our Gold Pan sends a synthetic BlockBreakEvent. A null proxy
+        // inventory creates misleading NPE spam despite assertions passing.
+        PlayerInventory fakeInventory = (PlayerInventory) Proxy.newProxyInstance(
+                PlayerInventory.class.getClassLoader(), new Class<?>[]{PlayerInventory.class},
+                (self, method, args) -> switch (method.getName()) {
+                    case "getItemInMainHand", "getItemInOffHand" -> ItemStack.of(Material.AIR);
+                    case "hashCode" -> System.identityHashCode(self);
+                    case "equals" -> self == args[0];
+                    case "toString" -> "SlimeworksCIEmptyPlayerInventory";
+                    default -> zero(method.getReturnType());
+                });
         return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
                 (self, method, args) -> switch (method.getName()) {
                     case "sendActionBar" -> {
@@ -244,6 +257,7 @@ final class SyntheticInteractions {
                     case "getUniqueId" -> id;
                     case "getName" -> "SlimeworksSyntheticCI";
                     case "getGameMode" -> GameMode.SURVIVAL;
+                    case "getInventory" -> fakeInventory;
                     case "getWorld" -> world;
                     case "getLocation" -> world.getSpawnLocation();
                     case "getServer" -> Bukkit.getServer();
