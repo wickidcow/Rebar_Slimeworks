@@ -176,6 +176,62 @@ class CraftingTransactionTest {
     }
 
     @Test
+    void existingFinishedGoldPanInEmptySlotCanStackAgainSafely() {
+        var slots = goldPanInventory(63);
+        // Native Gold Pan can have metadata and so an invalid vanilla ingredient
+        // identifier. Output similarity, not this string, authenticates the item.
+        slots[6] = new CraftingTransaction.Slot("invalid:custom_ingredient", 1, 64, true);
+        var plan = CraftingTransaction.plan(GOLD_PAN, slots, 1, 64);
+        assertEquals(CraftingTransaction.Status.READY, plan.status());
+        for (int i = 0; i < 6; i++) assertEquals(62, plan.remainingAt(i));
+        assertEquals(1, plan.remainingAt(6));
+        assertEquals(6, plan.outputSlot());
+        assertTrue(plan.mergeWithExisting());
+        assertEquals(63, slots[0].amount(), "Planning must never mutate actual input");
+        assertEquals(1, slots[6].amount(), "Planning must never mutate prior output");
+    }
+
+    @Test
+    void existingOutputAtAnySingleEmptySlotCanBeMerged() {
+        var slots = goldPanInventory(7);
+        slots[8] = new CraftingTransaction.Slot(OUT, 4, 64, true);
+        var plan = CraftingTransaction.plan(GOLD_PAN, slots, 1, 64);
+        assertEquals(CraftingTransaction.Status.READY, plan.status());
+        assertEquals(8, plan.outputSlot());
+        assertTrue(plan.mergeWithExisting());
+        assertEquals(6, plan.remainingAt(0));
+    }
+
+    @Test
+    void filledOutputStackBlocksCraftAndPreservesAllIngredients() {
+        var slots = goldPanInventory(64);
+        slots[6] = new CraftingTransaction.Slot(OUT, 64, 64, true);
+        var plan = CraftingTransaction.plan(GOLD_PAN, slots, 1, 64);
+        assertEquals(CraftingTransaction.Status.OUTPUT_BLOCKED, plan.status());
+        assertThrows(IllegalStateException.class, plan::outputSlot);
+        assertEquals(64, slots[0].amount());
+        assertEquals(64, slots[6].amount());
+    }
+
+    @Test
+    void lookalikeOrTwoOutputsCannotBypassEmptyRecipeSlots() {
+        var slots = goldPanInventory(64);
+        // Cosmetic models or IDs alone are not trusted: Bukkit's full isSimilar
+        // must match the native template before mergesWithOutput can be true.
+        slots[6] = new CraftingTransaction.Slot(OUT, 1, 64, false);
+        assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH,
+                CraftingTransaction.plan(GOLD_PAN, slots, 1, 64).status());
+        slots[6] = new CraftingTransaction.Slot(OUT, 1, 64, true);
+        slots[7] = new CraftingTransaction.Slot(OUT, 2, 64, true);
+        assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH,
+                CraftingTransaction.plan(GOLD_PAN, slots, 1, 64).status());
+        slots[7] = item(null, 0, 0);
+        slots[0] = new CraftingTransaction.Slot(OUT, 1, 64, true);
+        assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH,
+                CraftingTransaction.plan(GOLD_PAN, slots, 1, 64).status());
+    }
+
+    @Test
     void invalidGridAndZeroOutputFailClosed() {
         assertEquals(CraftingTransaction.Status.INVALID_STACK,
                 CraftingTransaction.plan(GOLD_PAN, null, 1, 64).status());

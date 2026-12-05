@@ -88,12 +88,50 @@ public final class NativeChecks extends JavaPlugin {
         result = inventory.getItem(6);
         require(result != null && result.getAmount() == 1
                 && result.isSimilar(items.goldPan()), "Output in empty slot");
+        // 64 ingredients must produce exactly 64 Gold Pans, one per successful
+        // click, stacking into the output cell without clearing it first.
+        for (int crafts = 2; crafts <= 64; crafts++) {
+            require(station.craft(top) == CRAFTED,
+                    "Existing Gold Pan output should stack on click " + crafts);
+            ItemStack stack = inventory.getItem(6);
+            require(stack != null && stack.getAmount() == crafts
+                            && RebarItem.isRebarItem(stack, items.goldPanKey())
+                            && stack.isSimilar(items.goldPan()),
+                    "Output identity/quantity mismatch after repeated craft " + crafts);
+            for (int slot = 0; slot < 6; slot++) {
+                ItemStack left = inventory.getItem(slot);
+                int expected = 64 - crafts;
+                require(expected == 0 ? empty(left) :
+                        left != null && left.getAmount() == expected,
+                        "Each craft must consume exactly one ingredient from slot " + slot);
+            }
+        }
         ItemStack[] before = snapshot(inventory);
         for (int i = 0; i < 64; i++) {
             require(station.craft(top) == PATTERN_MISMATCH,
-                    "Repeated invocation cannot produce output until removed");
+                    "No free output once the 64 input sets are exhausted");
         }
-        require(Arrays.equals(before, snapshot(inventory)), "Repeated invocation leaves inventory unchanged");
+        require(Arrays.equals(before, snapshot(inventory)),
+                "Exhausted ingredients cannot produce extra items");
+
+        // A pre-existing full output stack must not consume a new input batch.
+        fill(inventory, 64);
+        ItemStack fullOutput = items.goldPan();
+        fullOutput.setAmount(64);
+        inventory.setItem(6, fullOutput);
+        before = snapshot(inventory);
+        require(station.craft(top) == OUTPUT_BLOCKED,
+                "A full output stack must block new crafts safely");
+        require(Arrays.equals(before, snapshot(inventory)),
+                "Blocked output must leave every ingredient and output untouched");
+        fullOutput.setAmount(63);
+        inventory.setItem(6, fullOutput);
+        require(station.craft(top) == CRAFTED, "One last output must fit into a stack of 63");
+        require(inventory.getItem(6).getAmount() == 64, "Output must reach exactly 64");
+        for (int i = 0; i < 6; i++) {
+            require(inventory.getItem(i).getAmount() == 63,
+                    "Only one ingredient per slot was consumed on final stack merge");
+        }
 
         fill(inventory, 2);
         ItemStack renamed = ItemStack.of(Material.BOWL, 2);

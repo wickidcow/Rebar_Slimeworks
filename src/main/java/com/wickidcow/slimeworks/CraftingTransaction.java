@@ -56,7 +56,9 @@ public final class CraftingTransaction {
     }
 
     /**
-     * Works for any exact shaped recipe, including future recipes occupying all 9 slots.
+     * Works for exact shaped recipes, including future recipes occupying all 9 slots.
+     * One already-crafted result in a recipe-required empty slot may be merged
+     * if the caller verified complete metadata similarity; all foreign items fail.
      * Uses long arithmetic for capacity checks and fails closed on malformed inventories.
      */
     public static Plan plan(GridPattern recipe, Slot[] slots, int outputAmount, int outputMaxStackSize) {
@@ -69,6 +71,7 @@ public final class CraftingTransaction {
         }
 
         String[] actualIds = new String[9];
+        int existingOutputSlot = -1;
         for (int i = 0; i < 9; i++) {
             Slot slot = slots[i];
             if (slot == null || slot.amount() < 0) return failed(Status.INVALID_STACK);
@@ -80,7 +83,16 @@ public final class CraftingTransaction {
                     return failed(Status.INVALID_STACK);
                 }
             }
-            actualIds[i] = slot.id();
+            // A finished output may occupy ONE recipe-required empty slot.
+            // Only exact result similarity (set by the Bukkit caller) permits it;
+            // a renamed bowl, foreign addon item, or wrong slot still fails closed.
+            if (recipe.at(i) == null && slot.id() != null && slot.mergesWithOutput()) {
+                if (existingOutputSlot >= 0) return failed(Status.PATTERN_MISMATCH);
+                existingOutputSlot = i;
+                actualIds[i] = null; // Only for matching; physical item is preserved.
+            } else {
+                actualIds[i] = slot.id();
+            }
         }
         if (!recipe.matches(actualIds)) return failed(Status.PATTERN_MISMATCH);
 
@@ -89,6 +101,18 @@ public final class CraftingTransaction {
             int consume = recipe.requiredAmountAt(i);
             if (slots[i].amount() < consume) return failed(Status.INSUFFICIENT_INPUT);
             remaining[i] = slots[i].amount() - consume;
+        }
+
+        // The existing authentic result gets first claim on output capacity.
+        // If that stack is full, stop rather than consuming any ingredients or
+        // silently scattering outputs into other empty dispenser cells.
+        if (existingOutputSlot >= 0) {
+            Slot current = slots[existingOutputSlot];
+            if ((long) remaining[existingOutputSlot] + outputAmount <=
+                    Math.min(current.maxStackSize(), outputMaxStackSize)) {
+                return new Plan(Status.READY, remaining, existingOutputSlot, true);
+            }
+            return failed(Status.OUTPUT_BLOCKED);
         }
 
         // Prefer compatible stacks to avoid fragmentation. Respect BOTH the output

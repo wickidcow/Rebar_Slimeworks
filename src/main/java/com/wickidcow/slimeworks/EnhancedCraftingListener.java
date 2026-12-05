@@ -88,9 +88,9 @@ public final class EnhancedCraftingListener implements Listener {
 
         Outcome outcome = craft(top);
         switch (outcome) {
-            case CRAFTED -> notice(player, "Crafted Gold Pan x1. Retrieve it from the dispenser.", NamedTextColor.GREEN);
+            case CRAFTED -> notice(player, "Crafted Gold Pan x1. Output stacks in the Dispenser.", NamedTextColor.GREEN);
             case PATTERN_MISMATCH -> notice(player, recipeMismatch(top), NamedTextColor.YELLOW);
-            case OUTPUT_BLOCKED -> notice(player, "Output is blocked; no ingredients were consumed.", NamedTextColor.RED);
+            case OUTPUT_BLOCKED -> notice(player, "Gold Pan output stack is full. Remove it to continue; no ingredients consumed.", NamedTextColor.RED);
             case INSUFFICIENT_INGREDIENTS -> notice(player, "Not enough ingredients; no items were consumed.", NamedTextColor.GRAY);
             case INVALID_INVENTORY -> notice(player, "Invalid dispenser inventory; no ingredients were consumed.", NamedTextColor.RED);
             case CHANGED -> notice(player, "Inventory changed while crafting; try again.", NamedTextColor.RED);
@@ -216,7 +216,7 @@ public final class EnhancedCraftingListener implements Listener {
         // recipe failure: players must collect it and refill the ingredient grid.
         for (ItemStack stack : inventory) {
             if (RebarItem.isRebarItem(stack, items.goldPanKey())) {
-                return "Gold Pan already crafted. Take it from the Dispenser and reload ingredients.";
+                return "Gold Pan output remains in the Dispenser. Refill any missing ingredients to craft again.";
             }
         }
         for (int i = 0; i < Math.min(9, inventory.length); i++) {
