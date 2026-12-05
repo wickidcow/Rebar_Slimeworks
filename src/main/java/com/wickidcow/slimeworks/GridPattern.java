@@ -13,10 +13,15 @@ public final class GridPattern {
         if (slots == null || slots.length != 9) {
             throw new IllegalArgumentException("A shaped dispenser pattern must contain nine slots");
         }
+        boolean hasIngredient = false;
         for (String slot : slots) {
+            if (slot != null) hasIngredient = true;
             if (slot != null && !slot.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
                 throw new IllegalArgumentException("Invalid ingredient ID: " + slot);
             }
+        }
+        if (!hasIngredient) {
+            throw new IllegalArgumentException("A shaped recipe cannot have zero ingredients");
         }
         this.slots = slots.clone();
     }

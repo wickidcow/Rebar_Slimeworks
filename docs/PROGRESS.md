@@ -10,7 +10,8 @@ New, independent Rebar addon. No deleted Rebar Slimefun implementation, old PRs,
 - [x] Native Gold Pan and Sifted Ore item registration and gravel processing event path.
 - [x] Separate multiblock and shaped-recipe presentation in guide.
 - [x] Direct `Slimeworks-0.0.1.jar` build, GPL copyright notices, Java 25 CI tests and clean Paper 26.3 + Rebar 0.46.1-26.3 startup smoke test.
-- [x] Pure Java tests for shaped matching, stacked recipes, full/blocked output, compatible stacking, corrupted inventory slots, invalid output amounts and no mutation of input snapshot.
+- [x] Pure Java tests for shaped matching, zero-ingredient recipe rejection, stacked recipes, full/blocked output, compatible stacking, corrupted inventory slots, invalid output amounts and no mutation of input snapshot.
+- [x] Pure drop-roll mapping with exact Gold Pan 40/35/20/5 percent boundaries and deterministic 100-roll tests (does not claim measured live RNG distribution).
 
 ## Verified
 

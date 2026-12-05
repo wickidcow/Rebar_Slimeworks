@@ -18,6 +18,12 @@ class GridPatternTest {
     }
 
     @Test
+    void emptyIngredientPatternCannotProduceFreeItems() {
+        assertThrows(IllegalArgumentException.class, () ->
+                new GridPattern(null, null, null, null, null, null, null, null, null));
+    }
+
+    @Test
     void patternIsDefensivelyCopiedAndInvalidIdsRejected() {
         String[] input = {S, B, S, S, S, S, null, null, null};
         GridPattern p = new GridPattern(input);

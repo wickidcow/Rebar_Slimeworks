@@ -44,11 +44,14 @@ public final class GoldPanListener implements Listener {
         Bukkit.getPluginManager().callEvent(attemptedBreak);
         if (attemptedBreak.isCancelled() || gravel.getType() != Material.GRAVEL) return;
 
-        final int roll = ThreadLocalRandom.current().nextInt(100);
-        ItemStack drop = roll < 40 ? ItemStack.of(Material.FLINT)
-                : roll < 75 ? items.siftedOre()
-                : roll < 95 ? ItemStack.of(Material.CLAY_BALL)
-                : ItemStack.of(Material.IRON_NUGGET);
+        final GoldPanDrops.Outcome outcome =
+                GoldPanDrops.fromRoll(ThreadLocalRandom.current().nextInt(100));
+        ItemStack drop = switch (outcome) {
+            case FLINT -> ItemStack.of(Material.FLINT);
+            case SIFTED_ORE -> items.siftedOre();
+            case CLAY_BALL -> ItemStack.of(Material.CLAY_BALL);
+            case IRON_NUGGET -> ItemStack.of(Material.IRON_NUGGET);
+        };
 
         gravel.setType(Material.AIR, false);
         gravel.getWorld().dropItemNaturally(gravel.getLocation().add(0.5, 0.5, 0.5), drop);
