@@ -46,6 +46,36 @@ public final class SingleInputMachine {
         }
     }
 
+    /**
+     * Read-only quantity reservation over a nine-slot snapshot. Predicates
+     * identify items, not stack amounts, and must not mutate them.
+     * Counts are reserved separately so incomplete recipes clone no stacks.
+     */
+    public static boolean hasIngredients(ItemStack[] snapshot, List<Requirement> ingredients) {
+        return reserve(snapshot, ingredients) != null;
+    }
+
+    private static int[] reserve(ItemStack[] snapshot, List<Requirement> ingredients) {
+        if (snapshot.length != 9 || ingredients.isEmpty() || ingredients.size() > 9) return null;
+        int[] remainingBySlot = new int[9];
+        for (int i = 0; i < 9; i++) {
+            ItemStack stack = snapshot[i];
+            if (stack != null && !stack.getType().isAir()) remainingBySlot[i] = stack.getAmount();
+        }
+        for (Requirement ingredient : ingredients) {
+            if (ingredient == null) return null;
+            int remaining = ingredient.amount();
+            for (int i = 0; i < 9 && remaining > 0; i++) {
+                if (remainingBySlot[i] <= 0 || !ingredient.matches().test(snapshot[i])) continue;
+                int consumed = Math.min(remaining, remainingBySlot[i]);
+                remainingBySlot[i] -= consumed;
+                remaining -= consumed;
+            }
+            if (remaining != 0) return null;
+        }
+        return remainingBySlot;
+    }
+
     /** One shapeless recipe with distinct ingredients; all must fit before any write. */
     public static Status processIngredients(Block dispenserBlock, List<Requirement> ingredients,
                                             ItemStack result, OutputChestSupport outputChests, Logger logger) {
@@ -105,22 +135,14 @@ public final class SingleInputMachine {
         if (sourceBefore.length != 9 || !valid(sourceBefore, sourceInventory.getMaxStackSize())) {
             return Status.INVALID_INVENTORY;
         }
+        // Reserve quantities without cloning a second snapshot for rejected recipes.
+        if (ingredients.stream().anyMatch(Objects::isNull)) return Status.INVALID_INVENTORY;
+        int[] remainingBySlot = reserve(sourceBefore, ingredients);
+        if (remainingBySlot == null) return Status.INPUT_MISSING;
         ItemStack[] sourceAfter = copy(sourceBefore);
-        // Reserve each requirement from the same independent working snapshot.
-        // Previously reserved items cannot be counted twice, even if predicates overlap.
-        // No partial reservation is ever applied to the actual inventory.
-        for (Requirement ingredient : ingredients) {
-            if (ingredient == null) return Status.INVALID_INVENTORY;
-            int remaining = ingredient.amount();
-            for (int i = 0; i < sourceAfter.length && remaining > 0; i++) {
-                ItemStack stack = sourceAfter[i];
-                if (stack == null || stack.getType().isAir() || !ingredient.matches().test(stack)) continue;
-                int consumed = Math.min(remaining, stack.getAmount());
-                remaining -= consumed;
-                if (consumed == stack.getAmount()) sourceAfter[i] = null;
-                else stack.setAmount(stack.getAmount() - consumed);
-            }
-            if (remaining != 0) return Status.INPUT_MISSING;
+        for (int i = 0; i < sourceAfter.length; i++) {
+            if (remainingBySlot[i] == 0) sourceAfter[i] = null;
+            else sourceAfter[i].setAmount(remainingBySlot[i]);
         }
 
         Chest chest = outputChests == null ? null : outputChests.findNearby(dispenserBlock);

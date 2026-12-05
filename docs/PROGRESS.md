@@ -165,4 +165,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Available owner mapping CSV (Slimeworks-Item-ID-Mapping.csv) index 86: CORINTHIAN_BRONZE_INGOT, slimeworks:corinthian_bronze_ingot, minecraft:gold_ingot, assets/slimeworks/items/corinthian_bronze_ingot.json. Observable recipe: https://github.com/Slimefun/Slimefun4/wiki/Corinthian-Bronze-Ingot (one Silver Dust + one Gold Dust + one Copper Dust + one Bronze Ingot yields one Corinthian Bronze Ingot). Original implementation only.
 - [x] Native registration, localization and guide links through the shared catalog; eight bounded alloy candidates, preserving existing priority. Complete blocked recipes do not fall back.
 - [x] Native regression source covers four distinct requirements, repeated stacking, counterfeit Bronze, competing Billon, blocked local and external inventories, exact routed output, mapped material, registry identity and guide topology.
-- [ ] Exact-head CI, connected-player testing, TPS profiling and artwork rights verification. No platform or pack change.
+- [x] Exact-head Corinthian Bronze CI passed on [run 47548301045](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47548301045) at `13c41efd`: Java 25 tests, pack validation, packaging and native Paper/Rebar transaction checks passed.
+- [ ] Connected-player testing, TPS profiling and artwork rights verification. No platform or pack change.
+
+## Smeltery: bounded alloy preflight — December 5, 2026
+
+- [x] Read a single nine-slot inventory view for incomplete alloy candidates; reserve integer quantities without modifying or cloning item stacks. Material prefilter precedes full identity comparison. First complete candidate still uses the existing fresh-snapshot transaction and output capacity checks. Missing selected inputs fail closed as CHANGED instead of attempting another recipe against stale data.
+- [x] Shared quantity reservation between preflight and consumption; no double counting overlapping requirements. Native regression source covers split quantities, overlapping identities, counterfeit models and unchanged stacks. Existing all-alloy/blocked-output tests remain in place.
+- [ ] Exact-head CI and representative TPS profiling. No measured performance improvement or new gameplay claimed.

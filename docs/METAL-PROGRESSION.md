@@ -67,4 +67,6 @@ Aluminum Brass gameplay reference: https://github-wiki-see.page/m/Slimefun5/Slim
 
 Aluminum Bronze gameplay reference: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Aluminum-Bronze-Ingot. Available owner CSV index 85 specifies minecraft:gold_ingot and slimeworks:aluminum_bronze_ingot. Gameplay facts only; exact-head CI passed on [47542231533](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47542231533).
 
-Corinthian Bronze gameplay reference: https://github.com/Slimefun/Slimefun4/wiki/Corinthian-Bronze-Ingot. Available owner CSV index 86 specifies minecraft:gold_ingot and slimeworks:corinthian_bronze_ingot. Gameplay facts only; exact-head CI pending.
+Corinthian Bronze gameplay reference: https://github.com/Slimefun/Slimefun4/wiki/Corinthian-Bronze-Ingot. Available owner CSV index 86 specifies minecraft:gold_ingot and slimeworks:corinthian_bronze_ingot. Gameplay facts only; exact-head CI passed on [47548301045](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47548301045).
+
+**Bounded alloy preflight:** incomplete candidates use a single read-only dispenser view and integer per-slot reservations rather than a fresh full transaction per candidate. Complete candidates still receive full transaction validation and capacity preflight. Exact-head CI pending; no real-server profiling claim.

@@ -70,7 +70,8 @@ public final class SmelteryListener implements Listener {
 
     private static AlloyRecipe alloy(ItemStack output, ItemStack... inputs) {
         return new AlloyRecipe(java.util.Arrays.stream(inputs)
-                .map(input -> new SingleInputMachine.Requirement(input::isSimilar, 1))
+                .map(input -> new SingleInputMachine.Requirement(
+                        candidate -> candidate.getType() == input.getType() && input.isSimilar(candidate), 1))
                 .toList(), output);
     }
 
@@ -107,14 +108,19 @@ public final class SmelteryListener implements Listener {
         // A complete alloy takes priority. A missing ingredient leaves the
         // inventory unchanged; normal dust smelting then remains available.
         // A blocked complete alloy never falls back to consuming its dusts.
+        // A single read-only inventory view rejects incomplete candidates
+        // without repeatedly cloning item metadata or resolving block states.
+        // The selected recipe still receives full transaction validation.
+        ItemStack[] contents = dispenser.getInventory().getContents();
         for (AlloyRecipe recipe : alloys) {
+            if (!SingleInputMachine.hasIngredients(contents, recipe.ingredients())) continue;
             SingleInputMachine.Status status = SingleInputMachine.processIngredients(
                     dispenserBlock, recipe.ingredients(), recipe.output(), outputChests, logger);
-            if (status != SingleInputMachine.Status.INPUT_MISSING) return status;
+            return status == SingleInputMachine.Status.INPUT_MISSING
+                    ? SingleInputMachine.Status.CHANGED : status;
         }
         // A mixed-input dispenser deterministically processes the first
         // matching authentic dust stack in slot order.
-        ItemStack[] contents = dispenser.getInventory().getContents();
         for (ItemStack entry : contents) {
             if (entry == null || entry.getType().isAir()) continue;
             for (DustRecipe recipe : recipes) {

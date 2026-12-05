@@ -33,9 +33,33 @@ final class MetalProcessingNativeChecks {
 
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         OutputChestSupport chests = new OutputChestSupport(addon, items);
+        testReadOnlyReservation(items);
         testWasher(world, items, chests, logger);
         testSmeltery(world, items, chests, logger);
         logger.info("SLIMEWORKS_NATIVE_METALS_PASS (9 dusts, 9 ingots, Output Chest and capacity)");
+    }
+
+    private static void testReadOnlyReservation(SlimeworksItems items) {
+        ItemStack copper = items.dust(MetalResource.COPPER);
+        ItemStack[] slots = new ItemStack[9];
+        slots[0] = stack(copper, 2);
+        slots[8] = stack(copper, 1);
+        var two = new SingleInputMachine.Requirement(copper::isSimilar, 2);
+        var one = new SingleInputMachine.Requirement(copper::isSimilar, 1);
+        var requirements = java.util.List.of(two, one);
+        require(SingleInputMachine.hasIngredients(slots, requirements),
+                "Reservation must accept split quantities and overlapping identity requirements");
+        require(!SingleInputMachine.hasIngredients(slots, java.util.List.of(two, two)),
+                "Reservation must not count already reserved items twice");
+        require(slots[0].getAmount() == 2 && slots[8].getAmount() == 1,
+                "Read-only reservation must not mutate input stacks");
+        ItemStack fake = ItemStack.of(copper.getType());
+        fake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:copper_dust"));
+        slots[8] = fake;
+        require(!SingleInputMachine.hasIngredients(slots, requirements),
+                "Model-only counterfeit must not satisfy the quantity preflight");
+        require(slots[0].getAmount() == 2 && slots[8].equals(fake),
+                "Rejected preflight must leave both genuine and fake stacks untouched");
     }
 
     private static void testWasher(World world, SlimeworksItems items,
