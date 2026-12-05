@@ -37,6 +37,19 @@ The first available recipe is:
 - [ ] Have two connected test players interact rapidly and observe exact total items. Test during normal hopper insertion/extraction; no extra or lost items.
 - [ ] Break/rebuild the structure, unload its chunk naturally, return, and restart the server with a real crafted item still in a container. Check stable native identity and exact counts.
 
+## Ore Washer → nine Metal Dusts → Smeltery → Ingots
+
+- [ ] Build a Cauldron on the bottom, a wooden Fence directly above it, then a Dispenser **on top**. Place genuine `slimeworks:sifted_ore` into that upper Dispenser. Close it and RIGHT-CLICK the middle Fence.
+- [ ] Exactly **one** Sifted Ore must be consumed and exactly **one** native Dust produced. Nine possible dusts: Iron, Gold, Copper, Tin, Silver, Aluminum, Lead, Zinc, Magnesium. Chance should be ~1/9 each over many rolls; do not expect all nine from one operation.
+- [ ] Repeat with stacks of Sifted Ore, several dust results and a nearly/full Dispenser. Never create free dust and never consume an item when no output can fit.
+- [ ] Use an ordinary Chest beside the Dispenser; outputs must stay in the Dispenser. Then use a real Output Chest; new dusts must route there. A full Output Chest must block without loss.
+- [ ] Test missing Cauldron, wrong block order, wrong item model, offhand, no `slimeworks.washer.use` permission, and cancelled/protected interactions; nothing must process.
+- [ ] Build the Smeltery: Nether Brick Fence directly **above** a Dispenser, Nether Bricks on BOTH opposite sides of that Dispenser, and a lit Fire block directly **below** it. Load one genuine native dust into the Dispenser and right-click the Nether Brick Fence.
+- [ ] All nine dusts must yield one matching Ingot. Iron Dust → vanilla Iron Ingot; Gold Dust → native 4-Carat Gold Ingot; Lead Dust → authentic `slimeworks:lead_ingot`. Other dusts yield their matching native ingots.
+- [ ] Check empty/unlit fire, incorrect supports, fake lookalike dust, full output, Output Chest routing, hopper interactions, and saved-item identity after server restart.
+- [ ] Check that both machines show consistent Back/Search in the top row and matching machine/recipe pages in Rebar Guide → Slimeworks → Basic Machines / Resources.
+- [ ] Use `/spark profiler` on a disposable test server while several players repeatedly wash/smelt. These machines are click-only; no tick scanning should appear.
+
 ## Native Output Chest (survival recipe still pending)
 
 - [ ] Obtain an authentic `slimeworks:output_chest` for **operator testing** using native Rebar item tools. The 5-Lead-Ingot recipe is **not** implemented yet, and an ordinary Chest must not count.

@@ -43,10 +43,22 @@ New, independent Rebar addon. No deleted Rebar Slimefun implementation, old PRs,
 - [ ] Exactly two release assets (JAR directly and ZIP separately) on a **future** GitHub Release.
 - [ ] PR #1 / PR #2 guide and build scaffolding integrated without duplicate root pages.
 
+## New metal-processing milestone — source implemented, CI pending
+
+- [x] Native 9-metal catalog using the owner's exact corrected-resource-pack IDs: Iron, Gold, Copper, Tin, Silver, Aluminum, Lead, Zinc, Magnesium Dust. Their 8 custom Ingot outputs are registered; Iron Dust yields vanilla Iron Ingot. Gold Dust yields native 4-Carat Gold. No fake model-only item identities.
+- [x] Event-only **Ore Washer**: Cauldron below wooden Fence below Dispenser. Click Fence; one authentic Sifted Ore becomes one uniformly selected native Metal Dust. Native Output Chests route results after capacity preflight.
+- [x] Event-only **Smeltery**: Nether Brick Fence above Dispenser, 2 opposite Nether Bricks, Fire below Dispenser. Click Fence; one authentic native dust becomes its matching ingot. No alloy recipe is claimed complete.
+- [x] Shared 9-slot one-input processor validates both inventories and capacity first, commits synchronously, and attempts rollback on Bukkit API write failures. No repeating server scans/tick jobs or forced chunk loading.
+- [x] Slimeworks Guide adds Ore Washer and Smeltery under Basic Machines, and Dusts / Ingots subcategories under Resources. All metal pages use the same green-framed recipe renderer and nine-slot output view.
+- [x] JUnit resource-ID and roll-boundary checks, plus a CI-only Paper/Rebar test for all nine dust and ingot outputs, fake items, full inventories, machine structure, and Output Chest routing.
+- [ ] **Exact head GitHub Actions build and native test pass** for these changes. Until then keep the last verified JAR and mark the new machine features experimental/unreleased.
+- [ ] Real player and claim-plugin interaction, smeltery fire depletion parity, alloys, stone chunks and other washer recipes (e.g. sand → salt), and actual server TPS profiling.
+- [ ] Canonical 5-Lead-Ingot survival recipe for Output Chest; native Lead Ingot is now supported, but shape and full acquisition loop must be validated before registering this recipe.
+
 ## Planned next core work
 
-- Output Chest: native `slimeworks:output_chest` item registered; placed Chest PDC marker, four-side loaded-neighbor lookup and capacity-preflight routing integrated. Native placement/transfer/drop and two-boot regression tests pending. Canonical survival recipe intentionally gated by Lead Ingot implementation. Ordinary Chests remain unaffected.
-- Ore Washer and its authentic Sifted Ore processing.
+- Output Chest: native `slimeworks:output_chest` item registered; placed Chest PDC marker, four-side loaded-neighbor lookup and capacity-preflight routing integrated. Native placement/transfer/drop and two-boot regression tests pending. Canonical survival recipe still gated by its exact shaped recipe and test verification; native Lead Ingot production is now implemented as part of Smeltery. Ordinary Chests remain unaffected.
+- Extend Ore Washer to authentic Stone Chunk, Sand → Salt and Pulverized Ore → Pure Ore Cluster recipes after the nine-metal dust chain is verified.
 - Remaining Slimefun Legacy core before Infinity Expansion 2, Supreme, Fast Machines.
 
 No performance claims beyond click-only bounded work (9 slots, no server-wide tick scans). Do not claim anti-duplication is impossible without more real-world testing.

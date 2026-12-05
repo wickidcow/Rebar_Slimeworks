@@ -1,0 +1,52 @@
+# Slimeworks metal-processing progression (native core)
+
+Reference behavior: public Slimefun4 wiki's Getting Started, Dusts, Ore Washer and Smeltery pages. This is an **original implementation of observed game mechanics**, not copied code.
+
+## Processing order
+
+```text
+Gold Pan + Gravel
+      ↓
+  Sifted Ore
+      ↓  RIGHT-CLICK wooden Fence in Ore Washer
+  One random Dust (9 equally likely)
+      ↓  RIGHT-CLICK Nether Brick Fence of lit Smeltery
+  One corresponding Ingot
+      ↓
+  Future alloys, Output Chest survival recipe and advanced machines
+```
+
+The owner’s corrected `SlimeworksResourcepack.zip` already contains the nine dust item definitions and metal ingot models. The server uses **native Rebar/PDC item identity** instead of trusting model-only lookalikes.
+
+| Washer result (1/9 each) | Smeltery result |
+| --- | --- |
+| `slimeworks:iron_dust` | Vanilla Iron Ingot |
+| `slimeworks:gold_dust` | `slimeworks:gold_4k` |
+| `slimeworks:copper_dust` | `slimeworks:copper_ingot` |
+| `slimeworks:tin_dust` | `slimeworks:tin_ingot` |
+| `slimeworks:silver_dust` | `slimeworks:silver_ingot` |
+| `slimeworks:aluminum_dust` | `slimeworks:aluminum_ingot` |
+| `slimeworks:lead_dust` | `slimeworks:lead_ingot` |
+| `slimeworks:zinc_dust` | `slimeworks:zinc_ingot` |
+| `slimeworks:magnesium_dust` | `slimeworks:magnesium_ingot` |
+
+## Machine structures
+
+**Ore Washer**: Cauldron (bottom), wooden Fence (middle), Dispenser (top). Place real Sifted Ore in the top Dispenser and right-click the Fence. Generates only one random dust per click. A native Output Chest next to the Dispenser captures the result when it has room.
+
+**Smeltery**: Dispenser with two Nether Bricks on opposite sides, Nether Brick Fence above, normal fire below. Place an authentic Metal Dust in the Dispenser and right-click the top Fence. Converts one Dust into one corresponding ingot. Not all 25+ alloys are implemented yet. Future parity work covers the chance of fire going out.
+
+## Performance / anti-duplication model
+
+Each click inspects the 9 Dispenser slots and at most four adjacent, already-loaded blocks. If a native Output Chest exists, its 27 slots are preflighted. Exactly one input is consumed and one result inserted in the same synchronous server-thread call. A full destination **blocks without consuming input**; all inputs use exact PDC-aware ItemStack similarity. Bukkit does not have atomic two-inventory commits: failures trigger best-effort rollback and explicit logging. No tick scans, global searches, background timers, chunk loading or per-player automation is added.
+
+Native integration tests cover all nine outcomes, compatibility of core item IDs, full/invalid inventories, fake models and Output Chest routing. These are not substitutes for a logged-in player's interaction with claim-protection plugins.
+
+Sources:
+- https://github.com/Slimefun/Slimefun4/wiki/Getting-Started
+- https://github.com/Slimefun/Slimefun4/wiki/Dusts
+- https://github.com/Slimefun/Slimefun4/wiki/Ore-Washer
+- https://github.com/Slimefun/Slimefun4/wiki/Smeltery
+- https://github.com/Slimefun/Slimefun4/wiki/Ingots
+
+**Status:** Source committed on a draft PR, exact latest-version CI run pending. No production release.
