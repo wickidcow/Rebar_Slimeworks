@@ -59,7 +59,16 @@ public final class EnhancedCraftingListener implements Listener {
         Block top = event.getClickedBlock();
         if (top == null || top.getType() != Material.CRAFTING_TABLE) return;
         Block bottom = top.getRelative(BlockFace.DOWN);
-        if (bottom.getType() != Material.DISPENSER) return;
+        if (bottom.getType() != Material.DISPENSER) {
+            // An upside-down structure looks similar but cannot craft.
+            // Explain the mistake rather than silently opening a crafting GUI.
+            if (top.getRelative(BlockFace.UP).getType() == Material.DISPENSER) {
+                notice(event.getPlayer(),
+                        "Station upside down: Crafting Table goes ABOVE the Dispenser.",
+                        NamedTextColor.YELLOW);
+            }
+            return;
+        }
 
         Player player = event.getPlayer();
         // Paper exposes separate block and held-item cancellation results.
@@ -198,11 +207,18 @@ public final class EnhancedCraftingListener implements Listener {
     }
 
     /** A bounded diagnostic describing the first mismatch in the dispenser. */
-    private static String recipeMismatch(Block top) {
+    private String recipeMismatch(Block top) {
         if (!(top.getRelative(BlockFace.DOWN).getState() instanceof Dispenser dispenser)) {
             return "Crafting station changed; a Dispenser must be below the Crafting Table.";
         }
         ItemStack[] inventory = dispenser.getInventory().getContents();
+        // A completed item occupies the dispenser output slot. This is not a
+        // recipe failure: players must collect it and refill the ingredient grid.
+        for (ItemStack stack : inventory) {
+            if (RebarItem.isRebarItem(stack, items.goldPanKey())) {
+                return "Gold Pan already crafted. Take it from the Dispenser and reload ingredients.";
+            }
+        }
         for (int i = 0; i < Math.min(9, inventory.length); i++) {
             ItemStack actual = inventory[i];
             String expected = GOLD_PAN.at(i);

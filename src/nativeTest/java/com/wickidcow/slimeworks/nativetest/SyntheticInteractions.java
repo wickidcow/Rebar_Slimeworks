@@ -103,6 +103,25 @@ final class SyntheticInteractions {
             dispenserBlock.setType(Material.AIR, false);
         }
 
+        // A common human setup error is the Dispenser ABOVE the table.
+        // The interaction should show an orientation hint and never craft.
+        Block wrongTop = world.getBlockAt(14, y, 6);
+        Block wrongBottom = wrongTop.getRelative(BlockFace.DOWN);
+        wrongTop.setType(Material.DISPENSER, false);
+        wrongBottom.setType(Material.CRAFTING_TABLE, false);
+        Inventory upsideDown = ((Dispenser) wrongTop.getState()).getInventory();
+        try {
+            fillRecipe(upsideDown);
+            ItemStack[] beforeUpsideDown = upsideDown.getContents();
+            crafting.onInteract(clicked(allowed, wrongBottom, null, EquipmentSlot.HAND));
+            verify(Arrays.equals(beforeUpsideDown, upsideDown.getContents()),
+                    "Upside-down station must not craft or consume any contents");
+        } finally {
+            upsideDown.clear();
+            wrongTop.setType(Material.AIR, false);
+            wrongBottom.setType(Material.AIR, false);
+        }
+
         Block gravel = world.getBlockAt(9, y, 9);
         gravel.setType(Material.GRAVEL, false);
         GoldPanListener pan = new GoldPanListener(items);
