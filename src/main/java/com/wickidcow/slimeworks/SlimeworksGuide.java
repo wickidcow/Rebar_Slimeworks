@@ -13,7 +13,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import xyz.xenondevs.invui.gui.Gui;
 import xyz.xenondevs.invui.item.Item;
-import xyz.xenondevs.invui.item.impl.SimpleItem;
 
 /** Rebar Guide > Slimeworks > Core / Addons > Slimeworks Core > 20 familiar categories. */
 public final class SlimeworksGuide {
@@ -112,7 +111,7 @@ public final class SlimeworksGuide {
         for (String detail : details) {
             builder.lore(Component.text(detail, NamedTextColor.GRAY));
         }
-        return new SimpleItem(builder);
+        return Item.simple(builder);
     }
 
     private final class EnhancedTablePage implements GuidePage {
@@ -135,7 +134,7 @@ public final class SlimeworksGuide {
         @Override
         public Gui getGui(Player player) {
             // This is a VERTICAL layer diagram: top must be directly over bottom.
-            return Gui.normal()
+            return Gui.builder()
                     .setStructure(
                             ". . . . B . . . .",
                             ". . . . T . . . .",
@@ -177,7 +176,7 @@ public final class SlimeworksGuide {
         public Gui getGui(Player player) {
             // Keep the 3x3 matrix intact; station and output are visually separated.
             Item empty = icon(Material.BLACK_STAINED_GLASS_PANE, "Empty recipe slot", "Leave this dispenser slot empty");
-            return Gui.normal()
+            return Gui.builder()
                     .setStructure(
                             ". . . . B . . . .",
                             ". a b c . S . O .",
@@ -200,7 +199,7 @@ public final class SlimeworksGuide {
                             "Enhanced Crafting Table",
                             "Crafting Table directly ABOVE a Dispenser",
                             "Right-click upper table after loading 3 x 3 grid"))
-                    .addIngredient('O', new SimpleItem(ItemStackBuilder.of(items.goldPan())
+                    .addIngredient('O', Item.simple(ItemStackBuilder.of(items.goldPan())
                             .name(Component.text("OUTPUT: Gold Pan x1", NamedTextColor.GREEN))
                             .lore(Component.text("Output appears inside the Dispenser", NamedTextColor.GRAY))))
                     .addIngredient('I', icon(Material.PAPER, "Recipe and interaction",
