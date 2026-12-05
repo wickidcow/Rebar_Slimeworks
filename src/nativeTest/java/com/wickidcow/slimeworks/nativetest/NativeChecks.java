@@ -25,7 +25,7 @@ public final class NativeChecks extends JavaPlugin {
         Bukkit.getScheduler().runTask(this, () -> {
             try {
                 runChecks();
-                getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (6 cases)");
+                getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases)");
             } catch (Throwable failure) {
                 getLogger().log(java.util.logging.Level.SEVERE,
                         "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
@@ -82,6 +82,44 @@ public final class NativeChecks extends JavaPlugin {
         before = snapshot(inventory);
         require(station.craft(top) == PATTERN_MISMATCH, "Occupied required-empty slots rejected");
         require(Arrays.equals(before, snapshot(inventory)), "Full inventory remains intact");
+
+
+        // A renamed or visually identical vanilla item is not a native Slimeworks item.
+        ItemStack cosmeticFake = ItemStack.of(Material.BOWL);
+        cosmeticFake.editMeta(meta -> meta.displayName(Component.text("Gold Pan")));
+        cosmeticFake.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL,
+                net.kyori.adventure.key.Key.key("slimeworks:gold_pan"));
+        require(!RebarItem.isRebarItem(cosmeticFake, items.goldPanKey()),
+                "Model or display name cannot impersonate native Slimeworks PDC identity");
+
+        // A native result survives a real chunk save, unload, and reload.
+        // Use a remote chunk to avoid spawn-area tickets pinning it in memory.
+        int farX = 256, farZ = 256;
+        int cx = farX >> 4, cz = farZ >> 4;
+        Block farTop = world.getBlockAt(farX, y, farZ);
+        Block farBottom = farTop.getRelative(BlockFace.DOWN);
+        farTop.setType(Material.CRAFTING_TABLE, false);
+        farBottom.setType(Material.DISPENSER, false);
+        Inventory farInventory = ((Dispenser) farBottom.getState()).getInventory();
+        fill(farInventory, 1);
+        require(station.craft(farTop) == CRAFTED, "Craft native result in distant chunk");
+        require(world.unloadChunk(cx, cz, true), "Save and unload remote chunk");
+        require(!world.isChunkLoaded(cx, cz), "Remote chunk must actually unload");
+        require(world.loadChunk(cx, cz, true), "Reload remote saved chunk");
+        Block savedTop = world.getBlockAt(farX, y, farZ);
+        Block savedBottom = savedTop.getRelative(BlockFace.DOWN);
+        require(savedTop.getType() == Material.CRAFTING_TABLE
+                && savedBottom.getType() == Material.DISPENSER, "Two-block structure survives chunk reload");
+        ItemStack savedResult = ((Dispenser) savedBottom.getState()).getInventory().getItem(0);
+        require(savedResult != null && savedResult.getAmount() == 1
+                && savedResult.isSimilar(items.goldPan())
+                && RebarItem.isRebarItem(savedResult, items.goldPanKey()),
+                "Native PDC identity, quantity and model survive chunk reload");
+        require(station.craft(savedTop) == PATTERN_MISMATCH,
+                "Reload cannot cause a free second result");
+        ((Dispenser) savedBottom.getState()).getInventory().clear();
+        savedTop.setType(Material.AIR, false);
+        savedBottom.setType(Material.AIR, false);
 
         inventory.clear();
         top.setType(Material.AIR, false);

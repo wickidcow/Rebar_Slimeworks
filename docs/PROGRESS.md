@@ -21,7 +21,9 @@ New, independent Rebar addon. No deleted Rebar Slimefun implementation, old PRs,
 ## Still required before labeling gameplay verified
 
 - [x] Planner and Gold Pan tests, packaging and startup passed on commit `5cb1bd89` ([47460981151](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47460981151)).
-- [ ] Isolated native-server transaction harness passes on its own exact commit; exercises real dispenser and dropper blocks, exact output identity, stack consumption, repeat calls, custom metadata and occupied slots. Does not exercise player event authorization or hopper scheduling.
+- [x] Isolated native Paper/Rebar harness passed for real dispenser + dropper blocks, Gold Pan PDC output, stacks, repeated calls, modified metadata and blocked slots on commit `9d6eafcf` ([run 47462225053](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47462225053)). No player event or hopper scheduling asserted.
+- [x] Static resource-pack integrity checker and synthetic fixture tests passed at commit `467e8147` ([run 47462746974](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47462746974)). Owner-provided CSV/ZIP also passed full offline integrity checks separately; no in-client rendering is claimed.
+- [ ] New native-server tests for forged display-only identity and item survival across chunk unload/reload pass on the new exact commit.
 - [ ] Minecraft client can navigate all pages, return/back to correct page and read 3x3 recipe.
 - [ ] Real player-driven dispenser crafting, rapid interactions, hoppers and concurrent inventory access (separate from direct server-side transaction harness).
 - [ ] Cancellation by claim/protection plugins; denied Gold Pan gravel breaks do not drop items.
