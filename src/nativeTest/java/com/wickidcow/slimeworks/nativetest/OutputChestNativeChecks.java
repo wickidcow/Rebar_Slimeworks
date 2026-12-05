@@ -2,6 +2,7 @@ package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.EnhancedCraftingListener;
 import com.wickidcow.slimeworks.OutputChestSupport;
+import com.wickidcow.slimeworks.OutputChestItem;
 import com.wickidcow.slimeworks.SlimeworksItems;
 import io.github.pylonmc.rebar.item.RebarItem;
 import org.bukkit.Material;
@@ -55,6 +56,9 @@ final class OutputChestNativeChecks {
         Inventory vanilla = ((Chest) vanillaChest.getState()).getInventory();
 
         try {
+            require(RebarItem.isRebarItem(items.outputChest(), OutputChestItem.class),
+                    "Native Output Chest must be a VanillaBlockItem to allow real-player placement");
+
             ItemStack fake = ItemStack.of(Material.CHEST);
             fake.editMeta(meta -> meta.displayName(
                     net.kyori.adventure.text.Component.text("Output Chest")));

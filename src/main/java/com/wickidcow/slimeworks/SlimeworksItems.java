@@ -41,7 +41,9 @@ public final class SlimeworksItems {
     public void register() {
         RebarItem.register(RebarItem.class, goldPan);
         RebarItem.register(RebarItem.class, siftedOre);
-        RebarItem.register(RebarItem.class, outputChest);
+        // Native CHEST must remain placeable in Rebar. Plain RebarItem is
+        // rejected by RebarItemSchema.prePlace for vanilla block placement.
+        RebarItem.register(OutputChestItem.class, outputChest);
     }
 
     public NamespacedKey goldPanKey() {
