@@ -1,0 +1,23 @@
+# Gameplay reference baseline and fidelity notes
+
+The first milestone uses the Slimefun4 public wiki's January 12, 2025 pages as the reference for the **observable** Enhanced Crafting Table and Gold Pan behavior, plus the Slimefun4 Wiki Gold Pan 3x3 recipe illustration. This is a behavioral specification, not copied implementation code.
+
+- Enhanced Crafting Table: vanilla Crafting Table directly above a vanilla Dispenser (not Dropper); facing of dispenser irrelevant. Right-click table to process dispenser inventory.
+- Input: exact shaped 3x3 arrangement in the dispenser; for this milestone, one validated recipe is registered.
+- Output: goes into dispenser; output chest integration is postponed until Output Chest is separately implemented and verified.
+- Gold Pan: five Stone in top-left/top-right and all three positions in middle row, Bowl top-middle; bottom row empty. Output: one native slimeworks:gold_pan.
+- Gold Pan on Gravel: consume one gravel block on authorized interaction; returns Flint 40%, native slimeworks:sifted_ore 35%, Clay Ball 20%, or Iron Nugget 5%.
+- Sifted Ore: identity and drop creation implemented; Ore Washer integration not yet implemented.
+
+References (gameplay facts only):
+https://github.com/Slimefun/Slimefun4/wiki/Enhanced-Crafting-Table
+https://github.com/Slimefun/Slimefun4/wiki/Gold-Pan
+https://slimefun-4.fandom.com/wiki/Gold_pan
+https://slimefun-guide.com/tools/gold-pan/
+
+Differences / deliberately limited behavior:
+- No Legacy ID recognition, aliasing, item conversion, or migration.
+- No output chest or crafting of further recipes until their core implementation is built.
+- No automated timers or chunk scans: processing happens only in response to a valid player interaction.
+- Currently fail-closed for non-vanilla item metadata in vanilla ingredient slots to avoid consuming other plugins' custom items.
+- A protection-plugin compatibility pass is mandatory before gameplay is labeled verified; a block-break permission event is dispatched before Gold Pan removes gravel.

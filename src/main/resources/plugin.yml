@@ -1,0 +1,18 @@
+name: Slimeworks
+main: com.wickidcow.slimeworks.SlimeworksPlugin
+version: 0.0.1
+description: Independently written Slimeworks addon for Rebar
+api-version: '26.3'
+load: STARTUP
+depend:
+  - Rebar
+authors:
+  - wickidcow
+website: https://github.com/wickidcow/Rebar_Slimeworks
+permissions:
+  slimeworks.craft.use:
+    description: Use the Slimeworks Enhanced Crafting Table
+    default: true
+  slimeworks.tools.goldpan:
+    description: Use the Slimeworks Gold Pan on gravel
+    default: true

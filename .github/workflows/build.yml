@@ -1,0 +1,33 @@
+name: Build and test Slimeworks
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Java 25 / Paper 26.3 / Rebar 0.46.1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+      - name: Test and assemble the direct-install JAR
+        run: gradle --no-daemon clean test installationJar
+      - name: Upload a CI-only test JAR (not a GitHub Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: slimeworks-jar-ci
+          path: build/libs/Slimeworks-0.0.1.jar
+          if-no-files-found: error

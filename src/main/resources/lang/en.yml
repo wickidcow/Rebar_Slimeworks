@@ -1,0 +1,12 @@
+addon: "Slimeworks"
+item:
+  gold_pan:
+    name: "Gold Pan"
+    lore: |-
+      <arrow> Right click gravel to search for resources
+      <arrow> Outputs: Flint 40%, Sifted Ore 35%, Clay 20%, Iron Nugget 5%
+  sifted_ore:
+    name: "Sifted Ore"
+    lore: |-
+      <arrow> Resource obtained from using a Gold Pan on gravel
+      <arrow> Ore Washer processing is planned, not yet available
