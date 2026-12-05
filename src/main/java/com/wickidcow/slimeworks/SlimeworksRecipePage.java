@@ -127,7 +127,9 @@ public final class SlimeworksRecipePage implements GuidePage {
                     "Other recipes may produce items in this 3x3 area");
         }
         return Item.simple(ItemStackBuilder.of(result)
-                .lore(Component.text(resultIndex == 0 ? "PRIMARY OUTPUT" : "ADDITIONAL OUTPUT",
+                .lore(Component.text(definition.resultCount() > 1
+                                ? "POSSIBLE RANDOM OUTPUT" : resultIndex == 0
+                                    ? "PRIMARY OUTPUT" : "ADDITIONAL OUTPUT",
                         NamedTextColor.GREEN))
                 .lore(Component.text("Amount: " + result.getAmount(), NamedTextColor.GRAY)));
     }

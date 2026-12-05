@@ -83,17 +83,67 @@ public final class SlimeworksGuide {
         GuidePage outputChestPage = new OutputChestGuidePage();
         goldPanPage.setStationPage(workbenchPage);
 
+        // Native washer: one sifted ore gives ONE of nine equally likely dusts.
+        org.bukkit.inventory.ItemStack[] oreInputs = new org.bukkit.inventory.ItemStack[9];
+        oreInputs[4] = items.siftedOre();
+        org.bukkit.inventory.ItemStack[] dustResults = new org.bukkit.inventory.ItemStack[9];
+        for (MetalResource metal : MetalResource.values()) {
+            dustResults[metal.ordinal()] = items.dust(metal);
+        }
+        SlimeworksRecipePage oreRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "ore_washer_recipe"), "Ore Washer — Sifted Ore to Metal Dust",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.CAULDRON, "Ore Washer",
+                oreInputs, dustResults, java.util.List.of(
+                        "1. Cauldron at bottom, wooden Fence in center, Dispenser on TOP",
+                        "2. Place authentic Sifted Ore into upper Dispenser",
+                        "3. Close inventory and RIGHT-CLICK the central Fence",
+                        "4. ONE random dust is produced per Sifted Ore",
+                        "5. All nine metal dust types are equally likely",
+                        "6. Output Chest next to Dispenser collects the result"
+                )));
+        GuidePage washerInfo = new OreWasherGuidePage(oreRecipe);
+        oreRecipe.setStationPage(washerInfo);
+
+        GuidePage smelteryInfo = new SmelteryGuidePage();
+        NamedPage metalDusts = page("resources_dusts", "Dusts — Ore Washer");
+        NamedPage metalIngots = page("resources_ingots", "Ingots — Smeltery");
+        for (MetalResource metal : MetalResource.values()) {
+            org.bukkit.inventory.ItemStack[] smeltInputs = new org.bukkit.inventory.ItemStack[9];
+            smeltInputs[4] = items.dust(metal);
+            SlimeworksRecipePage smeltRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, "smelt_" + metal.name().toLowerCase(java.util.Locale.ROOT)),
+                    "Smeltery — " + metal.name() + " Dust to Ingot",
+                    RecipeViewLayout.Style.MACHINE_PROCESSING, Material.FURNACE, "Smeltery",
+                    smeltInputs, new org.bukkit.inventory.ItemStack[]{items.ingot(metal)},
+                    java.util.List.of(
+                            "1. Place an authentic " + metal.name() + " Dust into the Dispenser",
+                            "2. Build Nether Brick Fence ABOVE that Dispenser",
+                            "3. Set Nether Bricks on the two opposite sides",
+                            "4. Maintain FIRE directly below the Dispenser",
+                            "5. RIGHT-CLICK the Nether Brick Fence",
+                            "6. Receive one " + metal.name() + " Ingot or 4-Carat Gold",
+                            "7. An adjacent native Output Chest receives the result"
+                    )));
+            smeltRecipe.setStationPage(smelteryInfo);
+            metalDusts.addPage(items.dust(metal), oreRecipe);
+            metalIngots.addPage(items.ingot(metal), smeltRecipe);
+        }
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
                 group.addPage(Material.CRAFTING_TABLE, workbenchPage);
                 group.addPage(items.outputChest(), outputChestPage);
+                group.addPage(Material.CAULDRON, washerInfo);
+                group.addPage(Material.FURNACE, smelteryInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(Material.BOWL, goldPanPage);
             }
             if (cat.id().equals("resources")) {
-                group.addItem(items.siftedOre());
+                group.addPage(items.siftedOre(), oreRecipe);
+                group.addPage(Material.GUNPOWDER, metalDusts);
+                group.addPage(Material.IRON_INGOT, metalIngots);
             }
             landing.addPage(cat.material(), group);
         }
@@ -248,6 +298,96 @@ public final class SlimeworksGuide {
                             "Lead Ingots are a future Slimeworks core resource",
                             "Use a native test item via Rebar admin tools only",
                             "Do not substitute Iron Ingots or fake Lead Ingots"))
+                    .build();
+        }
+    }
+
+
+    /** Native three-block Ore Washer; the Dispenser is ABOVE the wooden Fence. */
+    private final class OreWasherGuidePage implements GuidePage {
+        private final GuidePage recipe;
+        private OreWasherGuidePage(GuidePage recipe) { this.recipe = recipe; }
+
+        @Override public NamespacedKey getKey() {
+            return new NamespacedKey(plugin, "ore_washer");
+        }
+
+        @Override public Component getTitle() {
+            return Component.text("Ore Washer — Sifted Ore Processing", NamedTextColor.DARK_GREEN);
+        }
+
+        @Override public Gui getGui(Player player) {
+            return Gui.builder()
+                    .setStructure(
+                            RecipeViewLayout.detailHeader(),
+                            ". . . . D . . . .",
+                            ". . . . T . . . .",
+                            ". . . . C . . . .",
+                            ". . . . R . . . .",
+                            ". . . . I . . . ."
+                    )
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('D', icon(Material.DISPENSER, "TOP: Dispenser",
+                            "Put Sifted Ore in the Dispenser inventory"))
+                    .addIngredient('T', icon(Material.OAK_FENCE, "MIDDLE: Wooden Fence",
+                            "RIGHT-CLICK this Fence to wash Sifted Ore"))
+                    .addIngredient('C', icon(Material.CAULDRON, "BOTTOM: Cauldron",
+                            "Normal empty or water Cauldron"))
+                    .addIngredient('R', new PageButton(items.siftedOre(), recipe))
+                    .addIngredient('I', icon(Material.PAPER, "Ore Washer",
+                            "From BOTTOM to TOP: Cauldron, Wooden Fence, Dispenser",
+                            "RIGHT-CLICK the center Fence with 1 Sifted Ore inside",
+                            "Produces exactly ONE of nine equally likely Dusts",
+                            "Adjacent native Output Chest captures results"))
+                    .build();
+        }
+    }
+
+    /** Smeltery: Nether Brick Fence above Dispenser, two side supports, fire below. */
+    private final class SmelteryGuidePage implements GuidePage {
+        @Override public NamespacedKey getKey() {
+            return new NamespacedKey(plugin, "smeltery");
+        }
+
+        @Override public Component getTitle() {
+            return Component.text("Smeltery — Metal Dust to Ingots", NamedTextColor.DARK_GREEN);
+        }
+
+        @Override public Gui getGui(Player player) {
+            return Gui.builder()
+                    .setStructure(
+                            RecipeViewLayout.detailHeader(),
+                            ". . . . T . . . .",
+                            ". . W D E . . . .",
+                            ". . . . A . . . .",
+                            ". . . . L . . . .",
+                            ". . . . I . . . ."
+                    )
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('T', icon(Material.NETHER_BRICK_FENCE, "TOP: Nether Brick Fence",
+                            "RIGHT-CLICK this Fence to smelt one Dust"))
+                    .addIngredient('W', icon(Material.NETHER_BRICKS, "WEST: Nether Bricks",
+                            "One of two opposite supporting blocks"))
+                    .addIngredient('D', icon(Material.DISPENSER, "CENTER: Dispenser",
+                            "Put authentic Metal Dust inside"))
+                    .addIngredient('E', icon(Material.NETHER_BRICKS, "EAST: Nether Bricks",
+                            "Alternatively use north/south opposite sides"))
+                    .addIngredient('A', icon(Material.FLINT_AND_STEEL, "UNDER Dispenser: Fire",
+                            "The dispenser MUST have FIRE directly below it",
+                            "Relight the fire if it goes out"))
+                    .addIngredient('L', icon(Material.IRON_INGOT, "Nine metal ingots",
+                            "Smelt Iron, Gold, Copper, Tin, Silver, Aluminum,",
+                            "Lead, Zinc and Magnesium Dust into matching Ingots",
+                            "Gold Dust produces a genuine 4-Carat Gold Ingot"))
+                    .addIngredient('I', icon(Material.PAPER, "How to smelt",
+                            "Build Dispenser with 2 opposite Nether Brick supports",
+                            "Nether Brick Fence directly ABOVE, fire directly BELOW",
+                            "Right-click Fence; one Dust converts to one Ingot",
+                            "Native Output Chest beside Dispenser collects results"))
                     .build();
         }
     }

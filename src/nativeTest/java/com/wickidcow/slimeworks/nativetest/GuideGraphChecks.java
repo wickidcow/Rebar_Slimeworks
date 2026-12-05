@@ -57,8 +57,14 @@ final class GuideGraphChecks {
         Set<NamespacedKey> workingItems = RebarRegistry.ITEMS.getKeys().stream()
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
-        check(workingItems.equals(Set.of(key("gold_pan"), key("sifted_ore"), key("output_chest"))),
-                "Only the three native working item types may be registered");
+        var expectedItemIds = new java.util.HashSet<>(Set.of(
+                key("gold_pan"), key("sifted_ore"), key("output_chest")));
+        for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
+            expectedItemIds.add(key(metal.dustId()));
+            if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
+        }
+        check(workingItems.equals(expectedItemIds),
+                "Only registered and modeled metals / core functional items may exist");
 
         GuidePage machine = ((PageButton) buttons(((PageButton) categories.get(2)).getPage())
                 .getFirst()).getPage();
@@ -73,13 +79,31 @@ final class GuideGraphChecks {
         check(outputChestInfo.getKey().equals(key("output_chest_info")),
                 "Basic Machines must link to Output Chest information");
 
+        GuidePage washerInfo = ((PageButton) buttons(((PageButton) categories.get(2)).getPage())
+                .get(2)).getPage();
+        GuidePage smelteryInfo = ((PageButton) buttons(((PageButton) categories.get(2)).getPage())
+                .get(3)).getPage();
+        check(washerInfo.getKey().equals(key("ore_washer")),
+                "Basic Machines must open Ore Washer multiblock guide");
+        check(smelteryInfo.getKey().equals(key("smeltery")),
+                "Basic Machines must open Smeltery multiblock guide");
+        check(washerInfo.getGui(null) != null && smelteryInfo.getGui(null) != null,
+                "Native Ore Washer / Smeltery GUI structure failed");
+        GuidePage resources = ((PageButton) categories.get(4)).getPage();
+        check(buttons(resources).size() == 3,
+                "Resources must have Sifted Ore, Dusts and Ingots");
+        GuidePage dustGroup = ((PageButton) buttons(resources).get(1)).getPage();
+        GuidePage ingotGroup = ((PageButton) buttons(resources).get(2)).getPage();
+        check(buttons(dustGroup).size() == 9 && buttons(ingotGroup).size() == 9,
+                "Every one of the nine metals must appear in Resources");
         NativeRecipePreviewChecks.run(recipe);
 
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 2;
-                case "tools", "resources" -> 1;
+                case "basic_machines" -> 4;
+                case "tools" -> 1;
+                case "resources" -> 3;
                 default -> 0;
             };
             check(buttons(category.getPage()).size() == expectedCount,
