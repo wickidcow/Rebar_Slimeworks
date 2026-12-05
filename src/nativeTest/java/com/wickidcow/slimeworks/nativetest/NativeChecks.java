@@ -128,6 +128,8 @@ public final class NativeChecks extends JavaPlugin {
 
         SyntheticInteractions.run(world, items, this);
         getLogger().info("SLIMEWORKS_NATIVE_INTERACTIONS_PASS (synthetic permission and protection tests)");
+        GuideGraphChecks.run();
+        getLogger().info("SLIMEWORKS_NATIVE_GUIDE_PASS (root, core/addons, 20 ordered categories)");
     }
 
     private void runRestartCheck() {
