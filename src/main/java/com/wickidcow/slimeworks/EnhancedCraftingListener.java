@@ -43,13 +43,21 @@ public final class EnhancedCraftingListener implements Listener {
 
     private final SlimeworksItems items;
     private final Logger logger;
+    private final OutputChestSupport outputChests;
     // Chat messages are rate-limited; action bars still show every result.
     // This is a main-thread event listener, and entries are capped to avoid growth.
     private final Map<UUID, Long> lastNotice = new HashMap<>();
 
+    /** Tests and installations without the Output Chest milestone use the local dispenser path. */
     public EnhancedCraftingListener(SlimeworksItems items, Logger logger) {
+        this(items, logger, null);
+    }
+
+    public EnhancedCraftingListener(SlimeworksItems items, Logger logger,
+                                    OutputChestSupport outputChests) {
         this.items = items;
         this.logger = logger;
+        this.outputChests = outputChests;
     }
 
     @EventHandler(ignoreCancelled = false, priority = EventPriority.HIGHEST)
@@ -88,9 +96,9 @@ public final class EnhancedCraftingListener implements Listener {
 
         Outcome outcome = craft(top);
         switch (outcome) {
-            case CRAFTED -> notice(player, "Crafted Gold Pan x1. Output stacks in the Dispenser.", NamedTextColor.GREEN);
+            case CRAFTED -> notice(player, "Crafted Gold Pan x1. Check the Output Chest, if attached, or the Dispenser.", NamedTextColor.GREEN);
             case PATTERN_MISMATCH -> notice(player, recipeMismatch(top), NamedTextColor.YELLOW);
-            case OUTPUT_BLOCKED -> notice(player, "Gold Pan output stack is full. Remove it to continue; no ingredients consumed.", NamedTextColor.RED);
+            case OUTPUT_BLOCKED -> notice(player, "Output destination full or unavailable; no ingredients were consumed.", NamedTextColor.RED);
             case INSUFFICIENT_INGREDIENTS -> notice(player, "Not enough ingredients; no items were consumed.", NamedTextColor.GRAY);
             case INVALID_INVENTORY -> notice(player, "Invalid dispenser inventory; no ingredients were consumed.", NamedTextColor.RED);
             case CHANGED -> notice(player, "Inventory changed while crafting; try again.", NamedTextColor.RED);
@@ -140,9 +148,14 @@ public final class EnhancedCraftingListener implements Listener {
             }
         }
 
-        CraftingTransaction.Plan plan = CraftingTransaction.plan(
-                GOLD_PAN, slots, result.getAmount(), result.getMaxStackSize()
-        );
+        // Output Chests take priority over local dispenser output, and only
+        // authentic, loaded, single-chest tiles are eligible. A plain chest
+        // never silently intercepts or duplicates machine output.
+        org.bukkit.block.Chest external = outputChests == null
+                ? null : outputChests.findNearby(bottom);
+        CraftingTransaction.Plan plan = external == null
+                ? CraftingTransaction.plan(GOLD_PAN, slots, result.getAmount(), result.getMaxStackSize())
+                : CraftingTransaction.planForExternalOutput(GOLD_PAN, slots);
         if (plan.status() != CraftingTransaction.Status.READY) {
             return switch (plan.status()) {
                 case PATTERN_MISMATCH -> Outcome.PATTERN_MISMATCH;
@@ -162,6 +175,43 @@ public final class EnhancedCraftingListener implements Listener {
                 after[i].setAmount(remaining);
             }
         }
+        if (external != null) {
+            // Destination must have room before any ingredient is consumed.
+            // A full Output Chest blocks the craft instead of falling back to
+            // the dispenser, where an extra stack could be created.
+            OutputChestSupport.Delivery delivery =
+                    OutputChestSupport.previewInsertion(external.getInventory(), result);
+            if (delivery == null) return Outcome.OUTPUT_BLOCKED;
+            if (!Arrays.equals(before, inventory.getContents()) ||
+                    !OutputChestSupport.stillMatches(delivery) ||
+                    !outputChests.isNativeChest(external.getBlock().getState())) {
+                return Outcome.CHANGED;
+            }
+            try {
+                // Input FIRST: never credit a result before ingredients are
+                // consumed. Bukkit has no true two-inventory transaction.
+                inventory.setContents(after);
+                delivery.inventory().setContents(delivery.after());
+            } catch (RuntimeException exception) {
+                logger.severe("Output Chest transfer failed; rolling back both inventories at "
+                        + bottom.getLocation() + ": " + exception);
+                // Best effort. A rollback failure is logged explicitly and
+                // should be investigated before resuming this test machine.
+                try { delivery.inventory().setContents(delivery.before()); }
+                catch (RuntimeException rollback) {
+                    logger.severe("OUTPUT CHEST rollback FAILED at " + external.getLocation()
+                            + ": " + rollback);
+                }
+                try { inventory.setContents(before); }
+                catch (RuntimeException rollback) {
+                    logger.severe("DISPENSER rollback FAILED at " + bottom.getLocation()
+                            + ": " + rollback);
+                }
+                return Outcome.COMMIT_FAILED;
+            }
+            return Outcome.CRAFTED;
+        }
+
         int outputSlot = plan.outputSlot();
         if (plan.mergeWithExisting()) {
             ItemStack stack = after[outputSlot];
