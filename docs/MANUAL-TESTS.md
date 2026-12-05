@@ -37,6 +37,17 @@ The first available recipe is:
 - [ ] Have two connected test players interact rapidly and observe exact total items. Test during normal hopper insertion/extraction; no extra or lost items.
 - [ ] Break/rebuild the structure, unload its chunk naturally, return, and restart the server with a real crafted item still in a container. Check stable native identity and exact counts.
 
+## Native Output Chest (survival recipe still pending)
+
+- [ ] Obtain an authentic `slimeworks:output_chest` for **operator testing** using native Rebar item tools. The 5-Lead-Ingot recipe is **not** implemented yet, and an ordinary Chest must not count.
+- [ ] Place a SINGLE Output Chest directly **N/E/S/W** of the Dispenser under the Crafting Table; place an ordinary vanilla Chest on a different side.
+- [ ] Craft a Gold Pan with normal ingredients. Exactly one item should appear in the native Output Chest (not the Dispenser or vanilla Chest) and only one set of ingredients should disappear.
+- [ ] Refill ingredients and craft a second Gold Pan. The native Output Chest should have two, merging if compatible.
+- [ ] Completely fill the Output Chest, then try crafting again. No ingredients should be consumed and no Gold Pan should appear anywhere.
+- [ ] Remove the native Output Chest and repeat crafting with only an ordinary Chest beside the Dispenser. The result must return to the Dispenser.
+- [ ] Restart the server with an Output Chest placed; check it retains its native marker and still receives new results.
+- [ ] Break the Output Chest with Survival drops enabled; the native Slimeworks Output Chest item should return, not a generic Chest. Test block protections and keep a backup; explosions/double-chest conversion remain unverified.
+
 ## Gold Pan and protection
 
 - [ ] Right-click gravel with a legitimate native Gold Pan: exactly one gravel block is processed and one documented result occurs.

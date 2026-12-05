@@ -45,7 +45,7 @@ New, independent Rebar addon. No deleted Rebar Slimefun implementation, old PRs,
 
 ## Planned next core work
 
-- Output Chest following proof of safe dispenser crafting.
+- Output Chest: native `slimeworks:output_chest` item registered; placed Chest PDC marker, four-side loaded-neighbor lookup and capacity-preflight routing integrated. Native placement/transfer/drop and two-boot regression tests pending. Canonical survival recipe intentionally gated by Lead Ingot implementation. Ordinary Chests remain unaffected.
 - Ore Washer and its authentic Sifted Ore processing.
 - Remaining Slimefun Legacy core before Infinity Expansion 2, Supreme, Fast Machines.
 

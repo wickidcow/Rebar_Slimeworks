@@ -80,12 +80,14 @@ public final class SlimeworksGuide {
                         "Further clicks stack Gold Pans while ingredients remain"
                 )));
         GuidePage workbenchPage = new EnhancedTablePage(goldPanPage);
+        GuidePage outputChestPage = new OutputChestGuidePage();
         goldPanPage.setStationPage(workbenchPage);
 
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
                 group.addPage(Material.CRAFTING_TABLE, workbenchPage);
+                group.addPage(items.outputChest(), outputChestPage);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(Material.BOWL, goldPanPage);
@@ -187,10 +189,66 @@ public final class SlimeworksGuide {
                             "Place ingredients in the Dispenser in the shown grid",
                             "Close the Dispenser and right-click the upper table",
                             "Crafted item appears in the Dispenser",
-                            "Output Chest support is planned, NOT active"))
+                            "An authentic Output Chest BESIDE Dispenser routes results",
+                            "Output Chest survival recipe awaits native Lead Ingots"))
                     .addIngredient('R', new PageButton(Material.BOWL, goldPanPage))
                     .build();
         }
     }
 
+
+    /**
+     * Output Chest info, not a claimed survival crafting recipe.
+     * First deployment is testable using the native registered Rebar item.
+     * The canonical 5-lead-ingot recipe must wait until real Lead Ingots exist.
+     */
+    private final class OutputChestGuidePage implements GuidePage {
+        @Override
+        public NamespacedKey getKey() {
+            return new NamespacedKey(plugin, "output_chest_info");
+        }
+
+        @Override
+        public Component getTitle() {
+            return Component.text("Output Chest — Adjacent Machine Output", NamedTextColor.DARK_GREEN);
+        }
+
+        @Override
+        public Gui getGui(Player player) {
+            return Gui.builder()
+                    .setStructure(
+                            RecipeViewLayout.detailHeader(),
+                            ". . . . T . . . .",
+                            ". . . . D C . . .",
+                            ". . . . U . . . .",
+                            ". . . . L . . . .",
+                            ". . . . . . . . ."
+                    )
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('T', icon(Material.CRAFTING_TABLE, "Enhanced Crafting Table (upper)",
+                            "Place directly ABOVE the Dispenser"))
+                    .addIngredient('D', icon(Material.DISPENSER, "Crafting Dispenser",
+                            "Load the shaped recipe in this 3x3 inventory",
+                            "Right-click the Crafting Table ABOVE to craft"))
+                    .addIngredient('C', Item.simple(ItemStackBuilder.of(items.outputChest())
+                            .name(Component.text("Native Slimeworks Output Chest", NamedTextColor.GREEN))
+                            .lore(Component.text("Place NEXT TO the Dispenser", NamedTextColor.GRAY))
+                            .lore(Component.text("Collects freshly crafted machine outputs", NamedTextColor.GRAY))))
+                    .addIngredient('U', icon(Material.PAPER, "How the Output Chest works",
+                            "A native Slimeworks Output Chest is required",
+                            "Ordinary vanilla Chests will not intercept results",
+                            "Place 1 single Chest adjacent on N/E/S/W side",
+                            "A full Output Chest BLOCKS crafting safely",
+                            "No ingredient loss, world scans or chunk loading",
+                            "Double Chests are not supported in this milestone"))
+                    .addIngredient('L', icon(Material.BARRIER, "Survival recipe not yet available",
+                            "Traditional recipe: 5 Lead Ingots + Chest + Hopper",
+                            "Lead Ingots are a future Slimeworks core resource",
+                            "Use a native test item via Rebar admin tools only",
+                            "Do not substitute Iron Ingots or fake Lead Ingots"))
+                    .build();
+        }
+    }
 }

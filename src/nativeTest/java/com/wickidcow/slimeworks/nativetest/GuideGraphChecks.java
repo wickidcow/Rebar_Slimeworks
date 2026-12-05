@@ -57,8 +57,8 @@ final class GuideGraphChecks {
         Set<NamespacedKey> workingItems = RebarRegistry.ITEMS.getKeys().stream()
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
-        check(workingItems.equals(Set.of(key("gold_pan"), key("sifted_ore"))),
-                "The first milestone must not register 565 asset placeholders as gameplay items");
+        check(workingItems.equals(Set.of(key("gold_pan"), key("sifted_ore"), key("output_chest"))),
+                "Only the three native working item types may be registered");
 
         GuidePage machine = ((PageButton) buttons(((PageButton) categories.get(2)).getPage())
                 .getFirst()).getPage();
@@ -68,12 +68,18 @@ final class GuideGraphChecks {
                 "Basic Machines must link to Enhanced Crafting Table");
         check(recipe.getKey().equals(key("gold_pan_recipe")),
                 "Tools must link to the Gold Pan recipe");
+        GuidePage outputChestInfo = ((PageButton) buttons(((PageButton) categories.get(2)).getPage())
+                .get(1)).getPage();
+        check(outputChestInfo.getKey().equals(key("output_chest_info")),
+                "Basic Machines must link to Output Chest information");
+
         NativeRecipePreviewChecks.run(recipe);
 
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines", "tools", "resources" -> 1;
+                case "basic_machines" -> 2;
+                case "tools", "resources" -> 1;
                 default -> 0;
             };
             check(buttons(category.getPage()).size() == expectedCount,
