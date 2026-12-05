@@ -14,16 +14,20 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class SlimeworksItems {
     private final NamespacedKey goldPanKey;
     private final NamespacedKey siftedOreKey;
+    private final NamespacedKey outputChestKey;
     private final NamespacedKey schemaVersionKey;
     private final ItemStack goldPan;
     private final ItemStack siftedOre;
+    private final ItemStack outputChest;
 
     public SlimeworksItems(JavaPlugin plugin) {
         this.goldPanKey = new NamespacedKey(plugin, "gold_pan");
         this.siftedOreKey = new NamespacedKey(plugin, "sifted_ore");
+        this.outputChestKey = new NamespacedKey(plugin, "output_chest");
         this.schemaVersionKey = new NamespacedKey(plugin, "item_schema_version");
         this.goldPan = createTemplate(Material.BOWL, goldPanKey);
         this.siftedOre = createTemplate(Material.GUNPOWDER, siftedOreKey);
+        this.outputChest = createTemplate(Material.CHEST, outputChestKey);
     }
 
     private ItemStack createTemplate(Material base, NamespacedKey id) {
@@ -37,6 +41,7 @@ public final class SlimeworksItems {
     public void register() {
         RebarItem.register(RebarItem.class, goldPan);
         RebarItem.register(RebarItem.class, siftedOre);
+        RebarItem.register(RebarItem.class, outputChest);
     }
 
     public NamespacedKey goldPanKey() {
@@ -49,5 +54,13 @@ public final class SlimeworksItems {
 
     public ItemStack siftedOre() {
         return siftedOre.clone();
+    }
+
+    public NamespacedKey outputChestKey() {
+        return outputChestKey;
+    }
+
+    public ItemStack outputChest() {
+        return outputChest.clone();
     }
 }

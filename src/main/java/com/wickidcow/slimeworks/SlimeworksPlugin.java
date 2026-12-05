@@ -38,13 +38,15 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         items.register();
         guide = new SlimeworksGuide(this, items);
         guide.install();
+        OutputChestSupport outputChests = new OutputChestSupport(this, items);
+        getServer().getPluginManager().registerEvents(outputChests, this);
         getServer().getPluginManager().registerEvents(
-                new EnhancedCraftingListener(items, getLogger()), this);
+                new EnhancedCraftingListener(items, getLogger(), outputChests), this);
         getServer().getPluginManager().registerEvents(new GoldPanListener(items), this);
         getLogger().info("Slimeworks v" + getPluginMeta().getVersion()
                 + " loaded | Rebar addon | report issues: "
                 + "https://github.com/wickidcow/Rebar_Slimeworks/issues");
-        getLogger().info("Initial milestone only: Enhanced Crafting Table, Gold Pan, Sifted Ore");
+        getLogger().info("Core test milestone: Enhanced Crafting Table, Gold Pan, Sifted Ore, Output Chest (lead recipe pending)");
     }
 
     @Override

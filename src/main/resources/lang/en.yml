@@ -10,3 +10,9 @@ item:
     lore: |-
       <arrow> Resource obtained from using a Gold Pan on gravel
       <arrow> Ore Washer processing is planned, not yet available
+  output_chest:
+    name: "Output Chest"
+    lore: |-
+      <arrow> Place next to an Enhanced Crafting Table's Dispenser
+      <arrow> Crafted results route here before they enter the Dispenser
+      <arrow> Native item only: survival crafting awaits Lead Ingots
