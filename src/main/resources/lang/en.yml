@@ -104,6 +104,11 @@ item:
     lore: |-
       <arrow> Smelt Iron Dust, Carbon and Iron Ingot together
       <arrow> Compress eight Steel Ingots to create a Steel Plate
+  damascus_steel_ingot:
+    name: "Damascus Steel Ingot"
+    lore: |-
+      <arrow> Smelt Steel Ingot, Iron Dust, Carbon and plain Iron Ingot together
+      <arrow> Advanced alloy crafting ingredient
   steel_plate:
     name: "Steel Plate"
     lore: |-

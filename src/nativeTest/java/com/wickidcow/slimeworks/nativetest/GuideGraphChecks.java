@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -140,8 +140,8 @@ final class GuideGraphChecks {
         check(pressure.getGui(null).getItem(4, 4) instanceof PageButton pressLink &&
                 buttons(pressLink.getPage()).size() == 2, "Both Pressure recipes must be reachable");
         GuidePage alloys = ((PageButton) buttons(resources).get(3)).getPage();
-        check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 9,
-                "Only the nine implemented alloys should appear in Alloys");
+        check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 10,
+                "Only the ten implemented alloys should appear in Alloys");
         GuidePage solder = ((PageButton) buttons(alloys).getFirst()).getPage();
         check(solder.getKey().equals(key("smelt_solder")) && solder.getGui(null) != null,
                 "Solder recipe page must build");
@@ -166,7 +166,10 @@ final class GuideGraphChecks {
         GuidePage corinthian = ((PageButton) buttons(alloys).get(7)).getPage();
         check(corinthian.getKey().equals(key("smelt_corinthian_bronze")) && corinthian.getGui(null) != null,
                 "Corinthian Bronze recipe page must build");
-        GuidePage steel = ((PageButton) buttons(alloys).get(8)).getPage();
+        GuidePage damascus = ((PageButton) buttons(alloys).get(8)).getPage();
+        check(damascus.getKey().equals(key("smelt_damascus_steel")) && damascus.getGui(null) != null,
+                "Damascus Steel recipe page must build before the overlapping Steel recipe");
+        GuidePage steel = ((PageButton) buttons(alloys).get(9)).getPage();
         check(steel.getKey().equals(key("smelt_steel")) && steel.getGui(null) != null,
                 "Steel recipe page must build");
         GuidePage dustGroup = ((PageButton) buttons(resources).get(1)).getPage();

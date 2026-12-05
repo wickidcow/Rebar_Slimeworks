@@ -33,6 +33,7 @@ public final class SlimeworksItems {
     private final ItemStack carbon;
     private final ItemStack compressedCarbon;
     private final ItemStack steel;
+    private final ItemStack damascusSteel;
     private final ItemStack steelPlate;
     private final ItemStack carbonChunk;
     private final ItemStack syntheticDiamond;
@@ -61,6 +62,7 @@ public final class SlimeworksItems {
         this.carbon = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "carbon"));
         this.compressedCarbon = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "compressed_carbon"));
         this.steel = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "steel_ingot"));
+        this.damascusSteel = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "damascus_steel_ingot"));
         this.steelPlate = createTemplate(Material.PAPER, new NamespacedKey(plugin, "steel_plate"));
         this.carbonChunk = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "carbon_chunk"));
         this.syntheticDiamond = createTemplate(Material.DIAMOND, new NamespacedKey(plugin, "synthetic_diamond"));
@@ -100,6 +102,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, carbon);
         RebarItem.register(RebarItem.class, compressedCarbon);
         RebarItem.register(RebarItem.class, steel);
+        RebarItem.register(RebarItem.class, damascusSteel);
         RebarItem.register(RebarItem.class, steelPlate);
         RebarItem.register(RebarItem.class, carbonChunk);
         RebarItem.register(RebarItem.class, syntheticDiamond);
@@ -177,6 +180,8 @@ public final class SlimeworksItems {
     public ItemStack compressedCarbon() { return compressedCarbon.clone(); }
 
     public ItemStack steel() { return steel.clone(); }
+
+    public ItemStack damascusSteel() { return damascusSteel.clone(); }
 
     public ItemStack steelPlate() { return steelPlate.clone(); }
 

@@ -139,3 +139,9 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Repeat with stacked inputs and no free output slot; nothing is consumed. Repeat with adjacent native Output Chest; each click consumes one full grid.
 - [ ] Build Pressure Chamber: top Slab/Dispenser facing DOWN/Slab, middle Piston/Glass/Piston, bottom Piston/Cauldron/Piston, aligned on one axis. Click Cauldron with native Carbon Chunk in the top Dispenser. Verify one Synthetic Diamond.
 - [ ] Smelt native Synthetic Diamond + native Carbon Chunk + plain Glass Pane, then press Raw Carbonado into Carbonado. Vanilla Diamond is not accepted. Test full output destinations, permission denial, offhand, all four recipe pages and textures.
+
+## Damascus Steel
+- [ ] Put 1 native Steel Ingot, 1 native Iron Dust, 1 native Carbon and 1 plain Iron Ingot in arbitrary Dispenser slots; right-click the lit Smeltery. Exactly one native Damascus Steel must appear rather than basic Steel. Repeat with two sets and verify no extra result.
+- [ ] Substitute model-only Steel: it cannot satisfy Damascus. The complete basic Steel recipe may still run and must preserve the fake.
+- [ ] Fill local and adjacent native output inventories separately, leaving room only for basic Steel. A complete Damascus recipe must not fall back; both inventories must remain unchanged. Free space and verify exactly one result.
+- [ ] Check English localization, item model, Alloys recipe order and station return link on a connected client.

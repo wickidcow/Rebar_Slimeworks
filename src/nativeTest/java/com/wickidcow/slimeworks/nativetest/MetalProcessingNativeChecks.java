@@ -821,6 +821,53 @@ final class MetalProcessingNativeChecks {
                             Arrays.equals(before, snapshot(inventory)),
                     "Blocked Steel must leave the inventory unchanged");
 
+            // Damascus is a strict superset of Steel. It must take priority,
+            // preserve exact quantities and not accidentally manufacture more Steel.
+            inventory.clear();
+            inventory.setItem(1, stack(items.steel(), 2));
+            inventory.setItem(3, stack(items.dust(MetalResource.IRON), 2));
+            inventory.setItem(5, stack(items.carbon(), 2));
+            inventory.setItem(8, ItemStack.of(Material.IRON_INGOT, 2));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.damascusSteel()) &&
+                            inventory.getItem(1).equals(items.steel()) &&
+                            inventory.getItem(3).equals(items.dust(MetalResource.IRON)) &&
+                            inventory.getItem(5).equals(items.carbon()) &&
+                            inventory.getItem(8).equals(ItemStack.of(Material.IRON_INGOT)),
+                    "Damascus Steel must win over basic Steel and spend exactly one of four inputs");
+            require(RebarItem.isRebarItem(inventory.getItem(0),
+                            new org.bukkit.NamespacedKey("slimeworks", "damascus_steel_ingot")) &&
+                            inventory.getItem(0).getType() == Material.IRON_INGOT,
+                    "Damascus Steel must have mapped native identity");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(stack(items.damascusSteel(), 2)) &&
+                            smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
+                    "Repeated Damascus processing must produce exactly two and stop");
+
+            inventory.clear();
+            ItemStack fakeSteel = ItemStack.of(Material.IRON_INGOT);
+            fakeSteel.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:steel_ingot"));
+            inventory.setItem(1, items.dust(MetalResource.IRON));
+            inventory.setItem(3, items.carbon());
+            inventory.setItem(5, ItemStack.of(Material.IRON_INGOT));
+            inventory.setItem(8, fakeSteel);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                            inventory.getItem(0).equals(items.steel()) &&
+                            inventory.getItem(8).equals(fakeSteel),
+                    "Model-only Steel must not enable Damascus; basic Steel remains available");
+
+            // A full local destination must not fall back to stacking basic Steel.
+            inventory.clear();
+            for (int i = 0; i < 9; i++) inventory.setItem(i, ItemStack.of(Material.DIRT, 64));
+            inventory.setItem(1, stack(items.steel(), 2));
+            inventory.setItem(3, stack(items.dust(MetalResource.IRON), 2));
+            inventory.setItem(5, stack(items.carbon(), 2));
+            inventory.setItem(8, ItemStack.of(Material.IRON_INGOT, 2));
+            before = snapshot(inventory);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                            Arrays.equals(before, snapshot(inventory)),
+                    "Blocked Damascus must not consume ingredients or fall back to Steel");
+
             // Native output route into a marked adjacent Output Chest.
             Block chest = dispenserBlock.getRelative(BlockFace.NORTH);
             chest.setType(Material.CHEST, false);
@@ -973,6 +1020,24 @@ final class MetalProcessingNativeChecks {
                 require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
                                 inventory.isEmpty() && output.getItem(0).equals(items.steel()),
                         "Steel must route exactly once to external Output Chest");
+                output.clear();
+                inventory.setItem(1, items.steel());
+                inventory.setItem(3, items.dust(MetalResource.IRON));
+                inventory.setItem(5, items.carbon());
+                inventory.setItem(8, ItemStack.of(Material.IRON_INGOT));
+                for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.DIRT, 64));
+                // A compatible basic Steel stack is available, but Damascus is blocked.
+                output.setItem(0, items.steel());
+                before = snapshot(inventory);
+                outputBefore = snapshot(output);
+                require(routed.smelt(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                                Arrays.equals(before, snapshot(inventory)) &&
+                                Arrays.equals(outputBefore, snapshot(output)),
+                        "Blocked Damascus must preserve both inventories even if Steel could fit");
+                output.clear();
+                require(routed.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                                inventory.isEmpty() && output.getItem(0).equals(items.damascusSteel()),
+                        "Damascus Steel must route exactly once to the marked Output Chest");
             } finally {
                 output.clear();
                 chest.setType(Material.AIR, false);
