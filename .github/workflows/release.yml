@@ -1,0 +1,114 @@
+name: Draft Slimeworks Release (direct JAR and resource-pack ZIP)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: slimeworks-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Verify and stage exactly two direct-download files
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.1.0'
+
+      - name: Refuse unapproved tag or missing release resource pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^slimeworks.version=//p' gradle.properties)"
+          test -n "$VERSION"
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+          grep -Fxq "version: '$VERSION'" src/main/resources/paper-plugin.yml
+          git fetch origin main
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "::error::Release tag must point to a commit already merged into main"
+            exit 1
+          }
+          test -s release-assets/SlimeworksResourcepack.zip || {
+            echo "::error::Missing the owner-approved release-assets/SlimeworksResourcepack.zip; a one-file release is forbidden"
+            exit 1
+          }
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('release-assets/SlimeworksResourcepack.zip') as pack:
+              names = set(pack.namelist())
+              assert {'pack.mcmeta', 'CREDITS.md'} <= names, 'Missing resource pack metadata/credits'
+              assert pack.testzip() is None, 'Corrupted resource pack ZIP'
+          PY
+
+      - name: Run all unit and native server integration tests
+        run: |
+          python3 -m unittest discover -s scripts/tests -v
+          gradle --no-daemon clean test installationJar nativeTestJar
+          bash scripts/native-startup-smoke.sh
+
+      - name: Check exact release files before any publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^slimeworks.version=//p' gradle.properties)"
+          JAR="build/libs/Slimeworks-$VERSION.jar"
+          PACK="release-assets/SlimeworksResourcepack.zip"
+          test -s "$JAR" && test -s "$PACK"
+          python3 - "$JAR" "$PACK" <<'PY'
+          import sys
+          from zipfile import ZipFile
+          jar, pack = sys.argv[1:]
+          with ZipFile(jar) as f:
+              names = set(f.namelist())
+              assert {'paper-plugin.yml', 'META-INF/LICENSE', 'META-INF/COPYRIGHT.md'} <= names
+              assert all('NativeChecks' not in p and 'SyntheticInteractions' not in p
+                         for p in names), 'Test-only code must not ship'
+              assert f.testzip() is None
+          with ZipFile(pack) as f:
+              assert 'pack.mcmeta' in f.namelist() and f.testzip() is None
+          PY
+          sha256sum "$JAR" "$PACK"
+
+      - name: Create an unpublished GitHub Release draft with the exact two assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^slimeworks.version=//p' gradle.properties)"
+          TAG="v$VERSION"
+          JAR="build/libs/Slimeworks-$VERSION.jar"
+          PACK="release-assets/SlimeworksResourcepack.zip"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release already exists; will not overwrite or modify assets"
+            exit 1
+          fi
+          gh release create "$TAG" "$JAR" "$PACK" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "Slimeworks $VERSION" \
+            --notes "Development candidate. Contains exactly two direct files: a Slimeworks plugin JAR and SlimeworksResourcepack.zip. Publish this draft only after Minecraft-client acceptance testing and third-party artwork redistribution checks."
+          ACTUAL="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
+          EXPECTED="$(printf 'Slimeworks-%s.jar\nSlimeworksResourcepack.zip\n' "$VERSION" | LC_ALL=C sort)"
+          if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+            echo "::error::Draft does not contain exactly the two required assets"
+            printf 'Expected:\n%s\nActual:\n%s\n' "$EXPECTED" "$ACTUAL"
+            exit 1
+          fi
+          echo "PASS: direct JAR and separate RP ZIP are the only two release assets"

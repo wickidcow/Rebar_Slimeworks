@@ -17,7 +17,9 @@ curl -fL --retry 3 --max-time 80 \
     https://github.com/pylonmc/rebar/releases/download/0.46.1-26.3/rebar-0.46.1-26.3.jar \
     -o "$TMP/plugins/rebar-0.46.1-26.3.jar"
 echo "d4f1d30640b814c26f275ffa5b05686cf25e561518448bd5c4780e9973ef6b13  $TMP/plugins/rebar-0.46.1-26.3.jar" | sha256sum -c -
-cp "$ROOT/build/libs/Slimeworks-0.0.1.jar" "$TMP/plugins/"
+VERSION="$(sed -n 's/^slimeworks.version=//p' "$ROOT/gradle.properties")"
+test -n "$VERSION"
+cp "$ROOT/build/libs/Slimeworks-$VERSION.jar" "$TMP/plugins/"
 cp "$ROOT/build/native-test/SlimeworksNativeChecks.jar" "$TMP/plugins/"
 curl -fL --retry 3 --max-time 60 \
     -H 'User-Agent: Slimeworks-CI/0.0.1 (https://github.com/wickidcow/Rebar_Slimeworks)' \
