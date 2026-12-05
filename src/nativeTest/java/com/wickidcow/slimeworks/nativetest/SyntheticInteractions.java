@@ -4,6 +4,9 @@ import com.wickidcow.slimeworks.EnhancedCraftingListener;
 import com.wickidcow.slimeworks.GoldPanListener;
 import com.wickidcow.slimeworks.SlimeworksItems;
 import io.github.pylonmc.rebar.item.RebarItem;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import java.util.concurrent.atomic.AtomicReference;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
@@ -43,8 +46,9 @@ final class SyntheticInteractions {
     private SyntheticInteractions() {}
 
     static void run(World world, SlimeworksItems items, JavaPlugin harness) {
-        Player allowed = mockPlayer(world, true);
-        Player forbidden = mockPlayer(world, false);
+        AtomicReference<Component> actionBar = new AtomicReference<>();
+        Player allowed = mockPlayer(world, true, actionBar);
+        Player forbidden = mockPlayer(world, false, new AtomicReference<>());
         int y = world.getMinHeight() + 12;
 
         Block table = world.getBlockAt(6, y, 6);
@@ -54,6 +58,24 @@ final class SyntheticInteractions {
         Inventory inventory = ((Dispenser) dispenserBlock.getState()).getInventory();
         EnhancedCraftingListener crafting = new EnhancedCraftingListener(items, harness.getLogger());
         try {
+            // Invalid input must not throw from the feedback path or mutate the
+            // dispenser. Check the actual user-facing first mismatch as well.
+            inventory.clear();
+            crafting.onInteract(clicked(allowed, table, null, EquipmentSlot.HAND));
+            verify(Component.text("Recipe slot 1: expected stone, found empty. Check Slimeworks > Tools > Gold Pan.",
+                    NamedTextColor.YELLOW).equals(actionBar.get()), "empty grid should explain missing slot");
+            verify(Arrays.stream(inventory.getContents()).allMatch(stack -> stack == null || stack.getType().isAir()),
+                    "empty grid should stay empty");
+
+            fillRecipe(inventory);
+            inventory.setItem(1, null);
+            inventory.setItem(6, items.goldPan());
+            ItemStack[] incomplete = inventory.getContents();
+            crafting.onInteract(clicked(allowed, table, null, EquipmentSlot.HAND));
+            verify(Component.text("Recipe slot 2: expected bowl, found empty. Check Slimeworks > Tools > Gold Pan.",
+                    NamedTextColor.YELLOW).equals(actionBar.get()), "existing output must not hide missing input");
+            verify(Arrays.equals(incomplete, inventory.getContents()), "incomplete grid consumed items");
+
             fillRecipe(inventory);
             ItemStack[] original = inventory.getContents();
 
@@ -208,10 +230,16 @@ final class SyntheticInteractions {
         for (int i = 0; i < 6; i++) inventory.setItem(i, ItemStack.of(i == 1 ? Material.BOWL : Material.STONE));
     }
 
-    private static Player mockPlayer(World world, boolean permitted) {
+    private static Player mockPlayer(World world, boolean permitted, AtomicReference<Component> actionBar) {
         UUID id = UUID.nameUUIDFromBytes(("slimeworks-ci-" + permitted).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
                 (self, method, args) -> switch (method.getName()) {
+                    case "sendActionBar" -> {
+                        if (args != null && args.length == 1 && args[0] instanceof Component component) {
+                            actionBar.set(component);
+                        }
+                        yield null;
+                    }
                     case "hasPermission" -> permitted;
                     case "getUniqueId" -> id;
                     case "getName" -> "SlimeworksSyntheticCI";

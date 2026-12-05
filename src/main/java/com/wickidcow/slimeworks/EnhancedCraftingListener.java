@@ -200,6 +200,7 @@ public final class EnhancedCraftingListener implements Listener {
     }
 
     private static String ingredientId(ItemStack stack) {
+        if (stack == null || stack.getType().isAir()) return null;
         if (RebarItem.isRebarItem(stack) || stack.hasItemMeta()) {
             return "invalid:custom_ingredient";
         }
@@ -212,16 +213,17 @@ public final class EnhancedCraftingListener implements Listener {
             return "Crafting station changed; a Dispenser must be below the Crafting Table.";
         }
         ItemStack[] inventory = dispenser.getInventory().getContents();
-        // A completed item occupies the dispenser output slot. This is not a
-        // recipe failure: players must collect it and refill the ingredient grid.
-        for (ItemStack stack : inventory) {
-            if (RebarItem.isRebarItem(stack, items.goldPanKey())) {
-                return "Gold Pan output remains in the Dispenser. Refill any missing ingredients to craft again.";
-            }
-        }
+        // Match the transaction planner: one authentic result may occupy a
+        // required-empty slot. It must not hide a missing or incorrect input.
+        ItemStack result = items.goldPan();
+        boolean existingOutputSeen = false;
         for (int i = 0; i < Math.min(9, inventory.length); i++) {
             ItemStack actual = inventory[i];
             String expected = GOLD_PAN.at(i);
+            if (expected == null && actual != null && actual.isSimilar(result) && !existingOutputSeen) {
+                existingOutputSeen = true;
+                continue;
+            }
             String found = ingredientId(actual);
             if (Objects.equals(expected, found)) continue;
             String expectedName = expected == null ? "empty"
