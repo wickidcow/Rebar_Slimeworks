@@ -70,3 +70,9 @@ billon_ingot:
     lore: |-
       <arrow> Smelt Silver Dust, Copper Dust and Silver Ingot together
       <arrow> Alloy crafting ingredient
+
+aluminum_brass_ingot:
+    name: "Aluminum Brass Ingot"
+    lore: |-
+      <arrow> Smelt Aluminum Dust, Brass Ingot and Aluminum Ingot together
+      <arrow> Alloy crafting ingredient

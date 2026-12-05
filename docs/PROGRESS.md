@@ -136,4 +136,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Mapping row 82: BILLON_INGOT, slimeworks:billon_ingot, minecraft:iron_ingot, assets/slimeworks/items/billon_ingot.json. Observable recipe: https://github.com/Slimefun/Slimefun4/wiki/Billon-Ingot (one Silver Dust + one Copper Dust + one native Silver Ingot → one Billon Ingot). Original implementation only.
 - [x] Registered native Billon, localization and both guide links. Bounded recipe order Solder, Bronze, Brass, Duralumin, Billon, then ordinary dusts; blocked complete recipes stop without fallback.
 - [x] Native tests added for exact consumption, repeated stacking, competing Duralumin, counterfeit Silver Ingot, local and external backpressure, exact routed output and guide registration.
-- [ ] Exact-head CI pending. No live player or TPS verification claimed. No platform or asset version change.
+- [x] Exact-head Billon CI passed on [run 47525933217](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47525933217) at `34ebf863`; unit tests, staged pack validation, packaging and native Paper/Rebar transactions passed. No live player or TPS verification claimed. No platform or asset version change.
+
+## Smeltery: Aluminum Brass — December 5, 2026
+
+- [x] Available owner mapping CSV (Slimeworks-Item-ID-Mapping.csv), index 84: ALUMINUM_BRASS_INGOT, slimeworks:aluminum_brass_ingot, minecraft:gold_ingot, assets/slimeworks/items/aluminum_brass_ingot.json. Observable recipe: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Aluminum-Brass-Ingot (one Aluminum Dust + one Brass Ingot + one Aluminum Ingot yields one Aluminum Brass Ingot). Original implementation only.
+- [x] Native registration, localization and both guide links. Six bounded alloy candidates; complete blocked recipes never fall back. Existing priority is retained; Aluminum Brass follows Billon.
+- [x] Native regression checks added for exact consumption, repeated stacking, competing Duralumin, model-only Brass, local and external backpressure, exact routed output, registry and recipe page.
+- [ ] Exact-head CI pending. No client/TPS or artwork rights verification claimed. No platform or asset changes.

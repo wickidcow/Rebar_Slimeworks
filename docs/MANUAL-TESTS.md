@@ -97,3 +97,9 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Try a model-only fake Silver Ingot; it must not satisfy the Billon recipe. A valid dust can still be smelted individually.
 - [ ] Fill the local dispenser with nonmatching stacks and two of each ingredient; processing must be blocked without consuming ingredients. Repeat with a full adjacent native Output Chest, then clear space and ensure exactly one result is routed.
 - [ ] Verify the Billon model, English name and recipe via both the Smeltery and Resources > Alloys, including back navigation.
+
+## Smeltery: Aluminum Brass
+- [ ] Load two each of authentic Aluminum Dust, Brass Ingot and Aluminum Ingot in separate dispenser slots. Two clicks should yield exactly two stacked native Aluminum Brass Ingots; a third must not produce another.
+- [ ] Try a model-only Brass Ingot; it must not satisfy the recipe. Ordinary dust processing may still occur.
+- [ ] Test complete inputs with a full local dispenser and marked Output Chest separately. Ingredients must remain unchanged when blocked. Clear space and verify one routed result.
+- [ ] Verify item model, English name and both recipe links (Smeltery and Resources > Alloys), including back navigation.

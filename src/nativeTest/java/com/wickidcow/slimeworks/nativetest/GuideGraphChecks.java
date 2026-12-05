@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -104,8 +104,8 @@ final class GuideGraphChecks {
         check(buttons(resources).size() == 4,
                 "Resources must have Sifted Ore, Dusts, Ingots and Alloys");
         GuidePage alloys = ((PageButton) buttons(resources).get(3)).getPage();
-        check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 5,
-                "Only implemented Solder, Bronze, Brass, Duralumin and Billon should appear in Alloys");
+        check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 6,
+                "Only the six implemented alloys should appear in Alloys");
         GuidePage solder = ((PageButton) buttons(alloys).getFirst()).getPage();
         check(solder.getKey().equals(key("smelt_solder")) && solder.getGui(null) != null,
                 "Solder recipe page must build");
@@ -121,6 +121,9 @@ final class GuideGraphChecks {
         GuidePage billon = ((PageButton) buttons(alloys).get(4)).getPage();
         check(billon.getKey().equals(key("smelt_billon")) && billon.getGui(null) != null,
                 "Billon recipe page must build");
+        GuidePage aluminumBrass = ((PageButton) buttons(alloys).get(5)).getPage();
+        check(aluminumBrass.getKey().equals(key("smelt_aluminum_brass")) && aluminumBrass.getGui(null) != null,
+                "Aluminum Brass recipe page must build");
         GuidePage dustGroup = ((PageButton) buttons(resources).get(1)).getPage();
         GuidePage ingotGroup = ((PageButton) buttons(resources).get(2)).getPage();
         check(buttons(dustGroup).size() == 9 && buttons(ingotGroup).size() == 9,
