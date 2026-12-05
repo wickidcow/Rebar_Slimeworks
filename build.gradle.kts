@@ -13,7 +13,6 @@ repositories {
 }
 
 dependencies {
-    // Paper changed Maven coordinates starting with Minecraft 26.1; pin the stable API build.
     compileOnly("io.papermc.paper:paper-api:${providers.gradleProperty("paper-api.version").get()}")
     compileOnly("io.github.pylonmc:rebar:${providers.gradleProperty("rebar.version").get()}")
     compileOnly("xyz.xenondevs.invui:invui:${providers.gradleProperty("invui.version").get()}")
@@ -38,6 +37,10 @@ tasks.test {
 tasks.jar {
     archiveFileName = "Slimeworks-${project.version}.jar"
     duplicatesStrategy = DuplicatesStrategy.FAIL
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    from("LICENSE") { into("META-INF") }
+    from("COPYRIGHT.md") { into("META-INF") }
 }
 
 tasks.register("installationJar") {

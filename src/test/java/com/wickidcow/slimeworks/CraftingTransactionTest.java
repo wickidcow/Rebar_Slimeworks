@@ -1,0 +1,139 @@
+package com.wickidcow.slimeworks;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CraftingTransactionTest {
+    private static final String STONE = "minecraft:stone";
+    private static final String BOWL = "minecraft:bowl";
+    private static final String OUT = "slimeworks:gold_pan";
+
+    private static final GridPattern GOLD_PAN = new GridPattern(
+            STONE, BOWL, STONE,
+            STONE, STONE, STONE,
+            null, null, null
+    );
+
+    private static CraftingTransaction.Slot item(String id, int amount, int max) {
+        return new CraftingTransaction.Slot(id, amount, max, false);
+    }
+
+    private static CraftingTransaction.Slot[] emptyInventory() {
+        var slots = new CraftingTransaction.Slot[9];
+        for (int i = 0; i < 9; i++) slots[i] = item(null, 0, 0);
+        return slots;
+    }
+
+    private static CraftingTransaction.Slot[] goldPanInventory(int amount) {
+        var slots = emptyInventory();
+        slots[0] = item(STONE, amount, 64);
+        slots[1] = item(BOWL, amount, 64);
+        slots[2] = item(STONE, amount, 64);
+        slots[3] = item(STONE, amount, 64);
+        slots[4] = item(STONE, amount, 64);
+        slots[5] = item(STONE, amount, 64);
+        return slots;
+    }
+
+    @Test
+    void exactRecipeConsumesOneEachAndReusesClearedSlot() {
+        var before = goldPanInventory(1);
+        var result = CraftingTransaction.plan(GOLD_PAN, before, 1, 64);
+        assertEquals(CraftingTransaction.Status.READY, result.status());
+        for (int i = 0; i < 9; i++) assertEquals(0, result.remainingAt(i));
+        assertEquals(0, result.outputSlot());
+        assertFalse(result.mergeWithExisting());
+        assertEquals(1, before[0].amount(), "The planner cannot consume actual inventory state");
+    }
+
+    @Test
+    void stackedIngredientsDoNotMutateAndOutputUsesFreeSlot() {
+        var before = goldPanInventory(64);
+        var result = CraftingTransaction.plan(GOLD_PAN, before, 1, 64);
+        assertEquals(CraftingTransaction.Status.READY, result.status());
+        for (int i = 0; i < 6; i++) assertEquals(63, result.remainingAt(i));
+        assertEquals(6, result.outputSlot());
+        assertFalse(result.mergeWithExisting());
+        assertEquals(64, before[0].amount());
+    }
+
+    @Test
+    void fullNineSlotRecipeFailsWithoutOutputSpace() {
+        var ids = new String[9];
+        var slots = new CraftingTransaction.Slot[9];
+        for (int i = 0; i < 9; i++) {
+            ids[i] = STONE;
+            slots[i] = item(STONE, 64, 64);
+        }
+        var result = CraftingTransaction.plan(new GridPattern(ids), slots, 1, 64);
+        assertEquals(CraftingTransaction.Status.OUTPUT_BLOCKED, result.status());
+        assertThrows(IllegalStateException.class, result::outputSlot);
+        assertEquals(64, slots[0].amount());
+    }
+
+    @Test
+    void fullNineSlotRecipeCanMergeIntoCompatibleExistingOutput() {
+        var ids = new String[9];
+        var slots = new CraftingTransaction.Slot[9];
+        for (int i = 0; i < 9; i++) {
+            ids[i] = OUT;
+            slots[i] = new CraftingTransaction.Slot(OUT, 63, 64, true);
+        }
+        var result = CraftingTransaction.plan(new GridPattern(ids), slots, 1, 64);
+        assertEquals(CraftingTransaction.Status.READY, result.status());
+        assertTrue(result.mergeWithExisting());
+        assertEquals(0, result.outputSlot());
+        assertEquals(62, result.remainingAt(0));
+    }
+
+    @Test
+    void respectsEffectiveStackSizeAndAllowsEmptyAfterConsume() {
+        var slots = emptyInventory();
+        var ids = new String[9];
+        for (int i = 0; i < 9; i++) {
+            ids[i] = OUT;
+            slots[i] = item(OUT, 1, 1);
+        }
+        var result = CraftingTransaction.plan(new GridPattern(ids), slots, 1, 1);
+        assertEquals(CraftingTransaction.Status.READY, result.status());
+        assertFalse(result.mergeWithExisting());
+        assertEquals(0, result.outputSlot());
+    }
+
+    @Test
+    void modifiedOrUnexpectedIngredientsNeverConsumeInputs() {
+        var slots = goldPanInventory(1);
+        slots[1] = item("invalid:custom_ingredient", 1, 64);
+        assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH,
+                CraftingTransaction.plan(GOLD_PAN, slots, 1, 64).status());
+        slots[1] = item(BOWL, 1, 64);
+        slots[8] = item(STONE, 1, 64);
+        assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH,
+                CraftingTransaction.plan(GOLD_PAN, slots, 1, 64).status());
+    }
+
+    @Test
+    void corruptedStackAndInvalidOutputFailClosed() {
+        var slots = goldPanInventory(1);
+        slots[0] = item(STONE, 65, 64);
+        assertEquals(CraftingTransaction.Status.INVALID_STACK,
+                CraftingTransaction.plan(GOLD_PAN, slots, 1, 64).status());
+        slots = goldPanInventory(1);
+        assertEquals(CraftingTransaction.Status.INVALID_STACK,
+                CraftingTransaction.plan(GOLD_PAN, slots, 65, 64).status());
+        slots[3] = item(null, 1, 64);
+        assertEquals(CraftingTransaction.Status.INVALID_STACK,
+                CraftingTransaction.plan(GOLD_PAN, slots, 1, 64).status());
+    }
+
+    @Test
+    void invalidGridAndZeroOutputFailClosed() {
+        assertEquals(CraftingTransaction.Status.INVALID_STACK,
+                CraftingTransaction.plan(GOLD_PAN, null, 1, 64).status());
+        assertEquals(CraftingTransaction.Status.INVALID_STACK,
+                CraftingTransaction.plan(GOLD_PAN, goldPanInventory(1), 0, 64).status());
+        assertEquals(CraftingTransaction.Status.INVALID_STACK,
+                CraftingTransaction.plan(GOLD_PAN, new CraftingTransaction.Slot[4], 1, 64).status());
+    }
+}
