@@ -150,4 +150,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Reuse the Resources > Ingots and Alloys catalogs as clickable links from the Smeltery multiblock page, rather than allocating a fixed slot per alloy. All existing recipe and category keys remain unchanged. Each recipe retains its link to the station.
 - [x] Preserve ingredient template names, localization and models in recipe previews instead of renaming them to vanilla base materials; show quantity in lore. Correct ordinary ingot recipe names (only Gold Dust produces 4-Carat Gold) and describe processing time, energy, odds and alloy precedence.
 - [x] Native regression checks added for both exact shared catalog targets, all nine ingot and six alloy return links, and a named synthetic ingredient preview with quantity preservation.
-- [ ] Exact-head CI and connected-client navigation/rendering pending. No new item or gameplay registration, platform change, or performance claim.
+- [x] Exact-head guide CI passed on [run 47536490789](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47536490789) at `c2deb564`; Java 25, staged pack, packaging and native Paper/Rebar transaction checks passed. Connected-client navigation/rendering remains pending.
+
+## Smeltery: Aluminum Bronze — December 5, 2026
+
+- [x] Available owner mapping CSV index 85: ALUMINUM_BRONZE_INGOT, slimeworks:aluminum_bronze_ingot, minecraft:gold_ingot, assets/slimeworks/items/aluminum_bronze_ingot.json. Observable recipe: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Aluminum-Bronze-Ingot (one Aluminum Dust + one Bronze Ingot + one Aluminum Ingot yields one Aluminum Bronze Ingot). Original Slimeworks implementation only.
+- [x] Native item registration, localization, shared guide catalog and recipe link. Seven ordered alloy candidates; Aluminum Brass retains precedence. Complete blocked recipes never fall back.
+- [x] Native regression source covers repeated stacking, exact consumption, counterfeit Bronze, competing alloys, local and external output capacity, registry and guide page.
+- [ ] Exact-head CI, connected-client testing, TPS profiling and artwork rights verification. No platform or pack version change.

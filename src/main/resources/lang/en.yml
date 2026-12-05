@@ -76,3 +76,9 @@ aluminum_brass_ingot:
     lore: |-
       <arrow> Smelt Aluminum Dust, Brass Ingot and Aluminum Ingot together
       <arrow> Alloy crafting ingredient
+
+aluminum_bronze_ingot:
+    name: "Aluminum Bronze Ingot"
+    lore: |-
+      <arrow> Smelt Aluminum Dust, Bronze Ingot and Aluminum Ingot together
+      <arrow> Alloy crafting ingredient
