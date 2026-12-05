@@ -49,4 +49,4 @@ Sources:
 - https://github.com/Slimefun/Slimefun4/wiki/Smeltery
 - https://github.com/Slimefun/Slimefun4/wiki/Ingots
 
-**Status:** Source committed on a draft PR, exact latest-version CI run pending. No production release.
+**Status:** The new code passed [GitHub Actions run 47478427446](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47478427446) on commit `c94ec38e`, covering Java 25 tests, two native Paper/Rebar server boots, nine dust outcomes, nine ingot conversions, full/invalid inventories and Output Chest routing. It remains a **draft development candidate**, not a production release: real-player tests, permissions/claims, fire depletion, alloys and other washer recipes remain to be completed.
