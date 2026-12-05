@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("steel_plate")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -101,7 +101,7 @@ final class GuideGraphChecks {
         check(washerInfo.getGui(null) != null && smelteryInfo.getGui(null) != null,
                 "Native Ore Washer / Smeltery GUI structure failed");
         GuidePage resources = ((PageButton) categories.get(4)).getPage();
-        check(buttons(resources).size() == 5,
+        check(buttons(resources).size() == 6,
                 "Resources must have Sifted Ore, Dusts, Ingots, Alloys and Compressor Recipes");
         GuidePage compressor = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(4)).getPage();
         GuidePage carbon = ((PageButton) buttons(resources).get(4)).getPage();
@@ -118,6 +118,27 @@ final class GuideGraphChecks {
             check(compression.getGui(null).getItem(7, 5) instanceof PageButton station && station.getPage() == compressor,
                     "Compression recipe must link to its station");
         }
+        GuidePage pressure = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(5)).getPage();
+        GuidePage crystals = ((PageButton) buttons(resources).get(5)).getPage();
+        check(pressure.getKey().equals(key("pressure_chamber")) &&
+                crystals.getKey().equals(key("resources_crystals")), "Pressure and crystal catalogs missing");
+        var crystalKeys = List.of("craft_carbon_chunk", "press_diamond", "smelt_raw_carbonado", "press_carbonado");
+        var stations = List.of(machine, pressure, smelteryInfo, pressure);
+        check(buttons(crystals).size() == crystalKeys.size(), "All four crystal recipes must be reachable");
+        for (int i = 0; i < crystalKeys.size(); i++) {
+            GuidePage page = ((PageButton) buttons(crystals).get(i)).getPage();
+            check(page.getKey().equals(key(crystalKeys.get(i))), "Crystal recipe missing or misordered");
+            check(page.getGui(null).getItem(7, 5) instanceof PageButton link && link.getPage() == stations.get(i),
+                    "Crystal recipe does not link to its actual station");
+        }
+        check(machine.getGui(null).getItem(5, 4) instanceof PageButton chunkLink &&
+                chunkLink.getPage() == ((PageButton) buttons(crystals).get(0)).getPage(),
+                "Workbench must link to Carbon Chunk");
+        check(smelteryInfo.getGui(null).getItem(7, 4) instanceof PageButton rawLink &&
+                rawLink.getPage() == ((PageButton) buttons(crystals).get(2)).getPage(),
+                "Smeltery must link to Raw Carbonado");
+        check(pressure.getGui(null).getItem(4, 4) instanceof PageButton pressLink &&
+                buttons(pressLink.getPage()).size() == 2, "Both Pressure recipes must be reachable");
         GuidePage alloys = ((PageButton) buttons(resources).get(3)).getPage();
         check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 9,
                 "Only the nine implemented alloys should appear in Alloys");
@@ -184,9 +205,9 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 5;
+                case "basic_machines" -> 6;
                 case "tools", "miscellaneous_items" -> 1;
-                case "resources" -> 5;
+                case "resources" -> 6;
                 default -> 0;
             };
             check(buttons(category.getPage()).size() == expectedCount,

@@ -21,6 +21,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -41,7 +42,15 @@ public final class EnhancedCraftingListener implements Listener {
             null, null, null
     );
 
+    private static final String COMPRESSED_CARBON_ID = "slimeworks:compressed_carbon";
+    private static final GridPattern CARBON_CHUNK = new GridPattern(
+            COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID,
+            COMPRESSED_CARBON_ID, "minecraft:flint", COMPRESSED_CARBON_ID,
+            COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID);
+    private record Recipe(GridPattern pattern, ItemStack output) {}
     private final SlimeworksItems items;
+    private final ItemStack compressedCarbon;
+    private final List<Recipe> recipes;
     private final Logger logger;
     private final OutputChestSupport outputChests;
     // Chat messages are rate-limited; action bars still show every result.
@@ -55,7 +64,10 @@ public final class EnhancedCraftingListener implements Listener {
 
     public EnhancedCraftingListener(SlimeworksItems items, Logger logger,
                                     OutputChestSupport outputChests) {
-        this.items = items;
+        this.items = Objects.requireNonNull(items);
+        this.compressedCarbon = items.compressedCarbon();
+        this.recipes = List.of(new Recipe(GOLD_PAN, items.goldPan()),
+                new Recipe(CARBON_CHUNK, items.carbonChunk()));
         this.logger = logger;
         this.outputChests = outputChests;
     }
@@ -96,7 +108,7 @@ public final class EnhancedCraftingListener implements Listener {
 
         Outcome outcome = craft(top);
         switch (outcome) {
-            case CRAFTED -> notice(player, "Crafted Gold Pan x1. Check the Output Chest, if attached, or the Dispenser.", NamedTextColor.GREEN);
+            case CRAFTED -> notice(player, "Crafted Slimeworks item x1. Check the Output Chest, if attached, or the Dispenser.", NamedTextColor.GREEN);
             case PATTERN_MISMATCH -> notice(player, recipeMismatch(top), NamedTextColor.YELLOW);
             case OUTPUT_BLOCKED -> notice(player, "Output destination full or unavailable; no ingredients were consumed.", NamedTextColor.RED);
             case INSUFFICIENT_INGREDIENTS -> notice(player, "Not enough ingredients; no items were consumed.", NamedTextColor.GRAY);
@@ -130,41 +142,41 @@ public final class EnhancedCraftingListener implements Listener {
             return Outcome.INVALID_INVENTORY;
         }
 
-        // Matching real metadata matters: renamed tools or other plugin items
-        // are never silently treated as vanilla Stone/Bowl.
-        ItemStack result = items.goldPan();
-        CraftingTransaction.Slot[] slots = new CraftingTransaction.Slot[9];
-        for (int i = 0; i < 9; i++) {
-            ItemStack current = before[i];
-            if (current == null || current.getType().isAir()) {
-                slots[i] = new CraftingTransaction.Slot(null, 0, 0, false);
-            } else {
-                slots[i] = new CraftingTransaction.Slot(
-                        ingredientId(current),
-                        current.getAmount(),
-                        current.getMaxStackSize(),
-                        current.isSimilar(result)
-                );
-            }
-        }
-
-        // Output Chests take priority over local dispenser output, and only
-        // authentic, loaded, single-chest tiles are eligible. A plain chest
-        // never silently intercepts or duplicates machine output.
+        // Resolve exact identities once; compare result similarity per recipe.
+        // Existing output handling remains identical to the original Gold Pan planner.
+        String[] ids = new String[9];
+        for (int i = 0; i < 9; i++) ids[i] = ingredientId(before[i]);
         org.bukkit.block.Chest external = outputChests == null
                 ? null : outputChests.findNearby(bottom);
-        CraftingTransaction.Plan plan = external == null
-                ? CraftingTransaction.plan(GOLD_PAN, slots, result.getAmount(), result.getMaxStackSize())
-                : CraftingTransaction.planForExternalOutput(GOLD_PAN, slots);
-        if (plan.status() != CraftingTransaction.Status.READY) {
-            return switch (plan.status()) {
-                case PATTERN_MISMATCH -> Outcome.PATTERN_MISMATCH;
-                case INSUFFICIENT_INPUT -> Outcome.INSUFFICIENT_INGREDIENTS;
-                case OUTPUT_BLOCKED -> Outcome.OUTPUT_BLOCKED;
-                case INVALID_STACK -> Outcome.INVALID_INVENTORY;
-                case READY -> throw new IllegalStateException("Unexpected ready plan");
-            };
+        CraftingTransaction.Plan plan = null;
+        ItemStack result = null;
+        for (Recipe recipe : recipes) {
+            CraftingTransaction.Slot[] slots = new CraftingTransaction.Slot[9];
+            for (int i = 0; i < 9; i++) {
+                ItemStack current = before[i];
+                slots[i] = ids[i] == null
+                        ? new CraftingTransaction.Slot(null, 0, 0, false)
+                        : new CraftingTransaction.Slot(ids[i], current.getAmount(),
+                                current.getMaxStackSize(), current.isSimilar(recipe.output()));
+            }
+            CraftingTransaction.Plan candidate = external == null
+                    ? CraftingTransaction.plan(recipe.pattern(), slots,
+                            recipe.output().getAmount(), recipe.output().getMaxStackSize())
+                    : CraftingTransaction.planForExternalOutput(recipe.pattern(), slots);
+            if (candidate.status() == CraftingTransaction.Status.PATTERN_MISMATCH) continue;
+            if (candidate.status() != CraftingTransaction.Status.READY) {
+                return switch (candidate.status()) {
+                    case INSUFFICIENT_INPUT -> Outcome.INSUFFICIENT_INGREDIENTS;
+                    case OUTPUT_BLOCKED -> Outcome.OUTPUT_BLOCKED;
+                    case INVALID_STACK -> Outcome.INVALID_INVENTORY;
+                    case READY, PATTERN_MISMATCH -> throw new IllegalStateException("Unexpected plan status");
+                };
+            }
+            plan = candidate;
+            result = recipe.output().clone();
+            break;
         }
+        if (plan == null) return Outcome.PATTERN_MISMATCH;
 
         ItemStack[] after = cloneContents(before);
         for (int i = 0; i < 9; i++) {
@@ -249,8 +261,11 @@ public final class EnhancedCraftingListener implements Listener {
         return target;
     }
 
-    private static String ingredientId(ItemStack stack) {
+    private String ingredientId(ItemStack stack) {
         if (stack == null || stack.getType().isAir()) return null;
+        if (stack.getType() == compressedCarbon.getType() && stack.isSimilar(compressedCarbon)) {
+            return COMPRESSED_CARBON_ID;
+        }
         if (RebarItem.isRebarItem(stack) || stack.hasItemMeta()) {
             return "invalid:custom_ingredient";
         }
@@ -263,6 +278,9 @@ public final class EnhancedCraftingListener implements Listener {
             return "Crafting station changed; a Dispenser must be below the Crafting Table.";
         }
         ItemStack[] inventory = dispenser.getInventory().getContents();
+        if (Arrays.stream(inventory).anyMatch(stack -> COMPRESSED_CARBON_ID.equals(ingredientId(stack)))) {
+            return "Carbon Chunk needs native Compressed Carbon in all eight outer slots and plain Flint in the center.";
+        }
         // Match the transaction planner: one authentic result may occupy a
         // required-empty slot. It must not hide a missing or incorrect input.
         ItemStack result = items.goldPan();

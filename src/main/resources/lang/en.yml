@@ -109,3 +109,20 @@ item:
     lore: |-
       <arrow> Compress eight Steel Ingots
       <arrow> Crafting component
+
+  carbon_chunk:
+    name: "Carbon Chunk"
+    lore: |-
+      <arrow> Craft eight Compressed Carbon around one Flint
+  synthetic_diamond:
+    name: "Synthetic Diamond"
+    lore: |-
+      <arrow> Press one Carbon Chunk in a Pressure Chamber
+  raw_carbonado:
+    name: "Raw Carbonado"
+    lore: |-
+      <arrow> Smelt Synthetic Diamond, Carbon Chunk and Glass Pane
+  carbonado:
+    name: "Carbonado"
+    lore: |-
+      <arrow> Press one Raw Carbonado in a Pressure Chamber

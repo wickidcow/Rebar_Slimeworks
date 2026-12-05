@@ -45,7 +45,7 @@ public final class SmelteryListener implements Listener {
         this.recipes = MetalResource.all().stream()
                 .map(metal -> new DustRecipe(items.dust(metal), items.ingot(metal)))
                 .toList();
-        // Stable order: Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze, Corinthian Bronze, then Steel. Templates
+        // Stable order: Solder, Bronze, Brass, Duralumin, Billon, Aluminum Brass, Aluminum Bronze, Corinthian Bronze, Steel, then Raw Carbonado. Templates
         // are private copies; each requirement authenticates full item metadata.
         this.alloys = List.of(
                 alloy(items.solder(), items.dust(MetalResource.LEAD),
@@ -65,7 +65,9 @@ public final class SmelteryListener implements Listener {
                 alloy(items.corinthianBronze(), items.dust(MetalResource.SILVER),
                         items.dust(MetalResource.GOLD), items.dust(MetalResource.COPPER), items.bronze()),
                 alloy(items.steel(), items.dust(MetalResource.IRON), items.carbon(),
-                        items.ingot(MetalResource.IRON)));
+                        items.ingot(MetalResource.IRON)),
+                alloy(items.rawCarbonado(), items.syntheticDiamond(), items.carbonChunk(),
+                        ItemStack.of(Material.GLASS_PANE)));
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
     }
@@ -92,8 +94,8 @@ public final class SmelteryListener implements Listener {
         }
         SingleInputMachine.Status status = smelt(fence);
         player.sendActionBar(Component.text(switch (status) {
-            case CRAFTED -> "Smeltery: one Ingot produced";
-            case INPUT_MISSING -> "Place authentic Metal Dust inside the Dispenser";
+            case CRAFTED -> "Smeltery: one item produced";
+            case INPUT_MISSING -> "Load an authentic dust or complete Smeltery recipe";
             case OUTPUT_BLOCKED -> "Smeltery output is full; no ingredients consumed";
             case CHANGED -> "Smeltery inventory changed; retry";
             case INVALID_INVENTORY -> "Smeltery needs fence, Dispenser, Nether Bricks and fire";

@@ -58,8 +58,7 @@ public final class SlimeworksGuide {
         NamedPage core = page("core", "Slimeworks Core");
         landing.addPage(Material.SLIME_BLOCK, core);
 
-        // One reusable preview schema for ALL recipe styles. Only the
-        // Gold Pan is implemented as playable crafting in this milestone.
+        // Reusable preview schema for shaped Enhanced Crafting Table recipes.
         org.bukkit.inventory.ItemStack[] goldInputs = new org.bukkit.inventory.ItemStack[9];
         for (int i : new int[]{0, 2, 3, 4, 5}) {
             goldInputs[i] = org.bukkit.inventory.ItemStack.of(Material.STONE);
@@ -81,7 +80,21 @@ public final class SlimeworksGuide {
                         "5. Receive one Gold Pan INSIDE the Dispenser",
                         "Further clicks stack Gold Pans while ingredients remain"
                 )));
-        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage);
+        org.bukkit.inventory.ItemStack[] chunkInputs = new org.bukkit.inventory.ItemStack[9];
+        for (int i = 0; i < chunkInputs.length; i++) {
+            chunkInputs[i] = i == 4 ? org.bukkit.inventory.ItemStack.of(Material.FLINT) : items.compressedCarbon();
+        }
+        SlimeworksRecipePage chunkRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "craft_carbon_chunk"), "Carbon Chunk — Enhanced Crafting Table",
+                RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
+                chunkInputs, new org.bukkit.inventory.ItemStack[]{items.carbonChunk()},
+                java.util.List.of("Place one native Compressed Carbon in each of the eight outer slots",
+                        "Put plain Flint in the exact center slot",
+                        "Right-click the Crafting Table above the Dispenser",
+                        "For stacked ingredients use an adjacent native Output Chest or clear a result slot",
+                        "One complete recipe consumes eight Compressed Carbon and one Flint")));
+        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, chunkRecipe);
+        chunkRecipe.setStationPage(workbenchPage);
         GuidePage outputChestPage = new OutputChestGuidePage();
         goldPanPage.setStationPage(workbenchPage);
 
@@ -269,7 +282,22 @@ public final class SlimeworksGuide {
         // multiblock diagram no longer needs one slot per new alloy.
         NamedPage alloys = page("resources_alloys", "Alloys — Smeltery");
         NamedPage metalIngots = page("resources_ingots", "Ingots — Smeltery");
-        GuidePage smelteryInfo = new SmelteryGuidePage(metalIngots, alloys);
+        org.bukkit.inventory.ItemStack[] rawInputs = new org.bukkit.inventory.ItemStack[9];
+        rawInputs[3] = items.syntheticDiamond();
+        rawInputs[4] = items.carbonChunk();
+        rawInputs[5] = org.bukkit.inventory.ItemStack.of(Material.GLASS_PANE);
+        SlimeworksRecipePage rawRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "smelt_raw_carbonado"), "Raw Carbonado — Smeltery",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.FURNACE, "Smeltery",
+                rawInputs, new org.bukkit.inventory.ItemStack[]{items.rawCarbonado()},
+                java.util.List.of("Load one Synthetic Diamond, one Carbon Chunk and one plain Glass Pane",
+                        "Vanilla diamonds are not Synthetic Diamond",
+                        "Right-click Nether Brick Fence with fire below Dispenser",
+                        "Complete recipes take priority over ordinary dusts",
+                        "Manual, immediate, 100% output; no electrical energy",
+                        "Full output destination blocks without ingredient loss")));
+        GuidePage smelteryInfo = new SmelteryGuidePage(metalIngots, alloys, rawRecipe);
+        rawRecipe.setStationPage(smelteryInfo);
         solderRecipe.setStationPage(smelteryInfo);
         bronzeRecipe.setStationPage(smelteryInfo);
         brassRecipe.setStationPage(smelteryInfo);
@@ -331,6 +359,20 @@ public final class SlimeworksGuide {
         addCompressionRecipe(carbonRecipes, compressorInfo, "compress_steel",
                 "Steel Ingot to Steel Plate", quantity(items.steel(), 8), items.steelPlate());
 
+        NamedPage crystals = page("resources_crystals", "Carbon Chunk and Crystals");
+        NamedPage pressureRecipes = page("pressure_recipes", "Pressure Chamber Recipes");
+        GuidePage pressureInfo = new PressureChamberGuidePage(pressureRecipes);
+        SlimeworksRecipePage diamondRecipe = pressureRecipe("press_diamond", "Synthetic Diamond",
+                items.carbonChunk(), items.syntheticDiamond(), pressureInfo);
+        SlimeworksRecipePage carbonadoRecipe = pressureRecipe("press_carbonado", "Carbonado",
+                items.rawCarbonado(), items.carbonado(), pressureInfo);
+        pressureRecipes.addPage(items.syntheticDiamond(), diamondRecipe);
+        pressureRecipes.addPage(items.carbonado(), carbonadoRecipe);
+        crystals.addPage(items.carbonChunk(), chunkRecipe);
+        crystals.addPage(items.syntheticDiamond(), diamondRecipe);
+        crystals.addPage(items.rawCarbonado(), rawRecipe);
+        crystals.addPage(items.carbonado(), carbonadoRecipe);
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
@@ -339,6 +381,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.CAULDRON, washerInfo);
                 group.addPage(Material.FURNACE, smelteryInfo);
                 group.addPage(Material.PISTON, compressorInfo);
+                group.addPage(Material.CAULDRON, pressureInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(Material.BOWL, goldPanPage);
@@ -349,6 +392,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.IRON_INGOT, metalIngots);
                 group.addPage(items.solder(), alloys);
                 group.addPage(items.carbon(), carbonRecipes);
+                group.addPage(items.syntheticDiamond(), crystals);
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);
@@ -434,6 +478,59 @@ public final class SlimeworksGuide {
         }
     }
 
+    private SlimeworksRecipePage pressureRecipe(String id, String name,
+                                                org.bukkit.inventory.ItemStack input,
+                                                org.bukkit.inventory.ItemStack output, GuidePage station) {
+        org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
+        inputs[4] = input;
+        SlimeworksRecipePage recipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, id), name + " — Pressure Chamber",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.CAULDRON, "Pressure Chamber",
+                inputs, new org.bukkit.inventory.ItemStack[]{output},
+                java.util.List.of("Load the authentic ingredient in the upper Dispenser",
+                        "Right-click the Cauldron at the bottom of the multiblock",
+                        "One input produces one result; immediate, no electricity",
+                        "An adjacent native Output Chest receives the result",
+                        "Blocked output consumes nothing")));
+        recipe.setStationPage(station);
+        return recipe;
+    }
+
+    private final class PressureChamberGuidePage implements GuidePage {
+        private final GuidePage recipes;
+        private PressureChamberGuidePage(GuidePage recipes) { this.recipes = recipes; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "pressure_chamber"); }
+        @Override public Component getTitle() {
+            return Component.text("Pressure Chamber — Multiblock", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder().setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . S D S . . .",
+                            ". . . P G P . . .",
+                            ". . . P C P . . .",
+                            ". . . . R . . . .",
+                            ". . . . I . . . .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('S', icon(Material.SMOOTH_STONE_SLAB, "Top side: Smooth Stone Slab"))
+                    .addIngredient('D', icon(Material.DISPENSER, "Top center: Dispenser facing DOWN",
+                            "Insert ingredients here"))
+                    .addIngredient('P', icon(Material.PISTON, "Opposite Pistons on both lower levels"))
+                    .addIngredient('G', icon(Material.GLASS, "Middle center: Glass"))
+                    .addIngredient('C', icon(Material.CAULDRON, "Bottom center: Cauldron",
+                            "Right-click this block to process"))
+                    .addIngredient('R', new PageButton(items.syntheticDiamond(), recipes))
+                    .addIngredient('I', icon(Material.PAPER, "Structure and operation",
+                            "All three levels share the same horizontal axis (E/W or N/S)",
+                            "Top: Slab, downward Dispenser, Slab",
+                            "Middle: Piston, Glass, Piston",
+                            "Bottom: Piston, Cauldron, Piston",
+                            "Output Chest beside upper Dispenser collects results"))
+                    .build();
+        }
+    }
+
     private NamedPage page(String key, String title) {
         return new NamedPage(new NamespacedKey(plugin, key), title);
     }
@@ -464,8 +561,11 @@ public final class SlimeworksGuide {
     private final class EnhancedTablePage implements GuidePage {
         private final GuidePage goldPanPage;
 
-        private EnhancedTablePage(GuidePage goldPanPage) {
+        private final GuidePage chunkRecipe;
+
+        private EnhancedTablePage(GuidePage goldPanPage, GuidePage chunkRecipe) {
             this.goldPanPage = goldPanPage;
+            this.chunkRecipe = chunkRecipe;
         }
 
         @Override
@@ -487,7 +587,7 @@ public final class SlimeworksGuide {
                             ". . . . T . . . .",
                             ". . . . D . . . .",
                             ". . . . U . . . .",
-                            ". . . . R . . . .",
+                            ". . . R . K . . .",
                             ". . . . . . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -507,6 +607,7 @@ public final class SlimeworksGuide {
                             "An authentic Output Chest BESIDE Dispenser routes results",
                             "Output Chest survival recipe awaits confirmed shape"))
                     .addIngredient('R', new PageButton(Material.BOWL, goldPanPage))
+                    .addIngredient('K', new PageButton(items.carbonChunk(), chunkRecipe))
                     .build();
         }
     }
@@ -621,9 +722,12 @@ public final class SlimeworksGuide {
         private final GuidePage ingots;
         private final GuidePage alloys;
 
-        private SmelteryGuidePage(GuidePage ingots, GuidePage alloys) {
+        private final GuidePage rawRecipe;
+
+        private SmelteryGuidePage(GuidePage ingots, GuidePage alloys, GuidePage rawRecipe) {
             this.ingots = ingots;
             this.alloys = alloys;
+            this.rawRecipe = rawRecipe;
         }
 
         @Override public NamespacedKey getKey() {
@@ -641,7 +745,7 @@ public final class SlimeworksGuide {
                             ". . . . T . . . .",
                             ". . W D E . . . .",
                             ". . . . A . . . .",
-                            ". . . L . R . . .",
+                            ". . . L . R . K .",
                             ". . . . I . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -660,6 +764,7 @@ public final class SlimeworksGuide {
                             "Relight the fire if it goes out"))
                     .addIngredient('L', new PageButton(Material.IRON_INGOT, ingots))
                     .addIngredient('R', new PageButton(items.solder(), alloys))
+                    .addIngredient('K', new PageButton(items.rawCarbonado(), rawRecipe))
                     .addIngredient('I', icon(Material.PAPER, "How to smelt",
                             "Build Dispenser with 2 opposite Nether Brick supports",
                             "Nether Brick Fence directly ABOVE, fire directly BELOW",

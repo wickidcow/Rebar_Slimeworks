@@ -29,3 +29,7 @@ permissions:
   slimeworks.compressor.use:
     default: true
     description: Use the Slimeworks Compressor
+
+  slimeworks.pressure.use:
+    default: true
+    description: Use the Slimeworks Pressure Chamber

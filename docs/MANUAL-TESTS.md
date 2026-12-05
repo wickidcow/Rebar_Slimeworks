@@ -133,3 +133,9 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] In the lit Smeltery, use one Iron Dust, one Carbon and one ordinary Iron Ingot; verify one native Steel Ingot. Repeat with stacked ingredients and fake Carbon.
 - [ ] In the Compressor, insert seven Steel Ingots (no result), then add one native Steel Ingot (one Steel Plate). Test full local and external destinations without ingredient loss.
 - [ ] Verify both guide recipe pages, their station links, English names and models.
+
+## Carbon Chunk through Carbonado
+- [ ] In Enhanced Crafting Table, place plain Flint in the center and one native Compressed Carbon in every surrounding cell. Verify one native Carbon Chunk; wrong shape or fake Compressed Carbon must not craft.
+- [ ] Repeat with stacked inputs and no free output slot; nothing is consumed. Repeat with adjacent native Output Chest; each click consumes one full grid.
+- [ ] Build Pressure Chamber: top Slab/Dispenser facing DOWN/Slab, middle Piston/Glass/Piston, bottom Piston/Cauldron/Piston, aligned on one axis. Click Cauldron with native Carbon Chunk in the top Dispenser. Verify one Synthetic Diamond.
+- [ ] Smelt native Synthetic Diamond + native Carbon Chunk + plain Glass Pane, then press Raw Carbonado into Carbonado. Vanilla Diamond is not accepted. Test full output destinations, permission denial, offhand, all four recipe pages and textures.

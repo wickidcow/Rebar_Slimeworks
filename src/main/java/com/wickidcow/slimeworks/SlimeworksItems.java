@@ -34,6 +34,10 @@ public final class SlimeworksItems {
     private final ItemStack compressedCarbon;
     private final ItemStack steel;
     private final ItemStack steelPlate;
+    private final ItemStack carbonChunk;
+    private final ItemStack syntheticDiamond;
+    private final ItemStack rawCarbonado;
+    private final ItemStack carbonado;
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
 
@@ -58,6 +62,10 @@ public final class SlimeworksItems {
         this.compressedCarbon = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "compressed_carbon"));
         this.steel = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "steel_ingot"));
         this.steelPlate = createTemplate(Material.PAPER, new NamespacedKey(plugin, "steel_plate"));
+        this.carbonChunk = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "carbon_chunk"));
+        this.syntheticDiamond = createTemplate(Material.DIAMOND, new NamespacedKey(plugin, "synthetic_diamond"));
+        this.rawCarbonado = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "raw_carbonado"));
+        this.carbonado = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "carbonado"));
         for (MetalResource metal : MetalResource.values()) {
             dusts.put(metal, createTemplate(
                     Material.valueOf(metal.dustBase()),
@@ -93,6 +101,10 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, compressedCarbon);
         RebarItem.register(RebarItem.class, steel);
         RebarItem.register(RebarItem.class, steelPlate);
+        RebarItem.register(RebarItem.class, carbonChunk);
+        RebarItem.register(RebarItem.class, syntheticDiamond);
+        RebarItem.register(RebarItem.class, rawCarbonado);
+        RebarItem.register(RebarItem.class, carbonado);
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
         RebarItem.register(OutputChestItem.class, outputChest);
@@ -167,6 +179,14 @@ public final class SlimeworksItems {
     public ItemStack steel() { return steel.clone(); }
 
     public ItemStack steelPlate() { return steelPlate.clone(); }
+
+    public ItemStack carbonChunk() { return carbonChunk.clone(); }
+
+    public ItemStack syntheticDiamond() { return syntheticDiamond.clone(); }
+
+    public ItemStack rawCarbonado() { return rawCarbonado.clone(); }
+
+    public ItemStack carbonado() { return carbonado.clone(); }
 
     public ItemStack dust(MetalResource type) {
         return dusts.get(type).clone();

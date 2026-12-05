@@ -217,7 +217,7 @@ final class SyntheticInteractions {
     /** Test the public interaction path rather than bypassing permission checks via wash/smelt. */
     private static void testMetalInteractions(World world, SlimeworksItems items, JavaPlugin harness,
                                               Player allowed, Player forbidden) {
-        for (String name : List.of("slimeworks.washer.use", "slimeworks.smeltery.use", "slimeworks.compressor.use")) {
+        for (String name : List.of("slimeworks.washer.use", "slimeworks.smeltery.use", "slimeworks.compressor.use", "slimeworks.pressure.use")) {
             var permission = Bukkit.getPluginManager().getPermission(name);
             verify(permission != null && permission.getDefault().getValue(false),
                     "Survival users must have registered default permission: " + name);
@@ -285,6 +285,17 @@ final class SyntheticInteractions {
             for (Block block : List.of(compressorFence, compressorDispenser, pistonEast, pistonWest)) {
                 block.setType(Material.AIR, false);
             }
+        }
+        Block pressure = world.getBlockAt(8, y, 8);
+        List<Block> structure = CarbonadoNativeChecks.buildPressure(pressure, BlockFace.EAST, BlockFace.WEST);
+        Inventory pressureInv = ((Dispenser) pressure.getRelative(BlockFace.UP, 2).getState()).getInventory();
+        try {
+            var listener = new com.wickidcow.slimeworks.PressureChamberListener(items, null, harness.getLogger());
+            assertMetalInteraction(pressureInv, pressure, allowed, forbidden,
+                    items.carbonChunk(), items.syntheticDiamond(), listener::onInteract);
+        } finally {
+            pressureInv.clear();
+            for (Block block : structure) block.setType(Material.AIR, false);
         }
         harness.getLogger().info("SLIMEWORKS_NATIVE_METAL_PERMISSIONS_PASS (defaults, denials, offhand, replay)");
     }
