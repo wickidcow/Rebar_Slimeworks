@@ -1,0 +1,189 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.EnhancedCraftingListener;
+import com.wickidcow.slimeworks.OutputChestSupport;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import io.github.pylonmc.rebar.item.RebarItem;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Chest;
+import org.bukkit.block.Dispenser;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.Arrays;
+import java.util.logging.Logger;
+
+import static com.wickidcow.slimeworks.EnhancedCraftingListener.Outcome.*;
+
+/**
+ * CI-only native Paper tests. Isolated temporary blocks are removed; the test
+ * world never runs machine tick scans or force-loads chunks in production.
+ */
+final class OutputChestNativeChecks {
+    private static final int FIRST_X = 32, FIRST_Z = 32;
+    private static final int SAVED_X = 288, SAVED_Z = 288;
+
+    private OutputChestNativeChecks() {}
+
+    static void runFirstBoot(World world, SlimeworksItems items, JavaPlugin addon, Logger log) {
+        OutputChestSupport chests = new OutputChestSupport(addon, items);
+        EnhancedCraftingListener machine = new EnhancedCraftingListener(items, log, chests);
+        int y = world.getMinHeight() + 24;
+
+        Block table = world.getBlockAt(FIRST_X, y, FIRST_Z);
+        Block dispenser = table.getRelative(BlockFace.DOWN);
+        Block nativeChest = dispenser.getRelative(BlockFace.EAST);
+        Block vanillaChest = dispenser.getRelative(BlockFace.NORTH);
+
+        table.setType(Material.CRAFTING_TABLE, false);
+        dispenser.setType(Material.DISPENSER, false);
+        nativeChest.setType(Material.CHEST, false);
+        vanillaChest.setType(Material.CHEST, false);
+        Inventory inputs = ((Dispenser) dispenser.getState()).getInventory();
+        Inventory outputs = ((Chest) nativeChest.getState()).getInventory();
+        Inventory vanilla = ((Chest) vanillaChest.getState()).getInventory();
+
+        try {
+            ItemStack fake = ItemStack.of(Material.CHEST);
+            fake.editMeta(meta -> meta.displayName(
+                    net.kyori.adventure.text.Component.text("Output Chest")));
+            require(!chests.markPlacedBlock(nativeChest, fake),
+                    "A renamed vanilla Chest cannot create an output marker");
+            require(chests.findNearby(dispenser) == null,
+                    "Unmarked ordinary chests must not intercept machine outputs");
+
+            require(chests.markPlacedBlock(nativeChest, items.outputChest()),
+                    "An authentic native chest must retain the placed block marker");
+            require(chests.isNativeChest(nativeChest.getState()),
+                    "Native Output Chest marker was not persisted");
+            require(chests.findNearby(dispenser) != null,
+                    "Four-side loaded-neighbor detection must find the native Output Chest");
+
+            fill(inputs, 2);
+            require(machine.craft(table) == CRAFTED, "First Gold Pan should enter Output Chest");
+            require(countGold(outputs, items) == 1, "Output Chest must contain exactly one native Gold Pan");
+            require(countGold(inputs, items) == 0, "Dispenser cannot duplicate external output");
+            require(vanilla.isEmpty(), "Unmarked vanilla chest must remain untouched");
+            for (int i = 0; i < 6; i++) {
+                require(inputs.getItem(i).getAmount() == 1,
+                        "First output craft must consume one unit of each input");
+            }
+
+            require(machine.craft(table) == CRAFTED,
+                    "Second craft must stack another Gold Pan in the Output Chest");
+            require(countGold(outputs, items) == 2, "Output Chest should contain exactly two Gold Pans");
+            require(machine.craft(table) == PATTERN_MISMATCH,
+                    "Third craft with zero inputs must not create a free Gold Pan");
+
+            // Full adjacent chest must block without silently falling back.
+            outputs.clear();
+            for (int i = 0; i < outputs.getSize(); i++) {
+                outputs.setItem(i, ItemStack.of(Material.DIRT, 64));
+            }
+            fill(inputs, 2);
+            ItemStack[] before = snapshot(inputs);
+            ItemStack[] chestBefore = snapshot(outputs);
+            require(machine.craft(table) == OUTPUT_BLOCKED, "Full Output Chest must block crafting");
+            require(Arrays.equals(before, snapshot(inputs)),
+                    "Blocked chest must not consume any ingredients");
+            require(Arrays.equals(chestBefore, snapshot(outputs)),
+                    "Blocked chest must not mutate destination contents");
+
+            // Removing the native marker restores normal Dispenser output,
+            // even when there is a vanilla chest next to the machine.
+            nativeChest.setType(Material.AIR, false);
+            fill(inputs, 1);
+            require(chests.findNearby(dispenser) == null, "No native chest remains");
+            require(machine.craft(table) == CRAFTED, "No Output Chest: use Dispenser normally");
+            require(countGold(inputs, items) == 1, "Gold Pan must now remain in Dispenser");
+            require(vanilla.isEmpty(), "Ordinary vanilla chest never routes output");
+        } finally {
+            inputs.clear();
+            outputs.clear();
+            vanilla.clear();
+            nativeChest.setType(Material.AIR, false);
+            vanillaChest.setType(Material.AIR, false);
+            dispenser.setType(Material.AIR, false);
+            table.setType(Material.AIR, false);
+        }
+
+        // Stage PDC chest marker on a remote chunk, intentionally unmodified
+        // until after full Paper shutdown and restart in the test harness.
+        Block savedTable = world.getBlockAt(SAVED_X, y, SAVED_Z);
+        Block savedDispenser = savedTable.getRelative(BlockFace.DOWN);
+        Block savedChest = savedDispenser.getRelative(BlockFace.EAST);
+        savedTable.setType(Material.CRAFTING_TABLE, false);
+        savedDispenser.setType(Material.DISPENSER, false);
+        savedChest.setType(Material.CHEST, false);
+        require(chests.markPlacedBlock(savedChest, items.outputChest()),
+                "Failed to stage native Output Chest marker for restart");
+        require(chests.isNativeChest(savedChest.getState()), "Staged marker missing");
+    }
+
+    static void runSecondBoot(World world, SlimeworksItems items, JavaPlugin addon, Logger log) {
+        OutputChestSupport chests = new OutputChestSupport(addon, items);
+        EnhancedCraftingListener machine = new EnhancedCraftingListener(items, log, chests);
+        int y = world.getMinHeight() + 24;
+        Block table = world.getBlockAt(SAVED_X, y, SAVED_Z);
+        Block dispenser = table.getRelative(BlockFace.DOWN);
+        Block chestBlock = dispenser.getRelative(BlockFace.EAST);
+        require(table.getType() == Material.CRAFTING_TABLE &&
+                dispenser.getType() == Material.DISPENSER &&
+                chestBlock.getType() == Material.CHEST,
+                "Output Chest multiblock layout must survive restart");
+        require(chests.isNativeChest(chestBlock.getState()),
+                "Native Output Chest PDC marker must survive full server restart");
+        Inventory inputs = ((Dispenser) dispenser.getState()).getInventory();
+        Inventory outputs = ((Chest) chestBlock.getState()).getInventory();
+        try {
+            fill(inputs, 1);
+            require(machine.craft(table) == CRAFTED,
+                    "Output Chest must still receive machine items after restart");
+            require(countGold(outputs, items) == 1,
+                    "Exactly one native item in restored Output Chest");
+            require(countGold(inputs, items) == 0,
+                    "No duplicate in source after restored Output Chest craft");
+        } finally {
+            inputs.clear();
+            outputs.clear();
+            chestBlock.setType(Material.AIR, false);
+            dispenser.setType(Material.AIR, false);
+            table.setType(Material.AIR, false);
+        }
+    }
+
+    private static void fill(Inventory inventory, int amount) {
+        inventory.clear();
+        for (int i = 0; i < 6; i++) {
+            inventory.setItem(i, ItemStack.of(i == 1 ? Material.BOWL : Material.STONE, amount));
+        }
+    }
+
+    private static int countGold(Inventory inventory, SlimeworksItems items) {
+        int result = 0;
+        for (ItemStack stack : inventory) {
+            if (stack != null && !stack.getType().isAir() &&
+                    RebarItem.isRebarItem(stack, items.goldPanKey())) {
+                require(stack.isSimilar(items.goldPan()), "Item identity changed in Output Chest");
+                result += stack.getAmount();
+            }
+        }
+        return result;
+    }
+
+    private static ItemStack[] snapshot(Inventory inventory) {
+        ItemStack[] content = inventory.getContents();
+        for (int i = 0; i < content.length; i++) {
+            if (content[i] != null) content[i] = content[i].clone();
+        }
+        return content;
+    }
+
+    private static void require(boolean valid, String explanation) {
+        if (!valid) throw new AssertionError(explanation);
+    }
+}

@@ -174,7 +174,9 @@ public final class NativeChecks extends JavaPlugin {
         SyntheticInteractions.run(world, items, this);
         getLogger().info("SLIMEWORKS_NATIVE_INTERACTIONS_PASS (synthetic permission and protection tests)");
         GuideGraphChecks.run();
-        getLogger().info("SLIMEWORKS_NATIVE_GUIDE_PASS (root, core/addons, 20 ordered categories)");
+        getLogger().info("SLIMEWORKS_NATIVE_GUIDE_PASS (root, 20 categories, Output Chest)");
+        OutputChestNativeChecks.runFirstBoot(world, items, addon, getLogger());
+        getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS (native marker, routing, full blocking)");
         return items;
     }
 
@@ -201,6 +203,9 @@ public final class NativeChecks extends JavaPlugin {
         inventory.clear();
         farTop.setType(Material.AIR, false);
         farBottom.setType(Material.AIR, false);
+
+        OutputChestNativeChecks.runSecondBoot(world, items, addon, getLogger());
+        getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS (PDC and routing)");
     }
 
     private static void fill(Inventory inventory, int amount) {
