@@ -125,6 +125,9 @@ public final class NativeChecks extends JavaPlugin {
         inventory.clear();
         top.setType(Material.AIR, false);
         bottom.setType(Material.AIR, false);
+
+        SyntheticInteractions.run(world, items, this);
+        getLogger().info("SLIMEWORKS_NATIVE_INTERACTIONS_PASS (synthetic permission and protection tests)");
     }
 
     private void runRestartCheck() {

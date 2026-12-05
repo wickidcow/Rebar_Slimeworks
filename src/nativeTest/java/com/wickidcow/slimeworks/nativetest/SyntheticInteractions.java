@@ -1,0 +1,188 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.EnhancedCraftingListener;
+import com.wickidcow.slimeworks.GoldPanListener;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import io.github.pylonmc.rebar.item.RebarItem;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Dispenser;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.lang.reflect.Proxy;
+import java.util.Arrays;
+import java.util.UUID;
+
+/**
+ * CI only. Dispatches synthetic player events against REAL Paper blocks.
+ * The Player is a proxy and is not a connected client. These assertions do NOT
+ * prove real-user guide navigation, other plugins' claim logic, or live timing.
+ */
+final class SyntheticInteractions {
+    private SyntheticInteractions() {}
+
+    static void run(World world, SlimeworksItems items, JavaPlugin harness) {
+        Player allowed = mockPlayer(world, true);
+        Player forbidden = mockPlayer(world, false);
+        int y = world.getMinHeight() + 12;
+
+        Block table = world.getBlockAt(6, y, 6);
+        Block dispenserBlock = table.getRelative(BlockFace.DOWN);
+        table.setType(Material.CRAFTING_TABLE, false);
+        dispenserBlock.setType(Material.DISPENSER, false);
+        Inventory inventory = ((Dispenser) dispenserBlock.getState()).getInventory();
+        EnhancedCraftingListener crafting = new EnhancedCraftingListener(items, harness.getLogger());
+        try {
+            fillRecipe(inventory);
+            ItemStack[] original = inventory.getContents();
+
+            PlayerInteractEvent protectedClick = clicked(allowed, table, null, EquipmentSlot.HAND);
+            protectedClick.setUseInteractedBlock(Event.Result.DENY);
+            crafting.onInteract(protectedClick);
+            verify(Arrays.equals(original, inventory.getContents()), "protected table click consumed ingredients");
+
+            crafting.onInteract(clicked(forbidden, table, null, EquipmentSlot.HAND));
+            verify(Arrays.equals(original, inventory.getContents()), "missing crafting permission consumed items");
+
+            crafting.onInteract(clicked(allowed, table, null, EquipmentSlot.OFF_HAND));
+            verify(Arrays.equals(original, inventory.getContents()), "offhand duplicate click crafted");
+
+            crafting.onInteract(new PlayerInteractEvent(allowed, Action.LEFT_CLICK_BLOCK, null,
+                    table, BlockFace.UP, EquipmentSlot.HAND));
+            verify(Arrays.equals(original, inventory.getContents()), "left click crafted unexpectedly");
+
+            PlayerInteractEvent authorized = clicked(allowed, table, null, EquipmentSlot.HAND);
+            crafting.onInteract(authorized);
+            ItemStack result = inventory.getItem(0);
+            verify(result != null && result.isSimilar(items.goldPan()) &&
+                    RebarItem.isRebarItem(result, items.goldPanKey()),
+                    "authorized mainhand click did not make native Gold Pan");
+            verify(inventory.getItem(1) == null, "authorized click failed to consume Bowl");
+            verify(authorized.useInteractedBlock() == Event.Result.DENY, "vanilla crafting GUI was not suppressed");
+
+            ItemStack[] after = inventory.getContents();
+            crafting.onInteract(clicked(allowed, table, null, EquipmentSlot.HAND));
+            verify(Arrays.equals(after, inventory.getContents()), "rapid second click duplicated output");
+        } finally {
+            inventory.clear();
+            table.setType(Material.AIR, false);
+            dispenserBlock.setType(Material.AIR, false);
+        }
+
+        Block gravel = world.getBlockAt(9, y, 9);
+        gravel.setType(Material.GRAVEL, false);
+        GoldPanListener pan = new GoldPanListener(items);
+        BreakProtector protector = new BreakProtector(gravel);
+        try {
+            ItemStack fake = ItemStack.of(Material.BOWL);
+            fake.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Gold Pan")));
+            pan.onInteract(clicked(allowed, gravel, fake, EquipmentSlot.HAND));
+            verify(gravel.getType() == Material.GRAVEL, "cosmetic fake Gold Pan harvested gravel");
+
+            pan.onInteract(clicked(forbidden, gravel, items.goldPan(), EquipmentSlot.HAND));
+            verify(gravel.getType() == Material.GRAVEL, "no-permission Gold Pan harvested gravel");
+
+            PlayerInteractEvent denied = clicked(allowed, gravel, items.goldPan(), EquipmentSlot.HAND);
+            denied.setUseInteractedBlock(Event.Result.DENY);
+            pan.onInteract(denied);
+            verify(gravel.getType() == Material.GRAVEL, "cancelled Gold Pan interaction harvested gravel");
+
+            pan.onInteract(clicked(allowed, gravel, items.goldPan(), EquipmentSlot.OFF_HAND));
+            verify(gravel.getType() == Material.GRAVEL, "offhand Gold Pan harvested gravel");
+
+            Bukkit.getPluginManager().registerEvents(protector, harness);
+            long initialDrops = nearbyItems(gravel);
+            pan.onInteract(clicked(allowed, gravel, items.goldPan(), EquipmentSlot.HAND));
+            verify(protector.called, "Gold Pan failed to dispatch BlockBreakEvent");
+            verify(gravel.getType() == Material.GRAVEL, "cancelled BlockBreakEvent removed gravel");
+            verify(nearbyItems(gravel) == initialDrops, "cancelled BlockBreakEvent created item drops");
+        } finally {
+            HandlerList.unregisterAll(protector);
+            gravel.setType(Material.AIR, false);
+        }
+    }
+
+    private static PlayerInteractEvent clicked(Player player, Block block, ItemStack item, EquipmentSlot hand) {
+        return new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, item, block, BlockFace.UP, hand);
+    }
+
+    private static long nearbyItems(Block block) {
+        return block.getWorld().getNearbyEntities(block.getLocation().add(0.5, 0.5, 0.5), 2, 2, 2)
+                .stream().filter(e -> e.getType() == EntityType.ITEM).count();
+    }
+
+    private static void fillRecipe(Inventory inventory) {
+        inventory.clear();
+        for (int i = 0; i < 6; i++) inventory.setItem(i, ItemStack.of(i == 1 ? Material.BOWL : Material.STONE));
+    }
+
+    private static Player mockPlayer(World world, boolean permitted) {
+        UUID id = UUID.nameUUIDFromBytes(("slimeworks-ci-" + permitted).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+                (self, method, args) -> switch (method.getName()) {
+                    case "hasPermission" -> permitted;
+                    case "getUniqueId" -> id;
+                    case "getName" -> "SlimeworksSyntheticCI";
+                    case "getGameMode" -> GameMode.SURVIVAL;
+                    case "getWorld" -> world;
+                    case "getLocation" -> world.getSpawnLocation();
+                    case "getServer" -> Bukkit.getServer();
+                    case "getType" -> EntityType.PLAYER;
+                    case "isOnline", "isValid" -> true;
+                    case "isDead", "isOp" -> false;
+                    case "toString" -> "SlimeworksSyntheticCI";
+                    case "hashCode" -> System.identityHashCode(self);
+                    case "equals" -> self == args[0];
+                    default -> zero(method.getReturnType());
+                });
+    }
+
+    private static Object zero(Class<?> type) {
+        if (!type.isPrimitive() || type == void.class) return null;
+        if (type == boolean.class) return false;
+        if (type == int.class) return 0;
+        if (type == long.class) return 0L;
+        if (type == double.class) return 0.0d;
+        if (type == float.class) return 0.0f;
+        if (type == short.class) return (short) 0;
+        if (type == byte.class) return (byte) 0;
+        if (type == char.class) return (char) 0;
+        throw new IllegalArgumentException("Unsupported primitive type: " + type);
+    }
+
+    private static void verify(boolean ok, String reason) {
+        if (!ok) throw new AssertionError(reason);
+    }
+
+    public static final class BreakProtector implements Listener {
+        final Block target;
+        boolean called;
+
+        BreakProtector(Block target) { this.target = target; }
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        public void onBreak(BlockBreakEvent event) {
+            if (event.getBlock().equals(target)) {
+                called = true;
+                event.setCancelled(true);
+            }
+        }
+    }
+}

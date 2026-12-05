@@ -23,9 +23,10 @@ New, independent Rebar addon. No deleted Rebar Slimefun implementation, old PRs,
 - [x] Planner and Gold Pan tests, packaging and startup passed on commit `5cb1bd89` ([47460981151](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47460981151)).
 - [x] Isolated native Paper/Rebar harness passed for real dispenser + dropper blocks, Gold Pan PDC output, stacks, repeated calls, modified metadata and blocked slots on commit `9d6eafcf` ([run 47462225053](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47462225053)). No player event or hopper scheduling asserted.
 - [x] Static resource-pack integrity checker and synthetic fixture tests passed at commit `467e8147` ([run 47462746974](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47462746974)). Owner-provided CSV/ZIP also passed full offline integrity checks separately; no in-client rendering is claimed.
-- [ ] New two-boot native harness verifies that visual Gold Pan lookalikes are rejected and authentic PDC items persist after a full Paper shutdown/restart. Await exact-head CI. The earlier forced unload attempt (run 47462959757) was rejected by Paper during startup; no item loss or duplication was demonstrated.
+- [x] Native two-boot fixture passed: authentic Gold Pan identity, quantity and dispenser structure persisted through a clean Paper server restart (commit `37c83842`, [run 47463255609](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47463255609)). Forced chunk unload remains separately unverified.
+- [ ] Synthetic PlayerInteractEvent test fixture (proxy player, NOT a real client) covers denied interaction, missing permission, offhand, left-click, allowed craft, repeated click, cosmetic lookalike, and a real Bukkit BlockBreakEvent cancellation listener. Await exact-head CI.
 - [ ] Minecraft client can navigate all pages, return/back to correct page and read 3x3 recipe.
-- [ ] Real player-driven dispenser crafting, rapid interactions, hoppers and concurrent inventory access (separate from direct server-side transaction harness).
+- [ ] Real player-driven dispenser crafting, rapid interactions, hoppers and concurrent inventory access (beyond the synthetic test-only Player proxy and native server transaction harness).
 - [ ] Cancellation by claim/protection plugins; denied Gold Pan gravel breaks do not drop items.
 - [ ] Machine persistence/restart and chunk unload/reload.
 - [ ] Resource-pack Gold Pan and Sifted Ore textures/model render correctly on a Minecraft 26.3 client.
