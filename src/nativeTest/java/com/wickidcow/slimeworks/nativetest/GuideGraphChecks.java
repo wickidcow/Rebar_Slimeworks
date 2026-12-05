@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -279,7 +279,7 @@ final class GuideGraphChecks {
         check(grindStone.getGui(null).getItem(4, 4) instanceof PageButton, "Grinding catalog missing");
         GuidePage grindingCatalog = ((PageButton) grindStone.getGui(null).getItem(4, 4)).getPage();
         check(grindingCatalog.getKey().equals(key("grind_stone_recipes")) &&
-                buttons(grindingCatalog).size() == 23, "Expected twenty original recipes and three variant groups");
+                buttons(grindingCatalog).size() == 24, "Expected twenty original recipes and four recipe groups");
         java.util.Map<String, GuidePage> grindingPages = new java.util.HashMap<>();
         for (Item button : buttons(grindingCatalog)) {
             GuidePage entry = ((PageButton) button).getPage();
@@ -291,7 +291,26 @@ final class GuideGraphChecks {
                 checkGrindPage(entry, grindStone, grindingPages);
             }
         }
-        check(grindingPages.size() == 59, "All original and variant grinding pages must be reachable");
+        check(grindingPages.size() == 65, "All grinding pages must be reachable");
+        GuidePage magical = ((PageButton) categories.get(9)).getPage();
+        check(buttons(magical).size() == 6, "Expected six obtainable core lump items");
+        check(machine.getGui(null).getItem(7, 4) instanceof PageButton, "Lump upgrade catalog missing");
+        GuidePage lumpCrafting = ((PageButton) machine.getGui(null).getItem(7, 4)).getPage();
+        check(lumpCrafting.getKey().equals(key("lump_crafting")) &&
+                buttons(lumpCrafting).size() == 4, "All four upgrades must be reachable");
+        int magicIndex = 0, upgradeIndex = 0;
+        for (var family : com.wickidcow.slimeworks.LumpRecipes.Family.values()) {
+            check(((PageButton) buttons(magical).get(magicIndex++)).getPage() ==
+                    grindingPages.get(family.obtainId()), "Starter lump guide must link to actual grinding recipe");
+            for (int tier = 2; tier <= 3; tier++) {
+                GuidePage upgrade = ((PageButton) buttons(lumpCrafting).get(upgradeIndex++)).getPage();
+                check(upgrade == ((PageButton) buttons(magical).get(magicIndex++)).getPage() &&
+                        upgrade.getKey().equals(key(family.upgradeId(tier))), "Shared lump upgrade page mismatch");
+                check(upgrade.getGui(null).getItem(7, 5) instanceof PageButton station && station.getPage() == machine,
+                        "Lump upgrade must link to Enhanced Crafting Table");
+                check(grindingPages.containsKey(family.recycleId(tier)), "Lump recycling page missing");
+            }
+        }
         GuidePage saw = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(8)).getPage();
         check(saw.getKey().equals(key("table_saw")), "Table Saw missing");
         check(saw.getGui(null).getItem(4, 4) instanceof PageButton, "Table Saw catalog missing");
@@ -338,6 +357,7 @@ final class GuideGraphChecks {
                 case "tools" -> 1;
                 case "miscellaneous_items" -> 3;
                 case "technical_components" -> 5;
+                case "magic_items" -> 6;
                 case "resources" -> 7;
                 default -> 0;
             };

@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** Original shared, immutable vanilla-input Grind Stone recipe catalog. */
+/** Original shared, immutable Grind Stone recipe catalog. */
 public final class GrindStoneRecipes {
     private GrindStoneRecipes() {}
 
@@ -14,7 +14,8 @@ public final class GrindStoneRecipes {
         ORIGINAL("Original Grinding Recipes", Material.GRAVEL),
         STONE_VARIANTS("Full Stone Variants", Material.POLISHED_TUFF),
         SANDSTONE_VARIANTS("Sandstone Variants", Material.CUT_RED_SANDSTONE),
-        MINERAL_VARIANTS("Mineral Variants", Material.QUARTZ_PILLAR);
+        MINERAL_VARIANTS("Mineral Variants", Material.QUARTZ_PILLAR),
+        LUMPS("Magical and Ender Lumps", Material.GOLD_NUGGET);
 
         private final String title;
         private final Material icon;
@@ -82,6 +83,7 @@ public final class GrindStoneRecipes {
         }
         // Eight shards are used to craft one dark prismarine block.
         add(recipes, Group.MINERAL_VARIANTS, Material.DARK_PRISMARINE, 1, ItemStack.of(Material.PRISMARINE_SHARD, 8));
+        recipes.addAll(LumpRecipes.grinding(items));
         return List.copyOf(recipes);
     }
 

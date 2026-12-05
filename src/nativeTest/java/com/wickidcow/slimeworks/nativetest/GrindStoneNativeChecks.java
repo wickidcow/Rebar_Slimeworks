@@ -38,7 +38,7 @@ final class GrindStoneNativeChecks {
         testGrinding(world, items, chests, logger);
         testCompression(world, items, chests, logger);
         testSplitOutput(world, items, chests, logger);
-        logger.info("SLIMEWORKS_NATIVE_GRIND_STONE_PASS (59 grinding recipes, 2 compression recipes, aggregate output capacity)");
+        logger.info("SLIMEWORKS_NATIVE_GRIND_STONE_PASS (65 grinding recipes, 2 compression recipes, aggregate output capacity)");
     }
 
     private static void testGrinding(World world, SlimeworksItems items, OutputChestSupport chests, Logger logger) {
@@ -59,7 +59,7 @@ final class GrindStoneNativeChecks {
             check(GrindStoneListener.hasStructure(fence), "Alternate wooden fence rejected");
 
             var catalog = GrindStoneRecipes.catalog(items);
-            check(catalog.size() == 59, "Expected twenty baseline and thirty-nine full-block variant recipes");
+            check(catalog.size() == 65, "Expected 59 earlier recipes and six lump recipes");
             check(catalog.stream().noneMatch(recipe -> recipe.input().getType().name().endsWith("_SLAB") ||
                     recipe.input().getType().name().endsWith("_STAIRS") ||
                     recipe.input().getType().name().startsWith("INFESTED_")), "Partial or infested block recipe");

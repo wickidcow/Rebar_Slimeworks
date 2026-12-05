@@ -72,7 +72,9 @@ public final class EnhancedCraftingListener implements Listener {
         catalog.add(new Recipe(GOLD_PAN, items.goldPan()));
         catalog.add(new Recipe(CARBON_CHUNK, items.carbonChunk()));
         var nativeInputs = new java.util.LinkedHashMap<String, ItemStack>();
-        for (var recipe : TechnicalCraftingRecipes.catalog(items)) {
+        var shaped = new java.util.ArrayList<>(TechnicalCraftingRecipes.catalog(items));
+        shaped.addAll(LumpRecipes.upgrades(items));
+        for (var recipe : shaped) {
             catalog.add(new Recipe(recipe.pattern(), recipe.output()));
             for (var ingredient : recipe.grid()) {
                 if (ingredient != null && ingredient.id().startsWith("slimeworks:")) {
@@ -271,6 +273,10 @@ public final class EnhancedCraftingListener implements Listener {
         ItemStack[] inventory = dispenser.getInventory().getContents();
         if (Arrays.stream(inventory).anyMatch(stack -> COMPRESSED_CARBON_ID.equals(ingredientId(stack)))) {
             return "Carbon Chunk needs native Compressed Carbon in all eight outer slots and plain Flint in the center.";
+        }
+        if (Arrays.stream(inventory).map(this::ingredientId).anyMatch(id ->
+                id != null && (id.startsWith("slimeworks:magic_lump_") || id.startsWith("slimeworks:ender_lump_")))) {
+            return "Unrecognized Lump recipe. Use four matching native lumps in the upper-left 2x2 square; see Magical Items.";
         }
         if (Arrays.stream(inventory).map(this::ingredientId).anyMatch(id ->
                 id != null && technicalIngredients.stream().anyMatch(ingredient -> ingredient.id().equals(id)))) {

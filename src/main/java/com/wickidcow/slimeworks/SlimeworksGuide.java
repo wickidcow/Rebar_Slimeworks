@@ -94,7 +94,8 @@ public final class SlimeworksGuide {
                         "For stacked ingredients use an adjacent native Output Chest or clear a result slot",
                         "One complete recipe consumes eight Compressed Carbon and one Flint")));
         NamedPage technicalCrafting = page("technical_crafting", "Technical Component Recipes");
-        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, chunkRecipe, technicalCrafting);
+        NamedPage lumpCrafting = page("lump_crafting", "Lump Upgrade Recipes");
+        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, chunkRecipe, technicalCrafting, lumpCrafting);
         java.util.Map<String, SlimeworksRecipePage> technicalPages = new java.util.LinkedHashMap<>();
         for (TechnicalCraftingRecipes.Recipe recipe : TechnicalCraftingRecipes.catalog(items)) {
             SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
@@ -110,6 +111,21 @@ public final class SlimeworksGuide {
             entry.setStationPage(workbenchPage);
             technicalCrafting.addPage(recipe.output(), entry);
             technicalPages.put(recipe.id(), entry);
+        }
+        java.util.Map<String, SlimeworksRecipePage> lumpPages = new java.util.LinkedHashMap<>();
+        for (var recipe : LumpRecipes.upgrades(items)) {
+            SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
+                    RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
+                    recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    java.util.List.of("Place four matching native lumps in the top-left 2x2 square",
+                            "Leave the other five slots empty",
+                            "Click the Crafting Table above the Dispenser",
+                            "Immediate; one result, deterministic, no electricity",
+                            "Recycle higher tiers at the Grind Stone")));
+            entry.setStationPage(workbenchPage);
+            lumpCrafting.addPage(recipe.output(), entry);
+            lumpPages.put(recipe.id(), entry);
         }
         org.bukkit.inventory.ItemStack[] golemInput = new org.bukkit.inventory.ItemStack[9];
         golemInput[4] = org.bukkit.inventory.ItemStack.of(Material.IRON_GOLEM_SPAWN_EGG);
@@ -606,6 +622,14 @@ public final class SlimeworksGuide {
                 group.addPage(items.syntheticDiamond(), crystals);
                 group.addPage(items.crushedOre(), oreProcessing);
             }
+            if (cat.id().equals("magic_items")) {
+                for (LumpRecipes.Family family : LumpRecipes.Family.values()) {
+                    group.addPage(family.item(items, 1), grindingPages.get(family.obtainId()));
+                    for (int tier = 2; tier <= 3; tier++) {
+                        group.addPage(family.item(items, tier), lumpPages.get(family.upgradeId(tier)));
+                    }
+                }
+            }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);
                 group.addPage(items.advancedCircuitBoard(), technicalPages.get("craft_advanced_circuit_board"));
@@ -936,11 +960,14 @@ public final class SlimeworksGuide {
 
         private final GuidePage chunkRecipe;
         private final GuidePage technicalCrafting;
+        private final GuidePage lumpCrafting;
 
-        private EnhancedTablePage(GuidePage goldPanPage, GuidePage chunkRecipe, GuidePage technicalCrafting) {
+        private EnhancedTablePage(GuidePage goldPanPage, GuidePage chunkRecipe, GuidePage technicalCrafting,
+                                  GuidePage lumpCrafting) {
             this.goldPanPage = goldPanPage;
             this.chunkRecipe = chunkRecipe;
             this.technicalCrafting = technicalCrafting;
+            this.lumpCrafting = lumpCrafting;
         }
 
         @Override
@@ -962,7 +989,7 @@ public final class SlimeworksGuide {
                             ". . . . T . . . .",
                             ". . . . D . . . .",
                             ". . . . U . . . .",
-                            ". V . R . K . . .",
+                            ". V . R . K . M .",
                             ". . . . . . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -984,6 +1011,7 @@ public final class SlimeworksGuide {
                     .addIngredient('R', new PageButton(Material.BOWL, goldPanPage))
                     .addIngredient('K', new PageButton(items.carbonChunk(), chunkRecipe))
                     .addIngredient('V', new PageButton(items.advancedCircuitBoard(), technicalCrafting))
+                    .addIngredient('M', new PageButton(items.lump(false, 2), lumpCrafting))
                     .build();
         }
     }

@@ -259,3 +259,16 @@ item:
 
   solar_panel:
     name: "Photovoltaic Cell"
+
+  magic_lump_1:
+    name: "Magical Lump - I"
+  magic_lump_2:
+    name: "Magical Lump - II"
+  magic_lump_3:
+    name: "Magical Lump - III"
+  ender_lump_1:
+    name: "Ender Lump - I"
+  ender_lump_2:
+    name: "Ender Lump - II"
+  ender_lump_3:
+    name: "Ender Lump - III"

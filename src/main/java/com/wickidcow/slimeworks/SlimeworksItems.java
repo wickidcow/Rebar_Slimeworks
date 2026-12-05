@@ -63,6 +63,8 @@ public final class SlimeworksItems {
     private final ItemStack magnet;
     private final ItemStack powerCrystal;
     private final ItemStack photovoltaicCell;
+    private final java.util.List<ItemStack> magicLumps;
+    private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
@@ -116,6 +118,14 @@ public final class SlimeworksItems {
         this.magnet = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "magnet"));
         this.powerCrystal = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "power_crystal"));
         this.photovoltaicCell = createTemplate(Material.DAYLIGHT_DETECTOR, new NamespacedKey(plugin, "solar_panel"));
+        this.magicLumps = java.util.List.of(
+                createTemplate(Material.GOLD_NUGGET, new NamespacedKey(plugin, "magic_lump_1")),
+                createTemplate(Material.GOLD_NUGGET, new NamespacedKey(plugin, "magic_lump_2")),
+                createTemplate(Material.GOLD_NUGGET, new NamespacedKey(plugin, "magic_lump_3")));
+        this.enderLumps = java.util.List.of(
+                createTemplate(Material.GOLD_NUGGET, new NamespacedKey(plugin, "ender_lump_1")),
+                createTemplate(Material.GOLD_NUGGET, new NamespacedKey(plugin, "ender_lump_2")),
+                createTemplate(Material.GOLD_NUGGET, new NamespacedKey(plugin, "ender_lump_3")));
         for (int carat = 6; carat <= 24; carat += 2) {
             refinedGold.put(carat, createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "gold_" + carat + "k")));
         }
@@ -183,6 +193,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, powerCrystal);
         // Crafting component, not a placeable daylight detector or generator.
         RebarItem.register(RebarItem.class, photovoltaicCell);
+        magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
+        enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         refinedGold.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
@@ -314,6 +326,11 @@ public final class SlimeworksItems {
     public ItemStack powerCrystal() { return powerCrystal.clone(); }
 
     public ItemStack photovoltaicCell() { return photovoltaicCell.clone(); }
+
+    public ItemStack lump(boolean ender, int tier) {
+        if (tier < 1 || tier > 3) throw new IllegalArgumentException("Lump tier must be 1..3");
+        return (ender ? enderLumps : magicLumps).get(tier - 1).clone();
+    }
 
     /** Keep the existing 4-carat gold registration and identity. */
     public ItemStack gold(int carat) {

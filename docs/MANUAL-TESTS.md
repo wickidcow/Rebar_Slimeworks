@@ -206,3 +206,7 @@ Enhanced Crafting Table: top row plain Glass x3, middle row native Silicon x3, b
 - [ ] Verify new variants with same wooden trapdoor tag, metal trapdoors rejected, no offhand or permission-denied conversion.
 - [ ] Fill the inventory or Output Chest so only one possible outcome fits; no input should be consumed and no roll drawn. Free sufficient space for every possibility and retry.
 - [ ] Check full result conservation, native Sifted Ore and no item entities. Test the Table Saw again after the shared held-material refactor.
+
+## Magical and Ender Lumps
+
+Grind one Nether Wart or Eye of Ender for two corresponding tier I lumps. Four matching native lumps in the top-left 2x2 Enhanced Crafting Table grid craft one next tier (through III). Grind a higher tier to recover four lower-tier items. Do not mix families, use modified or model-only lookalikes, or shift the square. Test a full Output Chest: no input consumed. Verify exact quantity and identity after repeated crafts and recycling; there must be no resource gain from the upgrade/recycle loop. All 65 grinding recipes are exercised by the native harness. Actual connected client rendering is a separate check.

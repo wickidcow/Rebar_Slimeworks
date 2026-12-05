@@ -22,10 +22,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.logging.Logger;
 
-/** Manual, event-driven grinding with one cached recipe per input material. */
+/** Manual, event-driven grinding with cached material buckets and exact item matches. */
 public final class GrindStoneListener implements Listener {
     private record Candidate(List<SingleInputMachine.Requirement> ingredients, ItemStack output) {}
-    private final Map<Material, Candidate> index = new EnumMap<>(Material.class);
+    private final Map<Material, List<Candidate>> index = new EnumMap<>(Material.class);
     private final OutputChestSupport chests;
     private final Logger logger;
 
@@ -36,9 +36,10 @@ public final class GrindStoneListener implements Listener {
             ItemStack input = recipe.input();
             var required = new SingleInputMachine.Requirement(
                     stack -> stack.getType() == input.getType() && input.isSimilar(stack), input.getAmount());
-            if (index.putIfAbsent(input.getType(), new Candidate(List.of(required), recipe.output())) != null)
-                throw new IllegalStateException("Duplicate grinding material: " + input.getType());
+            index.computeIfAbsent(input.getType(), ignored -> new java.util.ArrayList<>())
+                    .add(new Candidate(List.of(required), recipe.output()));
         }
+        index.replaceAll((material, candidates) -> List.copyOf(candidates));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -72,10 +73,14 @@ public final class GrindStoneListener implements Listener {
         EnumSet<Material> visited = EnumSet.noneOf(Material.class);
         for (ItemStack stack : view) {
             if (stack == null || stack.getType().isAir() || !visited.add(stack.getType())) continue;
-            Candidate candidate = index.get(stack.getType());
-            if (candidate == null || !SingleInputMachine.hasIngredients(view, candidate.ingredients())) continue;
-            var status = SingleInputMachine.processIngredients(block, candidate.ingredients(), candidate.output(), chests, logger);
-            return status == SingleInputMachine.Status.INPUT_MISSING ? SingleInputMachine.Status.CHANGED : status;
+            List<Candidate> candidates = index.get(stack.getType());
+            if (candidates == null) continue;
+            // Preserve material-slot order; within a shared base material use catalog order.
+            for (Candidate candidate : candidates) {
+                if (!SingleInputMachine.hasIngredients(view, candidate.ingredients())) continue;
+                var status = SingleInputMachine.processIngredients(block, candidate.ingredients(), candidate.output(), chests, logger);
+                return status == SingleInputMachine.Status.INPUT_MISSING ? SingleInputMachine.Status.CHANGED : status;
+            }
         }
         return SingleInputMachine.Status.INPUT_MISSING;
     }
