@@ -1,6 +1,55 @@
-# Slimeworks
+<div align="center">
 
-**Slimeworks** is a new, independently written addon for [Rebar](https://github.com/pylonmc/rebar). Its goal is a familiar Slimefun4 / Slimefun Legacy gameplay experience without requiring Slimefun or Slimefun Legacy on a fresh server.
+# ⚙️ Slimeworks
+
+**A new industrial adventure for Minecraft, powered by Rebar.**
+
+[![Development](https://img.shields.io/badge/status-early%20development-orange)](https://github.com/wickidcow/Rebar_Slimeworks)
+[![Releases](https://img.shields.io/github/v/release/wickidcow/Rebar_Slimeworks?color=57a957)](https://github.com/wickidcow/Rebar_Slimeworks/releases)
+[![Issues](https://img.shields.io/github/issues/wickidcow/Rebar_Slimeworks)](https://github.com/wickidcow/Rebar_Slimeworks/issues)
+
+[Downloads](https://github.com/wickidcow/Rebar_Slimeworks/releases) · [Report a bug](https://github.com/wickidcow/Rebar_Slimeworks/issues/new) · [Development](https://github.com/wickidcow/Rebar_Slimeworks/pulls)
+
+</div>
+
+## What is Slimeworks?
+
+Slimeworks is an independent Minecraft addon built from the ground up for the Rebar ecosystem. Inspired by the familiar progression of Slimefun, it aims to bring resource processing, custom crafting, machines and automation to modern Minecraft without reusing Slimefun Legacy code.
+
+## What we're building
+
+- 📖 An intuitive in-game guide with familiar progression and recipes.
+- ⚒️ Custom materials, tools and crafting stations.
+- ⚙️ Machines, resource processing and industrial automation.
+- 🎨 A dedicated resource pack for custom item visuals.
+- 🚀 Performance-conscious architecture for busy multiplayer servers.
+
+## Getting started
+
+1. Install Rebar and any dependencies listed in the relevant release notes.
+2. Download the Slimeworks JAR from [Releases](https://github.com/wickidcow/Rebar_Slimeworks/releases).
+3. Place the JAR in your server's `plugins` directory and install the accompanying resource pack when provided.
+4. Restart the server and explore Slimeworks through the Rebar guide.
+
+> **Early development:** Features, recipes and compatibility may change. Test on a separate server before deploying to production.
+
+## Feedback & contributions
+
+Found a bug or have an idea? Open an [issue](https://github.com/wickidcow/Rebar_Slimeworks/issues). Include your Minecraft version, server software, plugin version and relevant logs when reporting problems.
+
+---
+
+<div align="center">
+
+Developed and maintained by [wickidcow](https://github.com/wickidcow).
+
+**Build. Process. Automate.**
+
+</div>
+
+---
+
+## Developer and testing information
 
 > **Development candidate — not a complete Slimefun replacement or a production-ready GitHub release.** Slimeworks is unofficial and is not endorsed by the original Slimefun developers.
 
@@ -12,7 +61,7 @@
 - No Pylon, Slimefun4, or Slimefun Legacy runtime dependency
 - No automatic Legacy item or world conversion
 
-The active source is in [draft PR #2](https://github.com/wickidcow/Rebar_Slimeworks/pull/2); [PR #1](https://github.com/wickidcow/Rebar_Slimeworks/pull/1) is a separate guide foundation proposal. These must be reconciled before merging. The default `main` branch still contains only the original license and README until integration.
+The active source is in [draft PR #2](https://github.com/wickidcow/Rebar_Slimeworks/pull/2); [PR #1](https://github.com/wickidcow/Rebar_Slimeworks/pull/1) is a separate guide foundation proposal. These must be reconciled before merging. The default `main` branch contains the landing page and license; gameplay remains in the draft until integration.
 
 ## Core milestone
 

@@ -68,3 +68,9 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Register `slimeworks.washer.use` and `slimeworks.smeltery.use` with default true (consistent with the existing manual crafting and Gold Pan permissions). Previously the listeners checked undeclared nodes; ordinary non-operators could be denied access even though direct machine tests passed.
 - [x] Add native synthetic PlayerInteractEvent coverage for both metal machines: registered default permissions, denied block use, denied held-item use, explicit missing permission, offhand, left click, authorized exact one-input conversion and repeated click after exhaustion.
 - [ ] New interaction fixture CI pending; actual connected non-operator and third-party claim/permission plugin testing still required. No platform or asset changes.
+
+## Foundation integration — December 5, 2026
+
+- [x] Compared `main` and the draft gameplay branch against their common ancestor. The sole change on `main` since divergence was the landing-page README from PR #3. Integrated it as a two-parent merge on the gameplay branch, retaining the entire landing page and the technical README sections, with no force-push or gameplay changes.
+- [ ] PR #2 mergeability and exact-head CI (including metal interaction permissions) must be confirmed after the merge. The prior successful metal test was on a separate CI branch at `c94ec38e`, not the current permission-change head.
+- [ ] PR #1 remains a separate proposal with overlapping plugin entry point, guide, build and descriptor; review its unique documentation before retiring or integrating it. No PR #1 files or code were discarded in this merge.
