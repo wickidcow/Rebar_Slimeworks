@@ -41,10 +41,17 @@ public final class NativeChecks extends JavaPlugin {
                     Files.delete(marker());
                     getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases incl. restart)");
                 } else {
-                    runFirstBootChecks();
-                    Files.createDirectories(getDataFolder().toPath());
-                    Files.writeString(marker(), "Slimeworks native item persistence v1");
-                    getLogger().info("SLIMEWORKS_NATIVE_PHASE1_PASS (7 cases, restart required)");
+                    SlimeworksItems items = runFirstBootChecks();
+                    HopperTransferChecks.schedule(this, items, () -> {
+                        try {
+                            Files.createDirectories(getDataFolder().toPath());
+                            Files.writeString(marker(), "Slimeworks native item persistence v1");
+                            getLogger().info("SLIMEWORKS_NATIVE_PHASE1_PASS (7 cases, restart + hopper passed)");
+                        } catch (Throwable failure) {
+                            getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+                        }
+                    }, failure -> getLogger().log(Level.SEVERE,
+                            "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure));
                 }
             } catch (Throwable failure) {
                 getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
@@ -52,7 +59,7 @@ public final class NativeChecks extends JavaPlugin {
         });
     }
 
-    private void runFirstBootChecks() {
+    private SlimeworksItems runFirstBootChecks() {
         JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
         require(addon != null && addon.isEnabled(), "Slimeworks must be enabled");
         SlimeworksItems items = new SlimeworksItems(addon);
@@ -130,6 +137,7 @@ public final class NativeChecks extends JavaPlugin {
         getLogger().info("SLIMEWORKS_NATIVE_INTERACTIONS_PASS (synthetic permission and protection tests)");
         GuideGraphChecks.run();
         getLogger().info("SLIMEWORKS_NATIVE_GUIDE_PASS (root, core/addons, 20 ordered categories)");
+        return items;
     }
 
     private void runRestartCheck() {

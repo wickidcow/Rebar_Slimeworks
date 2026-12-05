@@ -83,6 +83,7 @@ run_phase() {
 }
 
 run_phase SLIMEWORKS_NATIVE_PHASE1_PASS
+grep -F 'SLIMEWORKS_NATIVE_HOPPER_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_INTERACTIONS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_GUIDE_PASS' server.log
 test -f plugins/SlimeworksNativeChecks/native-await-restart.marker

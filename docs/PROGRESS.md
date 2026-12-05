@@ -28,6 +28,7 @@ New, independent Rebar addon. No deleted Rebar Slimefun implementation, old PRs,
 - [ ] Synthetic PlayerInteractEvent test fixture (proxy player, NOT a real client) covers denied interaction, missing permission, offhand, left-click, allowed craft, repeated click, cosmetic lookalike, and a real Bukkit BlockBreakEvent cancellation listener. Await exact-head CI.
 - [ ] Registered Rebar guide topology native probe for one root entry, Core/Addons selection, requested 20-category order, only two first-milestone native item schemas, no planned addon content. Await exact-head CI.
 - [ ] Minecraft client can navigate all pages, return/back to correct page and read 3x3 recipe.
+- [ ] One native Paper-server hopper extraction test: craft a genuine Slimeworks Gold Pan, let a vanilla hopper move it into a chest in a **temporarily force-loaded CI chunk**, and assert exactly one matching PDC-authenticated item exists across all three containers. Await exact-head CI; no chunk loading is added to the production plugin.
 - [ ] Real player-driven dispenser crafting, rapid interactions, hoppers and concurrent inventory access (beyond the synthetic test-only Player proxy and native server transaction harness).
 - [ ] Cancellation by claim/protection plugins; denied Gold Pan gravel breaks do not drop items.
 - [ ] Machine persistence/restart and chunk unload/reload.
