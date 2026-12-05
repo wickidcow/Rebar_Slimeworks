@@ -105,6 +105,7 @@ public final class SlimeworksGuide {
                             "Use authentic native Slimeworks components",
                             "Right-click the Crafting Table directly above the Dispenser",
                             "Consumes one complete grid; no electricity",
+                            "Immediate processing; deterministic with valid inputs and output space",
                             "Stacked full-grid inputs need an adjacent native Output Chest")));
             entry.setStationPage(workbenchPage);
             technicalCrafting.addPage(recipe.output(), entry);
@@ -548,6 +549,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.advancedCircuitBoard(), technicalPages.get("craft_advanced_circuit_board"));
                 group.addPage(items.magnet(), supplementalPages.get("smelt_magnet"));
                 group.addPage(items.powerCrystal(), technicalPages.get("craft_power_crystal"));
+                group.addPage(items.photovoltaicCell(), technicalPages.get("craft_solar_panel"));
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);

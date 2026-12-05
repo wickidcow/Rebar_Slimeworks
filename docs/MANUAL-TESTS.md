@@ -184,3 +184,7 @@ Mark a check verified only with the real server/client versions, test method and
 ## External inventory commit failure recovery
 
 Native harness tests exceptions before/after debit, credit and rollback, plus ignored writes. If the destination can be verified at its original contents, refund the input; otherwise report a failed craft and withhold the refund to prevent duplication of a possibly credited result. Inspect both inventories and logs containing `SLIMEWORKS RECONCILIATION REQUIRED` before any manual refund. No automatic repair or crash-durable guarantee. Injected tests do not replace live claim-plugin tests.
+
+## Photovoltaic Cell
+
+Enhanced Crafting Table: top row plain Glass x3, middle row native Silicon x3, bottom row native Ferrosilicon x3 (one item per cell). Click once for one native Photovoltaic Cell (slimeworks:solar_panel). Swap rows or substitute a model-only Ferrosilicon: no craft, inventory unchanged. Stacked full-grid inputs must use an adjacent native Output Chest; a blocked destination consumes nothing. Collect the output before retrying. This component does not generate energy and is not a placeable daylight detector.

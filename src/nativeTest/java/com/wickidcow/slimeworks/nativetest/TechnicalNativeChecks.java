@@ -31,7 +31,7 @@ final class TechnicalNativeChecks {
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         testDrops(items);
         testShaped(world, items, addon, logger);
-        logger.info("SLIMEWORKS_NATIVE_TECHNICAL_PASS (board drop boundaries, two exact grids and routing)");
+        logger.info("SLIMEWORKS_NATIVE_TECHNICAL_PASS (board drop boundaries, three exact grids and routing)");
     }
 
     private static void testDrops(SlimeworksItems items) {
@@ -71,7 +71,27 @@ final class TechnicalNativeChecks {
         var local = new EnhancedCraftingListener(items, logger);
         try {
             var recipes = TechnicalCraftingRecipes.catalog(items);
-            check(recipes.size() == 2, "Expected two technical shaped recipes");
+            check(recipes.size() == 3, "Expected three technical shaped recipes");
+            // Independent documented grid fixture, not derived from the catalog.
+            var solar = recipes.stream().filter(recipe -> recipe.id().equals("craft_solar_panel"))
+                    .findFirst().orElseThrow();
+            ItemStack[] solarGrid = {
+                    ItemStack.of(Material.GLASS), ItemStack.of(Material.GLASS), ItemStack.of(Material.GLASS),
+                    items.silicon(), items.silicon(), items.silicon(),
+                    items.ferrosilicon(), items.ferrosilicon(), items.ferrosilicon()
+            };
+            check(Arrays.equals(solar.inputs(), solarGrid), "Photovoltaic Cell row order or input quantities");
+            ItemStack cell = solar.output();
+            check(cell.getType() == Material.DAYLIGHT_DETECTOR && cell.getAmount() == 1 &&
+                    RebarItem.isRebarItem(cell, new NamespacedKey("slimeworks", "solar_panel")) &&
+                    cell.isSimilar(items.photovoltaicCell()), "Incorrect mapped native Photovoltaic Cell");
+            inv.setContents(solarGrid);
+            ItemStack fakeFerrosilicon = ItemStack.of(items.ferrosilicon().getType());
+            fakeFerrosilicon.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:ferrosilicon"));
+            inv.setItem(8, fakeFerrosilicon);
+            var solarBefore = snapshot(inv);
+            check(local.craft(table) == EnhancedCraftingListener.Outcome.PATTERN_MISMATCH &&
+                    Arrays.equals(solarBefore, snapshot(inv)), "Counterfeit Ferrosilicon accepted");
             for (var recipe : recipes) {
                 ItemStack expected = recipe.output();
                 ItemStack[] grid = recipe.inputs();

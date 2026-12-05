@@ -62,6 +62,7 @@ public final class SlimeworksItems {
     private final ItemStack advancedCircuitBoard;
     private final ItemStack magnet;
     private final ItemStack powerCrystal;
+    private final ItemStack photovoltaicCell;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
@@ -114,6 +115,7 @@ public final class SlimeworksItems {
         this.advancedCircuitBoard = createTemplate(Material.POWERED_RAIL, new NamespacedKey(plugin, "advanced_circuit_board"));
         this.magnet = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "magnet"));
         this.powerCrystal = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "power_crystal"));
+        this.photovoltaicCell = createTemplate(Material.DAYLIGHT_DETECTOR, new NamespacedKey(plugin, "solar_panel"));
         for (int carat = 6; carat <= 24; carat += 2) {
             refinedGold.put(carat, createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "gold_" + carat + "k")));
         }
@@ -179,6 +181,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, advancedCircuitBoard);
         RebarItem.register(RebarItem.class, magnet);
         RebarItem.register(RebarItem.class, powerCrystal);
+        // Crafting component, not a placeable daylight detector or generator.
+        RebarItem.register(RebarItem.class, photovoltaicCell);
         refinedGold.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
@@ -308,6 +312,8 @@ public final class SlimeworksItems {
     public ItemStack magnet() { return magnet.clone(); }
 
     public ItemStack powerCrystal() { return powerCrystal.clone(); }
+
+    public ItemStack photovoltaicCell() { return photovoltaicCell.clone(); }
 
     /** Keep the existing 4-carat gold registration and identity. */
     public ItemStack gold(int carat) {

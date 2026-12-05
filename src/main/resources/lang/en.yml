@@ -256,3 +256,6 @@ item:
 
   power_crystal:
     name: "Power Crystal"
+
+  solar_panel:
+    name: "Photovoltaic Cell"

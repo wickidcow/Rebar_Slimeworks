@@ -63,6 +63,9 @@ public final class TechnicalCraftingRecipes {
         Ingredient board = nativeItem("basic_circuit_board", items.basicCircuitBoard());
         Ingredient sapphire = nativeItem("synthetic_sapphire", items.syntheticSapphire());
         Ingredient diamond = nativeItem("synthetic_diamond", items.syntheticDiamond());
+        Ingredient glass = vanilla(Material.GLASS);
+        Ingredient silicon = nativeItem("silicon", items.silicon());
+        Ingredient ferrosilicon = nativeItem("ferrosilicon", items.ferrosilicon());
         return List.of(
                 new Recipe("craft_advanced_circuit_board", "Advanced Circuit Board",
                         new Ingredient[]{
@@ -75,7 +78,13 @@ public final class TechnicalCraftingRecipes {
                                 redstone, sapphire, redstone,
                                 sapphire, diamond, sapphire,
                                 redstone, sapphire, redstone
-                        }, items.powerCrystal()));
+                        }, items.powerCrystal()),
+                new Recipe("craft_solar_panel", "Photovoltaic Cell",
+                        new Ingredient[]{
+                                glass, glass, glass,
+                                silicon, silicon, silicon,
+                                ferrosilicon, ferrosilicon, ferrosilicon
+                        }, items.photovoltaicCell()));
     }
 
     private static Ingredient vanilla(Material material) {

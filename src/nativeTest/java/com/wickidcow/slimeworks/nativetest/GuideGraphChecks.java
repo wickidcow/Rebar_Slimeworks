@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -219,8 +219,8 @@ final class GuideGraphChecks {
                     ((PageButton) buttons(crystals).get(3 + i)).getPage(), "Shared gem recipe link mismatch");
         GuidePage technical = ((PageButton) categories.get(11)).getPage();
         var technicalKeys = List.of("obtain_basic_circuit_board", "craft_advanced_circuit_board",
-                "smelt_magnet", "craft_power_crystal");
-        check(buttons(technical).size() == technicalKeys.size(), "Four implemented technical components must be reachable");
+                "smelt_magnet", "craft_power_crystal", "craft_solar_panel");
+        check(buttons(technical).size() == technicalKeys.size(), "Five implemented technical components must be reachable");
         for (int i = 0; i < technicalKeys.size(); i++) {
             GuidePage entry = ((PageButton) buttons(technical).get(i)).getPage();
             check(entry.getKey().equals(key(technicalKeys.get(i))) && entry.getGui(null) != null,
@@ -231,10 +231,10 @@ final class GuideGraphChecks {
         check(machine.getGui(null).getItem(1, 4) instanceof PageButton, "Technical crafting catalog missing");
         GuidePage technicalCrafting = ((PageButton) machine.getGui(null).getItem(1, 4)).getPage();
         check(technicalCrafting.getKey().equals(key("technical_crafting")) &&
-                buttons(technicalCrafting).size() == 2, "Expected both technical shaped recipes");
-        for (int i = 0; i < 2; i++) {
+                buttons(technicalCrafting).size() == 3, "Expected three technical shaped recipes");
+        for (int i = 0; i < 3; i++) {
             GuidePage entry = ((PageButton) buttons(technicalCrafting).get(i)).getPage();
-            check(entry == ((PageButton) buttons(technical).get(i == 0 ? 1 : 3)).getPage(),
+            check(entry == ((PageButton) buttons(technical).get(i == 0 ? 1 : i + 2)).getPage(),
                     "Technical recipe catalog must reuse the same pages");
             check(entry.getGui(null).getItem(7, 5) instanceof PageButton station && station.getPage() == machine,
                     "Technical recipe must link to Enhanced Crafting Table");
@@ -303,7 +303,7 @@ final class GuideGraphChecks {
                 case "basic_machines" -> 8;
                 case "tools" -> 1;
                 case "miscellaneous_items" -> 3;
-                case "technical_components" -> 4;
+                case "technical_components" -> 5;
                 case "resources" -> 7;
                 default -> 0;
             };
