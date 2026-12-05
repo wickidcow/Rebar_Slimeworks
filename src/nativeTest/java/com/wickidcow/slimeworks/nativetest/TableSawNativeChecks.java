@@ -182,7 +182,7 @@ final class TableSawNativeChecks {
         }
     }
 
-    private static PlayerInventory storageProxy(Inventory storage) {
+    static PlayerInventory storageProxy(Inventory storage) {
         return (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
                 new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
                     case "getHeldItemSlot" -> 4;

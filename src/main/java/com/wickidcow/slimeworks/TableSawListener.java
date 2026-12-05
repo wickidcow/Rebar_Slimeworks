@@ -14,7 +14,6 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
-import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
@@ -72,40 +71,9 @@ public final class TableSawListener implements Listener {
         if (!hasStructure(saw)) return Status.INVALID_STRUCTURE;
         Candidate recipe = match(expectedHand);
         if (recipe == null) return Status.INPUT_MISSING;
-        int held = inventory.getHeldItemSlot();
-        ItemStack[] before = copy(inventory.getStorageContents());
-        if (before.length != 36 || held < 0 || held > 8) return Status.INVALID_INVENTORY;
-        ItemStack actual = before[held];
-        if (!Objects.equals(actual, expectedHand)) return Status.CHANGED;
-        int limit = inventory.getMaxStackSize();
-        for (ItemStack stack : before) {
-            if (stack != null && !stack.getType().isAir() &&
-                    (stack.getAmount() < 1 || stack.getAmount() > Math.min(limit, stack.getMaxStackSize())))
-                return Status.INVALID_INVENTORY;
-        }
-        ItemStack[] after = copy(before);
-        if (actual.getAmount() == 1) after[held] = null;
-        else after[held].setAmount(actual.getAmount() - 1);
-
-        // Output Chest support is anchored at the Stonecutter, not its iron base.
-        var chest = chests == null ? null : chests.findNearby(saw);
-        if (chest != null) {
-            var delivery = OutputChestSupport.previewInsertion(chest.getInventory(), recipe.output());
-            if (delivery == null) return Status.OUTPUT_BLOCKED;
-            if (!hasStructure(saw) || inventory.getHeldItemSlot() != held ||
-                    !Arrays.equals(before, inventory.getStorageContents()) ||
-                    !OutputChestSupport.stillMatches(delivery) ||
-                    !chests.isNativeChest(chest.getBlock().getState())) return Status.CHANGED;
-            return ExternalInventoryCommit.commitStorage(inventory, before, after, delivery, logger,
-                    "Table Saw at " + saw.getLocation()) ? Status.CRAFTED : Status.COMMIT_FAILED;
-        }
-
-        // Avoid item entity spam; preflight complete insertion after the debit.
-        if (!OutputChestSupport.insertResult(after, recipe.output(), limit, true)) return Status.OUTPUT_BLOCKED;
-        if (!hasStructure(saw) || inventory.getHeldItemSlot() != held ||
-                !Arrays.equals(before, inventory.getStorageContents())) return Status.CHANGED;
-        return ExternalInventoryCommit.commitStorageOnly(inventory, before, after, logger,
-                "Table Saw at " + saw.getLocation()) ? Status.CRAFTED : Status.COMMIT_FAILED;
+        return Status.valueOf(HeldMaterialProcessor.process(inventory, expectedHand, saw,
+                java.util.List.of(recipe.output()), () -> 0, () -> hasStructure(saw),
+                chests, logger, "Table Saw").name());
     }
 
     public static boolean hasStructure(Block saw) {
@@ -120,7 +88,4 @@ public final class TableSawListener implements Listener {
                 block.getType() == Material.SMOOTH_STONE_SLAB;
     }
 
-    private static ItemStack[] copy(ItemStack[] stacks) {
-        return Arrays.stream(stacks).map(stack -> stack == null ? null : stack.clone()).toArray(ItemStack[]::new);
-    }
 }

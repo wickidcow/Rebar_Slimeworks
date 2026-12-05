@@ -45,3 +45,7 @@ permissions:
   slimeworks.tablesaw.use:
     default: true
     description: Use the Slimeworks Table Saw
+
+  slimeworks.panning.use:
+    default: true
+    description: Use the Slimeworks Automated Panning Machine

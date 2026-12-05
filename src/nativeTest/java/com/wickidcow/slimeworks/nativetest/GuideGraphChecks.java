@@ -317,12 +317,24 @@ final class GuideGraphChecks {
         check(saltRecipe.getKey().equals(key("wash_salt")),
                 "Miscellaneous Items must link to Salt washing");
         check(saltRecipe.getGui(null) != null, "Salt recipe GUI must build");
+        GuidePage panning = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(9)).getPage();
+        check(panning.getKey().equals(key("automated_panning_machine")), "Panning Machine missing");
+        check(panning.getGui(null).getItem(4, 4) instanceof PageButton, "Panning catalog missing");
+        GuidePage panningCatalog = ((PageButton) panning.getGui(null).getItem(4, 4)).getPage();
+        check(panningCatalog.getKey().equals(key("panning_recipes")) && buttons(panningCatalog).size() == 2,
+                "Both panning inputs must have a guide page");
+        for (int i = 0; i < 2; i++) {
+            GuidePage entry = ((PageButton) buttons(panningCatalog).get(i)).getPage();
+            check(entry.getKey().equals(key(i == 0 ? "pan_gravel" : "pan_soul_sand")), "Wrong panning recipe");
+            check(entry.getGui(null).getItem(7, 5) instanceof PageButton link && link.getPage() == panning,
+                    "Panning recipe lacks station link");
+        }
         NativeRecipePreviewChecks.run(recipe);
 
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 9;
+                case "basic_machines" -> 10;
                 case "tools" -> 1;
                 case "miscellaneous_items" -> 3;
                 case "technical_components" -> 5;

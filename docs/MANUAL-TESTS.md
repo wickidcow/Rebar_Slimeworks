@@ -200,3 +200,9 @@ Enhanced Crafting Table: top row plain Glass x3, middle row native Silicon x3, b
 - [ ] Both Bamboo Block variants produce four Bamboo Planks; full Bamboo Mosaic produces four sticks. Slabs, stairs, doors, saplings and roots are not treated as full raw wood blocks.
 - [ ] Crush each raw-metal storage block to nine matching native dusts. Test full stone variants with original aggregate yields (Blackstone family -> red sand).
 - [ ] Grind polished, brick, cracked/chiseled, tuff, deepslate, sandstone, red sandstone, basalt and quartz variants; verify exact quantities and colors, and no full-block output from partial geometry. Review the new guide subgroups and full destination behavior.
+
+## Automated Panning Machine
+- [ ] Place any wooden Trapdoor (including Pale Oak and Poplar) directly above an empty or water Cauldron. Hold Gravel or Soul Sand, right-click once; verify one result from the documented table.
+- [ ] Verify new variants with same wooden trapdoor tag, metal trapdoors rejected, no offhand or permission-denied conversion.
+- [ ] Fill the inventory or Output Chest so only one possible outcome fits; no input should be consumed and no roll drawn. Free sufficient space for every possibility and retry.
+- [ ] Check full result conservation, native Sifted Ore and no item entities. Test the Table Saw again after the shared held-material refactor.

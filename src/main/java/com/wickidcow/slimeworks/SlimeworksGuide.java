@@ -553,6 +553,33 @@ public final class SlimeworksGuide {
             family.addPage(recipe.input(), entry);
         }
 
+        NamedPage panningCatalog = page("panning_recipes", "Panning — Gravel and Soul Sand");
+        GuidePage panningInfo = new PanningGuidePage(panningCatalog);
+        for (Material input : java.util.List.of(Material.GRAVEL, Material.SOUL_SAND)) {
+            org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
+            inputs[4] = org.bukkit.inventory.ItemStack.of(input);
+            var outcomes = PanningRecipes.outcomes(items, input);
+            var results = outcomes.stream().map(PanningRecipes.Outcome::item)
+                    .toArray(org.bukkit.inventory.ItemStack[]::new);
+            var notes = new java.util.ArrayList<String>();
+            notes.add("Hold one plain " + TableSawRecipes.displayName(input.getKey().getKey()) + " in main hand");
+            notes.add("Right-click any wooden Trapdoor above a Cauldron");
+            notes.add("Exactly one random result per click; room required for every possible result");
+            notes.add("An adjacent native Output Chest receives the result; otherwise player storage");
+            for (var outcome : outcomes) {
+                String resultName = outcome.item().isSimilar(items.siftedOre()) ? "Sifted Ore" :
+                        TableSawRecipes.displayName(outcome.item().getType().getKey().getKey());
+                notes.add(resultName + ": " + outcome.percent() + "%");
+            }
+            SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, "pan_" + input.getKey().getKey()),
+                    "Pan " + TableSawRecipes.displayName(input.getKey().getKey()),
+                    RecipeViewLayout.Style.MACHINE_PROCESSING, Material.CAULDRON, "Automated Panning Machine",
+                    inputs, results, notes));
+            entry.setStationPage(panningInfo);
+            panningCatalog.addPage(input, entry);
+        }
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
@@ -565,6 +592,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.IRON_BARS, crusherInfo);
                 group.addPage(Material.OAK_FENCE, grindStoneInfo);
                 group.addPage(Material.STONECUTTER, tableSawInfo);
+                group.addPage(Material.OAK_TRAPDOOR, panningInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(Material.BOWL, goldPanPage);
@@ -840,6 +868,38 @@ public final class SlimeworksGuide {
                             "Hold supported material; right-click once per input",
                             "Outputs go to adjacent native Output Chest, otherwise player storage",
                             "No item entities, timers or electricity"))
+                    .build();
+        }
+    }
+
+    private final class PanningGuidePage implements GuidePage {
+        private final GuidePage catalog;
+        private PanningGuidePage(GuidePage catalog) { this.catalog = catalog; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "automated_panning_machine"); }
+        @Override public Component getTitle() {
+            return Component.text("Automated Panning Machine — Multiblock", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder().setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . . T . . . .",
+                            ". . . . C . . . .",
+                            ". . . . . . . . .",
+                            ". . . . R . . . .",
+                            ". . . . I . . . .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('T', icon(Material.OAK_TRAPDOOR, "Upper wooden Trapdoor",
+                            "Any Minecraft wooden trapdoor; right-click with Gravel or Soul Sand"))
+                    .addIngredient('C', icon(Material.CAULDRON, "Lower Cauldron",
+                            "Empty or water-filled; no liquid is consumed"))
+                    .addIngredient('R', new PageButton(Material.GRAVEL, catalog))
+                    .addIngredient('I', icon(Material.PAPER, "How to pan",
+                            "Place wooden Trapdoor directly above Cauldron",
+                            "Hold plain Gravel or Soul Sand and right-click once",
+                            "One weighted random reward; all possibilities must fit",
+                            "Output Chest beside Cauldron, otherwise player storage",
+                            "Immediate; no background ticking, item entities or animation"))
                     .build();
         }
     }
