@@ -232,6 +232,39 @@ class CraftingTransactionTest {
     }
 
     @Test
+    void externalOutputPlanConsumesInputsButNeedsNoDispenserOutputSpace() {
+        var grid = goldPanInventory(5);
+        grid[6] = new CraftingTransaction.Slot(OUT, 64, 64, true);
+        var plan = CraftingTransaction.planForExternalOutput(GOLD_PAN, grid);
+        assertEquals(CraftingTransaction.Status.READY, plan.status());
+        assertTrue(CraftingTransaction.hasExternalDestination(plan));
+        assertThrows(IllegalStateException.class, plan::outputSlot);
+        for (int i = 0; i < 6; i++) assertEquals(4, plan.remainingAt(i));
+        assertEquals(64, plan.remainingAt(6), "Prior output must remain untouched");
+        assertEquals(5, grid[0].amount(), "Planning never mutates inventory");
+        assertEquals(64, grid[6].amount(), "Planning never transfers old outputs");
+        assertEquals(CraftingTransaction.Status.OUTPUT_BLOCKED,
+                CraftingTransaction.plan(GOLD_PAN, grid, 1, 64).status(),
+                "Local output must remain blocked if its stack is full");
+    }
+
+    @Test
+    void externalPlanRejectsFakeOutputsInvalidInputsAndMultipleResultStacks() {
+        var grid = goldPanInventory(5);
+        grid[6] = new CraftingTransaction.Slot(OUT, 1, 64, false);
+        assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH,
+                CraftingTransaction.planForExternalOutput(GOLD_PAN, grid).status());
+        grid[6] = new CraftingTransaction.Slot(OUT, 1, 64, true);
+        grid[8] = new CraftingTransaction.Slot(OUT, 2, 64, true);
+        assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH,
+                CraftingTransaction.planForExternalOutput(GOLD_PAN, grid).status());
+        grid[8] = item(null, 0, 0);
+        grid[0] = item(STONE, 0, 64);
+        assertEquals(CraftingTransaction.Status.INVALID_STACK,
+                CraftingTransaction.planForExternalOutput(GOLD_PAN, grid).status());
+    }
+
+    @Test
     void invalidGridAndZeroOutputFailClosed() {
         assertEquals(CraftingTransaction.Status.INVALID_STACK,
                 CraftingTransaction.plan(GOLD_PAN, null, 1, 64).status());

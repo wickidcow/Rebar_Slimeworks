@@ -45,7 +45,9 @@ public final class CraftingTransaction {
         }
 
         public int outputSlot() {
-            if (status != Status.READY) throw new IllegalStateException("No craft plan is available");
+            if (status != Status.READY || outputSlot < 0) {
+                throw new IllegalStateException("This plan has no local output slot");
+            }
             return outputSlot;
         }
 
@@ -132,6 +134,51 @@ public final class CraftingTransaction {
         }
 
         return failed(Status.OUTPUT_BLOCKED);
+    }
+
+    /**
+     * Preflight an external machine output. Inputs must match EXACTLY, but the
+     * result will be routed into a separate, already capacity-checked container.
+     * This never mutates the input array and never offers a dispenser output
+     * slot. The caller must complete both inventories synchronously and roll
+     * back if an API commit throws.
+     */
+    public static Plan planForExternalOutput(GridPattern recipe, Slot[] slots) {
+        Objects.requireNonNull(recipe, "recipe");
+        if (slots == null || slots.length != 9) return failed(Status.INVALID_STACK);
+        String[] actualIds = new String[9];
+        int existingOutputSlot = -1;
+        for (int i = 0; i < slots.length; i++) {
+            Slot slot = slots[i];
+            if (slot == null || slot.amount() < 0) return failed(Status.INVALID_STACK);
+            if (slot.id() == null) {
+                if (slot.amount() != 0 || slot.mergesWithOutput()) return failed(Status.INVALID_STACK);
+            } else if (slot.amount() < 1 || slot.maxStackSize() < 1 ||
+                    slot.amount() > slot.maxStackSize()) {
+                return failed(Status.INVALID_STACK);
+            }
+            if (recipe.at(i) == null && slot.id() != null && slot.mergesWithOutput()) {
+                if (existingOutputSlot != -1) return failed(Status.PATTERN_MISMATCH);
+                existingOutputSlot = i;
+                actualIds[i] = null;
+            } else {
+                actualIds[i] = slot.id();
+            }
+        }
+        if (!recipe.matches(actualIds)) return failed(Status.PATTERN_MISMATCH);
+        int[] remaining = new int[9];
+        for (int i = 0; i < 9; i++) {
+            int needed = recipe.requiredAmountAt(i);
+            if (slots[i].amount() < needed) return failed(Status.INSUFFICIENT_INPUT);
+            remaining[i] = slots[i].amount() - needed;
+        }
+        // -1 makes outputSlot() unusable for an external-output plan.
+        return new Plan(Status.READY, remaining, -1, false);
+    }
+
+    /** True only when the validated result belongs to another inventory. */
+    public static boolean hasExternalDestination(Plan plan) {
+        return plan.status == Status.READY && plan.outputSlot < 0;
     }
 
     private static Plan failed(Status status) {
