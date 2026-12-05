@@ -32,6 +32,8 @@ import java.util.logging.Logger;
 public final class OreWasherListener implements Listener {
     private final ItemStack siftedOre;
     private final List<ItemStack> dustResults;
+    private final ItemStack salt;
+    private final ItemStack vanillaSand = ItemStack.of(Material.SAND);
     private final OutputChestSupport outputChests;
     private final Logger logger;
     private final IntSupplier dustRoll;
@@ -46,6 +48,7 @@ public final class OreWasherListener implements Listener {
                              Logger logger, IntSupplier dustRoll) {
         Objects.requireNonNull(items);
         this.siftedOre = items.siftedOre();
+        this.salt = items.salt();
         this.dustResults = MetalResource.all().stream().map(items::dust).toList();
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
@@ -67,9 +70,9 @@ public final class OreWasherListener implements Listener {
         }
         SingleInputMachine.Status status = wash(fence);
         player.sendActionBar(Component.text(switch (status) {
-            case CRAFTED -> "Ore Washer: one Sifted Ore processed into metal dust";
-            case INPUT_MISSING -> "Place authentic Sifted Ore inside the upper Dispenser";
-            case OUTPUT_BLOCKED -> "Ore Washer needs room for any possible dust; nothing consumed";
+            case CRAFTED -> "Ore Washer: ingredients processed successfully";
+            case INPUT_MISSING -> "Place one Sifted Ore or two plain Sand in the upper Dispenser";
+            case OUTPUT_BLOCKED -> "Ore Washer needs room for every possible recipe result; nothing consumed";
             case CHANGED -> "Ore Washer inventory changed; retry";
             case INVALID_INVENTORY -> "Ore Washer dispenser inventory is invalid";
             case COMMIT_FAILED -> "Ore Washer commit failed; inspect inventory";
@@ -79,9 +82,14 @@ public final class OreWasherListener implements Listener {
     public SingleInputMachine.Status wash(Block fence) {
         if (!hasStructure(fence)) return SingleInputMachine.Status.INVALID_INVENTORY;
         Block dispenser = fence.getRelative(BlockFace.UP);
-        return SingleInputMachine.processRandom(dispenser,
+        // Ore has priority. Never fall back to salt if ore exists but its
+        // destination is blocked; that would hide backpressure on the ore recipe.
+        SingleInputMachine.Status ore = SingleInputMachine.processRandom(dispenser,
                 stack -> stack.isSimilar(siftedOre),
                 dustResults, dustRoll, outputChests, logger);
+        if (ore != SingleInputMachine.Status.INPUT_MISSING) return ore;
+        return SingleInputMachine.process(dispenser, stack -> stack.isSimilar(vanillaSand),
+                2, salt, outputChests, logger);
     }
 
     public static boolean hasStructure(Block fence) {

@@ -103,8 +103,22 @@ public final class SlimeworksGuide {
                         "5. All nine dusts equally likely; output must fit ANY of them",
                         "6. Output Chest next to Dispenser collects the result"
                 )));
-        GuidePage washerInfo = new OreWasherGuidePage(oreRecipe);
+        org.bukkit.inventory.ItemStack[] saltInputs = new org.bukkit.inventory.ItemStack[9];
+        saltInputs[4] = org.bukkit.inventory.ItemStack.of(Material.SAND, 2);
+        SlimeworksRecipePage saltRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "wash_salt"), "Salt — Ore Washer",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.CAULDRON, "Ore Washer",
+                saltInputs, new org.bukkit.inventory.ItemStack[]{items.salt()},
+                java.util.List.of(
+                        "Put 2 plain Sand anywhere in the Dispenser (split stacks allowed)",
+                        "Right-click the wooden Fence; produces 1 Salt",
+                        "Manual, immediate processing; no electrical energy",
+                        "100% Salt; Sifted Ore takes priority when present",
+                        "Adjacent native Output Chest receives the result"
+                )));
+        GuidePage washerInfo = new OreWasherGuidePage(oreRecipe, saltRecipe);
         oreRecipe.setStationPage(washerInfo);
+        saltRecipe.setStationPage(washerInfo);
 
         GuidePage smelteryInfo = new SmelteryGuidePage();
         NamedPage metalDusts = page("resources_dusts", "Dusts — Ore Washer");
@@ -146,6 +160,9 @@ public final class SlimeworksGuide {
                 group.addPage(items.siftedOre(), oreRecipe);
                 group.addPage(Material.GUNPOWDER, metalDusts);
                 group.addPage(Material.IRON_INGOT, metalIngots);
+            }
+            if (cat.id().equals("miscellaneous_items")) {
+                group.addPage(items.salt(), saltRecipe);
             }
             core.addPage(cat.material(), group);
         }
@@ -308,7 +325,11 @@ public final class SlimeworksGuide {
     /** Native three-block Ore Washer; the Dispenser is ABOVE the wooden Fence. */
     private final class OreWasherGuidePage implements GuidePage {
         private final GuidePage recipe;
-        private OreWasherGuidePage(GuidePage recipe) { this.recipe = recipe; }
+        private final GuidePage saltRecipe;
+        private OreWasherGuidePage(GuidePage recipe, GuidePage saltRecipe) {
+            this.recipe = recipe;
+            this.saltRecipe = saltRecipe;
+        }
 
         @Override public NamespacedKey getKey() {
             return new NamespacedKey(plugin, "ore_washer");
@@ -325,7 +346,7 @@ public final class SlimeworksGuide {
                             ". . . . D . . . .",
                             ". . . . T . . . .",
                             ". . . . C . . . .",
-                            ". . . . R . . . .",
+                            ". . . R S . . . .",
                             ". . . . I . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -338,10 +359,12 @@ public final class SlimeworksGuide {
                     .addIngredient('C', icon(Material.CAULDRON, "BOTTOM: Cauldron",
                             "Normal empty or water Cauldron"))
                     .addIngredient('R', new PageButton(items.siftedOre(), recipe))
+                    .addIngredient('S', new PageButton(items.salt(), saltRecipe))
                     .addIngredient('I', icon(Material.PAPER, "Ore Washer",
                             "From BOTTOM to TOP: Cauldron, Wooden Fence, Dispenser",
                             "RIGHT-CLICK the center Fence with 1 Sifted Ore inside",
                             "Produces exactly ONE of nine equally likely Dusts",
+                            "Or wash two plain Sand into one Salt (ore has priority)",
                             "Adjacent native Output Chest captures results"))
                     .build();
         }

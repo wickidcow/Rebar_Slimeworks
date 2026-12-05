@@ -115,6 +115,33 @@ final class MetalProcessingNativeChecks {
                             inventory.getItem(1).equals(stack(items.dust(MetalResource.LEAD), 2)),
                     "Consumed last ore frees a slot for every outcome; roll exactly once");
 
+            // Salt uses two plain Sand, even when split across slots; no RNG.
+            inventory.clear();
+            inventory.setItem(0, ItemStack.of(Material.SAND));
+            before = snapshot(inventory);
+            require(fairWasher.wash(fence) == SingleInputMachine.Status.INPUT_MISSING &&
+                    Arrays.equals(before, snapshot(inventory)) && draws.get() == 1,
+                    "One Sand cannot make Salt or draw a dust");
+            inventory.setItem(3, ItemStack.of(Material.SAND, 3));
+            require(fairWasher.wash(fence) == SingleInputMachine.Status.CRAFTED &&
+                    inventory.getItem(0).isSimilar(items.salt()) &&
+                    inventory.getItem(3).getAmount() == 2 && draws.get() == 1,
+                    "Split Sand stacks must consume exactly two and make one native Salt");
+            require(RebarItem.isRebarItem(inventory.getItem(0), new org.bukkit.NamespacedKey("slimeworks", "salt")),
+                    "Salt must have authoritative native identity");
+            inventory.clear();
+            ItemStack fakeSand = ItemStack.of(Material.SAND, 2);
+            fakeSand.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Custom Sand")));
+            inventory.setItem(0, fakeSand);
+            inventory.setItem(1, ItemStack.of(Material.SAND));
+            before = snapshot(inventory);
+            require(fairWasher.wash(fence) == SingleInputMachine.Status.INPUT_MISSING &&
+                    Arrays.equals(before, snapshot(inventory)), "Custom Sand must not satisfy recipe");
+            inventory.clear();
+            for (int i = 0; i < 9; i++) inventory.setItem(i, ItemStack.of(Material.SAND, 64));
+            before = snapshot(inventory);
+            require(fairWasher.wash(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                    Arrays.equals(before, snapshot(inventory)), "Blocked salt must preserve all sand");
             Block chest = top.getRelative(BlockFace.EAST);
             chest.setType(Material.CHEST, false);
             Inventory outputInventory = ((Chest) chest.getState()).getInventory();
@@ -161,6 +188,19 @@ final class MetalProcessingNativeChecks {
                                 draws.get() == 2 && inventory.isEmpty() &&
                                 outputInventory.getItem(0).equals(stack(items.dust(MetalResource.LEAD), 2)),
                         "Available external slot permits every outcome and exactly one draw");
+                // External Salt delivery and blocked destination leave no partial consumption.
+                inventory.setItem(0, ItemStack.of(Material.SAND, 2));
+                outputInventory.setItem(1, ItemStack.of(Material.DIRT, 64));
+                before = snapshot(inventory);
+                chestBefore = snapshot(outputInventory);
+                require(routedFair.wash(fence) == SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                        Arrays.equals(before, snapshot(inventory)) &&
+                        Arrays.equals(chestBefore, snapshot(outputInventory)),
+                        "Full output chest must preserve Sand");
+                outputInventory.setItem(1, null);
+                require(routedFair.wash(fence) == SingleInputMachine.Status.CRAFTED &&
+                        inventory.isEmpty() && outputInventory.getItem(1).isSimilar(items.salt()) &&
+                        draws.get() == 2, "Salt routes externally without a random roll");
             } finally {
                 outputInventory.clear();
                 chest.setType(Material.AIR, false);

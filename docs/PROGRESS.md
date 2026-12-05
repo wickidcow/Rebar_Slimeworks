@@ -93,4 +93,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 
 - [x] Preflight capacity for all nine possible dust outputs before drawing the outcome. Previously selective free stack space could bias successful washes toward a chosen metal by repeatedly retrying blocked rolls. A blocked or missing-input attempt does not consume input or draw RNG; a valid attempt draws once. Capacity uses a bounded shared snapshot and accounts for the input slot freed by consuming the final ore. Native Output Chest routing obeys the same rule.
 - [x] Cache private washer input/output templates; retain strict metadata equality and one-result insertion. Deterministic Smeltery still uses the same transaction path with a single possible output.
-- [x] Native regression covers selective capacity in the dispenser and marked Output Chest, unchanged inventory and zero draws on rejection, and one draw after sufficient room is available. New exact-head CI pending. This is a deliberate fairness/backpressure rule, not a claim of exact historical full-inventory behavior.
+- [x] Native regression covers selective capacity in the dispenser and marked Output Chest, unchanged inventory and zero draws on rejection, and one draw after sufficient room is available. Exact-head CI passed on [run 47499833675](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47499833675) at `985d2ca0`. This is a deliberate fairness/backpressure rule, not a claim of exact historical full-inventory behavior.
+
+## Ore Washer: Salt — December 5, 2026
+
+- [x] Independently implemented 2 vanilla Sand → 1 native `slimeworks:salt`, matching the observable recipe in the public Slimefun changelog (RC16) and Ore Washer wiki. Owner CSV row SALT specifies minecraft:sugar and assets/slimeworks/items/salt.json. No external implementation copied.
+- [x] Quantity-aware bounded transaction consumes across dispenser slots before capacity preflight, with no partial consumption. Ore has explicit priority over Salt; no fallback on a blocked ore recipe. Salt does not draw RNG. Ordinary Sand only; modified items and red sand are not accepted.
+- [x] Linked Salt guide entry under Miscellaneous Items and the Ore Washer, with quantities, deterministic odds and no energy/time cost. Corrected stale item lore.
+- [x] Added native tests for insufficient and split-stack inputs, counterfeit Sand, local/external output backpressure, native Salt identity, exact output and no dust roll. CI pending; connected players and licensing remain unverified.

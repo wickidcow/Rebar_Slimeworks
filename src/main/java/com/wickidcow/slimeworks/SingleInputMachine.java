@@ -17,7 +17,7 @@ import java.util.logging.Logger;
  * Bounded transaction planner/commit for one-input machines:
  * Ore Washer, Smeltery, and subsequent dust/ingot processing stations.
  *
- * The machine takes exactly ONE matching item and inserts exactly ONE result
+ * The machine takes a declared positive quantity of one matching ingredient and inserts one result
  * (or one declared stack) either in its dispenser or in an adjacent native
  * Output Chest. No async work, timers, tick scans, or chunk tickets.
  *
@@ -35,7 +35,14 @@ public final class SingleInputMachine {
 
     public static Status process(Block dispenserBlock, Predicate<ItemStack> matchesInput,
                                  ItemStack result, OutputChestSupport outputChests, Logger logger) {
-        return processRandom(dispenserBlock, matchesInput, List.of(result),
+        return process(dispenserBlock, matchesInput, 1, result, outputChests, logger);
+    }
+
+    /** Consume a bounded quantity of one ingredient across slots, in slot order. */
+    public static Status process(Block dispenserBlock, Predicate<ItemStack> matchesInput,
+                                 int inputAmount, ItemStack result,
+                                 OutputChestSupport outputChests, Logger logger) {
+        return processRandom(dispenserBlock, matchesInput, inputAmount, List.of(result),
                 () -> 0, outputChests, logger);
     }
 
@@ -48,6 +55,13 @@ public final class SingleInputMachine {
     public static Status processRandom(Block dispenserBlock, Predicate<ItemStack> matchesInput,
                                        List<ItemStack> results, IntSupplier roll,
                                        OutputChestSupport outputChests, Logger logger) {
+        return processRandom(dispenserBlock, matchesInput, 1, results, roll, outputChests, logger);
+    }
+
+    private static Status processRandom(Block dispenserBlock, Predicate<ItemStack> matchesInput,
+                                        int inputAmount, List<ItemStack> results, IntSupplier roll,
+                                        OutputChestSupport outputChests, Logger logger) {
+        if (inputAmount < 1 || inputAmount > 9 * 64) return Status.INVALID_INVENTORY;
         Objects.requireNonNull(dispenserBlock, "dispenserBlock");
         Objects.requireNonNull(matchesInput, "matchesInput");
         Objects.requireNonNull(results, "results");
@@ -69,22 +83,17 @@ public final class SingleInputMachine {
         if (sourceBefore.length != 9 || !valid(sourceBefore, sourceInventory.getMaxStackSize())) {
             return Status.INVALID_INVENTORY;
         }
-        int inputSlot = -1;
-        for (int i = 0; i < sourceBefore.length; i++) {
-            ItemStack stack = sourceBefore[i];
-            if (stack != null && !stack.getType().isAir() && matchesInput.test(stack)) {
-                inputSlot = i;
-                break;
-            }
-        }
-        if (inputSlot < 0) return Status.INPUT_MISSING;
-
         ItemStack[] sourceAfter = copy(sourceBefore);
-        if (sourceAfter[inputSlot].getAmount() == 1) {
-            sourceAfter[inputSlot] = null;
-        } else {
-            sourceAfter[inputSlot].setAmount(sourceAfter[inputSlot].getAmount() - 1);
+        int remaining = inputAmount;
+        for (int i = 0; i < sourceAfter.length && remaining > 0; i++) {
+            ItemStack stack = sourceAfter[i];
+            if (stack == null || stack.getType().isAir() || !matchesInput.test(stack)) continue;
+            int consumed = Math.min(remaining, stack.getAmount());
+            remaining -= consumed;
+            if (consumed == stack.getAmount()) sourceAfter[i] = null;
+            else stack.setAmount(stack.getAmount() - consumed);
         }
+        if (remaining != 0) return Status.INPUT_MISSING;
 
         Chest chest = outputChests == null ? null : outputChests.findNearby(dispenserBlock);
         Inventory destination = chest == null ? sourceInventory : chest.getInventory();

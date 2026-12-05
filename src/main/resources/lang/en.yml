@@ -9,13 +9,13 @@ item:
     name: "Sifted Ore"
     lore: |-
       <arrow> Resource obtained from using a Gold Pan on gravel
-      <arrow> Ore Washer processing is planned, not yet available
+      <arrow> Wash into one of nine metal dusts using an Ore Washer
   output_chest:
     name: "Output Chest"
     lore: |-
       <arrow> Place next to an Enhanced Crafting Table's Dispenser
       <arrow> Crafted results route here before they enter the Dispenser
-      <arrow> Native item only: survival crafting awaits Lead Ingots
+      <arrow> Native item only: survival crafting recipe is not yet available
 
   iron_dust: {name: "Iron Dust"}
   gold_dust: {name: "Gold Dust"}
@@ -34,3 +34,9 @@ item:
   lead_ingot: {name: "Lead Ingot"}
   zinc_ingot: {name: "Zinc Ingot"}
   magnesium_ingot: {name: "Magnesium Ingot"}
+
+  salt:
+    name: "Salt"
+    lore: |-
+      <arrow> Wash two plain Sand in an Ore Washer
+      <arrow> Crafting ingredient

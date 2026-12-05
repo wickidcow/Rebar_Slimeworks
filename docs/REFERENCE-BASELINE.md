@@ -22,3 +22,7 @@ Differences / deliberately limited behavior:
 - No automated timers or chunk scans: processing happens only in response to a valid player interaction.
 - Currently fail-closed for non-vanilla item metadata in vanilla ingredient slots to avoid consuming other plugins' custom items.
 - A protection-plugin compatibility pass is mandatory before gameplay is labeled verified; a block-break permission event is dispatched before Gold Pan removes gravel.
+
+## Salt washer recipe
+
+Public observable reference: https://slimefun.fandom.com/wiki/Ore_Washer and Slimefun4 RC16 (September 7, 2020) release notes: https://github.com/Slimefun/Slimefun4/blob/experimental/CHANGELOG.md . Two plain Sand produce one Salt. Slimeworks permits split stacks and gives Sifted Ore precedence when both recipes are available. These selection/backpressure rules are independent design decisions, not verified historical behavior.

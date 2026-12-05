@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -107,13 +107,18 @@ final class GuideGraphChecks {
         GuidePage ingotGroup = ((PageButton) buttons(resources).get(2)).getPage();
         check(buttons(dustGroup).size() == 9 && buttons(ingotGroup).size() == 9,
                 "Every one of the nine metals must appear in Resources");
+        GuidePage miscellaneous = ((PageButton) categories.get(13)).getPage();
+        GuidePage saltRecipe = ((PageButton) buttons(miscellaneous).getFirst()).getPage();
+        check(saltRecipe.getKey().equals(key("wash_salt")),
+                "Miscellaneous Items must link to Salt washing");
+        check(saltRecipe.getGui(null) != null, "Salt recipe GUI must build");
         NativeRecipePreviewChecks.run(recipe);
 
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
                 case "basic_machines" -> 4;
-                case "tools" -> 1;
+                case "tools", "miscellaneous_items" -> 1;
                 case "resources" -> 3;
                 default -> 0;
             };
