@@ -84,3 +84,11 @@ Damascus Steel: owner mapping index 78 specifies minecraft:iron_ingot and slimew
 - Hardened Metal: Damascus Steel, Duralumin, Compressed Carbon and Aluminum Bronze.
 - Reinforced Alloy: Damascus Steel, Hardened Metal, Corinthian Bronze, Solder, Billon and 24-carat Gold.
 - Reinforced Plate: 8 native Reinforced Alloy Ingots in Compressor.
+
+## Remaining alloy and synthetic crystal progression
+- Quartz Block -> Silicon; Iron Dust + Iron Ingot + Silicon -> Ferrosilicon.
+- Iron Dust + Copper Dust + plain Iron Ingot -> Nickel; Iron Dust + Copper Dust + native Nickel -> Cobalt (Cobalt precedes Nickel if both complete).
+- 24-carat Gold + Iron Dust -> Gilded Iron.
+- Redstone + Redstone Block + Ferrosilicon + Hardened Metal -> Redstone Alloy.
+- Aluminum Dust + Aluminum Ingot + Glass + Glass Pane + Lapis Lazuli -> Synthetic Sapphire; Aluminum Dust + Aluminum Ingot + Glass Pane + Synthetic Sapphire -> Synthetic Emerald.
+All are shapeless Smeltery recipes with one of each ingredient and one native result. Vanilla-use parity for synthetic gems is not yet claimed.

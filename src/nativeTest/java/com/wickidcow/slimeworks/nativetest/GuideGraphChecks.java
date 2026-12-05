@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -123,9 +123,9 @@ final class GuideGraphChecks {
         GuidePage crystals = ((PageButton) buttons(resources).get(5)).getPage();
         check(pressure.getKey().equals(key("pressure_chamber")) &&
                 crystals.getKey().equals(key("resources_crystals")), "Pressure and crystal catalogs missing");
-        var crystalKeys = List.of("craft_carbon_chunk", "press_diamond", "smelt_raw_carbonado", "press_carbonado");
-        var stations = List.of(machine, pressure, smelteryInfo, pressure);
-        check(buttons(crystals).size() == crystalKeys.size(), "All four crystal recipes must be reachable");
+        var crystalKeys = List.of("craft_carbon_chunk", "press_diamond", "smelt_raw_carbonado", "press_carbonado", "smelt_synthetic_sapphire", "smelt_synthetic_emerald");
+        var stations = List.of(machine, pressure, smelteryInfo, pressure, smelteryInfo, smelteryInfo);
+        check(buttons(crystals).size() == crystalKeys.size(), "All six crystal recipes must be reachable");
         for (int i = 0; i < crystalKeys.size(); i++) {
             GuidePage page = ((PageButton) buttons(crystals).get(i)).getPage();
             check(page.getKey().equals(key(crystalKeys.get(i))), "Crystal recipe missing or misordered");
@@ -157,7 +157,7 @@ final class GuideGraphChecks {
         }
         check(crusherCount == 44, "Expected all 44 implemented crusher recipes");
         GuidePage oreProcessing = ((PageButton) buttons(resources).get(6)).getPage();
-        check(oreProcessing.getKey().equals(key("resources_ore_processing")) && buttons(oreProcessing).size() == 6,
+        check(oreProcessing.getKey().equals(key("resources_ore_processing")) && buttons(oreProcessing).size() == 7,
                 "Ore processing resource catalog missing");
         GuidePage pure = ((PageButton) buttons(oreProcessing).get(2)).getPage();
         check(pure.getKey().equals(key("wash_pulverized_ore")) &&
@@ -166,8 +166,8 @@ final class GuideGraphChecks {
         check(washerInfo.getGui(null).getItem(5, 4) instanceof PageButton pureLink &&
                 pureLink.getPage() == pure, "Ore Washer must link to the Pure Ore Cluster recipe");
         GuidePage alloys = ((PageButton) buttons(resources).get(3)).getPage();
-        check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 12,
-                "Only the twelve implemented alloys should appear in Alloys");
+        check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 17,
+                "All seventeen core alloys should appear in Alloys");
         GuidePage solder = ((PageButton) buttons(alloys).getFirst()).getPage();
         check(solder.getKey().equals(key("smelt_solder")) && solder.getGui(null) != null,
                 "Solder recipe page must build");
@@ -202,6 +202,21 @@ final class GuideGraphChecks {
                 "Hardened Metal missing");
         check(((PageButton) buttons(alloys).get(11)).getPage().getKey().equals(key("smelt_reinforced_alloy")),
                 "Reinforced Alloy missing");
+        var additionalAlloys = List.of("smelt_ferrosilicon", "smelt_cobalt", "smelt_nickel", "smelt_gilded_iron", "smelt_redstone_alloy");
+        for (int i = 0; i < additionalAlloys.size(); i++) {
+            GuidePage entry = ((PageButton) buttons(alloys).get(12 + i)).getPage();
+            check(entry.getKey().equals(key(additionalAlloys.get(i))), "Missing core alloy " + additionalAlloys.get(i));
+        }
+        check(smelteryInfo.getGui(null).getItem(1, 4) instanceof PageButton,
+                "Smeltery materials catalog missing");
+        GuidePage specialSmelting = ((PageButton) smelteryInfo.getGui(null).getItem(1, 4)).getPage();
+        check(specialSmelting.getKey().equals(key("smeltery_materials")) && buttons(specialSmelting).size() == 3,
+                "Expected Silicon and two synthetic gems in the Smeltery materials catalog");
+        check(((PageButton) buttons(specialSmelting).get(0)).getPage() ==
+                ((PageButton) buttons(oreProcessing).get(6)).getPage(), "Silicon recipe link mismatch");
+        for (int i = 1; i <= 2; i++)
+            check(((PageButton) buttons(specialSmelting).get(i)).getPage() ==
+                    ((PageButton) buttons(crystals).get(3 + i)).getPage(), "Shared gem recipe link mismatch");
         GuidePage dustGroup = ((PageButton) buttons(resources).get(1)).getPage();
         GuidePage ingotGroup = ((PageButton) buttons(resources).get(2)).getPage();
         check(buttons(dustGroup).size() == 9 && buttons(ingotGroup).size() == 10,

@@ -325,7 +325,8 @@ public final class SlimeworksGuide {
                         "Complete recipes take priority over ordinary dusts",
                         "Manual, immediate, 100% output; no electrical energy",
                         "Full output destination blocks without ingredient loss")));
-        GuidePage smelteryInfo = new SmelteryGuidePage(metalIngots, alloys, rawRecipe);
+        NamedPage specialSmelting = page("smeltery_materials", "Smeltery — Silicon and Synthetic Gems");
+        GuidePage smelteryInfo = new SmelteryGuidePage(metalIngots, alloys, rawRecipe, specialSmelting);
         rawRecipe.setStationPage(smelteryInfo);
         solderRecipe.setStationPage(smelteryInfo);
         bronzeRecipe.setStationPage(smelteryInfo);
@@ -381,6 +382,15 @@ public final class SlimeworksGuide {
             metalIngots.addPage(items.ingot(metal), smeltRecipe);
         }
 
+        java.util.Map<String, SlimeworksRecipePage> supplementalPages = new java.util.HashMap<>();
+        for (SupplementalSmelteryRecipes.Recipe recipe : SupplementalSmelteryRecipes.catalog(items)) {
+            NamedPage destination = recipe.group() == SupplementalSmelteryRecipes.Group.ALLOY ? alloys : specialSmelting;
+            SlimeworksRecipePage entry = addSmelteryRecipe(destination, smelteryInfo, recipe.id(),
+                    recipe.title(), recipe.output(), recipe.description(),
+                    recipe.inputs().toArray(org.bukkit.inventory.ItemStack[]::new));
+            supplementalPages.put(recipe.id(), entry);
+        }
+
         NamedPage refinedGold = page("resources_refined_gold", "Gold Refining — 6 to 24 Carat");
         for (int carat = 4; carat < 24; carat += 2) {
             addSmelteryRecipe(refinedGold, smelteryInfo, "refine_gold_" + (carat + 2) + "k",
@@ -426,6 +436,8 @@ public final class SlimeworksGuide {
         crystals.addPage(items.syntheticDiamond(), diamondRecipe);
         crystals.addPage(items.rawCarbonado(), rawRecipe);
         crystals.addPage(items.carbonado(), carbonadoRecipe);
+        crystals.addPage(items.syntheticSapphire(), supplementalPages.get("smelt_synthetic_sapphire"));
+        crystals.addPage(items.syntheticEmerald(), supplementalPages.get("smelt_synthetic_emerald"));
 
         NamedPage crusherCatalog = page("crusher_recipes", "Ore Crusher Recipes");
         GuidePage crusherInfo = new OreCrusherGuidePage(crusherCatalog);
@@ -458,6 +470,7 @@ public final class SlimeworksGuide {
         oreProcessing.addPage(items.tinyUranium(), crusherPages.get("crush_pure_ore_cluster"));
         oreProcessing.addPage(items.sulfate(), crusherPages.get("crush_magma_block"));
         oreProcessing.addPage(Material.NETHERRACK, crusherPages.get("crush_netherrack"));
+        oreProcessing.addPage(items.silicon(), supplementalPages.get("smelt_silicon"));
 
         NamedPage grindingCatalog = page("grind_stone_recipes", "Grind Stone Recipes");
         GuidePage grindStoneInfo = new GrindStoneGuidePage(grindingCatalog);
@@ -538,13 +551,16 @@ public final class SlimeworksGuide {
         return copy;
     }
 
-    private void addSmelteryRecipe(NamedPage catalog, GuidePage station, String id, String name,
+    private SlimeworksRecipePage addSmelteryRecipe(NamedPage catalog, GuidePage station, String id, String name,
                                    org.bukkit.inventory.ItemStack output, String ingredientsDescription,
                                    org.bukkit.inventory.ItemStack... ingredients) {
         org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
         int[] positions = switch (ingredients.length) {
+            case 1 -> new int[]{4};
             case 2 -> new int[]{3, 5};
+            case 3 -> new int[]{3, 4, 5};
             case 4 -> new int[]{1, 3, 5, 7};
+            case 5 -> new int[]{1, 3, 4, 5, 7};
             case 6 -> new int[]{0, 1, 2, 3, 4, 5};
             default -> throw new IllegalArgumentException("Unexpected Smeltery recipe size");
         };
@@ -559,6 +575,7 @@ public final class SlimeworksGuide {
                         "One result per click, no electricity; blocked output consumes nothing")));
         recipe.setStationPage(station);
         catalog.addPage(output, recipe);
+        return recipe;
     }
 
     private void addCompressionRecipe(NamedPage catalog, GuidePage station, String id, String title,
@@ -922,11 +939,13 @@ public final class SlimeworksGuide {
         private final GuidePage alloys;
 
         private final GuidePage rawRecipe;
+        private final GuidePage specialSmelting;
 
-        private SmelteryGuidePage(GuidePage ingots, GuidePage alloys, GuidePage rawRecipe) {
+        private SmelteryGuidePage(GuidePage ingots, GuidePage alloys, GuidePage rawRecipe, GuidePage specialSmelting) {
             this.ingots = ingots;
             this.alloys = alloys;
             this.rawRecipe = rawRecipe;
+            this.specialSmelting = specialSmelting;
         }
 
         @Override public NamespacedKey getKey() {
@@ -944,7 +963,7 @@ public final class SlimeworksGuide {
                             ". . . . T . . . .",
                             ". . W D E . . . .",
                             ". . . . A . . . .",
-                            ". . . L . R . K .",
+                            ". M . L . R . K .",
                             ". . . . I . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -964,6 +983,7 @@ public final class SlimeworksGuide {
                     .addIngredient('L', new PageButton(Material.IRON_INGOT, ingots))
                     .addIngredient('R', new PageButton(items.solder(), alloys))
                     .addIngredient('K', new PageButton(items.rawCarbonado(), rawRecipe))
+                    .addIngredient('M', new PageButton(items.syntheticSapphire(), specialSmelting))
                     .addIngredient('I', icon(Material.PAPER, "How to smelt",
                             "Build Dispenser with 2 opposite Nether Brick supports",
                             "Nether Brick Fence directly ABOVE, fire directly BELOW",

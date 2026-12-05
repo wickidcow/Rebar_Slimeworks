@@ -50,6 +50,14 @@ public final class SlimeworksItems {
     private final ItemStack sulfate;
     private final ItemStack stoneChunk;
     private final ItemStack wheatFlour;
+    private final ItemStack silicon;
+    private final ItemStack ferrosilicon;
+    private final ItemStack nickel;
+    private final ItemStack cobalt;
+    private final ItemStack gildedIron;
+    private final ItemStack redstoneAlloy;
+    private final ItemStack syntheticSapphire;
+    private final ItemStack syntheticEmerald;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
@@ -90,6 +98,14 @@ public final class SlimeworksItems {
         this.sulfate = createTemplate(Material.GLOWSTONE_DUST, new NamespacedKey(plugin, "sulfate"));
         this.stoneChunk = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "stone_chunk"));
         this.wheatFlour = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "wheat_flour"));
+        this.silicon = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "silicon"));
+        this.ferrosilicon = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "ferrosilicon"));
+        this.nickel = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "nickel_ingot"));
+        this.cobalt = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "cobalt_ingot"));
+        this.gildedIron = createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "gilded_iron"));
+        this.redstoneAlloy = createTemplate(Material.BRICK, new NamespacedKey(plugin, "redstone_alloy"));
+        this.syntheticSapphire = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "synthetic_sapphire"));
+        this.syntheticEmerald = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "synthetic_emerald"));
         for (int carat = 6; carat <= 24; carat += 2) {
             refinedGold.put(carat, createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "gold_" + carat + "k")));
         }
@@ -143,6 +159,14 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, sulfate);
         RebarItem.register(RebarItem.class, stoneChunk);
         RebarItem.register(RebarItem.class, wheatFlour);
+        RebarItem.register(RebarItem.class, silicon);
+        RebarItem.register(RebarItem.class, ferrosilicon);
+        RebarItem.register(RebarItem.class, nickel);
+        RebarItem.register(RebarItem.class, cobalt);
+        RebarItem.register(RebarItem.class, gildedIron);
+        RebarItem.register(RebarItem.class, redstoneAlloy);
+        RebarItem.register(RebarItem.class, syntheticSapphire);
+        RebarItem.register(RebarItem.class, syntheticEmerald);
         refinedGold.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
@@ -248,6 +272,22 @@ public final class SlimeworksItems {
     public ItemStack stoneChunk() { return stoneChunk.clone(); }
 
     public ItemStack wheatFlour() { return wheatFlour.clone(); }
+
+    public ItemStack silicon() { return silicon.clone(); }
+
+    public ItemStack ferrosilicon() { return ferrosilicon.clone(); }
+
+    public ItemStack nickel() { return nickel.clone(); }
+
+    public ItemStack cobalt() { return cobalt.clone(); }
+
+    public ItemStack gildedIron() { return gildedIron.clone(); }
+
+    public ItemStack redstoneAlloy() { return redstoneAlloy.clone(); }
+
+    public ItemStack syntheticSapphire() { return syntheticSapphire.clone(); }
+
+    public ItemStack syntheticEmerald() { return syntheticEmerald.clone(); }
 
     /** Keep the existing 4-carat gold registration and identity. */
     public ItemStack gold(int carat) {

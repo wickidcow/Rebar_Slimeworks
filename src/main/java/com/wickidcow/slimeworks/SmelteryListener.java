@@ -77,6 +77,11 @@ public final class SmelteryListener implements Listener {
                         items.compressedCarbon(), items.aluminumBronze()),
                 alloy(items.reinforcedAlloy(), items.damascusSteel(), items.hardenedMetal(),
                         items.corinthianBronze(), items.solder(), items.billon(), items.gold(24))));
+        // Shared catalog: all earlier complete recipes retain their priority.
+        // Additional recipes run before gold refining or individual dust smelting.
+        for (SupplementalSmelteryRecipes.Recipe recipe : SupplementalSmelteryRecipes.catalog(items)) {
+            candidates.add(alloy(recipe.output(), recipe.inputs().toArray(ItemStack[]::new)));
+        }
         for (int carat = 4; carat < 24; carat += 2) {
             candidates.add(alloy(items.gold(carat + 2), items.gold(carat), items.dust(MetalResource.GOLD)));
         }

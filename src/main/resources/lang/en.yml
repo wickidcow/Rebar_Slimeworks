@@ -220,3 +220,27 @@ item:
     lore: |-
       <arrow> Grind one Wheat
       <arrow> Crafting ingredient
+
+  silicon:
+    name: "Silicon"
+
+  ferrosilicon:
+    name: "Ferrosilicon"
+
+  nickel_ingot:
+    name: "Nickel Ingot"
+
+  cobalt_ingot:
+    name: "Cobalt Ingot"
+
+  gilded_iron:
+    name: "Gilded Iron"
+
+  redstone_alloy:
+    name: "Redstone Alloy Ingot"
+
+  synthetic_sapphire:
+    name: "Synthetic Sapphire"
+
+  synthetic_emerald:
+    name: "Synthetic Emerald"

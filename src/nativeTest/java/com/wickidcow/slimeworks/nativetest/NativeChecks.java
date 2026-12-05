@@ -181,6 +181,7 @@ public final class NativeChecks extends JavaPlugin {
         AdvancedAlloyNativeChecks.run(world, items, addon, getLogger());
         OreCrusherNativeChecks.run(world, items, addon, getLogger());
         GrindStoneNativeChecks.run(world, items, addon, getLogger());
+        SupplementalSmelteryNativeChecks.run(world, items, addon, getLogger());
         OutputChestNativeChecks.runFirstBoot(world, items, addon, getLogger());
         getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS (native marker, routing, full blocking)");
         return items;
