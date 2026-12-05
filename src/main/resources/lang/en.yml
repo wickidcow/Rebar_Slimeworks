@@ -16,3 +16,21 @@ item:
       <arrow> Place next to an Enhanced Crafting Table's Dispenser
       <arrow> Crafted results route here before they enter the Dispenser
       <arrow> Native item only: survival crafting awaits Lead Ingots
+
+  iron_dust: {name: "Iron Dust"}
+  gold_dust: {name: "Gold Dust"}
+  copper_dust: {name: "Copper Dust"}
+  tin_dust: {name: "Tin Dust"}
+  silver_dust: {name: "Silver Dust"}
+  aluminum_dust: {name: "Aluminum Dust"}
+  lead_dust: {name: "Lead Dust"}
+  zinc_dust: {name: "Zinc Dust"}
+  magnesium_dust: {name: "Magnesium Dust"}
+  gold_4k: {name: "Gold Ingot (4-Carat)"}
+  copper_ingot: {name: "Copper Ingot"}
+  tin_ingot: {name: "Tin Ingot"}
+  silver_ingot: {name: "Silver Ingot"}
+  aluminum_ingot: {name: "Aluminum Ingot"}
+  lead_ingot: {name: "Lead Ingot"}
+  zinc_ingot: {name: "Zinc Ingot"}
+  magnesium_ingot: {name: "Magnesium Ingot"}
