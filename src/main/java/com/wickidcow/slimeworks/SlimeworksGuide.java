@@ -55,7 +55,29 @@ public final class SlimeworksGuide {
         // Back and Search are supplied by Rebar's standard page header.
         landing = page("core", "Slimeworks Core");
 
-        GoldPanRecipePage goldPanPage = new GoldPanRecipePage();
+        // One reusable preview schema for ALL recipe styles. Only the
+        // Gold Pan is implemented as playable crafting in this milestone.
+        org.bukkit.inventory.ItemStack[] goldInputs = new org.bukkit.inventory.ItemStack[9];
+        for (int i : new int[]{0, 2, 3, 4, 5}) {
+            goldInputs[i] = org.bukkit.inventory.ItemStack.of(Material.STONE);
+        }
+        goldInputs[1] = org.bukkit.inventory.ItemStack.of(Material.BOWL);
+        SlimeworksRecipePage goldPanPage = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "gold_pan_recipe"),
+                "Gold Pan — Enhanced Crafting Recipe",
+                RecipeViewLayout.Style.SHAPED,
+                Material.CRAFTING_TABLE,
+                "Enhanced Crafting Table",
+                goldInputs,
+                new org.bukkit.inventory.ItemStack[]{items.goldPan()},
+                java.util.List.of(
+                        "1. Place the Dispenser on the ground",
+                        "2. Place the Crafting Table directly ABOVE it",
+                        "3. Put 5 Stone + 1 Bowl into the exact grid",
+                        "4. Close Dispenser; right-click the TOP Crafting Table",
+                        "5. Receive one Gold Pan INSIDE the Dispenser",
+                        "Further clicks stack Gold Pans while ingredients remain"
+                )));
         GuidePage workbenchPage = new EnhancedTablePage(goldPanPage);
         goldPanPage.setStationPage(workbenchPage);
 
@@ -169,82 +191,4 @@ public final class SlimeworksGuide {
         }
     }
 
-    /** Dispenser crafting recipe with a Legacy-style input -> output presentation. */
-    private final class GoldPanRecipePage implements GuidePage {
-        private GuidePage stationPage;
-
-        void setStationPage(GuidePage stationPage) {
-            this.stationPage = stationPage;
-        }
-
-        @Override
-        public NamespacedKey getKey() {
-            return new NamespacedKey(plugin, "gold_pan_recipe");
-        }
-
-        @Override
-        public Component getTitle() {
-            return Component.text("Gold Pan — Enhanced Crafting Recipe", NamedTextColor.DARK_GREEN);
-        }
-
-        @Override
-        public Gui getGui(Player player) {
-            // Slimefun-style recipe viewer with the input matrix lowered ONE row.
-            // Dark green glass encloses the outside of the 3x3 recipe; gray panes
-            // are intentionally empty input slots, distinct from that frame.
-            // Back (0,0) and Search (8,0) remain fixed at the TOP of the page.
-            // Center: station/arrow; right: the real output, not an input slot.
-            Item empty = icon(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
-                    "Leave empty", "This Dispenser slot must be empty");
-            Item frame = Item.simple(ItemStackBuilder.of(Material.GREEN_STAINED_GLASS_PANE)
-                    .name(Component.text(" ", NamedTextColor.DARK_GREEN)));
-            return Gui.builder()
-                    .setStructure(
-                            "B . L . . . . H Q",
-                            "G G G G G . . . .",
-                            "G a b c G . . . .",
-                            "G d e f G . A O .",
-                            "G g h i G . S . .",
-                            "G G G G G . I . ."
-                    )
-                    .addIngredient('B', RebarGuide.getBackButton())
-                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
-                    .addIngredient('G', frame)
-                    .addIngredient('L', icon(Material.DISPENSER, "INPUTS: Dispenser 3 x 3",
-                            "Top row: Stone | Bowl | Stone",
-                            "Middle row: Stone | Stone | Stone",
-                            "Bottom row: Empty | Empty | Empty"))
-                    .addIngredient('H', icon(Material.OAK_SIGN, "OUTPUT",
-                            "Each right-click crafts exactly one Gold Pan",
-                            "Keep an existing Gold Pan in one empty recipe slot",
-                            "Repeats stack the output while ingredients remain",
-                            "Remove the output when its stack is full"))
-                    .addIngredient('a', icon(Material.STONE, "Stone x1", "Row 1, slot 1"))
-                    .addIngredient('b', icon(Material.BOWL, "Bowl x1", "Row 1, slot 2"))
-                    .addIngredient('c', icon(Material.STONE, "Stone x1", "Row 1, slot 3"))
-                    .addIngredient('d', icon(Material.STONE, "Stone x1", "Row 2, slot 4"))
-                    .addIngredient('e', icon(Material.STONE, "Stone x1", "Row 2, slot 5"))
-                    .addIngredient('f', icon(Material.STONE, "Stone x1", "Row 2, slot 6"))
-                    .addIngredient('g', empty)
-                    .addIngredient('h', empty)
-                    .addIngredient('i', empty)
-                    .addIngredient('A', icon(Material.ARROW, "CRAFT INTO",
-                            "Click the Crafting Table directly ABOVE the Dispenser",
-                            "The Dispenser itself only opens its inventory"))
-                    .addIngredient('O', Item.simple(ItemStackBuilder.of(items.goldPan())
-                            .name(Component.text("Gold Pan x1", NamedTextColor.GREEN))
-                            .lore(Component.text("Recipe output: slimeworks:gold_pan", NamedTextColor.GRAY))
-                            .lore(Component.text("Crafts instantly with 5 Stone + 1 Bowl", NamedTextColor.GRAY))
-                            .lore(Component.text("Appears inside the Dispenser", NamedTextColor.GRAY))))
-                    .addIngredient('S', new PageButton(Material.CRAFTING_TABLE, stationPage))
-                    .addIngredient('I', icon(Material.PAPER, "How to craft",
-                            "1. Place a Dispenser on the ground",
-                            "2. Place a Crafting Table DIRECTLY ABOVE it",
-                            "3. Load the six materials in the exact grid",
-                            "4. Close Dispenser; right-click TOP Crafting Table",
-                            "5. Collect Gold Pan from the Dispenser",
-                            "Right-clicking the Dispenser DOES NOT craft"))
-                    .build();
-        }
-    }
 }
