@@ -34,13 +34,24 @@ final class GuideGraphChecks {
         List<PageButton> slimeworks = root.getButtons().stream()
                 .filter(item -> item instanceof PageButton)
                 .map(item -> (PageButton) item)
-                .filter(button -> button.getPage().getKey().equals(key("core")))
+                .filter(button -> button.getPage().getKey().getNamespace().equals("slimeworks"))
                 .toList();
         check(slimeworks.size() == 1,
                 "Rebar root must contain exactly one Slimeworks category entry");
-        GuidePage core = slimeworks.getFirst().getPage();
-        // The core category grid must be FIRST; no redundant Core/Addons or
-        // Slimeworks Core selection pages may separate players from categories.
+        GuidePage selection = slimeworks.getFirst().getPage();
+        check(selection.getKey().equals(key("core_addons")),
+                "Slimeworks root must open Core / Addons");
+        check(selection.getTitle().equals(net.kyori.adventure.text.Component.text(
+                "Core / Addons", net.kyori.adventure.text.format.NamedTextColor.DARK_GREEN)),
+                "Selection page title must be Core / Addons");
+        var choices = buttons(selection);
+        check(choices.size() == 1 && choices.getFirst() instanceof PageButton,
+                "Only implemented Core may be offered; no empty addon placeholder");
+        GuidePage core = ((PageButton) choices.getFirst()).getPage();
+        check(core.getKey().equals(key("core")), "Core selection must open Slimeworks Core");
+        check(core.getTitle().equals(net.kyori.adventure.text.Component.text(
+                "Slimeworks Core", net.kyori.adventure.text.format.NamedTextColor.DARK_GREEN)),
+                "Core page title must be Slimeworks Core");
         var categories = buttons(core);
         check(categories.size() == CORE_ORDER.size(), "All twenty core categories must exist");
         var actualKeys = new ArrayList<String>();

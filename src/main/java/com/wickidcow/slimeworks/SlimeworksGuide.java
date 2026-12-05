@@ -16,7 +16,7 @@ import xyz.xenondevs.invui.gui.Gui;
 import xyz.xenondevs.invui.item.Item;
 import xyz.xenondevs.invui.item.ItemProvider;
 
-/** Rebar Guide > Slimeworks > 20 core categories > optional subcategory / item. */
+/** Rebar Guide > Slimeworks > Core / Addons > Slimeworks Core > category > item. */
 public final class SlimeworksGuide {
     private record Category(String id, String title, Material material) {}
 
@@ -52,9 +52,11 @@ public final class SlimeworksGuide {
         this.plugin = plugin;
         this.items = items;
 
-        // The first click on Slimeworks opens the full category list directly.
-        // Back and Search are supplied by Rebar's standard page header.
-        landing = page("core", "Slimeworks Core");
+        // The selection page leaves room for independently implemented addons.
+        // Until an addon has working content, it gets no clickable guide entry.
+        landing = page("core_addons", "Core / Addons");
+        NamedPage core = page("core", "Slimeworks Core");
+        landing.addPage(Material.SLIME_BLOCK, core);
 
         // One reusable preview schema for ALL recipe styles. Only the
         // Gold Pan is implemented as playable crafting in this milestone.
@@ -145,18 +147,18 @@ public final class SlimeworksGuide {
                 group.addPage(Material.GUNPOWDER, metalDusts);
                 group.addPage(Material.IRON_INGOT, metalIngots);
             }
-            landing.addPage(cat.material(), group);
+            core.addPage(cat.material(), group);
         }
 
         // Rebar normally names PageButtons after the target page. Keep the
         // root entry labelled "Slimeworks", while that target page is titled
-        // "Core / Addons" and directly shows the two actual choices.
+        // "Core / Addons" and exposes only implemented content.
         this.rootButton = new PageButton(Material.SLIME_BLOCK, landing) {
             @Override
             public ItemProvider getItemProvider(Player viewer) {
                 return ItemStackBuilder.of(Material.SLIME_BLOCK)
                         .name(Component.text("Slimeworks", NamedTextColor.DARK_GREEN))
-                        .lore(Component.text("Browse core categories", NamedTextColor.GRAY));
+                        .lore(Component.text("Browse Slimeworks Core", NamedTextColor.GRAY));
             }
         };
     }

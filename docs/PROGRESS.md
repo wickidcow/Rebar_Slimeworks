@@ -5,7 +5,7 @@ New, independent Rebar addon. No deleted Rebar Slimefun implementation, old PRs,
 ## Implemented in draft PR #2 (not yet a release)
 
 - [x] Native Rebar plugin registration and `slimeworks:*` PDC item identity.
-- [x] Rebar Guide > Slimeworks > **20-category Slimeworks Core screen directly**; Back in top-row slot 2 and Search in slot 8 on category, subcategory, machine detail and recipe pages, matching Rebar's native header. Native topology assertions updated; exact-head CI pending.
+- [x] Rebar Guide > Slimeworks > **Core / Addons > Slimeworks Core > 20 ordered categories** per current project specification. Only Core is selectable until addons have implemented gameplay. Back in top-row slot 2 and Search in slot 8 remain native Rebar navigation. Updated topology tests; new head CI pending.
 - [x] Enhanced Crafting Table: 2-block multiblock recognition, one shaped Gold Pan recipe, server-owned dispenser inventory transaction planning, output preflight, single-thread commit and best-effort rollback if the inventory API throws.
 - [x] Follow-up AlbionMC usability report: when ingredients remain stacked, an authentic pre-existing Gold Pan in **one otherwise empty recipe slot** can merge another crafted result without manual extraction. Full output stacks, spoofed items, wrong-slot outputs and multiple existing result stacks fail closed. One click consumes one recipe set. Automated Java + native real-dispenser regression tests passed on `217b2c82` ([CI 47473021838](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47473021838)).
 - [x] Native Gold Pan and Sifted Ore item registration and gravel processing event path.
@@ -67,10 +67,16 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 
 - [x] Register `slimeworks.washer.use` and `slimeworks.smeltery.use` with default true (consistent with the existing manual crafting and Gold Pan permissions). Previously the listeners checked undeclared nodes; ordinary non-operators could be denied access even though direct machine tests passed.
 - [x] Add native synthetic PlayerInteractEvent coverage for both metal machines: registered default permissions, denied block use, denied held-item use, explicit missing permission, offhand, left click, authorized exact one-input conversion and repeated click after exhaustion.
-- [ ] New interaction fixture CI pending; actual connected non-operator and third-party claim/permission plugin testing still required. No platform or asset changes.
+- [x] Integrated permission fixture included in passing [CI 47484558024](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47484558024) at `f8fc8597`. Actual connected non-operator and third-party claim/permission plugin testing still required. No platform or asset changes.
 
 ## Foundation integration — December 5, 2026
 
 - [x] Compared `main` and the draft gameplay branch against their common ancestor. The sole change on `main` since divergence was the landing-page README from PR #3. Integrated it as a two-parent merge on the gameplay branch, retaining the entire landing page and the technical README sections, with no force-push or gameplay changes.
-- [ ] PR #2 mergeability and exact-head CI (including metal interaction permissions) must be confirmed after the merge. The prior successful metal test was on a separate CI branch at `c94ec38e`, not the current permission-change head.
+- [x] PR #2 mergeability confirmed clean; exact integrated head `f8fc8597` passed [CI 47484558024](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47484558024), including Java 25 unit tests, packaging, staged pack mapping and real Paper/Rebar transaction harness. This predates the guide hierarchy change below.
 - [ ] PR #1 remains a separate proposal with overlapping plugin entry point, guide, build and descriptor; review its unique documentation before retiring or integrating it. No PR #1 files or code were discarded in this merge.
+
+## Guide hierarchy — December 5, 2026
+
+- [x] Reinstated the Core / Addons selection layer to match the current explicit project specification; the earlier direct-to-Core layout is superseded. The existing native `slimeworks:core` page, all category keys/order, item identities and recipes are retained. New selection page: `slimeworks:core_addons`.
+- [x] Native topology regression now asserts exactly one Slimeworks root entry, the selection page title/key, exactly one selectable Core entry (no unimplemented addons), the Core page title/key, all twenty ordered categories, and the existing working-item/recipe checks.
+- [ ] CI for this new head, actual connected-player Back/Search navigation and client rendering. No gameplay, asset or platform version change.

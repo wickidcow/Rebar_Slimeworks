@@ -8,9 +8,9 @@ SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this te
 ## Fresh-install and guide
 
 - [ ] Boot a never-Slimefun world using only Rebar + Slimeworks. Confirm no Pylon, Slimefun4 or Slimefun Legacy dependency is required.
-- [ ] In the Rebar Guide click **Slimeworks** and confirm the very NEXT page is **Slimeworks Core**, showing 20 categories directly—no Core/Addons or secondary Core landing step.
+- [ ] In the Rebar Guide click **Slimeworks** → **Core / Addons** → **Slimeworks Core**. Confirm the selection offers only implemented Core, and Core displays all 20 categories in the specified order. Back returns through Core / Addons to the Rebar root.
 - [ ] Verify exactly twenty categories and the owner's exact order from docs/PROGRESS.md.
-- [ ] Confirm Back is exactly the **second top-row slot** (column 2), and Search is exactly the **second from the right** (column 8), on the category screen, subcategories, Enhanced Crafting Table details and Gold Pan recipe page. Back must return to the prior page.
+- [ ] Confirm Back is exactly the **second top-row slot** (column 2), and Search is exactly the **second from the right** (column 8), on the Core / Addons screen, Core category screen, subcategories, Enhanced Crafting Table details and Gold Pan recipe page. Back must return to the prior page.
 - [ ] Open Basic Machines > Enhanced Crafting Table: visually confirm the labeled **vertical** Crafting Table-over-Dispenser diagram and activation instructions.
 - [ ] Open Tools > Gold Pan: **Back** occupies the second top-row slot and **Search** occupies the second from the top-right (eighth slot), with neutral gray header panes in the outer corners; below the header is a green-glass frame around the lowered 3 × 3 Dispenser inputs. The **processing arrow is one cell LEFT** of the output area. The right-hand side is a **3 × 3 possible-output grid (nine slots)** with the Gold Pan in the CENTER and eight gray placeholder panes. The **Enhanced Crafting Table station icon is immediately LEFT** of the bottom-right Recipe Instructions icon. Check that clicking the station opens its multiblock explanation and Back returns correctly.
 - [ ] Confirm planned addons do not appear as working crafting items or grant cheat-spawnable placeholders.
@@ -47,7 +47,7 @@ The first available recipe is:
 - [ ] Build the Smeltery: Nether Brick Fence directly **above** a Dispenser, Nether Bricks on BOTH opposite sides of that Dispenser, and a lit Fire block directly **below** it. Load one genuine native dust into the Dispenser and right-click the Nether Brick Fence.
 - [ ] All nine dusts must yield one matching Ingot. Iron Dust → vanilla Iron Ingot; Gold Dust → native 4-Carat Gold Ingot; Lead Dust → authentic `slimeworks:lead_ingot`. Other dusts yield their matching native ingots.
 - [ ] Check empty/unlit fire, incorrect supports, fake lookalike dust, full output, Output Chest routing, hopper interactions, and saved-item identity after server restart.
-- [ ] Check that both machines show consistent Back/Search in the top row and matching machine/recipe pages in Rebar Guide → Slimeworks → Basic Machines / Resources.
+- [ ] Check that both machines show consistent Back/Search in the top row and matching machine/recipe pages in Rebar Guide → Slimeworks → Core / Addons → Slimeworks Core → Basic Machines / Resources.
 - [ ] Use `/spark profiler` on a disposable test server while several players repeatedly wash/smelt. These machines are click-only; no tick scanning should appear.
 
 ## Native Output Chest (survival recipe still pending)
