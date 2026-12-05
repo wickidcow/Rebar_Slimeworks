@@ -24,7 +24,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
       - uses: gradle/actions/setup-gradle@v5
+      - name: Validate resource-pack checker without uploading third-party artwork
+        run: python -m unittest discover -s scripts/tests -v
         with:
           gradle-version: '9.1.0'
       - name: Unit tests + direct-install JAR
