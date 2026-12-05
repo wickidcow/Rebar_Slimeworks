@@ -189,22 +189,27 @@ public final class SlimeworksGuide {
 
         @Override
         public Gui getGui(Player player) {
-            // Left: exact dispenser slots 1..9, including a REQUIRED empty bottom row.
-            // Center: a crafting arrow / required station. Right: actual native output.
-            // Structure never presents the output as an ingredient slot.
+            // Slimefun-style recipe viewer with the input matrix lowered ONE row.
+            // Dark green glass encloses the outside of the 3x3 recipe; gray panes
+            // are intentionally empty input slots, distinct from that frame.
+            // Back (0,0) and Search (8,0) remain fixed at the TOP of the page.
+            // Center: station/arrow; right: the real output, not an input slot.
             Item empty = icon(Material.LIGHT_GRAY_STAINED_GLASS_PANE,
                     "Leave empty", "This Dispenser slot must be empty");
+            Item frame = Item.simple(ItemStackBuilder.of(Material.GREEN_STAINED_GLASS_PANE)
+                    .name(Component.text(" ", NamedTextColor.DARK_GREEN)));
             return Gui.builder()
                     .setStructure(
                             "B . L . . . . H Q",
-                            ". a b c . . . . .",
-                            ". d e f . A . O .",
-                            ". g h i . . . . .",
-                            ". . . . . S . . .",
-                            ". . . . . I . . ."
+                            "G G G G G . . . .",
+                            "G a b c G . . . .",
+                            "G d e f G . A O .",
+                            "G g h i G . S . .",
+                            "G G G G G . I . ."
                     )
                     .addIngredient('B', RebarGuide.getBackButton())
                     .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('G', frame)
                     .addIngredient('L', icon(Material.DISPENSER, "INPUTS: Dispenser 3 x 3",
                             "Top row: Stone | Bowl | Stone",
                             "Middle row: Stone | Stone | Stone",

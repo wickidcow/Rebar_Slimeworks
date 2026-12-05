@@ -40,3 +40,12 @@ CI runs five synthetic-fixture tests for the validator; CI cannot validate the o
 ## Checked-in repaired pack used by every build
 
 The active branch stores the exact owner-provided repaired ZIP at `release-assets/SlimeworksResourcepack.zip`, separate from the plugin JAR. Gradle stages `build/libs/SlimeworksResourcepack.zip` without recompressing it; the CI and release workflows extract its embedded mapping CSV and run `scripts/verify_resource_pack.py` on the full staged binary. These are offline structural checks, not an ItemsAdder regeneration, Minecraft client visual check, or artwork license clearance.
+
+## Corrected resource pack for 26.3 (owner confirmation)
+
+The owner's corrected `SlimeworksRP-fixed.zip` (03:07 UTC on Dec 5, 2026) supersedes the initial 2,724-entry pack for future Slimeworks delivery. Use the versioned release-facing name `SlimeworksResourcepack.zip` for the fixed file. SHA256: `714fe751ee52284b31b2f3c40a8b80c70631a4fca713e353fa4487042b7ab918`.
+
+- 3,836 ZIP entries; 2,364 valid JSON documents; ZIP CRC passes; pack.png preserved.
+- 803 custom armor-trim models and references corrected; 847 trim PNGs added; 28 vanilla compatibility item declarations and 264 vanilla compatibility models added.
+- This is the **owner-corrected resource pack**, confirmed working on the user's AlbionMC testing setup. It is different from the initial ZIP (SHA256 `cf7cca575a3159fb16d76a4be56824f9da7cfa39e65be54fcbfb4a7736addba1`). **Never attach the old ZIP** to future GitHub Releases.
+- The public GitHub Release workflow requires an approved `release-assets/SlimeworksResourcepack.zip` alongside the direct `Slimeworks-<version>.jar`; the binary isn't staged in the public source repo and should not be distributed there until third-party licensing is cleared. The local release script accepts the corrected ZIP without committing it.
