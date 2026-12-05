@@ -34,17 +34,33 @@ jobs:
         run: python -m unittest discover -s scripts/tests -v
       - name: Unit tests + direct-install JAR
         run: gradle --no-daemon clean test installationJar nativeTestJar
-      - name: Verify package has GPL license and exactly one main plugin descriptor
+      - name: Resolve versioned direct-install JAR
+        id: jar_filename
+        shell: bash
         run: |
-          jar tf build/libs/Slimeworks-0.0.1.jar | grep -Fxq META-INF/LICENSE
-          jar tf build/libs/Slimeworks-0.0.1.jar | grep -Fxq META-INF/COPYRIGHT.md
-          test "$(jar tf build/libs/Slimeworks-0.0.1.jar | grep -Ec '^(paper-plugin.yml|plugin.yml)$')" -eq 1
-          if jar tf build/libs/Slimeworks-0.0.1.jar | grep -Fq NativeChecks; then exit 1; fi
+          VERSION="$(sed -n 's/^slimeworks.version=//p' gradle.properties)"
+          test -n "$VERSION"
+          echo "jar=build/libs/Slimeworks-$VERSION.jar" >> "$GITHUB_OUTPUT"
+      - name: Verify package has GPL license and exactly one main plugin descriptor
+        env:
+          PLUGIN_JAR: ${{ steps.jar_filename.outputs.jar }}
+        run: |
+          jar tf "$PLUGIN_JAR" | grep -Fxq META-INF/LICENSE
+          jar tf "$PLUGIN_JAR" | grep -Fxq META-INF/COPYRIGHT.md
+          test "$(jar tf "$PLUGIN_JAR" | grep -Ec '^(paper-plugin.yml|plugin.yml))" -eq 1
+          if jar tf "$PLUGIN_JAR" | grep -Fq NativeChecks; then exit 1; fi
       - name: Verify actual Paper, Rebar and dispenser transactions
         run: bash scripts/native-startup-smoke.sh
-      - name: Upload a CI-only test JAR (not a GitHub Release)
-        uses: actions/upload-artifact@v4
+      - name: Upload direct JAR (no ZIP wrapper)
+        uses: actions/upload-artifact@v7
         with:
-          name: slimeworks-jar-ci
-          path: build/libs/Slimeworks-0.0.1.jar
+          path: ${{ steps.jar_filename.outputs.jar }}
+          archive: false
+          if-no-files-found: error
+      - name: Upload resource pack as a separate direct ZIP when staged
+        if: ${{ hashFiles('release-assets/SlimeworksResourcepack.zip') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: release-assets/SlimeworksResourcepack.zip
+          archive: false
           if-no-files-found: error
