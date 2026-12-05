@@ -172,4 +172,13 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 
 - [x] Read a single nine-slot inventory view for incomplete alloy candidates; reserve integer quantities without modifying or cloning item stacks. Material prefilter precedes full identity comparison. First complete candidate still uses the existing fresh-snapshot transaction and output capacity checks. Missing selected inputs fail closed as CHANGED instead of attempting another recipe against stale data.
 - [x] Shared quantity reservation between preflight and consumption; no double counting overlapping requirements. Native regression source covers split quantities, overlapping identities, counterfeit models and unchanged stacks. Existing all-alloy/blocked-output tests remain in place.
-- [ ] Exact-head CI and representative TPS profiling. No measured performance improvement or new gameplay claimed.
+- [x] Exact-head CI passed on [run 47554417109](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47554417109) at `4b09e430`. Representative TPS profiling remains unverified; no measured performance improvement claimed.
+
+## Compressor and Carbon — December 5, 2026
+
+- [x] New independently implemented manual multiblock: upward-facing Dispenser, Nether Brick Fence above, two opposite ordinary Pistons. No timer, forced chunk loads or global scans. Neighbor materials read only in loaded chunks. Default survival permission and protection-aware interaction handling.
+- [x] Owner mapping rows 112 and 115: slimeworks:carbon and slimeworks:compressed_carbon, both minecraft:player_head. Four observable recipes: 8 Coal Blocks → 9 Carbon; 4 Charcoal → 1 Coal; 8 Coal → 1 Carbon; 4 Carbon → 1 Compressed Carbon. Sources: https://slimefun-4.fandom.com/wiki/Compressor and https://slimefun.furryrefuge.com/item/COMPRESSOR and https://github.com/Slimefun/Slimefun4/wiki/Compressor. Gameplay facts only, no copied implementation.
+- [x] Single bounded inventory preflight with cached requirements; first complete recipe follows documented catalog order. No fallback after a selected recipe fails. Strict item identity and quantity reservations, including native Output Chest routing.
+- [x] Shared guide catalog with exact ingredient/result quantities and station links. Fixed five newer alloy localization entries accidentally declared at YAML root; native YAML key regression for all registered item names.
+- [x] Native tests added for split stacks, exact amounts, repeated processing, fake Carbon, malformed structures, both orientations, priority, output backpressure, and synthetic permission/interaction.
+- [ ] Exact-head CI pending; live player tests, performance and asset rights not verified. Output Chest shaped survival recipe remains gated because final empty-slot positions could not be confirmed from available public text. Steel, Carbon Chunk and more Compressor recipes remain future work.

@@ -59,32 +59,42 @@ item:
       <arrow> Smelt Copper Dust, Zinc Dust and Copper Ingot together
       <arrow> Alloy crafting ingredient
 
-duralumin_ingot:
+  duralumin_ingot:
     name: "Duralumin Ingot"
     lore: |-
       <arrow> Smelt Aluminum Dust, Copper Dust and Aluminum Ingot together
       <arrow> Alloy crafting ingredient
 
-billon_ingot:
+  billon_ingot:
     name: "Billon Ingot"
     lore: |-
       <arrow> Smelt Silver Dust, Copper Dust and Silver Ingot together
       <arrow> Alloy crafting ingredient
 
-aluminum_brass_ingot:
+  aluminum_brass_ingot:
     name: "Aluminum Brass Ingot"
     lore: |-
       <arrow> Smelt Aluminum Dust, Brass Ingot and Aluminum Ingot together
       <arrow> Alloy crafting ingredient
 
-aluminum_bronze_ingot:
+  aluminum_bronze_ingot:
     name: "Aluminum Bronze Ingot"
     lore: |-
       <arrow> Smelt Aluminum Dust, Bronze Ingot and Aluminum Ingot together
       <arrow> Alloy crafting ingredient
 
-corinthian_bronze_ingot:
+  corinthian_bronze_ingot:
     name: "Corinthian Bronze Ingot"
     lore: |-
       <arrow> Smelt Silver Dust, Gold Dust, Copper Dust and Bronze Ingot together
       <arrow> Alloy crafting ingredient
+
+  carbon:
+    name: "Carbon"
+    lore: |-
+      <arrow> Compress 8 Coal or 8 Coal Blocks
+      <arrow> Coal Blocks produce 9 Carbon
+  compressed_carbon:
+    name: "Compressed Carbon"
+    lore: |-
+      <arrow> Compress 4 Carbon in a Compressor

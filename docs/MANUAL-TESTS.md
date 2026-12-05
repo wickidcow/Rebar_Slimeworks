@@ -122,3 +122,9 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Add authentic Silver Ingot to a complete Corinthian Bronze recipe; Billon must retain priority and leave Gold Dust and Bronze untouched.
 - [ ] Test blocked local and native external output separately. Both inventories must remain unchanged when blocked. Clear space and confirm exactly one output.
 - [ ] Confirm model, localized name, all four inputs, and both recipe paths with back navigation.
+
+## Compressor and Carbon
+- [ ] Build upward-facing Dispenser between two opposite Pistons with Nether Brick Fence above. Test both axes, and confirm an incorrectly facing Dispenser is not recognized.
+- [ ] Compress 8 Coal split across slots to 1 Carbon; 8 Coal Blocks to 9 Carbon; 4 Charcoal to 1 Coal; 4 native Carbon to 1 Compressed Carbon.
+- [ ] Test repeated clicks, insufficient ingredients, counterfeit Carbon and full local/external output inventories. Verify no loss and no extra output.
+- [ ] Verify the shared recipe catalog through Basic Machines and Resources, English alloy names and Carbon textures on a real client.

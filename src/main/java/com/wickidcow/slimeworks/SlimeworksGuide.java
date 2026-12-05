@@ -297,6 +297,20 @@ public final class SlimeworksGuide {
             metalIngots.addPage(items.ingot(metal), smeltRecipe);
         }
 
+        // One shared processing catalog from Resources and the multiblock.
+        NamedPage carbonRecipes = page("resources_carbon", "Compressor Recipes");
+        GuidePage compressorInfo = new CompressorGuidePage(carbonRecipes);
+        addCompressionRecipe(carbonRecipes, compressorInfo, "compress_coal_blocks",
+                "Coal Blocks to Carbon", org.bukkit.inventory.ItemStack.of(Material.COAL_BLOCK, 8),
+                quantity(items.carbon(), 9));
+        addCompressionRecipe(carbonRecipes, compressorInfo, "compress_charcoal",
+                "Charcoal to Coal", org.bukkit.inventory.ItemStack.of(Material.CHARCOAL, 4),
+                org.bukkit.inventory.ItemStack.of(Material.COAL));
+        addCompressionRecipe(carbonRecipes, compressorInfo, "compress_coal",
+                "Coal to Carbon", org.bukkit.inventory.ItemStack.of(Material.COAL, 8), items.carbon());
+        addCompressionRecipe(carbonRecipes, compressorInfo, "compress_carbon",
+                "Carbon to Compressed Carbon", quantity(items.carbon(), 4), items.compressedCarbon());
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
@@ -304,6 +318,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.outputChest(), outputChestPage);
                 group.addPage(Material.CAULDRON, washerInfo);
                 group.addPage(Material.FURNACE, smelteryInfo);
+                group.addPage(Material.PISTON, compressorInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(Material.BOWL, goldPanPage);
@@ -313,6 +328,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.GUNPOWDER, metalDusts);
                 group.addPage(Material.IRON_INGOT, metalIngots);
                 group.addPage(items.solder(), alloys);
+                group.addPage(items.carbon(), carbonRecipes);
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);
@@ -339,6 +355,63 @@ public final class SlimeworksGuide {
 
     public void uninstall() {
         RebarGuide.getRootPage().getButtons().remove(rootButton);
+    }
+
+    private static org.bukkit.inventory.ItemStack quantity(org.bukkit.inventory.ItemStack item, int amount) {
+        org.bukkit.inventory.ItemStack copy = item.clone();
+        copy.setAmount(amount);
+        return copy;
+    }
+
+    private void addCompressionRecipe(NamedPage catalog, GuidePage station, String id, String title,
+                                      org.bukkit.inventory.ItemStack input, org.bukkit.inventory.ItemStack output) {
+        org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
+        inputs[4] = input;
+        SlimeworksRecipePage recipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, id), title + " — Compressor",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.PISTON, "Compressor",
+                inputs, new org.bukkit.inventory.ItemStack[]{output},
+                java.util.List.of(
+                        "Place the displayed input quantity in any Dispenser slots",
+                        "Right-click the Nether Brick Fence above the Dispenser",
+                        "Immediate; 100% deterministic, no electricity",
+                        "Complete recipes follow the displayed catalog order",
+                        "A full output destination blocks processing without consumption"
+                )));
+        recipe.setStationPage(station);
+        catalog.addPage(output, recipe);
+    }
+
+    private final class CompressorGuidePage implements GuidePage {
+        private final GuidePage recipes;
+        private CompressorGuidePage(GuidePage recipes) { this.recipes = recipes; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "compressor"); }
+        @Override public Component getTitle() {
+            return Component.text("Compressor", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder()
+                    .setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . . T . . . .",
+                            ". . P D P . . . .",
+                            ". . . . . . . . .",
+                            ". . . . R . . . .",
+                            ". . . . I . . . .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('T', icon(Material.NETHER_BRICK_FENCE, "TOP: Nether Brick Fence",
+                            "Right-click the fence to compress"))
+                    .addIngredient('P', icon(Material.PISTON, "Piston support", "Two opposite sides; orientation does not matter"))
+                    .addIngredient('D', icon(Material.DISPENSER, "Dispenser facing UP", "Load ingredients in any slots"))
+                    .addIngredient('R', new PageButton(items.carbon(), recipes))
+                    .addIngredient('I', icon(Material.PAPER, "How to compress",
+                            "Place two opposite Pistons beside an upward-facing Dispenser",
+                            "Put a Nether Brick Fence directly above",
+                            "One complete recipe per main-hand click",
+                            "Native Output Chest beside Dispenser collects results"))
+                    .build();
+        }
     }
 
     private NamedPage page(String key, String title) {

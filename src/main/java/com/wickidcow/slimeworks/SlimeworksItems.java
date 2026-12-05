@@ -30,6 +30,8 @@ public final class SlimeworksItems {
     private final ItemStack aluminumBrass;
     private final ItemStack aluminumBronze;
     private final ItemStack corinthianBronze;
+    private final ItemStack carbon;
+    private final ItemStack compressedCarbon;
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
 
@@ -50,6 +52,8 @@ public final class SlimeworksItems {
         this.aluminumBrass = createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "aluminum_brass_ingot"));
         this.aluminumBronze = createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "aluminum_bronze_ingot"));
         this.corinthianBronze = createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "corinthian_bronze_ingot"));
+        this.carbon = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "carbon"));
+        this.compressedCarbon = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "compressed_carbon"));
         for (MetalResource metal : MetalResource.values()) {
             dusts.put(metal, createTemplate(
                     Material.valueOf(metal.dustBase()),
@@ -81,6 +85,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, aluminumBrass);
         RebarItem.register(RebarItem.class, aluminumBronze);
         RebarItem.register(RebarItem.class, corinthianBronze);
+        RebarItem.register(RebarItem.class, carbon);
+        RebarItem.register(RebarItem.class, compressedCarbon);
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
         RebarItem.register(OutputChestItem.class, outputChest);
@@ -147,6 +153,10 @@ public final class SlimeworksItems {
     public ItemStack corinthianBronze() {
         return corinthianBronze.clone();
     }
+
+    public ItemStack carbon() { return carbon.clone(); }
+
+    public ItemStack compressedCarbon() { return compressedCarbon.clone(); }
 
     public ItemStack dust(MetalResource type) {
         return dusts.get(type).clone();

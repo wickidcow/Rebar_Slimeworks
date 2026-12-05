@@ -217,7 +217,7 @@ final class SyntheticInteractions {
     /** Test the public interaction path rather than bypassing permission checks via wash/smelt. */
     private static void testMetalInteractions(World world, SlimeworksItems items, JavaPlugin harness,
                                               Player allowed, Player forbidden) {
-        for (String name : List.of("slimeworks.washer.use", "slimeworks.smeltery.use")) {
+        for (String name : List.of("slimeworks.washer.use", "slimeworks.smeltery.use", "slimeworks.compressor.use")) {
             var permission = Bukkit.getPluginManager().getPermission(name);
             verify(permission != null && permission.getDefault().getValue(false),
                     "Survival users must have registered default permission: " + name);
@@ -261,6 +261,28 @@ final class SyntheticInteractions {
         } finally {
             smeltInv.clear();
             for (Block block : List.of(fence, dispenser, east, west, fire, base)) {
+                block.setType(Material.AIR, false);
+            }
+        }
+        Block compressorFence = world.getBlockAt(10, y, 14);
+        Block compressorDispenser = compressorFence.getRelative(BlockFace.DOWN);
+        Block pistonEast = compressorDispenser.getRelative(BlockFace.EAST);
+        Block pistonWest = compressorDispenser.getRelative(BlockFace.WEST);
+        compressorDispenser.setType(Material.DISPENSER, false);
+        var facing = (org.bukkit.block.data.Directional) compressorDispenser.getBlockData();
+        facing.setFacing(BlockFace.UP);
+        compressorDispenser.setBlockData(facing, false);
+        compressorFence.setType(Material.NETHER_BRICK_FENCE, false);
+        pistonEast.setType(Material.PISTON, false);
+        pistonWest.setType(Material.PISTON, false);
+        Inventory compressorInv = ((Dispenser) compressorDispenser.getState()).getInventory();
+        try {
+            var listener = new com.wickidcow.slimeworks.CompressorListener(items, null, harness.getLogger());
+            assertMetalInteraction(compressorInv, compressorFence, allowed, forbidden,
+                    ItemStack.of(Material.COAL, 8), items.carbon(), listener::onInteract);
+        } finally {
+            compressorInv.clear();
+            for (Block block : List.of(compressorFence, compressorDispenser, pistonEast, pistonWest)) {
                 block.setType(Material.AIR, false);
             }
         }

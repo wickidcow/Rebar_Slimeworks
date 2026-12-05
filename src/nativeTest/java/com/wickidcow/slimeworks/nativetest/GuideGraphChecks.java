@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -101,8 +101,23 @@ final class GuideGraphChecks {
         check(washerInfo.getGui(null) != null && smelteryInfo.getGui(null) != null,
                 "Native Ore Washer / Smeltery GUI structure failed");
         GuidePage resources = ((PageButton) categories.get(4)).getPage();
-        check(buttons(resources).size() == 4,
-                "Resources must have Sifted Ore, Dusts, Ingots and Alloys");
+        check(buttons(resources).size() == 5,
+                "Resources must have Sifted Ore, Dusts, Ingots, Alloys and Compressor Recipes");
+        GuidePage compressor = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(4)).getPage();
+        GuidePage carbon = ((PageButton) buttons(resources).get(4)).getPage();
+        check(compressor.getKey().equals(key("compressor")) && carbon.getKey().equals(key("resources_carbon")),
+                "Compressor and resource catalog must be reachable");
+        check(compressor.getGui(null).getItem(4, 4) instanceof PageButton compressorLink &&
+                        compressorLink.getPage() == carbon,
+                "Compressor must link to the shared resource catalog");
+        var compressionKeys = List.of("compress_coal_blocks", "compress_charcoal", "compress_coal", "compress_carbon");
+        check(buttons(carbon).size() == compressionKeys.size(), "All four compression recipes must be available");
+        for (int i = 0; i < compressionKeys.size(); i++) {
+            GuidePage compression = ((PageButton) buttons(carbon).get(i)).getPage();
+            check(compression.getKey().equals(key(compressionKeys.get(i))), "Compression recipe missing or out of order");
+            check(compression.getGui(null).getItem(7, 5) instanceof PageButton station && station.getPage() == compressor,
+                    "Compression recipe must link to its station");
+        }
         GuidePage alloys = ((PageButton) buttons(resources).get(3)).getPage();
         check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 8,
                 "Only the eight implemented alloys should appear in Alloys");
@@ -166,9 +181,9 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 4;
+                case "basic_machines" -> 5;
                 case "tools", "miscellaneous_items" -> 1;
-                case "resources" -> 4;
+                case "resources" -> 5;
                 default -> 0;
             };
             check(buttons(category.getPage()).size() == expectedCount,

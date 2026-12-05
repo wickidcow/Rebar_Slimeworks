@@ -25,3 +25,7 @@ permissions:
   slimeworks.smeltery.use:
     default: true
     description: Use the Slimeworks Smeltery
+
+  slimeworks.compressor.use:
+    default: true
+    description: Use the Slimeworks Compressor
