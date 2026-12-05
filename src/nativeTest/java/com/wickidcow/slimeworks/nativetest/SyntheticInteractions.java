@@ -12,6 +12,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Dispenser;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
@@ -28,6 +29,9 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 /**
@@ -104,6 +108,14 @@ final class SyntheticInteractions {
             pan.onInteract(denied);
             verify(gravel.getType() == Material.GRAVEL, "cancelled Gold Pan interaction harvested gravel");
 
+            PlayerInteractEvent itemDenied = clicked(allowed, gravel, items.goldPan(), EquipmentSlot.HAND);
+            itemDenied.setUseInteractedBlock(Event.Result.ALLOW);
+            itemDenied.setUseItemInHand(Event.Result.DENY);
+            long beforeItemDenial = nearbyItems(gravel);
+            pan.onInteract(itemDenied);
+            verify(gravel.getType() == Material.GRAVEL, "denied held-item use harvested gravel");
+            verify(nearbyItems(gravel) == beforeItemDenial, "denied held-item use created rewards");
+
             pan.onInteract(clicked(allowed, gravel, items.goldPan(), EquipmentSlot.OFF_HAND));
             verify(gravel.getType() == Material.GRAVEL, "offhand Gold Pan harvested gravel");
 
@@ -113,6 +125,29 @@ final class SyntheticInteractions {
             verify(protector.called, "Gold Pan failed to dispatch BlockBreakEvent");
             verify(gravel.getType() == Material.GRAVEL, "cancelled BlockBreakEvent removed gravel");
             verify(nearbyItems(gravel) == initialDrops, "cancelled BlockBreakEvent created item drops");
+            HandlerList.unregisterAll(protector);
+
+            // Real block mutation and real spawned item entities, still using a proxy Player.
+            Set<UUID> existingDrops = rewardEntities(gravel).stream()
+                    .map(Item::getUniqueId).collect(Collectors.toSet());
+            try {
+                pan.onInteract(clicked(allowed, gravel, items.goldPan(), EquipmentSlot.HAND));
+                verify(gravel.getType() == Material.AIR, "authorized Gold Pan did not consume gravel");
+                List<Item> rewards = newRewards(gravel, existingDrops);
+                verify(rewards.size() == 1, "authorized Gold Pan must spawn exactly one reward entity");
+                ItemStack reward = rewards.getFirst().getItemStack();
+                verify(reward.getAmount() == 1, "Gold Pan must award exactly one item");
+                verify(reward.isSimilar(items.siftedOre()) || reward.isSimilar(ItemStack.of(Material.FLINT))
+                                || reward.isSimilar(ItemStack.of(Material.CLAY_BALL))
+                                || reward.isSimilar(ItemStack.of(Material.IRON_NUGGET)),
+                        "Gold Pan spawned an undocumented or non-native reward");
+                pan.onInteract(clicked(allowed, gravel, items.goldPan(), EquipmentSlot.HAND));
+                verify(newRewards(gravel, existingDrops).size() == 1,
+                        "repeated Gold Pan click on consumed gravel duplicated rewards");
+                harness.getLogger().info("SLIMEWORKS_NATIVE_GOLD_PAN_PASS (item denial, one reward, replay rejection)");
+            } finally {
+                newRewards(gravel, existingDrops).forEach(Item::remove);
+            }
         } finally {
             HandlerList.unregisterAll(protector);
             gravel.setType(Material.AIR, false);
@@ -123,9 +158,17 @@ final class SyntheticInteractions {
         return new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, item, block, BlockFace.UP, hand);
     }
 
-    private static long nearbyItems(Block block) {
+    private static List<Item> rewardEntities(Block block) {
         return block.getWorld().getNearbyEntities(block.getLocation().add(0.5, 0.5, 0.5), 2, 2, 2)
-                .stream().filter(e -> e.getType() == EntityType.ITEM).count();
+                .stream().filter(Item.class::isInstance).map(Item.class::cast).toList();
+    }
+
+    private static List<Item> newRewards(Block block, Set<UUID> existing) {
+        return rewardEntities(block).stream().filter(item -> !existing.contains(item.getUniqueId())).toList();
+    }
+
+    private static long nearbyItems(Block block) {
+        return rewardEntities(block).size();
     }
 
     private static void fillRecipe(Inventory inventory) {

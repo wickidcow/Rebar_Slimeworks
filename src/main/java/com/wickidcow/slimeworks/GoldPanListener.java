@@ -28,7 +28,10 @@ public final class GoldPanListener implements Listener {
     @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGHEST)
     public void onInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
-        if (event.useInteractedBlock() == Event.Result.DENY) return;
+        // Bukkit exposes separate decisions for the clicked block and held item.
+        // A plugin may deny use of the Gold Pan without denying block interaction.
+        if (event.useInteractedBlock() == Event.Result.DENY ||
+                event.useItemInHand() == Event.Result.DENY) return;
         Block gravel = event.getClickedBlock();
         if (gravel == null || gravel.getType() != Material.GRAVEL) return;
         if (!RebarItem.isRebarItem(event.getItem(), items.goldPanKey())) return;
