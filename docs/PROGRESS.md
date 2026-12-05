@@ -79,4 +79,12 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 
 - [x] Reinstated the Core / Addons selection layer to match the current explicit project specification; the earlier direct-to-Core layout is superseded. The existing native `slimeworks:core` page, all category keys/order, item identities and recipes are retained. New selection page: `slimeworks:core_addons`.
 - [x] Native topology regression now asserts exactly one Slimeworks root entry, the selection page title/key, exactly one selectable Core entry (no unimplemented addons), the Core page title/key, all twenty ordered categories, and the existing working-item/recipe checks.
-- [ ] CI for this new head, actual connected-player Back/Search navigation and client rendering. No gameplay, asset or platform version change.
+- [x] Guide hierarchy exact-head CI passed on `89b17d9d` ([run 47489268399](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47489268399)).
+- [ ] Actual connected-player Back/Search navigation and client rendering. No gameplay, asset or platform version change.
+
+## Smeltery bounded lookup — December 5, 2026
+
+- [x] Cache private dust/ingot templates once per Smeltery listener rather than cloning all nine input templates for every occupied dispenser slot. Material prefilter precedes full metadata equality; only the selected output is cloned for the transaction. Preserve deterministic slot-order selection and strict native identity checks.
+- [x] Guard horizontal Nether Brick support reads with loaded-chunk checks (no implicit neighbor block material access for unloaded chunks). Existing loaded-cross-chunk test structures remain valid. No region-thread compatibility claim.
+- [x] Add native mixed-slot regression: fake dust and unrelated items untouched, select first authentic dust, merge repeated output, switch metals, refuse exhausted input. Exact-head CI pending; standalone unload and real-server profiling remain unverified.
+- [ ] Output Chest ingredient quantities are documented by public gameplay guides, but exact empty-slot placement was not confirmed from the available text-only recipe reference. Keep the survival recipe gated until the visual grid is established.

@@ -16,6 +16,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.logging.Logger;
 
@@ -31,12 +32,17 @@ import java.util.logging.Logger;
  * Burning out the fire randomly is a separate later parity milestone.
  */
 public final class SmelteryListener implements Listener {
-    private final SlimeworksItems items;
+    // Private snapshots are built once, never returned or mutated by processing.
+    private record DustRecipe(ItemStack input, ItemStack output) {}
+    private final List<DustRecipe> recipes;
     private final OutputChestSupport outputChests;
     private final Logger logger;
 
     public SmelteryListener(SlimeworksItems items, OutputChestSupport outputChests, Logger logger) {
-        this.items = Objects.requireNonNull(items);
+        Objects.requireNonNull(items);
+        this.recipes = MetalResource.all().stream()
+                .map(metal -> new DustRecipe(items.dust(metal), items.ingot(metal)))
+                .toList();
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
     }
@@ -76,12 +82,13 @@ public final class SmelteryListener implements Listener {
         ItemStack[] contents = dispenser.getInventory().getContents();
         for (ItemStack entry : contents) {
             if (entry == null || entry.getType().isAir()) continue;
-            for (MetalResource metal : MetalResource.values()) {
-                ItemStack dust = items.dust(metal);
-                if (entry.isSimilar(dust)) {
+            for (DustRecipe recipe : recipes) {
+                // Cheap material check first; full metadata/PDC similarity is
+                // still required. Do not clone all nine templates per slot.
+                if (entry.getType() == recipe.input().getType() && entry.isSimilar(recipe.input())) {
                     return SingleInputMachine.process(dispenserBlock,
-                            item -> item.isSimilar(dust),
-                            items.ingot(metal), outputChests, logger);
+                            item -> item.isSimilar(recipe.input()),
+                            recipe.output().clone(), outputChests, logger);
                 }
             }
         }
@@ -100,6 +107,9 @@ public final class SmelteryListener implements Listener {
     }
 
     private static boolean isNetherBricks(Block block) {
-        return block.getType() == Material.NETHER_BRICKS;
+        // Horizontal supports can cross a chunk boundary. Do not access a
+        // block's material in an unloaded neighbor chunk during a click.
+        return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)
+                && block.getType() == Material.NETHER_BRICKS;
     }
 }

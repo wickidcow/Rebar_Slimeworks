@@ -194,6 +194,36 @@ final class MetalProcessingNativeChecks {
                     "Smeltery accepted a model-only fake Lead Dust");
             require(Arrays.equals(before, snapshot(inventory)), "Invalid input mutated inventory");
 
+            // Mixed stacks: skip fake and unrelated items, then process only
+            // the first authentic dust in physical slot order. The cached
+            // templates must not be mutated by output insertion.
+            inventory.clear();
+            inventory.setItem(0, fakeDust);
+            inventory.setItem(1, ItemStack.of(Material.DIRT));
+            inventory.setItem(2, stack(items.dust(MetalResource.ZINC), 2));
+            inventory.setItem(3, items.dust(MetalResource.LEAD));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED,
+                    "Mixed dispenser failed to select first authentic dust");
+            require(inventory.getItem(0).equals(fakeDust) &&
+                            inventory.getItem(1).equals(ItemStack.of(Material.DIRT)) &&
+                            inventory.getItem(2).equals(items.dust(MetalResource.ZINC)) &&
+                            inventory.getItem(3).equals(items.dust(MetalResource.LEAD)) &&
+                            inventory.getItem(4).equals(items.ingot(MetalResource.ZINC)),
+                    "Mixed smelt changed a non-selected slot or produced the wrong metal");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED,
+                    "Second mixed-input smelt failed");
+            require(inventory.getItem(2) == null &&
+                            inventory.getItem(3).equals(items.dust(MetalResource.LEAD)) &&
+                            inventory.getItem(4).equals(stack(items.ingot(MetalResource.ZINC), 2)),
+                    "Repeated smelt must merge one ingot without changing later dust");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED,
+                    "Later lead dust was not processed");
+            require(inventory.getItem(2).equals(items.ingot(MetalResource.LEAD)) &&
+                            inventory.getItem(3) == null,
+                    "Cached templates failed after switching metal");
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
+                    "Finished ingots and fake dust must never be reprocessed as dust");
+
             // Native output route into a marked adjacent Output Chest.
             Block chest = dispenserBlock.getRelative(BlockFace.NORTH);
             chest.setType(Material.CHEST, false);
