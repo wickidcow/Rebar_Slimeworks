@@ -28,10 +28,10 @@ jobs:
         with:
           python-version: '3.13'
       - uses: gradle/actions/setup-gradle@v5
-      - name: Validate resource-pack checker without uploading third-party artwork
-        run: python -m unittest discover -s scripts/tests -v
         with:
           gradle-version: '9.1.0'
+      - name: Validate resource-pack checker without uploading third-party artwork
+        run: python -m unittest discover -s scripts/tests -v
       - name: Unit tests + direct-install JAR
         run: gradle --no-daemon clean test installationJar nativeTestJar
       - name: Verify package has GPL license and exactly one main plugin descriptor
