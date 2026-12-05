@@ -47,7 +47,7 @@ jobs:
         run: |
           jar tf "$PLUGIN_JAR" | grep -Fxq META-INF/LICENSE
           jar tf "$PLUGIN_JAR" | grep -Fxq META-INF/COPYRIGHT.md
-          test "$(jar tf "$PLUGIN_JAR" | grep -Ec '^(paper-plugin.yml|plugin.yml))" -eq 1
+          test "$(jar tf "$PLUGIN_JAR" | grep -Ec '^(paper-plugin[.]yml|plugin[.]yml)')" -eq 1
           if jar tf "$PLUGIN_JAR" | grep -Fq NativeChecks; then exit 1; fi
       - name: Verify actual Paper, Rebar and dispenser transactions
         run: bash scripts/native-startup-smoke.sh
