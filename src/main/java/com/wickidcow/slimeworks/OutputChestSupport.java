@@ -146,39 +146,56 @@ public final class OutputChestSupport implements Listener {
         }
         ItemStack[] before = cloneContents(destination.getContents());
         ItemStack[] after = cloneContents(before);
-        int empty = -1;
-        int merge = -1;
-        final int inventoryMax = destination.getMaxStackSize();
-        if (inventoryMax < result.getAmount()) return null;
+        return insertResult(after, result, destination.getMaxStackSize(), true)
+                ? new Delivery(destination, before, after) : null;
+    }
 
-        // Validate the WHOLE destination before selecting a slot. Never
-        // overlook malformed stacks in later chest slots just because an
-        // earlier compatible Gold Pan stack has spare room.
-        for (int i = 0; i < after.length; i++) {
-            ItemStack stack = after[i];
+    /**
+     * Bounded capacity check and optional insertion into a PRIVATE snapshot.
+     * Validate every slot first. Preserve the existing preference for a complete
+     * merge, then an empty slot; use aggregate partial-stack capacity only if
+     * neither is available. A rejected plan never modifies even the snapshot.
+     */
+    static boolean insertResult(ItemStack[] snapshot, ItemStack result, int limit, boolean apply) {
+        if (result == null || result.getType().isAir() || result.getAmount() < 1 ||
+                result.getAmount() > Math.min(result.getMaxStackSize(), limit)) return false;
+        int empty = -1, merge = -1, partialCapacity = 0;
+        for (int i = 0; i < snapshot.length; i++) {
+            ItemStack stack = snapshot[i];
             if (stack == null || stack.getType().isAir()) {
-                if (empty == -1) empty = i;
+                if (empty < 0) empty = i;
                 continue;
             }
             if (stack.getAmount() < 1 ||
-                    stack.getAmount() > Math.min(stack.getMaxStackSize(), inventoryMax)) {
-                return null;
-            }
-            if (merge < 0 && stack.isSimilar(result) &&
-                    (long) stack.getAmount() + result.getAmount() <=
-                            Math.min(Math.min(stack.getMaxStackSize(),
-                                    result.getMaxStackSize()), inventoryMax)) {
-                merge = i;
-            }
+                    stack.getAmount() > Math.min(stack.getMaxStackSize(), limit)) return false;
+            if (!stack.isSimilar(result)) continue;
+            int room = Math.min(Math.min(stack.getMaxStackSize(), result.getMaxStackSize()), limit)
+                    - stack.getAmount();
+            if (room >= result.getAmount() && merge < 0) merge = i;
+            // Saturate the capacity counter at the requested output quantity.
+            partialCapacity += Math.min(room, result.getAmount() - partialCapacity);
         }
+        if (merge < 0 && empty < 0 && partialCapacity < result.getAmount()) return false;
+        if (!apply) return true;
         if (merge >= 0) {
-            ItemStack stack = after[merge];
-            stack.setAmount(stack.getAmount() + result.getAmount());
-            return new Delivery(destination, before, after);
+            snapshot[merge].setAmount(snapshot[merge].getAmount() + result.getAmount());
+        } else if (empty >= 0) {
+            snapshot[empty] = result.clone();
+        } else {
+            int remaining = result.getAmount();
+            for (ItemStack stack : snapshot) {
+                if (remaining == 0) break;
+                if (stack == null || stack.getType().isAir() || !stack.isSimilar(result)) continue;
+                int room = Math.min(Math.min(stack.getMaxStackSize(), result.getMaxStackSize()), limit)
+                        - stack.getAmount();
+                int moved = Math.min(room, remaining);
+                if (moved > 0) {
+                    stack.setAmount(stack.getAmount() + moved);
+                    remaining -= moved;
+                }
+            }
         }
-        if (empty < 0) return null;
-        after[empty] = result.clone();
-        return new Delivery(destination, before, after);
+        return true;
     }
 
     private static ItemStack[] cloneContents(ItemStack[] source) {

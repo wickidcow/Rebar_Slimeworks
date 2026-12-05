@@ -37,7 +37,8 @@ final class GrindStoneNativeChecks {
         var chests = new OutputChestSupport(addon, items);
         testGrinding(world, items, chests, logger);
         testCompression(world, items, chests, logger);
-        logger.info("SLIMEWORKS_NATIVE_GRIND_STONE_PASS (20 grinding recipes, 2 compression recipes and capacity)");
+        testSplitOutput(world, items, chests, logger);
+        logger.info("SLIMEWORKS_NATIVE_GRIND_STONE_PASS (20 grinding recipes, 2 compression recipes, aggregate output capacity)");
     }
 
     private static void testGrinding(World world, SlimeworksItems items, OutputChestSupport chests, Logger logger) {
@@ -124,6 +125,76 @@ final class GrindStoneNativeChecks {
                         RebarItem.isRebarItem(output.getItem(0), new NamespacedKey("slimeworks", "stone_chunk")),
                         "Stone Chunk conservation or identity failed");
                 check(routed.grind(fence) == Status.INPUT_MISSING, "Empty source duplicated Stone Chunk");
+            } finally {
+                output.clear();
+                chest.setType(Material.AIR, false);
+            }
+        } finally {
+            inv.clear();
+            fence.setType(Material.AIR, false);
+            dispenser.setType(Material.AIR, false);
+        }
+    }
+
+    private static void testSplitOutput(World world, SlimeworksItems items, OutputChestSupport chests, Logger logger) {
+        Block fence = world.getBlockAt(62, world.getMinHeight() + 45, 62);
+        Block dispenser = fence.getRelative(BlockFace.DOWN);
+        Block chest = dispenser.getRelative(BlockFace.NORTH);
+        buildGrindStone(fence);
+        Inventory inv = ((Dispenser) dispenser.getState()).getInventory();
+        var grinder = new GrindStoneListener(items, null, logger);
+        try {
+            // One rod produces four powder; consuming one of two rods frees no slot.
+            // Two partial output stacks have only three spaces combined.
+            for (int i = 0; i < 9; i++) inv.setItem(i, ItemStack.of(Material.STICK, 64));
+            inv.setItem(0, ItemStack.of(Material.BLAZE_ROD, 2));
+            inv.setItem(1, ItemStack.of(Material.BLAZE_POWDER, 62));
+            inv.setItem(2, ItemStack.of(Material.BLAZE_POWDER, 63));
+            ItemStack counterfeit = ItemStack.of(Material.BLAZE_POWDER, 60);
+            var meta = counterfeit.getItemMeta();
+            meta.displayName(net.kyori.adventure.text.Component.text("Different powder"));
+            counterfeit.setItemMeta(meta);
+            inv.setItem(3, counterfeit);
+            var before = snapshot(inv);
+            check(grinder.grind(fence) == Status.OUTPUT_BLOCKED && Arrays.equals(before, snapshot(inv)),
+                    "Insufficient aggregate space or counterfeit stack accepted");
+            inv.setItem(2, ItemStack.of(Material.BLAZE_POWDER, 62));
+            check(grinder.grind(fence) == Status.CRAFTED &&
+                    inv.getItem(0).equals(ItemStack.of(Material.BLAZE_ROD)) &&
+                    inv.getItem(1).equals(ItemStack.of(Material.BLAZE_POWDER, 64)) &&
+                    inv.getItem(2).equals(ItemStack.of(Material.BLAZE_POWDER, 64)) &&
+                    inv.getItem(3).equals(counterfeit), "Local split output lost or duplicated items");
+            before = snapshot(inv);
+            check(grinder.grind(fence) == Status.CRAFTED &&
+                    inv.getItem(0).equals(ItemStack.of(Material.BLAZE_POWDER, 4)) &&
+                    inv.getItem(1).equals(before[1]) && inv.getItem(2).equals(before[2]) &&
+                    inv.getItem(3).equals(counterfeit), "Freed source slot should still accept the full result");
+
+            chest.setType(Material.CHEST, false);
+            Inventory output = ((Chest) chest.getState()).getInventory();
+            try {
+                check(chests.markPlacedBlock(chest, items.outputChest()), "Cannot mark split-output chest");
+                var routed = new GrindStoneListener(items, chests, logger);
+                inv.clear();
+                inv.setItem(4, ItemStack.of(Material.BLAZE_ROD, 2));
+                for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.STICK, 64));
+                output.setItem(1, ItemStack.of(Material.BLAZE_POWDER, 62));
+                output.setItem(2, ItemStack.of(Material.BLAZE_POWDER, 63));
+                output.setItem(3, counterfeit);
+                before = snapshot(inv);
+                var destBefore = snapshot(output);
+                check(routed.grind(fence) == Status.OUTPUT_BLOCKED && Arrays.equals(before, snapshot(inv)) &&
+                        Arrays.equals(destBefore, snapshot(output)), "Blocked aggregate chest modified inventory");
+                output.setItem(2, ItemStack.of(Material.BLAZE_POWDER, 62));
+                check(routed.grind(fence) == Status.CRAFTED &&
+                        inv.getItem(4).equals(ItemStack.of(Material.BLAZE_ROD)) &&
+                        output.getItem(1).equals(ItemStack.of(Material.BLAZE_POWDER, 64)) &&
+                        output.getItem(2).equals(ItemStack.of(Material.BLAZE_POWDER, 64)) &&
+                        output.getItem(3).equals(counterfeit), "Routed split output lost or duplicated items");
+                before = snapshot(inv);
+                destBefore = snapshot(output);
+                check(routed.grind(fence) == Status.OUTPUT_BLOCKED && Arrays.equals(before, snapshot(inv)) &&
+                        Arrays.equals(destBefore, snapshot(output)), "Full routed replay consumed another rod");
             } finally {
                 output.clear();
                 chest.setType(Material.AIR, false);

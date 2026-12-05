@@ -151,7 +151,7 @@ public final class SingleInputMachine {
         int limit = destination.getMaxStackSize();
         if (!valid(capacitySnapshot, limit)) return Status.OUTPUT_BLOCKED;
         for (ItemStack candidate : results) {
-            if (!canInsert(capacitySnapshot, candidate, limit)) return Status.OUTPUT_BLOCKED;
+            if (!OutputChestSupport.insertResult(capacitySnapshot, candidate, limit, false)) return Status.OUTPUT_BLOCKED;
         }
 
         int selected = roll.getAsInt();
@@ -181,29 +181,9 @@ public final class SingleInputMachine {
             }
         }
 
-        // No valid Output Chest: ordinary dispenser result insertion.
-        int mergeSlot = -1;
-        int freeSlot = -1;
-        for (int i = 0; i < sourceAfter.length; i++) {
-            ItemStack stack = sourceAfter[i];
-            if (stack == null || stack.getType().isAir()) {
-                if (freeSlot < 0) freeSlot = i;
-                continue;
-            }
-            if (mergeSlot < 0 && stack.isSimilar(result) &&
-                    (long) stack.getAmount() + result.getAmount() <=
-                            Math.min(Math.min(stack.getMaxStackSize(),
-                                    result.getMaxStackSize()), sourceInventory.getMaxStackSize())) {
-                mergeSlot = i;
-            }
-        }
-        int resultSlot = mergeSlot >= 0 ? mergeSlot : freeSlot;
-        if (resultSlot < 0) return Status.OUTPUT_BLOCKED;
-        if (mergeSlot >= 0) {
-            sourceAfter[resultSlot].setAmount(
-                    sourceAfter[resultSlot].getAmount() + result.getAmount());
-        } else {
-            sourceAfter[resultSlot] = result.clone();
+        // Use the same capacity rules for local and routed output.
+        if (!OutputChestSupport.insertResult(sourceAfter, result, limit, true)) {
+            return Status.OUTPUT_BLOCKED;
         }
         if (!Arrays.equals(sourceBefore, sourceInventory.getContents())) {
             return Status.CHANGED;
@@ -217,19 +197,6 @@ public final class SingleInputMachine {
             restore(sourceInventory, sourceBefore, logger, "input/output Dispenser");
             return Status.COMMIT_FAILED;
         }
-    }
-
-    private static boolean canInsert(ItemStack[] snapshot, ItemStack result, int limit) {
-        if (result.getAmount() > limit) return false;
-        for (ItemStack stack : snapshot) {
-            if (stack == null || stack.getType().isAir()) return true;
-            if (stack.isSimilar(result) &&
-                    (long) stack.getAmount() + result.getAmount() <=
-                            Math.min(Math.min(stack.getMaxStackSize(), result.getMaxStackSize()), limit)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static ItemStack[] copy(ItemStack[] stacks) {
