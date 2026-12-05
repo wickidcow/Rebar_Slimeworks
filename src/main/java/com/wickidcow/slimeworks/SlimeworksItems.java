@@ -67,6 +67,7 @@ public final class SlimeworksItems {
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
+    private final Map<String, ItemStack> armor = new LinkedHashMap<>();
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
 
@@ -120,6 +121,14 @@ public final class SlimeworksItems {
         this.magnet = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "magnet"));
         this.powerCrystal = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "power_crystal"));
         this.photovoltaicCell = createTemplate(Material.DAYLIGHT_DETECTOR, new NamespacedKey(plugin, "solar_panel"));
+        for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
+            for (ArmorForgeRecipes.Piece piece : ArmorForgeRecipes.Piece.values()) {
+                String id = family.itemId(piece);
+                ItemStack template = createTemplate(family.material(piece), new NamespacedKey(plugin, id));
+                family.applyEnchantments(template);
+                armor.put(id, template);
+            }
+        }
         this.magicLumps = java.util.List.of(
                 createTemplate(Material.GOLD_NUGGET, new NamespacedKey(plugin, "magic_lump_1")),
                 createTemplate(Material.GOLD_NUGGET, new NamespacedKey(plugin, "magic_lump_2")),
@@ -196,6 +205,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, powerCrystal);
         // Crafting component, not a placeable daylight detector or generator.
         RebarItem.register(RebarItem.class, photovoltaicCell);
+        armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         refinedGold.values().forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -331,6 +341,10 @@ public final class SlimeworksItems {
     public ItemStack powerCrystal() { return powerCrystal.clone(); }
 
     public ItemStack photovoltaicCell() { return photovoltaicCell.clone(); }
+
+    public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
+        return armor.get(family.itemId(piece)).clone();
+    }
 
     public ItemStack lump(boolean ender, int tier) {
         if (tier < 1 || tier > 3) throw new IllegalArgumentException("Lump tier must be 1..3");

@@ -184,6 +184,7 @@ public final class NativeChecks extends JavaPlugin {
         SupplementalSmelteryNativeChecks.run(world, items, addon, getLogger());
         TechnicalNativeChecks.run(world, items, addon, getLogger());
         LumpNativeChecks.run(world, items, addon, getLogger());
+        ArmorForgeNativeChecks.run(world, items, addon, getLogger());
         NetherPanCraftChecks.run(world, items, addon, getLogger());
         TableSawNativeChecks.run(world, items, addon, getLogger());
         PanningNativeChecks.run(world, items, addon, getLogger());

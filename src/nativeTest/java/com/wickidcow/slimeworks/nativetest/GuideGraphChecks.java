@@ -75,6 +75,9 @@ final class GuideGraphChecks {
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
         }
         for (int carat = 6; carat <= 24; carat += 2) expectedItemIds.add(key("gold_" + carat + "k"));
+        for (var family : com.wickidcow.slimeworks.ArmorForgeRecipes.Family.values())
+            for (var piece : com.wickidcow.slimeworks.ArmorForgeRecipes.Piece.values())
+                expectedItemIds.add(key(family.itemId(piece)));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
 
@@ -353,12 +356,35 @@ final class GuideGraphChecks {
             check(entry.getGui(null).getItem(7, 5) instanceof PageButton link && link.getPage() == panning,
                     "Panning recipe lacks station link");
         }
+        GuidePage forge = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(10)).getPage();
+        check(forge.getKey().equals(key("armor_forge")), "Armor Forge missing");
+        check(forge.getGui(null).getItem(4, 4) instanceof PageButton, "Armor Forge catalog missing");
+        GuidePage forgeCatalog = ((PageButton) forge.getGui(null).getItem(4, 4)).getPage();
+        GuidePage armor = ((PageButton) categories.get(7)).getPage();
+        var armorFamilies = com.wickidcow.slimeworks.ArmorForgeRecipes.Family.values();
+        check(forgeCatalog.getKey().equals(key("armor_forge_recipes")) &&
+                buttons(forgeCatalog).size() == armorFamilies.length &&
+                buttons(armor).size() == armorFamilies.length, "Five armor families must be reachable");
+        for (int family = 0; family < armorFamilies.length; family++) {
+            GuidePage set = ((PageButton) buttons(armor).get(family)).getPage();
+            check(set == ((PageButton) buttons(forgeCatalog).get(family)).getPage(), "Armor set catalog not shared");
+            var armorPieces = com.wickidcow.slimeworks.ArmorForgeRecipes.Piece.values();
+            check(buttons(set).size() == armorPieces.length, "Armor set is incomplete");
+            for (int piece = 0; piece < armorPieces.length; piece++) {
+                GuidePage entry = ((PageButton) buttons(set).get(piece)).getPage();
+                check(entry.getKey().equals(key("forge_" + armorFamilies[family].itemId(armorPieces[piece]))),
+                        "Missing armor recipe");
+                check(entry.getGui(null).getItem(7, 5) instanceof PageButton station &&
+                        station.getPage() == forge, "Armor recipe station link mismatch");
+            }
+        }
         NativeRecipePreviewChecks.run(recipe);
 
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 10;
+                case "basic_machines" -> 11;
+                case "armor" -> 5;
                 case "tools" -> 2;
                 case "miscellaneous_items" -> 3;
                 case "technical_components" -> 5;

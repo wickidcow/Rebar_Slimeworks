@@ -610,6 +610,30 @@ public final class SlimeworksGuide {
             panningCatalog.addPage(input, entry);
         }
 
+        NamedPage armorCatalog = page("armor_forge_recipes", "Armor Forge Recipes");
+        GuidePage armorForgeInfo = new ArmorForgeGuidePage(armorCatalog);
+        java.util.Map<ArmorForgeRecipes.Family, NamedPage> armorGroups =
+                new java.util.EnumMap<>(ArmorForgeRecipes.Family.class);
+        for (var entry : ArmorForgeRecipes.catalog(items)) {
+            var recipe = entry.recipe();
+            NamedPage set = armorGroups.computeIfAbsent(entry.family(), family -> {
+                NamedPage created = page("armor_set_" + family.id(), family.title() + " Armor");
+                armorCatalog.addPage(items.armor(family, ArmorForgeRecipes.Piece.CHESTPLATE), created);
+                return created;
+            });
+            SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
+                    RecipeViewLayout.Style.SHAPED, Material.ANVIL, "Armor Forge",
+                    recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    java.util.List.of("Place authentic ingredients in the exact armor pattern shown",
+                            "Right-click an undamaged Anvil above an upward-facing Dispenser",
+                            "One armor piece per click; remove finished unstackable armor before repeating",
+                            entry.family().enchantmentDescription(),
+                            "Adjacent native Output Chest receives the result; blocked output consumes nothing")));
+            preview.setStationPage(armorForgeInfo);
+            set.addPage(recipe.output(), preview);
+        }
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
@@ -623,6 +647,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.OAK_FENCE, grindStoneInfo);
                 group.addPage(Material.STONECUTTER, tableSawInfo);
                 group.addPage(Material.OAK_TRAPDOOR, panningInfo);
+                group.addPage(Material.ANVIL, armorForgeInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(items.goldPan(), goldPanPage);
@@ -636,6 +661,11 @@ public final class SlimeworksGuide {
                 group.addPage(items.carbon(), carbonRecipes);
                 group.addPage(items.syntheticDiamond(), crystals);
                 group.addPage(items.crushedOre(), oreProcessing);
+            }
+            if (cat.id().equals("armor")) {
+                for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
+                    group.addPage(items.armor(family, ArmorForgeRecipes.Piece.CHESTPLATE), armorGroups.get(family));
+                }
             }
             if (cat.id().equals("magic_items")) {
                 for (LumpRecipes.Family family : LumpRecipes.Family.values()) {
@@ -939,6 +969,35 @@ public final class SlimeworksGuide {
                             "One weighted random reward; all possibilities must fit",
                             "Output Chest beside Cauldron, otherwise player storage",
                             "Immediate; no background ticking, item entities or animation"))
+                    .build();
+        }
+    }
+
+    private final class ArmorForgeGuidePage implements GuidePage {
+        private final GuidePage catalog;
+        private ArmorForgeGuidePage(GuidePage catalog) { this.catalog = catalog; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "armor_forge"); }
+        @Override public Component getTitle() {
+            return Component.text("Armor Forge — Multiblock", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder().setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . . T . . . .",
+                            ". . . . D . . . .",
+                            ". . . . . . . . .",
+                            ". . . . R . . . .",
+                            ". . . . I . . . .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('T', icon(Material.ANVIL, "Undamaged Anvil", "Right-click to craft armor"))
+                    .addIngredient('D', icon(Material.DISPENSER, "Dispenser facing UP", "Load exact 3x3 recipe"))
+                    .addIngredient('R', new PageButton(Material.IRON_CHESTPLATE, catalog))
+                    .addIngredient('I', icon(Material.PAPER, "Armor Forge",
+                            "Place an undamaged Anvil above an upward-facing Dispenser",
+                            "Load the displayed 3x3 recipe and right-click the Anvil",
+                            "Collect one unstackable armor piece or route into Output Chest",
+                            "No energy, no anvil damage, no background processing"))
                     .build();
         }
     }

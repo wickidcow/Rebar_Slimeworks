@@ -278,3 +278,63 @@ item:
     name: "Ender Lump - II"
   ender_lump_3:
     name: "Ender Lump - III"
+
+  damascus_steel_helmet:
+    name: "Damascus Steel Helmet"
+
+  damascus_steel_chestplate:
+    name: "Damascus Steel Chestplate"
+
+  damascus_steel_leggings:
+    name: "Damascus Steel Leggings"
+
+  damascus_steel_boots:
+    name: "Damascus Steel Boots"
+
+  reinforced_alloy_helmet:
+    name: "Reinforced Helmet"
+
+  reinforced_alloy_chestplate:
+    name: "Reinforced Chestplate"
+
+  reinforced_alloy_leggings:
+    name: "Reinforced Leggings"
+
+  reinforced_alloy_boots:
+    name: "Reinforced Boots"
+
+  cactus_helmet:
+    name: "Cactus Helmet"
+
+  cactus_chestplate:
+    name: "Cactus Chestplate"
+
+  cactus_leggings:
+    name: "Cactus Leggings"
+
+  cactus_boots:
+    name: "Cactus Boots"
+
+  gilded_iron_helmet:
+    name: "Gilded Iron Helmet"
+
+  gilded_iron_chestplate:
+    name: "Gilded Iron Chestplate"
+
+  gilded_iron_leggings:
+    name: "Gilded Iron Leggings"
+
+  gilded_iron_boots:
+    name: "Gilded Iron Boots"
+
+  gold_12k_helmet:
+    name: "Golden Helmet (12-Carat)"
+
+  gold_12k_chestplate:
+    name: "Golden Chestplate (12-Carat)"
+
+  gold_12k_leggings:
+    name: "Golden Leggings (12-Carat)"
+
+  gold_12k_boots:
+    name: "Golden Boots (12-Carat)"

@@ -7,6 +7,7 @@ import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Dispenser;
+import org.bukkit.block.data.Directional;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
@@ -51,8 +52,10 @@ public final class EnhancedCraftingListener implements Listener {
     private final SlimeworksItems items;
     private final ItemStack compressedCarbon;
     private record NativeIngredient(String id, ItemStack template) {}
-    private final List<NativeIngredient> technicalIngredients;
+    private final java.util.Set<String> technicalIngredientIds;
+    private final Map<Material, List<NativeIngredient>> nativeIngredients;
     private final List<Recipe> recipes;
+    private final List<Recipe> armorRecipes;
     private final Logger logger;
     private final OutputChestSupport outputChests;
     // Chat messages are rate-limited; action bars still show every result.
@@ -83,10 +86,25 @@ public final class EnhancedCraftingListener implements Listener {
                 }
             }
         }
-        this.technicalIngredients = nativeInputs.entrySet().stream()
-                .map(entry -> new NativeIngredient(entry.getKey(), entry.getValue()))
-                .toList();
+        this.technicalIngredientIds = java.util.Set.copyOf(nativeInputs.keySet());
         this.recipes = List.copyOf(catalog);
+        var armorCatalog = new java.util.ArrayList<Recipe>();
+        for (var entry : ArmorForgeRecipes.catalog(items)) {
+            var recipe = entry.recipe();
+            armorCatalog.add(new Recipe(recipe.pattern(), recipe.output()));
+            for (var ingredient : recipe.grid()) {
+                if (ingredient != null && ingredient.id().startsWith("slimeworks:")) {
+                    nativeInputs.putIfAbsent(ingredient.id(), ingredient.stack());
+                }
+            }
+        }
+        this.armorRecipes = List.copyOf(armorCatalog);
+        var index = new java.util.EnumMap<Material, List<NativeIngredient>>(Material.class);
+        nativeInputs.forEach((id, template) ->
+                index.computeIfAbsent(template.getType(), ignored -> new java.util.ArrayList<>())
+                        .add(new NativeIngredient(id, template)));
+        index.replaceAll((material, candidates) -> List.copyOf(candidates));
+        this.nativeIngredients = Map.copyOf(index);
         this.logger = logger;
         this.outputChests = outputChests;
     }
@@ -96,7 +114,12 @@ public final class EnhancedCraftingListener implements Listener {
         if (event.getHand() != EquipmentSlot.HAND || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
 
         Block top = event.getClickedBlock();
-        if (top == null || top.getType() != Material.CRAFTING_TABLE) return;
+        if (top == null) return;
+        if (top.getType() == Material.ANVIL) {
+            onArmorForge(event, top);
+            return;
+        }
+        if (top.getType() != Material.CRAFTING_TABLE) return;
         Block bottom = top.getRelative(BlockFace.DOWN);
         if (bottom.getType() != Material.DISPENSER) {
             // An upside-down structure looks similar but cannot craft.
@@ -138,6 +161,41 @@ public final class EnhancedCraftingListener implements Listener {
         }
     }
 
+    private void onArmorForge(PlayerInteractEvent event, Block top) {
+        if (!hasArmorForgeStructure(top)) return;
+        if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        if (!player.hasPermission("slimeworks.armorforge.use")) {
+            notice(player, "You do not have permission to use the Armor Forge.", NamedTextColor.RED);
+            return;
+        }
+        Outcome outcome = forge(top);
+        String message = switch (outcome) {
+            case CRAFTED -> "Armor Forge: one armor piece crafted. Check the Output Chest or Dispenser.";
+            case PATTERN_MISMATCH -> "Armor Forge: unrecognized recipe; check Slimeworks > Armor.";
+            case OUTPUT_BLOCKED -> "Armor Forge: output full; collect the finished armor piece first.";
+            case INSUFFICIENT_INGREDIENTS -> "Armor Forge: insufficient ingredients.";
+            case INVALID_STRUCTURE -> "Armor Forge structure changed.";
+            case INVALID_INVENTORY -> "Armor Forge inventory is invalid.";
+            case CHANGED -> "Armor Forge inventory changed; retry.";
+            case COMMIT_FAILED -> "Armor Forge commit failed; inspect inventory.";
+        };
+        notice(player, message, outcome == Outcome.CRAFTED ? NamedTextColor.GREEN : NamedTextColor.YELLOW);
+    }
+
+    public static boolean hasArmorForgeStructure(Block top) {
+        if (top == null || top.getType() != Material.ANVIL) return false;
+        Block bottom = top.getRelative(BlockFace.DOWN);
+        return bottom.getType() == Material.DISPENSER &&
+                bottom.getBlockData() instanceof Directional facing && facing.getFacing() == BlockFace.UP;
+    }
+
+    public Outcome forge(Block top) {
+        if (!hasArmorForgeStructure(top)) return Outcome.INVALID_STRUCTURE;
+        return craftStation(top.getRelative(BlockFace.DOWN), armorRecipes, "Armor Forge");
+    }
+
     public enum Outcome {
         CRAFTED, INVALID_STRUCTURE, PATTERN_MISMATCH, INSUFFICIENT_INGREDIENTS, OUTPUT_BLOCKED,
         INVALID_INVENTORY, CHANGED, COMMIT_FAILED
@@ -151,6 +209,11 @@ public final class EnhancedCraftingListener implements Listener {
     public Outcome craft(Block top) {
         if (top == null || top.getType() != Material.CRAFTING_TABLE) return Outcome.INVALID_STRUCTURE;
         Block bottom = top.getRelative(BlockFace.DOWN);
+        return craftStation(bottom, recipes, "Enhanced Crafting Table");
+    }
+
+    /** The two stations use the same transactional planner but disjoint catalogs. */
+    private Outcome craftStation(Block bottom, List<Recipe> candidates, String station) {
         if (bottom.getType() != Material.DISPENSER ||
                 !(bottom.getState() instanceof Dispenser dispenser)) return Outcome.INVALID_STRUCTURE;
         Inventory inventory = dispenser.getInventory();
@@ -169,7 +232,7 @@ public final class EnhancedCraftingListener implements Listener {
                 ? null : outputChests.findNearby(bottom);
         CraftingTransaction.Plan plan = null;
         ItemStack result = null;
-        for (Recipe recipe : recipes) {
+        for (Recipe recipe : candidates) {
             CraftingTransaction.Slot[] slots = new CraftingTransaction.Slot[9];
             for (int i = 0; i < 9; i++) {
                 ItemStack current = before[i];
@@ -219,7 +282,7 @@ public final class EnhancedCraftingListener implements Listener {
                 return Outcome.CHANGED;
             }
             return ExternalInventoryCommit.commit(inventory, before, after, delivery,
-                    logger, "Enhanced Crafting Table at " + bottom.getLocation())
+                    logger, station + " at " + bottom.getLocation())
                     ? Outcome.CRAFTED : Outcome.COMMIT_FAILED;
         }
 
@@ -238,7 +301,7 @@ public final class EnhancedCraftingListener implements Listener {
         }
 
         return ExternalInventoryCommit.commitLocal(inventory, before, after, logger,
-                "Enhanced Crafting Table at " + bottom.getLocation())
+                station + " at " + bottom.getLocation())
                 ? Outcome.CRAFTED : Outcome.COMMIT_FAILED;
     }
 
@@ -255,8 +318,8 @@ public final class EnhancedCraftingListener implements Listener {
         if (stack.getType() == compressedCarbon.getType() && stack.isSimilar(compressedCarbon)) {
             return COMPRESSED_CARBON_ID;
         }
-        for (NativeIngredient ingredient : technicalIngredients) {
-            if (stack.getType() == ingredient.template().getType() && stack.isSimilar(ingredient.template())) {
+        for (NativeIngredient ingredient : nativeIngredients.getOrDefault(stack.getType(), List.of())) {
+            if (stack.isSimilar(ingredient.template())) {
                 return ingredient.id();
             }
         }
@@ -284,7 +347,7 @@ public final class EnhancedCraftingListener implements Listener {
         }
         if (Arrays.stream(inventory).map(this::ingredientId).anyMatch(id ->
                 id != null && !id.equals("slimeworks:gold_pan") &&
-                        technicalIngredients.stream().anyMatch(ingredient -> ingredient.id().equals(id)))) {
+                        technicalIngredientIds.contains(id))) {
             return "Unrecognized technical recipe. Check the exact 3x3 pattern in Slimeworks > Technical Components.";
         }
         // Match the transaction planner: one authentic result may occupy a

@@ -214,3 +214,9 @@ Grind one Nether Wart or Eye of Ender for two corresponding tier I lumps. Four m
 ## Nether Gold Pan
 
 Use five plain Nether Brick items, not blocks, around the native Gold Pan: brick/pan/brick, three bricks, then three empty cells. Test stacked crafting and full routed Output Chest. Right-click Soul Sand with an authentic Nether Gold Pan in the main hand. One block disappears; one of six guide rewards drops; the tool remains. Repeat on consumed block, plain/model-only bowl, regular Gold Pan, offhand, Gravel, Soul Soil and a protected claim; none should give a reward. Live protection and spawn-event interference remain manual checks.
+
+## Armor Forge
+- [ ] Build an undamaged Anvil directly above an upward-facing Dispenser; test any anvil orientation, damaged anvils and ordinary anvils outside the structure.
+- [ ] Craft all four pieces for Damascus Steel, Reinforced Alloy, Cactus, Gilded Iron and 12-Carat Gold using the shown standard armor patterns. Confirm exact consumption and the documented enchantments; Cactus should be green leather.
+- [ ] Test ordinary ingots and counterfeit native alloy items, wrong pattern, wrong station, permission denial, offhand, output collection between crafts and adjacent native Output Chest capacity.
+- [ ] Equip each set with a real client; confirm texture, armor protection, durability, trims and repair behavior. These live tests are separate from isolated CI.

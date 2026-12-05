@@ -49,3 +49,7 @@ permissions:
   slimeworks.panning.use:
     default: true
     description: Use the Slimeworks Automated Panning Machine
+
+  slimeworks.armorforge.use:
+    default: true
+    description: Use the Slimeworks Armor Forge
