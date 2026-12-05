@@ -57,14 +57,31 @@ public final class OutputChestSupport implements Listener {
             return false;
         }
         if (!(placed.getState() instanceof Chest state)) return false;
+        if (!(state.getBlockData() instanceof org.bukkit.block.data.type.Chest chestData) ||
+                chestData.getType() != Type.SINGLE) {
+            return false;
+        }
         state.getPersistentDataContainer().set(marker, PersistentDataType.INTEGER, 1);
         return state.update(true, false);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
-        if (!event.canBuild()) return;
-        markPlacedBlock(event.getBlockPlaced(), event.getItemInHand());
+        if (!event.canBuild() ||
+                !RebarItem.isRebarItem(event.getItemInHand(), items.outputChestKey())) return;
+        Block placed = event.getBlockPlaced();
+        if (placed.getType() != Material.CHEST) return;
+        if (!(placed.getBlockData() instanceof org.bukkit.block.data.type.Chest chestData) ||
+                chestData.getType() != Type.SINGLE) {
+            // Rebar's native chest cannot safely operate as a double chest yet.
+            // Deny placement so the player keeps the authentic item, instead
+            // of silently consuming it as an unmarked vanilla double chest.
+            event.setCancelled(true);
+            return;
+        }
+        if (!markPlacedBlock(placed, event.getItemInHand())) {
+            event.setCancelled(true); // Fail closed if tile-PDC update fails.
+        }
     }
 
     /** Preserve the native identity if vanilla drops one chest item. */
@@ -123,22 +140,34 @@ public final class OutputChestSupport implements Listener {
         ItemStack[] before = cloneContents(destination.getContents());
         ItemStack[] after = cloneContents(before);
         int empty = -1;
-        // Reject malformed inventories rather than overwrite an unexpected stack.
+        int merge = -1;
+        final int inventoryMax = destination.getMaxStackSize();
+        if (inventoryMax < result.getAmount()) return null;
+
+        // Validate the WHOLE destination before selecting a slot. Never
+        // overlook malformed stacks in later chest slots just because an
+        // earlier compatible Gold Pan stack has spare room.
         for (int i = 0; i < after.length; i++) {
             ItemStack stack = after[i];
             if (stack == null || stack.getType().isAir()) {
                 if (empty == -1) empty = i;
                 continue;
             }
-            if (stack.getAmount() < 1 || stack.getAmount() > stack.getMaxStackSize()) {
+            if (stack.getAmount() < 1 ||
+                    stack.getAmount() > Math.min(stack.getMaxStackSize(), inventoryMax)) {
                 return null;
             }
-            if (stack.isSimilar(result) &&
+            if (merge < 0 && stack.isSimilar(result) &&
                     (long) stack.getAmount() + result.getAmount() <=
-                            Math.min(stack.getMaxStackSize(), result.getMaxStackSize())) {
-                stack.setAmount(stack.getAmount() + result.getAmount());
-                return new Delivery(destination, before, after);
+                            Math.min(Math.min(stack.getMaxStackSize(),
+                                    result.getMaxStackSize()), inventoryMax)) {
+                merge = i;
             }
+        }
+        if (merge >= 0) {
+            ItemStack stack = after[merge];
+            stack.setAmount(stack.getAmount() + result.getAmount());
+            return new Delivery(destination, before, after);
         }
         if (empty < 0) return null;
         after[empty] = result.clone();
