@@ -9,6 +9,8 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import java.util.EnumMap;
+import java.util.Map;
 
 /** Only register native items with working behavior; 565 pack assets are NOT 565 gameplay items. */
 public final class SlimeworksItems {
@@ -19,6 +21,8 @@ public final class SlimeworksItems {
     private final ItemStack goldPan;
     private final ItemStack siftedOre;
     private final ItemStack outputChest;
+    private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
+    private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
 
     public SlimeworksItems(JavaPlugin plugin) {
         this.goldPanKey = new NamespacedKey(plugin, "gold_pan");
@@ -28,6 +32,15 @@ public final class SlimeworksItems {
         this.goldPan = createTemplate(Material.BOWL, goldPanKey);
         this.siftedOre = createTemplate(Material.GUNPOWDER, siftedOreKey);
         this.outputChest = createTemplate(Material.CHEST, outputChestKey);
+        for (MetalResource metal : MetalResource.values()) {
+            dusts.put(metal, createTemplate(
+                    Material.valueOf(metal.dustBase()),
+                    new NamespacedKey(plugin, metal.dustId())));
+            ingots.put(metal, metal.usesNativeIngot()
+                    ? createTemplate(Material.valueOf(metal.ingotBase()),
+                        new NamespacedKey(plugin, metal.ingotId()))
+                    : ItemStack.of(Material.IRON_INGOT));
+        }
     }
 
     private ItemStack createTemplate(Material base, NamespacedKey id) {
@@ -44,6 +57,12 @@ public final class SlimeworksItems {
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
         RebarItem.register(OutputChestItem.class, outputChest);
+        for (MetalResource metal : MetalResource.values()) {
+            RebarItem.register(RebarItem.class, dusts.get(metal));
+            if (metal.usesNativeIngot()) {
+                RebarItem.register(RebarItem.class, ingots.get(metal));
+            }
+        }
     }
 
     public NamespacedKey goldPanKey() {
@@ -64,5 +83,22 @@ public final class SlimeworksItems {
 
     public ItemStack outputChest() {
         return outputChest.clone();
+    }
+
+    public ItemStack dust(MetalResource type) {
+        return dusts.get(type).clone();
+    }
+
+    public ItemStack ingot(MetalResource type) {
+        return ingots.get(type).clone();
+    }
+
+    public NamespacedKey dustKey(MetalResource type) {
+        return new NamespacedKey("slimeworks", type.dustId());
+    }
+
+    public NamespacedKey ingotKey(MetalResource type) {
+        if (!type.usesNativeIngot()) return Material.IRON_INGOT.getKey();
+        return new NamespacedKey("slimeworks", type.ingotId());
     }
 }
