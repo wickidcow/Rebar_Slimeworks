@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate")));
+                key("gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -102,7 +102,7 @@ final class GuideGraphChecks {
         check(washerInfo.getGui(null) != null && smelteryInfo.getGui(null) != null,
                 "Native Ore Washer / Smeltery GUI structure failed");
         GuidePage resources = ((PageButton) categories.get(4)).getPage();
-        check(buttons(resources).size() == 6,
+        check(buttons(resources).size() == 7,
                 "Resources must have Sifted Ore, Dusts, Ingots, Alloys and Compressor Recipes");
         GuidePage compressor = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(4)).getPage();
         GuidePage carbon = ((PageButton) buttons(resources).get(4)).getPage();
@@ -140,6 +140,31 @@ final class GuideGraphChecks {
                 "Smeltery must link to Raw Carbonado");
         check(pressure.getGui(null).getItem(4, 4) instanceof PageButton pressLink &&
                 buttons(pressLink.getPage()).size() == 2, "Both Pressure recipes must be reachable");
+        GuidePage crusher = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(6)).getPage();
+        check(crusher.getKey().equals(key("ore_crusher")), "Ore Crusher missing");
+        check(crusher.getGui(null).getItem(4, 4) instanceof PageButton, "Ore Crusher recipe catalog missing");
+        GuidePage crusherCatalog = ((PageButton) crusher.getGui(null).getItem(4, 4)).getPage();
+        check(crusherCatalog.getKey().equals(key("crusher_recipes")) && buttons(crusherCatalog).size() == 4,
+                "Expected four Ore Crusher recipe groups");
+        int crusherCount = 0;
+        for (Item group : buttons(crusherCatalog)) {
+            for (Item button : buttons(((PageButton) group).getPage())) {
+                GuidePage recipePage = ((PageButton) button).getPage();
+                check(recipePage.getGui(null).getItem(7, 5) instanceof PageButton link && link.getPage() == crusher,
+                        "Ore Crusher recipe lacks station link: " + recipePage.getKey());
+                crusherCount++;
+            }
+        }
+        check(crusherCount == 44, "Expected all 44 implemented crusher recipes");
+        GuidePage oreProcessing = ((PageButton) buttons(resources).get(6)).getPage();
+        check(oreProcessing.getKey().equals(key("resources_ore_processing")) && buttons(oreProcessing).size() == 6,
+                "Ore processing resource catalog missing");
+        GuidePage pure = ((PageButton) buttons(oreProcessing).get(2)).getPage();
+        check(pure.getKey().equals(key("wash_pulverized_ore")) &&
+                pure.getGui(null).getItem(7, 5) instanceof PageButton washerLink && washerLink.getPage() == washerInfo,
+                "Pure Ore Cluster recipe must link to the Ore Washer");
+        check(washerInfo.getGui(null).getItem(5, 4) instanceof PageButton pureLink &&
+                pureLink.getPage() == pure, "Ore Washer must link to the Pure Ore Cluster recipe");
         GuidePage alloys = ((PageButton) buttons(resources).get(3)).getPage();
         check(alloys.getKey().equals(key("resources_alloys")) && buttons(alloys).size() == 12,
                 "Only the twelve implemented alloys should appear in Alloys");
@@ -222,9 +247,9 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 6;
+                case "basic_machines" -> 7;
                 case "tools", "miscellaneous_items" -> 1;
-                case "resources" -> 6;
+                case "resources" -> 7;
                 default -> 0;
             };
             check(buttons(category.getPage()).size() == expectedCount,

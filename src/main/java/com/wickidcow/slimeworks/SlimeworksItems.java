@@ -43,6 +43,11 @@ public final class SlimeworksItems {
     private final ItemStack hardenedMetal;
     private final ItemStack reinforcedAlloy;
     private final ItemStack reinforcedPlate;
+    private final ItemStack crushedOre;
+    private final ItemStack pulverizedOre;
+    private final ItemStack pureOreCluster;
+    private final ItemStack tinyUranium;
+    private final ItemStack sulfate;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
     private final Map<MetalResource, ItemStack> dusts = new EnumMap<>(MetalResource.class);
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
@@ -76,6 +81,11 @@ public final class SlimeworksItems {
         this.hardenedMetal = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "hardened_metal_ingot"));
         this.reinforcedAlloy = createTemplate(Material.IRON_INGOT, new NamespacedKey(plugin, "reinforced_alloy_ingot"));
         this.reinforcedPlate = createTemplate(Material.PAPER, new NamespacedKey(plugin, "reinforced_plate"));
+        this.crushedOre = createTemplate(Material.GUNPOWDER, new NamespacedKey(plugin, "crushed_ore"));
+        this.pulverizedOre = createTemplate(Material.GUNPOWDER, new NamespacedKey(plugin, "pulverized_ore"));
+        this.pureOreCluster = createTemplate(Material.GUNPOWDER, new NamespacedKey(plugin, "pure_ore_cluster"));
+        this.tinyUranium = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "tiny_uranium"));
+        this.sulfate = createTemplate(Material.GLOWSTONE_DUST, new NamespacedKey(plugin, "sulfate"));
         for (int carat = 6; carat <= 24; carat += 2) {
             refinedGold.put(carat, createTemplate(Material.GOLD_INGOT, new NamespacedKey(plugin, "gold_" + carat + "k")));
         }
@@ -122,6 +132,11 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, hardenedMetal);
         RebarItem.register(RebarItem.class, reinforcedAlloy);
         RebarItem.register(RebarItem.class, reinforcedPlate);
+        RebarItem.register(RebarItem.class, crushedOre);
+        RebarItem.register(RebarItem.class, pulverizedOre);
+        RebarItem.register(RebarItem.class, pureOreCluster);
+        RebarItem.register(RebarItem.class, tinyUranium);
+        RebarItem.register(RebarItem.class, sulfate);
         refinedGold.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
@@ -213,6 +228,16 @@ public final class SlimeworksItems {
     public ItemStack reinforcedAlloy() { return reinforcedAlloy.clone(); }
 
     public ItemStack reinforcedPlate() { return reinforcedPlate.clone(); }
+
+    public ItemStack crushedOre() { return crushedOre.clone(); }
+
+    public ItemStack pulverizedOre() { return pulverizedOre.clone(); }
+
+    public ItemStack pureOreCluster() { return pureOreCluster.clone(); }
+
+    public ItemStack tinyUranium() { return tinyUranium.clone(); }
+
+    public ItemStack sulfate() { return sulfate.clone(); }
 
     /** Keep the existing 4-carat gold registration and identity. */
     public ItemStack gold(int carat) {

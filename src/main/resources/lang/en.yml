@@ -194,3 +194,18 @@ item:
     name: "Gold Ingot (24-Carat)"
     lore: |-
       <arrow> Refined from 22-Carat Gold and one Gold Dust
+
+  crushed_ore:
+    name: "Crushed Ore"
+
+  pulverized_ore:
+    name: "Pulverized Ore"
+
+  pure_ore_cluster:
+    name: "Pure Ore Cluster"
+
+  tiny_uranium:
+    name: "Tiny Pile of Uranium"
+
+  sulfate:
+    name: "Sulfate"

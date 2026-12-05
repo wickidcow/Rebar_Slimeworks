@@ -151,3 +151,8 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Collect Steel between clicks for ordinary Steel; leave it in the Dispenser with remaining ingredients to produce Damascus on the next click.
 - [ ] Craft Hardened Metal, then Reinforced Alloy with all six native ingredients. Reject lower-purity or model-only gold.
 - [ ] Compress eight Reinforced Alloy Ingots, including split stacks, into one native Reinforced Plate. Test full output inventories and guide/model rendering.
+
+## Ore Crusher and ore refinement
+- [ ] Build two opposite Iron Bars around an upward-facing Dispenser, Nether Brick Fence directly above. Test both axes and incorrect orientation.
+- [ ] Test ore doubling, raw metals, recycling, and aggregate recipes; check exact outputs and full local/external inventory behavior.
+- [ ] Crush Sifted Ore twice, wash Pulverized Ore into Pure Ore Cluster, then crush the cluster into Tiny Pile of Uranium. Reject model-only items. Confirm new resource and machine guide pages, permissions and models.

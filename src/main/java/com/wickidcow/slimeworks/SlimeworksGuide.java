@@ -129,7 +129,19 @@ public final class SlimeworksGuide {
                         "100% Salt; Sifted Ore takes priority when present",
                         "Adjacent native Output Chest receives the result"
                 )));
-        GuidePage washerInfo = new OreWasherGuidePage(oreRecipe, saltRecipe);
+        org.bukkit.inventory.ItemStack[] pulverizedInputs = new org.bukkit.inventory.ItemStack[9];
+        pulverizedInputs[4] = items.pulverizedOre();
+        SlimeworksRecipePage pureOreRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "wash_pulverized_ore"), "Pure Ore Cluster — Ore Washer",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.CAULDRON, "Ore Washer",
+                pulverizedInputs, new org.bukkit.inventory.ItemStack[]{items.pureOreCluster()},
+                java.util.List.of("Put one native Pulverized Ore into the upper Dispenser",
+                        "Right-click the wooden Fence; produces one Pure Ore Cluster",
+                        "Sifted Ore and complete Salt recipes take priority",
+                        "Immediate, deterministic, no electricity",
+                        "Full output destination consumes nothing")));
+        GuidePage washerInfo = new OreWasherGuidePage(oreRecipe, saltRecipe, pureOreRecipe);
+        pureOreRecipe.setStationPage(washerInfo);
         oreRecipe.setStationPage(washerInfo);
         saltRecipe.setStationPage(washerInfo);
 
@@ -410,6 +422,38 @@ public final class SlimeworksGuide {
         crystals.addPage(items.rawCarbonado(), rawRecipe);
         crystals.addPage(items.carbonado(), carbonadoRecipe);
 
+        NamedPage crusherCatalog = page("crusher_recipes", "Ore Crusher Recipes");
+        GuidePage crusherInfo = new OreCrusherGuidePage(crusherCatalog);
+        NamedPage oreProcessing = page("resources_ore_processing", "Crushed Ore and Minerals");
+        java.util.Map<String, SlimeworksRecipePage> crusherPages = new java.util.HashMap<>();
+        for (OreCrusherRecipes.Group type : OreCrusherRecipes.Group.values()) {
+            NamedPage sub = page("crusher_" + type.name().toLowerCase(java.util.Locale.ROOT), type.title());
+            crusherCatalog.addPage(type.icon(), sub);
+            for (OreCrusherRecipes.Recipe recipe : OreCrusherRecipes.catalog(items)) {
+                if (recipe.group() != type) continue;
+                org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
+                inputs[4] = recipe.input();
+                SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
+                        new NamespacedKey(plugin, recipe.id()), recipe.title() + " — Ore Crusher",
+                        RecipeViewLayout.Style.MACHINE_PROCESSING, Material.IRON_BARS, "Ore Crusher",
+                        inputs, new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                        java.util.List.of("Place the displayed input quantity in any Dispenser slots",
+                                "Right-click the Nether Brick Fence above the upward-facing Dispenser",
+                                "Complete recipes are chosen by input slot order, then catalog order",
+                                "Immediate; deterministic output, no electricity",
+                                "A full destination blocks processing without consuming ingredients")));
+                entry.setStationPage(crusherInfo);
+                sub.addPage(recipe.output(), entry);
+                crusherPages.put(recipe.id(), entry);
+            }
+        }
+        oreProcessing.addPage(items.crushedOre(), crusherPages.get("crush_sifted_ore"));
+        oreProcessing.addPage(items.pulverizedOre(), crusherPages.get("crush_crushed_ore"));
+        oreProcessing.addPage(items.pureOreCluster(), pureOreRecipe);
+        oreProcessing.addPage(items.tinyUranium(), crusherPages.get("crush_pure_ore_cluster"));
+        oreProcessing.addPage(items.sulfate(), crusherPages.get("crush_magma_block"));
+        oreProcessing.addPage(Material.NETHERRACK, crusherPages.get("crush_netherrack"));
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
@@ -419,6 +463,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.FURNACE, smelteryInfo);
                 group.addPage(Material.PISTON, compressorInfo);
                 group.addPage(Material.CAULDRON, pressureInfo);
+                group.addPage(Material.IRON_BARS, crusherInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(Material.BOWL, goldPanPage);
@@ -430,6 +475,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.solder(), alloys);
                 group.addPage(items.carbon(), carbonRecipes);
                 group.addPage(items.syntheticDiamond(), crystals);
+                group.addPage(items.crushedOre(), oreProcessing);
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);
@@ -591,6 +637,37 @@ public final class SlimeworksGuide {
         }
     }
 
+    private final class OreCrusherGuidePage implements GuidePage {
+        private final GuidePage catalog;
+        private OreCrusherGuidePage(GuidePage catalog) { this.catalog = catalog; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "ore_crusher"); }
+        @Override public Component getTitle() {
+            return Component.text("Ore Crusher — Multiblock", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder().setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . . T . . . .",
+                            ". . . X D X . . .",
+                            ". . . . . . . . .",
+                            ". . . . R . . . .",
+                            ". . . . I . . . .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('X', icon(Material.IRON_BARS, "Side support", "Two opposite Iron Bars"))
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('T', icon(Material.NETHER_BRICK_FENCE, "Nether Brick Fence",
+                            "Right-click to crush"))
+                    .addIngredient('D', icon(Material.DISPENSER, "Dispenser facing UP", "Load ingredients here"))
+                    .addIngredient('R', new PageButton(items.crushedOre(), catalog))
+                    .addIngredient('I', icon(Material.PAPER, "How to crush",
+                            "Place two opposite Iron Bars beside the upward-facing Dispenser",
+                            "Nether Brick Fence directly above",
+                            "One recipe per click; output must fit",
+                            "An adjacent native Output Chest collects results"))
+                    .build();
+        }
+    }
+
     private NamedPage page(String key, String title) {
         return new NamedPage(new NamespacedKey(plugin, key), title);
     }
@@ -733,9 +810,11 @@ public final class SlimeworksGuide {
     private final class OreWasherGuidePage implements GuidePage {
         private final GuidePage recipe;
         private final GuidePage saltRecipe;
-        private OreWasherGuidePage(GuidePage recipe, GuidePage saltRecipe) {
+        private final GuidePage pureOreRecipe;
+        private OreWasherGuidePage(GuidePage recipe, GuidePage saltRecipe, GuidePage pureOreRecipe) {
             this.recipe = recipe;
             this.saltRecipe = saltRecipe;
+            this.pureOreRecipe = pureOreRecipe;
         }
 
         @Override public NamespacedKey getKey() {
@@ -753,7 +832,7 @@ public final class SlimeworksGuide {
                             ". . . . D . . . .",
                             ". . . . T . . . .",
                             ". . . . C . . . .",
-                            ". . . R S . . . .",
+                            ". . . R S P . . .",
                             ". . . . I . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -767,11 +846,13 @@ public final class SlimeworksGuide {
                             "Normal empty or water Cauldron"))
                     .addIngredient('R', new PageButton(items.siftedOre(), recipe))
                     .addIngredient('S', new PageButton(items.salt(), saltRecipe))
+                    .addIngredient('P', new PageButton(items.pureOreCluster(), pureOreRecipe))
                     .addIngredient('I', icon(Material.PAPER, "Ore Washer",
                             "From BOTTOM to TOP: Cauldron, Wooden Fence, Dispenser",
                             "RIGHT-CLICK the center Fence with 1 Sifted Ore inside",
                             "Produces exactly ONE of nine equally likely Dusts",
                             "Or wash two plain Sand into one Salt (ore has priority)",
+                            "Pulverized Ore becomes Pure Ore Cluster after Salt recipes",
                             "Adjacent native Output Chest captures results"))
                     .build();
         }

@@ -217,7 +217,7 @@ final class SyntheticInteractions {
     /** Test the public interaction path rather than bypassing permission checks via wash/smelt. */
     private static void testMetalInteractions(World world, SlimeworksItems items, JavaPlugin harness,
                                               Player allowed, Player forbidden) {
-        for (String name : List.of("slimeworks.washer.use", "slimeworks.smeltery.use", "slimeworks.compressor.use", "slimeworks.pressure.use")) {
+        for (String name : List.of("slimeworks.washer.use", "slimeworks.smeltery.use", "slimeworks.compressor.use", "slimeworks.pressure.use", "slimeworks.crusher.use")) {
             var permission = Bukkit.getPluginManager().getPermission(name);
             verify(permission != null && permission.getDefault().getValue(false),
                     "Survival users must have registered default permission: " + name);
@@ -296,6 +296,18 @@ final class SyntheticInteractions {
         } finally {
             pressureInv.clear();
             for (Block block : structure) block.setType(Material.AIR, false);
+        }
+        Block crusherFence = world.getBlockAt(12, y, 10);
+        List<Block> crusherStructure = OreCrusherNativeChecks.buildCrusher(crusherFence, BlockFace.EAST, BlockFace.WEST);
+        Inventory crusherInv = ((Dispenser) crusherFence.getRelative(BlockFace.DOWN).getState()).getInventory();
+        try {
+            var crusher = new com.wickidcow.slimeworks.OreCrusherListener(items, null, harness.getLogger());
+            // Raw iron gives exactly one dust and cannot itself be re-crushed.
+            assertMetalInteraction(crusherInv, crusherFence, allowed, forbidden,
+                    ItemStack.of(Material.RAW_IRON), items.dust(MetalResource.IRON), crusher::onInteract);
+        } finally {
+            crusherInv.clear();
+            for (Block block : crusherStructure) block.setType(Material.AIR, false);
         }
         harness.getLogger().info("SLIMEWORKS_NATIVE_METAL_PERMISSIONS_PASS (defaults, denials, offhand, replay)");
     }

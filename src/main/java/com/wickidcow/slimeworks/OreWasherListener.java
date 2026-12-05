@@ -33,6 +33,8 @@ public final class OreWasherListener implements Listener {
     private final ItemStack siftedOre;
     private final List<ItemStack> dustResults;
     private final ItemStack salt;
+    private final ItemStack pulverizedOre;
+    private final ItemStack pureOreCluster;
     private final ItemStack vanillaSand = ItemStack.of(Material.SAND);
     private final OutputChestSupport outputChests;
     private final Logger logger;
@@ -49,6 +51,8 @@ public final class OreWasherListener implements Listener {
         Objects.requireNonNull(items);
         this.siftedOre = items.siftedOre();
         this.salt = items.salt();
+        this.pulverizedOre = items.pulverizedOre();
+        this.pureOreCluster = items.pureOreCluster();
         this.dustResults = MetalResource.all().stream().map(items::dust).toList();
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
@@ -71,7 +75,7 @@ public final class OreWasherListener implements Listener {
         SingleInputMachine.Status status = wash(fence);
         player.sendActionBar(Component.text(switch (status) {
             case CRAFTED -> "Ore Washer: ingredients processed successfully";
-            case INPUT_MISSING -> "Place one Sifted Ore or two plain Sand in the upper Dispenser";
+            case INPUT_MISSING -> "Load Sifted Ore, two plain Sand, or Pulverized Ore";
             case OUTPUT_BLOCKED -> "Ore Washer needs room for every possible recipe result; nothing consumed";
             case CHANGED -> "Ore Washer inventory changed; retry";
             case INVALID_INVENTORY -> "Ore Washer dispenser inventory is invalid";
@@ -88,8 +92,11 @@ public final class OreWasherListener implements Listener {
                 stack -> stack.isSimilar(siftedOre),
                 dustResults, dustRoll, outputChests, logger);
         if (ore != SingleInputMachine.Status.INPUT_MISSING) return ore;
-        return SingleInputMachine.process(dispenser, stack -> stack.isSimilar(vanillaSand),
-                2, salt, outputChests, logger);
+        SingleInputMachine.Status saltStatus = SingleInputMachine.process(dispenser,
+                stack -> stack.isSimilar(vanillaSand), 2, salt, outputChests, logger);
+        if (saltStatus != SingleInputMachine.Status.INPUT_MISSING) return saltStatus;
+        return SingleInputMachine.process(dispenser, stack -> stack.isSimilar(pulverizedOre),
+                pureOreCluster, outputChests, logger);
     }
 
     public static boolean hasStructure(Block fence) {
