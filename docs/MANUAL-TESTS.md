@@ -103,3 +103,8 @@ Mark a check verified only with the real server/client versions, test method and
 - [ ] Try a model-only Brass Ingot; it must not satisfy the recipe. Ordinary dust processing may still occur.
 - [ ] Test complete inputs with a full local dispenser and marked Output Chest separately. Ingredients must remain unchanged when blocked. Clear space and verify one routed result.
 - [ ] Verify item model, English name and both recipe links (Smeltery and Resources > Alloys), including back navigation.
+
+## Smeltery guide navigation and item names
+- [ ] Open Basic Machines > Smeltery; click Ingots and Alloys and confirm the same recipes as Resources > Ingots and Alloys. Each recipe's station button must return to the Smeltery diagram, with normal Back/Search controls retained.
+- [ ] Hover native dusts and alloy ingredients: show their actual localized item names (not Sugar, Brick or Gold Ingot merely because those are base materials), with exact required amounts in the tooltip.
+- [ ] Open Gold Dust's recipe: its output name is 4-Carat Gold. Other ingot recipes must not mention 4-Carat Gold as an alternate output. Check immediate processing, deterministic output and no electrical energy.

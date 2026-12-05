@@ -143,4 +143,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Available owner mapping CSV (Slimeworks-Item-ID-Mapping.csv), index 84: ALUMINUM_BRASS_INGOT, slimeworks:aluminum_brass_ingot, minecraft:gold_ingot, assets/slimeworks/items/aluminum_brass_ingot.json. Observable recipe: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Aluminum-Brass-Ingot (one Aluminum Dust + one Brass Ingot + one Aluminum Ingot yields one Aluminum Brass Ingot). Original implementation only.
 - [x] Native registration, localization and both guide links. Six bounded alloy candidates; complete blocked recipes never fall back. Existing priority is retained; Aluminum Brass follows Billon.
 - [x] Native regression checks added for exact consumption, repeated stacking, competing Duralumin, model-only Brass, local and external backpressure, exact routed output, registry and recipe page.
-- [ ] Exact-head CI pending. No client/TPS or artwork rights verification claimed. No platform or asset changes.
+- [x] Exact-head Aluminum Brass CI passed on [run 47530931506](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47530931506) at `11b28e68`. No client/TPS or artwork rights verification claimed. No platform or asset changes.
+
+## Smeltery guide scalability and ingredient labels — December 5, 2026
+
+- [x] Reuse the Resources > Ingots and Alloys catalogs as clickable links from the Smeltery multiblock page, rather than allocating a fixed slot per alloy. All existing recipe and category keys remain unchanged. Each recipe retains its link to the station.
+- [x] Preserve ingredient template names, localization and models in recipe previews instead of renaming them to vanilla base materials; show quantity in lore. Correct ordinary ingot recipe names (only Gold Dust produces 4-Carat Gold) and describe processing time, energy, odds and alloy precedence.
+- [x] Native regression checks added for both exact shared catalog targets, all nine ingot and six alloy return links, and a named synthetic ingredient preview with quantity preservation.
+- [ ] Exact-head CI and connected-client navigation/rendering pending. No new item or gameplay registration, platform change, or performance claim.

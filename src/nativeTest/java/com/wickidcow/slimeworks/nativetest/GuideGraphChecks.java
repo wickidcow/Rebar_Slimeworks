@@ -128,6 +128,28 @@ final class GuideGraphChecks {
         GuidePage ingotGroup = ((PageButton) buttons(resources).get(2)).getPage();
         check(buttons(dustGroup).size() == 9 && buttons(ingotGroup).size() == 9,
                 "Every one of the nine metals must appear in Resources");
+        // Both navigation paths must use the identical catalog objects; every
+        // recipe remains reachable when the number of alloys exceeds a row.
+        var smelteryGui = smelteryInfo.getGui(null);
+        check(smelteryGui.getItem(3, 4) instanceof PageButton ingotsButton
+                        && ingotsButton.getPage() == ingotGroup,
+                "Smeltery ingot link must open the shared Resources catalog");
+        check(smelteryGui.getItem(5, 4) instanceof PageButton alloysButton
+                        && alloysButton.getPage() == alloys,
+                "Smeltery alloy link must open the shared Resources catalog");
+        for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
+            GuidePage ingotRecipe = ((PageButton) buttons(ingotGroup).get(metal.ordinal())).getPage();
+            check(ingotRecipe.getKey().equals(key("smelt_" + metal.name().toLowerCase(java.util.Locale.ROOT))),
+                    "Ingot catalog has a missing or misordered recipe: " + metal);
+            var station = ingotRecipe.getGui(null).getItem(7, 5);
+            check(station instanceof PageButton link && link.getPage() == smelteryInfo,
+                    "Ingot recipe must link back to its actual Smeltery");
+        }
+        for (Item button : buttons(alloys)) {
+            var station = ((PageButton) button).getPage().getGui(null).getItem(7, 5);
+            check(station instanceof PageButton link && link.getPage() == smelteryInfo,
+                    "Alloy recipe must link back to its actual Smeltery");
+        }
         GuidePage miscellaneous = ((PageButton) categories.get(13)).getPage();
         GuidePage saltRecipe = ((PageButton) buttons(miscellaneous).getFirst()).getPage();
         check(saltRecipe.getKey().equals(key("wash_salt")),

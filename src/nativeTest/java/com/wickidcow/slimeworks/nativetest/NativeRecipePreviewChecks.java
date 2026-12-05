@@ -92,6 +92,26 @@ final class NativeRecipePreviewChecks {
                     "3x3 output renderer failed for " + style);
         }
 
+        // Regression: custom items often share a vanilla base material.
+        // The displayed input must keep its name and exact required count.
+        ItemStack named = ItemStack.of(Material.SUGAR, 2);
+        var name = net.kyori.adventure.text.Component.text("CI-only named dust");
+        named.setData(io.papermc.paper.datacomponent.DataComponentTypes.CUSTOM_NAME, name);
+        ItemStack[] namedInputs = new ItemStack[9];
+        namedInputs[0] = named;
+        var namedView = new RecipeViewDefinition(
+                new NamespacedKey("slimeworks", "ci_only_named_input"),
+                "CI-only named ingredient", RecipeViewLayout.Style.MACHINE_PROCESSING,
+                Material.FURNACE, "CI-only station", namedInputs,
+                new ItemStack[]{ItemStack.of(Material.IRON_INGOT)}, List.of("Preview only"));
+        var inputIcon = new SlimeworksRecipePage(namedView).getGui(null)
+                .getItem(1, 2).getItemProvider(null).get();
+        require(name.equals(inputIcon.getData(io.papermc.paper.datacomponent.DataComponentTypes.CUSTOM_NAME)),
+                "Recipe renderer replaced a custom ingredient name with its vanilla base material");
+        require(inputIcon.getAmount() == 2, "Recipe renderer changed required quantity");
+        require(name.equals(named.getData(io.papermc.paper.datacomponent.DataComponentTypes.CUSTOM_NAME)),
+                "Rendering changed the original input stack");
+
         ItemStack[] badInputs = new ItemStack[9];
         badInputs[0] = ItemStack.of(Material.STONE);
         boolean rejected = false;

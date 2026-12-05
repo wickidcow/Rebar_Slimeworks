@@ -14,7 +14,6 @@ import org.bukkit.inventory.ItemStack;
 import xyz.xenondevs.invui.gui.Gui;
 import xyz.xenondevs.invui.item.Item;
 
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -111,9 +110,11 @@ public final class SlimeworksRecipePage implements GuidePage {
                     : "Unused input position (not a required ingredient)";
             return label(Material.LIGHT_GRAY_STAINED_GLASS_PANE, "Empty", description);
         }
-        String name = ingredient.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+        // Keep the original localized/custom name and model. The vanilla base
+        // material is not the name of a native Slimeworks item (e.g. Tin Dust
+        // is not Sugar). Quantity belongs in the tooltip, not a renamed icon.
         return Item.simple(ItemStackBuilder.of(ingredient)
-                .name(Component.text(name + " x" + ingredient.getAmount(), NamedTextColor.YELLOW))
+                .lore(Component.text("Required amount: " + ingredient.getAmount(), NamedTextColor.GRAY))
                 .lore(Component.text("Input slot " + (index + 1), NamedTextColor.GRAY)));
     }
 

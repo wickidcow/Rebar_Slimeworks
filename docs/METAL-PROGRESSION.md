@@ -49,7 +49,7 @@ Sources:
 - https://github.com/Slimefun/Slimefun4/wiki/Smeltery
 - https://github.com/Slimefun/Slimefun4/wiki/Ingots
 
-**Status:** The new code passed [GitHub Actions run 47478427446](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47478427446) on commit `c94ec38e`, covering Java 25 tests, two native Paper/Rebar server boots, nine dust outcomes, nine ingot conversions, full/invalid inventories and Output Chest routing. It remains a **draft development candidate**, not a production release: real-player tests, permissions/claims, fire depletion, remaining alloys and other washer recipes remain to be completed. Salt exact-head CI passed on 47504814988; Solder native tests passed on 47510399108; Bronze native tests passed on 47515249452; Brass native tests passed on 47519868007; Duralumin exact-head CI passed on 47522313865; Billon native tests passed on 47525933217; Aluminum Brass tests await exact-head CI.
+**Status:** The new code passed [GitHub Actions run 47478427446](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47478427446) on commit `c94ec38e`, covering Java 25 tests, two native Paper/Rebar server boots, nine dust outcomes, nine ingot conversions, full/invalid inventories and Output Chest routing. It remains a **draft development candidate**, not a production release: real-player tests, permissions/claims, fire depletion, remaining alloys and other washer recipes remain to be completed. Salt exact-head CI passed on 47504814988; Solder native tests passed on 47510399108; Bronze native tests passed on 47515249452; Brass native tests passed on 47519868007; Duralumin exact-head CI passed on 47522313865; Billon native tests passed on 47525933217; Aluminum Brass exact-head CI passed on 47530931506.
 
 Solder gameplay references: https://beyondhorizonsmc.com/wiki/items/solder_ingot and https://slimefun.page/item/78-solder-ingot. Only gameplay facts used; no external implementation code.
 
@@ -62,3 +62,5 @@ Duralumin gameplay reference: https://github-wiki-see.page/m/Slimefun5/Slimefun5
 Billon gameplay reference: https://github.com/Slimefun/Slimefun4/wiki/Billon-Ingot. Owner mapping row 82 uses minecraft:iron_ingot and slimeworks:billon_ingot. Gameplay facts only.
 
 Aluminum Brass gameplay reference: https://github-wiki-see.page/m/Slimefun5/Slimefun5/wiki/Aluminum-Brass-Ingot. Available owner CSV index 84 specifies minecraft:gold_ingot and slimeworks:aluminum_brass_ingot. Gameplay facts only.
+
+**Guide navigation:** the Smeltery links to the same Ingots and Alloys catalogs as Resources; the alloy catalog is in processing-priority order. Each individual recipe links back to the multiblock diagram. Recipe inputs retain their original item names with required quantities in tooltip lore. This guide-only change awaits native CI and connected-client verification.
