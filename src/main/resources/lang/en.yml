@@ -46,3 +46,9 @@ item:
     lore: |-
       <arrow> Smelt Lead Dust, Tin Dust and Lead Ingot together
       <arrow> Alloy crafting ingredient
+
+  bronze_ingot:
+    name: "Bronze Ingot"
+    lore: |-
+      <arrow> Smelt Copper Dust, Tin Dust and Copper Ingot together
+      <arrow> Alloy crafting ingredient

@@ -13,7 +13,7 @@ Gold Pan + Gravel
       ↓  RIGHT-CLICK Nether Brick Fence of lit Smeltery
   One corresponding Ingot
       ↓
-  First alloy: Solder Ingot; future alloys and advanced machines
+  Alloys: Solder Ingot and Bronze Ingot; future advanced machines
 ```
 
 The owner’s corrected `SlimeworksResourcepack.zip` already contains the nine dust item definitions and metal ingot models. The server uses **native Rebar/PDC item identity** instead of trusting model-only lookalikes.
@@ -34,7 +34,7 @@ The owner’s corrected `SlimeworksResourcepack.zip` already contains the nine d
 
 **Ore Washer**: Cauldron (bottom), wooden Fence (middle), Dispenser (top). Place real Sifted Ore in the top Dispenser and right-click the Fence. Generates only one random dust per click. A native Output Chest next to the Dispenser captures the result when it has room.
 
-**Smeltery**: Dispenser with two Nether Bricks on opposite sides, Nether Brick Fence above, normal fire below. Place an authentic Metal Dust in the Dispenser and right-click the top Fence. Converts one Dust into one corresponding ingot. The first alloy recipe is Solder: 1 Lead Dust + 1 Tin Dust + 1 Lead Ingot → 1 native Solder Ingot (any slots). Complete alloy takes priority; incomplete inputs may follow ordinary dust smelting. A blocked complete alloy consumes nothing. Other alloys remain planned. Future parity work covers the chance of fire going out.
+**Smeltery**: Dispenser with two Nether Bricks on opposite sides, Nether Brick Fence above, normal fire below. Place an authentic Metal Dust in the Dispenser and right-click the top Fence. Converts one Dust into one corresponding ingot. Alloys (any slots): 1 Lead Dust + 1 Tin Dust + 1 Lead Ingot → 1 native Solder Ingot; 1 Copper Dust + 1 Tin Dust + 1 native Copper Ingot → 1 native Bronze Ingot. Solder precedes Bronze if both are complete; either takes priority over ordinary dust smelting. Incomplete recipes may fall through. A blocked complete alloy consumes nothing. Other alloys remain planned. Future parity work covers the chance of fire going out.
 
 ## Performance / anti-duplication model
 
@@ -49,6 +49,8 @@ Sources:
 - https://github.com/Slimefun/Slimefun4/wiki/Smeltery
 - https://github.com/Slimefun/Slimefun4/wiki/Ingots
 
-**Status:** The new code passed [GitHub Actions run 47478427446](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47478427446) on commit `c94ec38e`, covering Java 25 tests, two native Paper/Rebar server boots, nine dust outcomes, nine ingot conversions, full/invalid inventories and Output Chest routing. It remains a **draft development candidate**, not a production release: real-player tests, permissions/claims, fire depletion, remaining alloys and other washer recipes remain to be completed. Salt exact-head CI passed on 47504814988; Solder native tests are newly added and await CI.
+**Status:** The new code passed [GitHub Actions run 47478427446](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47478427446) on commit `c94ec38e`, covering Java 25 tests, two native Paper/Rebar server boots, nine dust outcomes, nine ingot conversions, full/invalid inventories and Output Chest routing. It remains a **draft development candidate**, not a production release: real-player tests, permissions/claims, fire depletion, remaining alloys and other washer recipes remain to be completed. Salt exact-head CI passed on 47504814988; Solder native tests passed on 47510399108; Bronze native tests await exact-head CI.
 
 Solder gameplay references: https://beyondhorizonsmc.com/wiki/items/solder_ingot and https://slimefun.page/item/78-solder-ingot. Only gameplay facts used; no external implementation code.
+
+Bronze gameplay references: https://github.com/Slimefun/Slimefun4/wiki/Bronze-Ingot and https://slimefun.page/item/71-bronze-ingot. Owner mapping row 80 uses minecraft:brick and slimeworks:bronze_ingot. No external implementation code used.

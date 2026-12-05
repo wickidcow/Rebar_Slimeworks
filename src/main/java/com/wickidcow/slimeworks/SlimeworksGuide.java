@@ -131,15 +131,33 @@ public final class SlimeworksGuide {
                 java.util.List.of(
                         "Load 1 Lead Dust, 1 Tin Dust and 1 Lead Ingot in any slots",
                         "Right-click Nether Brick Fence with fire below Dispenser",
-                        "Complete Solder recipe takes priority over single-dust smelting",
+                        "Complete Solder recipe takes priority over Bronze and single-dust smelting",
                         "Incomplete alloy inputs may be smelted as ordinary dusts",
                         "Manual, immediate processing; 100% output, no electricity",
                         "A full Output Chest blocks the recipe without consuming inputs"
                 )));
-        GuidePage smelteryInfo = new SmelteryGuidePage(solderRecipe);
+        org.bukkit.inventory.ItemStack[] bronzeInputs = new org.bukkit.inventory.ItemStack[9];
+        bronzeInputs[3] = items.dust(MetalResource.COPPER);
+        bronzeInputs[4] = items.dust(MetalResource.TIN);
+        bronzeInputs[5] = items.ingot(MetalResource.COPPER);
+        SlimeworksRecipePage bronzeRecipe = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "smelt_bronze"), "Bronze Ingot — Smeltery",
+                RecipeViewLayout.Style.MACHINE_PROCESSING, Material.FURNACE, "Smeltery",
+                bronzeInputs, new org.bukkit.inventory.ItemStack[]{items.bronze()},
+                java.util.List.of(
+                        "Load 1 Copper Dust, 1 Tin Dust and 1 Copper Ingot in any slots",
+                        "Right-click Nether Brick Fence with fire below Dispenser",
+                        "Complete Bronze takes priority over single-dust smelting",
+                        "If both complete alloys are present, Solder takes priority",
+                        "Manual, immediate processing; 100% output, no electricity",
+                        "A full Output Chest blocks the recipe without consuming inputs"
+                )));
+        GuidePage smelteryInfo = new SmelteryGuidePage(solderRecipe, bronzeRecipe);
         solderRecipe.setStationPage(smelteryInfo);
+        bronzeRecipe.setStationPage(smelteryInfo);
         NamedPage alloys = page("resources_alloys", "Alloys — Smeltery");
         alloys.addPage(items.solder(), solderRecipe);
+        alloys.addPage(items.bronze(), bronzeRecipe);
         NamedPage metalDusts = page("resources_dusts", "Dusts — Ore Washer");
         NamedPage metalIngots = page("resources_ingots", "Ingots — Smeltery");
         for (MetalResource metal : MetalResource.values()) {
@@ -393,9 +411,11 @@ public final class SlimeworksGuide {
     /** Smeltery: Nether Brick Fence above Dispenser, two side supports, fire below. */
     private final class SmelteryGuidePage implements GuidePage {
         private final GuidePage solderRecipe;
+        private final GuidePage bronzeRecipe;
 
-        private SmelteryGuidePage(GuidePage solderRecipe) {
+        private SmelteryGuidePage(GuidePage solderRecipe, GuidePage bronzeRecipe) {
             this.solderRecipe = solderRecipe;
+            this.bronzeRecipe = bronzeRecipe;
         }
 
         @Override public NamespacedKey getKey() {
@@ -413,7 +433,7 @@ public final class SlimeworksGuide {
                             ". . . . T . . . .",
                             ". . W D E . . . .",
                             ". . . . A . . . .",
-                            ". . . L R . . . .",
+                            ". . . L R N . . .",
                             ". . . . I . . . ."
                     )
                     .addIngredient('F', GuiItems.background())
@@ -435,10 +455,11 @@ public final class SlimeworksGuide {
                             "Lead, Zinc and Magnesium Dust into matching Ingots",
                             "Gold Dust produces a genuine 4-Carat Gold Ingot"))
                     .addIngredient('R', new PageButton(items.solder(), solderRecipe))
+                    .addIngredient('N', new PageButton(items.bronze(), bronzeRecipe))
                     .addIngredient('I', icon(Material.PAPER, "How to smelt",
                             "Build Dispenser with 2 opposite Nether Brick supports",
                             "Nether Brick Fence directly ABOVE, fire directly BELOW",
-                            "Right-click Fence; complete Solder recipe takes priority",
+                            "Right-click Fence; complete alloys take priority (Solder then Bronze)",
                             "Otherwise one Dust converts to one Ingot",
                             "Native Output Chest beside Dispenser collects results"))
                     .build();

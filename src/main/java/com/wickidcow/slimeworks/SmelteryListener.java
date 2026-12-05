@@ -22,7 +22,7 @@ import java.util.logging.Logger;
 
 /**
  * Native Slimeworks Smeltery: converts one authentic Dust into its matching
- * Ingot or the first implemented alloy, Solder, via the same bounded processor.
+ * Ingot or a complete alloy (Solder or Bronze) via the same bounded processor.
  *
  * Top fence: Nether Brick Fence directly above Dispenser.
  * Dispenser has Nether Bricks on both E/W sides OR on both N/S sides,
@@ -35,8 +35,8 @@ public final class SmelteryListener implements Listener {
     // Private snapshots are built once, never returned or mutated by processing.
     private record DustRecipe(ItemStack input, ItemStack output) {}
     private final List<DustRecipe> recipes;
-    private final List<SingleInputMachine.Requirement> solderIngredients;
-    private final ItemStack solder;
+    private record AlloyRecipe(List<SingleInputMachine.Requirement> ingredients, ItemStack output) {}
+    private final List<AlloyRecipe> alloys;
     private final OutputChestSupport outputChests;
     private final Logger logger;
 
@@ -45,16 +45,21 @@ public final class SmelteryListener implements Listener {
         this.recipes = MetalResource.all().stream()
                 .map(metal -> new DustRecipe(items.dust(metal), items.ingot(metal)))
                 .toList();
-        ItemStack leadDust = items.dust(MetalResource.LEAD);
-        ItemStack tinDust = items.dust(MetalResource.TIN);
-        ItemStack leadIngot = items.ingot(MetalResource.LEAD);
-        this.solderIngredients = List.of(
-                new SingleInputMachine.Requirement(leadDust::isSimilar, 1),
-                new SingleInputMachine.Requirement(tinDust::isSimilar, 1),
-                new SingleInputMachine.Requirement(leadIngot::isSimilar, 1));
-        this.solder = items.solder();
+        // Stable order: Solder wins if both recipes are present. Templates
+        // are private copies; each requirement authenticates full item metadata.
+        this.alloys = List.of(
+                alloy(items.solder(), items.dust(MetalResource.LEAD),
+                        items.dust(MetalResource.TIN), items.ingot(MetalResource.LEAD)),
+                alloy(items.bronze(), items.dust(MetalResource.COPPER),
+                        items.dust(MetalResource.TIN), items.ingot(MetalResource.COPPER)));
         this.outputChests = outputChests;
         this.logger = Objects.requireNonNull(logger);
+    }
+
+    private static AlloyRecipe alloy(ItemStack output, ItemStack... inputs) {
+        return new AlloyRecipe(java.util.Arrays.stream(inputs)
+                .map(input -> new SingleInputMachine.Requirement(input::isSimilar, 1))
+                .toList(), output);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -90,9 +95,11 @@ public final class SmelteryListener implements Listener {
         // A complete alloy takes priority. A missing ingredient leaves the
         // inventory unchanged; normal dust smelting then remains available.
         // A blocked complete alloy never falls back to consuming its dusts.
-        SingleInputMachine.Status alloy = SingleInputMachine.processIngredients(
-                dispenserBlock, solderIngredients, solder, outputChests, logger);
-        if (alloy != SingleInputMachine.Status.INPUT_MISSING) return alloy;
+        for (AlloyRecipe recipe : alloys) {
+            SingleInputMachine.Status status = SingleInputMachine.processIngredients(
+                    dispenserBlock, recipe.ingredients(), recipe.output(), outputChests, logger);
+            if (status != SingleInputMachine.Status.INPUT_MISSING) return status;
+        }
         // A mixed-input dispenser deterministically processes the first
         // matching authentic dust stack in slot order.
         ItemStack[] contents = dispenser.getInventory().getContents();
