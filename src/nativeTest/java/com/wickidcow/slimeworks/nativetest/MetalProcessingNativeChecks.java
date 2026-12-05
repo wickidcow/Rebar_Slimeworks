@@ -1,0 +1,250 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.MetalResource;
+import com.wickidcow.slimeworks.OreWasherListener;
+import com.wickidcow.slimeworks.OutputChestSupport;
+import com.wickidcow.slimeworks.SingleInputMachine;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import com.wickidcow.slimeworks.SmelteryListener;
+import io.github.pylonmc.rebar.item.RebarItem;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Chest;
+import org.bukkit.block.Dispenser;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.Arrays;
+import java.util.logging.Logger;
+
+/**
+ * Native CI-only Paper/Rebar integration tests for washer/dust/ingot pipeline.
+ *
+ * Each of the nine metal outcomes is tested against a real Dispenser inventory.
+ * No automation/chunk loading is enabled in the production machine handlers.
+ */
+final class MetalProcessingNativeChecks {
+    private MetalProcessingNativeChecks() {}
+
+    static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
+        OutputChestSupport chests = new OutputChestSupport(addon, items);
+        testWasher(world, items, chests, logger);
+        testSmeltery(world, items, chests, logger);
+        logger.info("SLIMEWORKS_NATIVE_METALS_PASS (9 dusts, 9 ingots, Output Chest and capacity)");
+    }
+
+    private static void testWasher(World world, SlimeworksItems items,
+                                   OutputChestSupport chests, Logger logger) {
+        int y = world.getMinHeight() + 38;
+        Block fence = world.getBlockAt(48, y, 48);
+        Block top = fence.getRelative(BlockFace.UP);
+        Block bottom = fence.getRelative(BlockFace.DOWN);
+        top.setType(Material.DISPENSER, false);
+        fence.setType(Material.OAK_FENCE, false);
+        bottom.setType(Material.CAULDRON, false);
+        Inventory inventory = ((Dispenser) top.getState()).getInventory();
+
+        try {
+            require(OreWasherListener.hasStructure(fence), "Washer: structure invalid");
+            for (int roll = 0; roll < 9; roll++) {
+                int selected = roll;
+                OreWasherListener washer = new OreWasherListener(
+                        items, null, logger, () -> selected);
+                inventory.clear();
+                inventory.setItem(0, stack(items.siftedOre(), 2));
+                require(washer.wash(fence) == SingleInputMachine.Status.CRAFTED,
+                        "Washer did not process Sifted Ore at roll " + roll);
+                require(inventory.getItem(0) != null && inventory.getItem(0).getAmount() == 1 &&
+                                inventory.getItem(0).isSimilar(items.siftedOre()),
+                        "Washer must consume exactly one native Sifted Ore");
+                ItemStack dust = inventory.getItem(1);
+                require(dust != null && dust.getAmount() == 1 &&
+                                dust.isSimilar(items.dust(MetalResource.fromRoll(roll))),
+                        "Incorrect native Metal Dust for roll " + roll);
+                require(RebarItem.isRebarItem(dust, items.dustKey(MetalResource.fromRoll(roll))),
+                        "Dust must have native namespaced Rebar PDC identity");
+            }
+
+            // A renamed/model-only vanilla item must never masquerade as Sifted Ore.
+            inventory.clear();
+            ItemStack fake = ItemStack.of(Material.GUNPOWDER);
+            fake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:sifted_ore"));
+            inventory.setItem(0, fake);
+            ItemStack[] before = snapshot(inventory);
+            require(new OreWasherListener(items, null, logger, () -> 0).wash(fence)
+                            == SingleInputMachine.Status.INPUT_MISSING,
+                    "Visual imitation cannot wash as real Sifted Ore");
+            require(Arrays.equals(before, snapshot(inventory)), "Fake wash mutated inventory");
+
+            // All slots occupied with more than one Sifted Ore: no dust output
+            // can fit. Refuse the craft before subtracting anything.
+            inventory.clear();
+            for (int i = 0; i < 9; i++) {
+                inventory.setItem(i, stack(items.siftedOre(), 2));
+            }
+            before = snapshot(inventory);
+            require(new OreWasherListener(items, null, logger, () -> 0).wash(fence)
+                            == SingleInputMachine.Status.OUTPUT_BLOCKED,
+                    "Full input inventory must not lose a Sifted Ore");
+            require(Arrays.equals(before, snapshot(inventory)), "Blocked wash consumed Sifted Ore");
+
+            Block chest = top.getRelative(BlockFace.EAST);
+            chest.setType(Material.CHEST, false);
+            Inventory outputInventory = ((Chest) chest.getState()).getInventory();
+            try {
+                require(chests.markPlacedBlock(chest, items.outputChest()),
+                        "Washer Output Chest marker could not be staged");
+                inventory.clear();
+                inventory.setItem(0, items.siftedOre());
+                require(new OreWasherListener(items, chests, logger, () -> 6).wash(fence)
+                                == SingleInputMachine.Status.CRAFTED,
+                        "Washer must route lead dust into adjacent native Output Chest");
+                require(inventory.isEmpty(), "Output Chest wash must consume input with no duplicate");
+                require(outputInventory.getItem(0) != null &&
+                                outputInventory.getItem(0).isSimilar(items.dust(MetalResource.LEAD)),
+                        "Washer Output Chest produced wrong lead dust result");
+
+                outputInventory.clear();
+                for (int i = 0; i < outputInventory.getSize(); i++) {
+                    outputInventory.setItem(i, ItemStack.of(Material.DIRT, 64));
+                }
+                inventory.setItem(0, items.siftedOre());
+                before = snapshot(inventory);
+                ItemStack[] chestBefore = snapshot(outputInventory);
+                require(new OreWasherListener(items, chests, logger, () -> 6).wash(fence)
+                                == SingleInputMachine.Status.OUTPUT_BLOCKED,
+                        "Full washer Output Chest must block crafting");
+                require(Arrays.equals(before, snapshot(inventory)) &&
+                                Arrays.equals(chestBefore, snapshot(outputInventory)),
+                        "Blocked washer must leave both inventories unchanged");
+            } finally {
+                outputInventory.clear();
+                chest.setType(Material.AIR, false);
+            }
+
+            bottom.setType(Material.AIR, false);
+            before = snapshot(inventory);
+            require(new OreWasherListener(items, null, logger, () -> 0).wash(fence)
+                            == SingleInputMachine.Status.INVALID_INVENTORY,
+                    "Washer without Cauldron must not process");
+            require(Arrays.equals(before, snapshot(inventory)),
+                    "Invalid multiblock must preserve items");
+        } finally {
+            inventory.clear();
+            top.setType(Material.AIR, false);
+            fence.setType(Material.AIR, false);
+            bottom.setType(Material.AIR, false);
+        }
+    }
+
+    private static void testSmeltery(World world, SlimeworksItems items,
+                                    OutputChestSupport chests, Logger logger) {
+        int y = world.getMinHeight() + 40;
+        Block fence = world.getBlockAt(64, y, 64);
+        Block dispenserBlock = fence.getRelative(BlockFace.DOWN);
+        Block fire = dispenserBlock.getRelative(BlockFace.DOWN);
+        Block netherrack = fire.getRelative(BlockFace.DOWN);
+        Block east = dispenserBlock.getRelative(BlockFace.EAST);
+        Block west = dispenserBlock.getRelative(BlockFace.WEST);
+        netherrack.setType(Material.NETHERRACK, false);
+        fire.setType(Material.FIRE, false);
+        dispenserBlock.setType(Material.DISPENSER, false);
+        east.setType(Material.NETHER_BRICKS, false);
+        west.setType(Material.NETHER_BRICKS, false);
+        fence.setType(Material.NETHER_BRICK_FENCE, false);
+        Inventory inventory = ((Dispenser) dispenserBlock.getState()).getInventory();
+
+        try {
+            require(SmelteryListener.hasStructure(fence), "Smeltery multiblock is invalid");
+            SmelteryListener smeltery = new SmelteryListener(items, null, logger);
+            for (MetalResource metal : MetalResource.values()) {
+                inventory.clear();
+                inventory.setItem(0, stack(items.dust(metal), 2));
+                require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED,
+                        "Smeltery failed for " + metal);
+                require(inventory.getItem(0) != null &&
+                                inventory.getItem(0).isSimilar(items.dust(metal)) &&
+                                inventory.getItem(0).getAmount() == 1,
+                        "Smeltery consumed too much dust for " + metal);
+                ItemStack product = inventory.getItem(1);
+                require(product != null && product.getAmount() == 1 &&
+                                product.isSimilar(items.ingot(metal)),
+                        "Smeltery produced incorrect Ingot for " + metal);
+                if (metal.usesNativeIngot()) {
+                    require(RebarItem.isRebarItem(product, items.ingotKey(metal)),
+                            "Expected native PDC on custom Ingot " + metal);
+                } else {
+                    require(product.getType() == Material.IRON_INGOT,
+                            "Iron Dust should produce vanilla Iron Ingot");
+                }
+            }
+
+            // Incorrect custom item with identical model is not a valid native Dust.
+            inventory.clear();
+            ItemStack fakeDust = ItemStack.of(Material.GUNPOWDER);
+            fakeDust.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:lead_dust"));
+            inventory.setItem(0, fakeDust);
+            ItemStack[] before = snapshot(inventory);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
+                    "Smeltery accepted a model-only fake Lead Dust");
+            require(Arrays.equals(before, snapshot(inventory)), "Invalid input mutated inventory");
+
+            // Native output route into a marked adjacent Output Chest.
+            Block chest = dispenserBlock.getRelative(BlockFace.NORTH);
+            chest.setType(Material.CHEST, false);
+            Inventory output = ((Chest) chest.getState()).getInventory();
+            try {
+                require(chests.markPlacedBlock(chest, items.outputChest()),
+                        "Smeltery Output Chest marker could not be staged");
+                inventory.clear();
+                inventory.setItem(0, items.dust(MetalResource.LEAD));
+                require(new SmelteryListener(items, chests, logger).smelt(fence)
+                                == SingleInputMachine.Status.CRAFTED,
+                        "Smeltery did not route Lead Ingot into native Output Chest");
+                require(inventory.isEmpty() && output.getItem(0) != null &&
+                                output.getItem(0).isSimilar(items.ingot(MetalResource.LEAD)),
+                        "Incorrect native Lead Ingot Output Chest routing");
+            } finally {
+                output.clear();
+                chest.setType(Material.AIR, false);
+            }
+            fire.setType(Material.AIR, false);
+            before = snapshot(inventory);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.INVALID_INVENTORY,
+                    "Smeltery without fire must be inactive");
+            require(Arrays.equals(before, snapshot(inventory)),
+                    "Smeltery without fire must not mutate source inventory");
+        } finally {
+            inventory.clear();
+            fence.setType(Material.AIR, false);
+            dispenserBlock.setType(Material.AIR, false);
+            east.setType(Material.AIR, false);
+            west.setType(Material.AIR, false);
+            fire.setType(Material.AIR, false);
+            netherrack.setType(Material.AIR, false);
+        }
+    }
+
+    private static ItemStack stack(ItemStack item, int amount) {
+        ItemStack copy = item.clone();
+        copy.setAmount(amount);
+        return copy;
+    }
+
+    private static ItemStack[] snapshot(Inventory inventory) {
+        ItemStack[] stacks = inventory.getContents();
+        for (int i = 0; i < stacks.length; i++) {
+            if (stacks[i] != null) stacks[i] = stacks[i].clone();
+        }
+        return stacks;
+    }
+
+    private static void require(boolean expected, String message) {
+        if (!expected) throw new AssertionError(message);
+    }
+}
