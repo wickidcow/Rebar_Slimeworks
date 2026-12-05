@@ -21,6 +21,7 @@ import java.util.Objects;
  * crafting registration, and is shared across all future Slimeworks recipe
  * categories. Every recipe uses the same 6x9 navigation/header/input/output
  * locations and the same glass border, regardless of actual processing style.
+ * A 3x3 (nine-cell) output preview reserves room for up to nine results.
  */
 public final class SlimeworksRecipePage implements GuidePage {
     private final RecipeViewDefinition definition;
@@ -58,9 +59,10 @@ public final class SlimeworksRecipePage implements GuidePage {
                 .addIngredient('L', label(Material.DISPENSER, "INPUTS: " + kindDescription(),
                         "Nine positions; hover each for ingredient quantities",
                         "Green glass is a visual frame, NOT part of the recipe"))
-                .addIngredient('H', label(Material.OAK_SIGN, "OUTPUTS",
-                        "One primary result; optional secondary results",
-                        "Output slots are distinct from the ingredient grid"))
+                .addIngredient('H', label(Material.OAK_SIGN, "POSSIBLE OUTPUTS (3x3)",
+                        "Center = primary result; up to eight additional results",
+                        "Gray panes are empty output placeholders",
+                        "These slots are a guide preview, not an inventory"))
                 .addIngredient('a', input(0))
                 .addIngredient('b', input(1))
                 .addIngredient('c', input(2))
@@ -73,9 +75,15 @@ public final class SlimeworksRecipePage implements GuidePage {
                 .addIngredient('A', label(Material.ARROW, "CRAFTING / PROCESSING",
                         "Recipe type: " + kindDescription(),
                         "Requires: " + definition.stationName()))
-                .addIngredient('O', output(0))
-                .addIngredient('U', output(1))
-                .addIngredient('V', output(2))
+                .addIngredient('1', outputGridCell(0))
+                .addIngredient('2', outputGridCell(1))
+                .addIngredient('3', outputGridCell(2))
+                .addIngredient('4', outputGridCell(3))
+                .addIngredient('5', outputGridCell(4))
+                .addIngredient('6', outputGridCell(5))
+                .addIngredient('7', outputGridCell(6))
+                .addIngredient('8', outputGridCell(7))
+                .addIngredient('9', outputGridCell(8))
                 .addIngredient('S', station())
                 .addIngredient('I', label(Material.PAPER, "Recipe instructions",
                         definition.notes().toArray(String[]::new)))
@@ -106,15 +114,17 @@ public final class SlimeworksRecipePage implements GuidePage {
                 .lore(Component.text("Input slot " + (index + 1), NamedTextColor.GRAY)));
     }
 
-    private Item output(int index) {
-        ItemStack result = definition.outputAt(index);
+    private Item outputGridCell(int physicalGridIndex) {
+        int resultIndex = RecipeViewLayout.resultIndexAtOutputCell(physicalGridIndex);
+        ItemStack result = definition.outputAt(resultIndex);
         if (result == null) {
-            // The generic layout reserves space for up to three outputs, but a
-            // single-output recipe must not display misleading placeholders.
-            return Item.simple(ItemStack.of(Material.AIR));
+            // Reserved GUI cells are not dropped items or gameplay inventories.
+            return label(Material.GRAY_STAINED_GLASS_PANE, "Possible output",
+                    "Unused output position for this recipe",
+                    "Other recipes may produce items in this 3x3 area");
         }
         return Item.simple(ItemStackBuilder.of(result)
-                .lore(Component.text(index == 0 ? "PRIMARY OUTPUT" : "SECONDARY OUTPUT",
+                .lore(Component.text(resultIndex == 0 ? "PRIMARY OUTPUT" : "ADDITIONAL OUTPUT",
                         NamedTextColor.GREEN))
                 .lore(Component.text("Amount: " + result.getAmount(), NamedTextColor.GRAY)));
     }

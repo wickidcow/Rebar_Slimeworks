@@ -66,6 +66,32 @@ final class NativeRecipePreviewChecks {
                     "Shared recipe renderer failed for " + style);
         }
 
+        // All nine result icons must build in every preview style, without
+        // registering additional gameplay recipes or changing the real guide.
+        ItemStack[] fullInputs = new ItemStack[9];
+        fullInputs[0] = ItemStack.of(Material.STONE);
+        ItemStack[] nineResults = new ItemStack[9];
+        for (int i = 0; i < nineResults.length; i++) {
+            nineResults[i] = ItemStack.of(Material.IRON_NUGGET, i + 1);
+        }
+        for (RecipeViewLayout.Style style : RecipeViewLayout.Style.values()) {
+            var nine = new RecipeViewDefinition(
+                    new NamespacedKey("slimeworks", "ci_only_nine_" + style.name().toLowerCase(Locale.ROOT)),
+                    "CI-only nine possible output positions",
+                    style,
+                    Material.CRAFTING_TABLE,
+                    "CI-only station",
+                    fullInputs,
+                    nineResults,
+                    List.of("Output grid inspection only")
+            );
+            require(nine.resultCount() == 9, "Nine output positions were not preserved");
+            require(nine.outputAt(8).getAmount() == 9,
+                    "Ninth result metadata was changed");
+            require(new SlimeworksRecipePage(nine).getGui(null) != null,
+                    "3x3 output renderer failed for " + style);
+        }
+
         ItemStack[] badInputs = new ItemStack[9];
         badInputs[0] = ItemStack.of(Material.STONE);
         boolean rejected = false;
@@ -81,14 +107,20 @@ final class NativeRecipePreviewChecks {
                             ItemStack.of(Material.DIRT),
                             ItemStack.of(Material.DIRT),
                             ItemStack.of(Material.DIRT),
+                            ItemStack.of(Material.DIRT),
+                            ItemStack.of(Material.DIRT),
+                            ItemStack.of(Material.DIRT),
+                            ItemStack.of(Material.DIRT),
+                            ItemStack.of(Material.DIRT),
+                            ItemStack.of(Material.DIRT),
                             ItemStack.of(Material.DIRT)
                     },
-                    List.of("Rejected as four outputs")
+                    List.of("Rejected as ten outputs")
             );
         } catch (IllegalArgumentException expected) {
             rejected = true;
         }
-        require(rejected, "Four-result recipe previews must fail closed");
+        require(rejected, "Ten-result recipe previews must fail closed");
     }
 
     private static void require(boolean valid, String reason) {

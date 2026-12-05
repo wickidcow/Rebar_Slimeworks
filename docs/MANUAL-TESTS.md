@@ -12,7 +12,7 @@ SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this te
 - [ ] Verify exactly twenty categories and the owner's exact order from docs/PROGRESS.md.
 - [ ] Confirm Back is at the top-left and Search at the top-right of the category screen, every subcategory, the Enhanced Crafting Table page and Gold Pan recipe page. Back must return to the prior page.
 - [ ] Open Basic Machines > Enhanced Crafting Table: visually confirm the labeled **vertical** Crafting Table-over-Dispenser diagram and activation instructions.
-- [ ] Open Tools > Gold Pan: **Back** and **Search** remain at the top; below the header is a **green stained-glass rectangular frame** around the 3 × 3 Dispenser inputs, shifted down by one row. The three bottom recipe cells are light gray to show **required empty** (distinct from green framing glass). The crafting arrow/station is in the middle and the native Gold Pan output to the right. Back must return to the previous category.
+- [ ] Open Tools > Gold Pan: **Back** and **Search** remain at the top; below the header is a green-glass frame around the lowered 3 × 3 Dispenser inputs. The **processing arrow is one cell LEFT** of the output area. The right-hand side is a **3 × 3 possible-output grid (nine slots)** with the Gold Pan in the CENTER and eight gray placeholder panes. The **Enhanced Crafting Table station icon is immediately LEFT** of the bottom-right Recipe Instructions icon. Check that clicking the station opens its multiblock explanation and Back returns correctly.
 - [ ] Confirm planned addons do not appear as working crafting items or grant cheat-spawnable placeholders.
 
 ## Enhanced Crafting Table — dispenser inventory

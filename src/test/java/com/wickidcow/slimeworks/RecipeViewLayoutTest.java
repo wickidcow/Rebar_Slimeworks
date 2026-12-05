@@ -10,71 +10,105 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RecipeViewLayoutTest {
     @Test
-    void oneReusableLayoutAlwaysKeepsNavigationAtTop() {
+    void allRecipeStylesUseOneHeaderAndCanHaveNineResultSlots() {
         for (RecipeViewLayout.Style style : RecipeViewLayout.Style.values()) {
             RecipeViewLayout.validate(style, 1, 1);
-            RecipeViewLayout.validate(style, 9, 3);
+            RecipeViewLayout.validate(style, 9, 9);
         }
         assertEquals(6, RecipeViewLayout.structure().length);
-        var top = RecipeViewLayout.structure()[0].split(" ");
+        String[] top = RecipeViewLayout.structure()[0].split(" ");
         assertEquals("B", top[0]);
         assertEquals("Q", top[8]);
         assertEquals("B . L . . . . H Q", RecipeViewLayout.structure()[0]);
     }
 
     @Test
-    void ingredientMatrixIsOneRowLowerAndFramed() {
+    void inputGridRemainsLoweredInsideGreenGlassFrame() {
         String[][] cells = Arrays.stream(RecipeViewLayout.structure())
                 .map(row -> row.split(" ")).toArray(String[][]::new);
-        for (int c = 0; c < 5; c++) {
-            assertEquals("G", cells[1][c]);
-            assertEquals("G", cells[5][c]);
+        for (int col = 0; col < 5; col++) {
+            assertEquals("G", cells[1][col]);
+            assertEquals("G", cells[5][col]);
         }
         for (int row = 2; row <= 4; row++) {
             assertEquals("G", cells[row][0]);
             assertEquals("G", cells[row][4]);
             for (int col = 1; col <= 3; col++) {
-                assertEquals(Character.toString(RecipeViewLayout.inputAt((row - 2) * 3 + col - 1)),
+                int inputIndex = (row - 2) * 3 + col - 1;
+                assertEquals(Character.toString(RecipeViewLayout.inputAt(inputIndex)),
                         cells[row][col]);
             }
         }
+    }
+
+    @Test
+    void reservedOutputAreaHasNineSeparatePlacesAndCenterPrimary() {
+        String[][] cells = Arrays.stream(RecipeViewLayout.structure())
+                .map(row -> row.split(" ")).toArray(String[][]::new);
+        var symbols = new HashSet<Character>();
+        for (int row = 2; row <= 4; row++) {
+            for (int col = 6; col <= 8; col++) {
+                int physicalIndex = (row - 2) * 3 + col - 6;
+                char marker = RecipeViewLayout.outputGridCellAt(physicalIndex);
+                assertEquals(Character.toString(marker), cells[row][col]);
+                assertTrue(symbols.add(marker), "Output grid markers must be unique");
+            }
+        }
+        assertEquals(9, symbols.size());
+        assertEquals('5', RecipeViewLayout.outputAt(0), "Primary result must be centered");
+        assertEquals('2', RecipeViewLayout.outputAt(1), "Additional results begin above center");
+        assertEquals(0, RecipeViewLayout.resultIndexAtOutputCell(4));
+        assertEquals(1, RecipeViewLayout.resultIndexAtOutputCell(1));
+        for (int i = 0; i < 9; i++) {
+            assertEquals(i, RecipeViewLayout.resultIndexAtOutputCell(
+                    RecipeViewLayout.outputAt(i) - '1'));
+        }
+        assertThrows(IndexOutOfBoundsException.class, () -> RecipeViewLayout.outputAt(9));
+        assertThrows(IndexOutOfBoundsException.class, () -> RecipeViewLayout.outputGridCellAt(-1));
+    }
+
+    @Test
+    void processingArrowAndBottomCornerInstructionsArePinned() {
+        String[][] cells = Arrays.stream(RecipeViewLayout.structure())
+                .map(row -> row.split(" ")).toArray(String[][]::new);
+        assertEquals("A", cells[3][5], "Arrow moves one cell LEFT of the output area");
+        assertEquals("5", cells[3][7], "Primary output is in center of 3x3");
+        assertEquals("S", cells[5][7], "Station immediately left of instructions");
+        assertEquals("I", cells[5][8], "Instructions at bottom-right");
         RecipeViewLayout.assertValidStructure();
     }
 
     @Test
-    void outputsAreSeparateAndEverySlotIsUnique() {
-        var keys = new HashSet<Character>();
-        for (int i = 0; i < 9; i++) {
-            assertTrue(keys.add(RecipeViewLayout.inputAt(i)));
-        }
-        for (int i = 0; i < 3; i++) {
-            assertTrue(keys.add(RecipeViewLayout.outputAt(i)));
-        }
-        assertEquals(12, keys.size());
-        assertThrows(IndexOutOfBoundsException.class, () -> RecipeViewLayout.outputAt(3));
-        assertThrows(IndexOutOfBoundsException.class, () -> RecipeViewLayout.inputAt(-1));
-        assertNotEquals(RecipeViewLayout.inputAt(0), RecipeViewLayout.outputAt(0));
+    void inputOutputAndNavigationSlotsNeverOverlap() {
+        Set<Character> keys = new HashSet<>();
+        for (int i = 0; i < 9; i++) assertTrue(keys.add(RecipeViewLayout.inputAt(i)));
+        for (int i = 0; i < 9; i++) assertTrue(keys.add(RecipeViewLayout.outputAt(i)));
+        assertEquals(18, keys.size());
+        assertFalse(keys.contains('A'));
+        assertFalse(keys.contains('S'));
+        assertFalse(keys.contains('I'));
+        assertFalse(keys.contains('B'));
+        assertFalse(keys.contains('Q'));
     }
 
     @Test
-    void invalidFutureRecipePageSpecificationsFailClosed() {
+    void invalidRecipePreviewSizesStillFailClosed() {
         assertThrows(IllegalArgumentException.class,
                 () -> RecipeViewLayout.validate(RecipeViewLayout.Style.SHAPED, 0, 1));
         assertThrows(IllegalArgumentException.class,
-                () -> RecipeViewLayout.validate(RecipeViewLayout.Style.MACHINE_PROCESSING, 10, 1));
+                () -> RecipeViewLayout.validate(RecipeViewLayout.Style.SHAPELESS, 10, 1));
         assertThrows(IllegalArgumentException.class,
                 () -> RecipeViewLayout.validate(RecipeViewLayout.Style.MULTIBLOCK, 1, 0));
         assertThrows(IllegalArgumentException.class,
-                () -> RecipeViewLayout.validate(RecipeViewLayout.Style.SHAPELESS, 1, 4));
-        assertThrows(IllegalArgumentException.class,
-                () -> RecipeViewLayout.validate(null, 1, 1));
+                () -> RecipeViewLayout.validate(RecipeViewLayout.Style.SPECIAL, 1, 10));
+        assertThrows(IllegalArgumentException.class, () -> RecipeViewLayout.validate(null, 1, 1));
         assertEquals(5, RecipeViewLayout.Style.values().length);
     }
 
     @Test
     void returnedStructureIsDefensivelyCopied() {
-        String[] copy = RecipeViewLayout.structure();
-        copy[0] = "INVALID";
+        String[] result = RecipeViewLayout.structure();
+        result[0] = "INVALID";
         assertEquals("B . L . . . . H Q", RecipeViewLayout.structure()[0]);
     }
 }
