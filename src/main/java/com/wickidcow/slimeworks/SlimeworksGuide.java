@@ -213,8 +213,10 @@ public final class SlimeworksGuide {
                             "Middle row: Stone | Stone | Stone",
                             "Bottom row: Empty | Empty | Empty"))
                     .addIngredient('H', icon(Material.OAK_SIGN, "OUTPUT",
-                            "Exactly one Gold Pan appears inside the Dispenser",
-                            "Remove the output before loading another recipe"))
+                            "Each right-click crafts exactly one Gold Pan",
+                            "Keep an existing Gold Pan in one empty recipe slot",
+                            "Repeats stack the output while ingredients remain",
+                            "Remove the output when its stack is full"))
                     .addIngredient('a', icon(Material.STONE, "Stone x1", "Row 1, slot 1"))
                     .addIngredient('b', icon(Material.BOWL, "Bowl x1", "Row 1, slot 2"))
                     .addIngredient('c', icon(Material.STONE, "Stone x1", "Row 1, slot 3"))

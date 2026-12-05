@@ -27,9 +27,11 @@ The first available recipe is:
 ```
 
 - [ ] Insert one of each and right-click the upper crafting table with the main hand: exactly one native Gold Pan is produced **in the Dispenser**, with precisely 5 Stone and 1 Bowl consumed.
-- [ ] Repeat with each ingredient stack set to 64: exactly one Gold Pan output, five Stone stacks and one Bowl stack decrease from 64 to 63, no other quantities change.
+- [ ] Repeat with each ingredient stack set to 64: one Gold Pan appears, and each of the six ingredient stacks changes from 64 to 63. **Without removing that output**, right-click again: the Gold Pan output stack becomes 2, and each ingredient stack becomes 62. Repeatedly craft up to 64 outputs, consuming one set per click and never creating a free item.
 - [ ] A second fast right-click without replenishing ingredients produces **no** additional Gold Pan.
-- [ ] Try offhand interaction, left click, a Dropper below the table, wrong recipe shape, nonempty bottom row and a renamed Bowl: no unauthorized item consumption or output.
+- [ ] Try offhand interaction, left click, a Dropper below the table, wrong recipe shape, a **foreign item** in an otherwise-required-empty recipe slot and a renamed Bowl: no unauthorized item consumption or output.
+- [ ] With enough ingredients, place an **authentic Gold Pan x64** in a required-empty slot: further crafting must be blocked, with no ingredient loss. At Gold Pan x63, precisely one additional craft should merge into that stack.
+- [ ] Try two finished Gold Pan stacks in different empty recipe slots, or a fake renamed/model-only Bowl: no recipe bypass or extra item generation.
 - [ ] Remove permission `slimeworks.craft.use` and retry: no craft. Restore permission when finished.
 - [ ] Have two connected test players interact rapidly and observe exact total items. Test during normal hopper insertion/extraction; no extra or lost items.
 - [ ] Break/rebuild the structure, unload its chunk naturally, return, and restart the server with a real crafted item still in a container. Check stable native identity and exact counts.
