@@ -18,3 +18,4 @@ public final class GoldPanDrops {
         if (roll < 95) return Outcome.CLAY_BALL;
         return Outcome.IRON_NUGGET;
     }
+}

@@ -1,1 +1,39 @@
-# Rebar_Slimeworks
+# Slimeworks
+
+**Slimeworks** is a new, independently written addon for [Rebar](https://github.com/pylonmc/rebar). Its goal is a familiar Slimefun4 / Slimefun Legacy gameplay experience without requiring Slimefun or Slimefun Legacy on a fresh server.
+
+> **Development candidate — not a complete Slimefun replacement or a production-ready GitHub release.** Slimeworks is unofficial and is not endorsed by the original Slimefun developers.
+
+## Current platform
+
+- Minecraft Java / Paper **26.3**, Java **25**
+- Upstream Rebar **0.46.1-26.3** (required)
+- Slimeworks core version **0.0.1** (candidate, not published)
+- No Pylon, Slimefun4, or Slimefun Legacy runtime dependency
+- No automatic Legacy item or world conversion
+
+The active source is in [draft PR #2](https://github.com/wickidcow/Rebar_Slimeworks/pull/2); [PR #1](https://github.com/wickidcow/Rebar_Slimeworks/pull/1) is a separate guide foundation proposal. These must be reconciled before merging. The default `main` branch still contains only the original license and README until integration.
+
+## Core milestone
+
+The candidate registers the **Gold Pan** and **Sifted Ore**, plus a click-operated **Enhanced Crafting Table** multiblock (Crafting Table directly above Dispenser). Its 3×3 dispenser interface recognizes the shaped five-Stone-and-one-Bowl Gold Pan recipe. The Gold Pan processes gravel into Flint, Sifted Ore, Clay Ball or Iron Nugget using the published Slimefun4 probabilities. The Slimeworks section of the Rebar guide includes all twenty requested core category pages, with unimplemented content clearly separated.
+
+A pure Java transaction planner checks every input slot and output capacity before any server inventory write. Tests cover failure cases, but real-player interactions, claims, hopper automation, restart persistence and model rendering have not yet been verified. No performance guarantee or duplication-proof guarantee is made.
+
+## Build and testing
+
+Install **JDK 25** and **Gradle 9.1**. Run:
+
+```bash
+gradle --no-daemon clean test installationJar
+```
+
+Build output: `build/libs/Slimeworks-0.0.1.jar`. The source's GitHub Actions also checks the plugin descriptor and GPL notices, and starts/stops a clean Paper 26.3 server with Rebar to verify initialization. This is not the same as testing recipes with an actual Minecraft client.
+
+The eventual release must contain **exactly two installation assets**: `Slimeworks-0.0.1.jar` (directly installable JAR) and `SlimeworksResourcepack.zip` (separate resource pack). The user's full resource pack and item-ID CSV were provided in the kickoff conversation; their complete binaries are **not committed** to this repository. Third-party art permissions must be reviewed before publishing the pack publicly.
+
+See [platform compatibility](docs/PLATFORM.md), [implementation and verification checklist](docs/PROGRESS.md), [gameplay baseline](docs/REFERENCE-BASELINE.md), and [resource pack mapping](docs/RESOURCE-PACK.md).
+
+## Licensing
+
+Original source code and project documentation: **GNU GPL v3.0**; see [LICENSE](LICENSE) and [COPYRIGHT.md](COPYRIGHT.md). Third-party art retains its own rights. This repo does not copy Slimefun implementation code.
