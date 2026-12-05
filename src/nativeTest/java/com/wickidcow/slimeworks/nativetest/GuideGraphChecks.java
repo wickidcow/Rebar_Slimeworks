@@ -144,8 +144,8 @@ final class GuideGraphChecks {
         check(crusher.getKey().equals(key("ore_crusher")), "Ore Crusher missing");
         check(crusher.getGui(null).getItem(4, 4) instanceof PageButton, "Ore Crusher recipe catalog missing");
         GuidePage crusherCatalog = ((PageButton) crusher.getGui(null).getItem(4, 4)).getPage();
-        check(crusherCatalog.getKey().equals(key("crusher_recipes")) && buttons(crusherCatalog).size() == 4,
-                "Expected four Ore Crusher recipe groups");
+        check(crusherCatalog.getKey().equals(key("crusher_recipes")) && buttons(crusherCatalog).size() == 5,
+                "Expected five Ore Crusher recipe groups");
         int crusherCount = 0;
         for (Item group : buttons(crusherCatalog)) {
             for (Item button : buttons(((PageButton) group).getPage())) {
@@ -155,7 +155,7 @@ final class GuideGraphChecks {
                 crusherCount++;
             }
         }
-        check(crusherCount == 44, "Expected all 44 implemented crusher recipes");
+        check(crusherCount == 76, "Expected all 76 implemented crusher recipes");
         GuidePage oreProcessing = ((PageButton) buttons(resources).get(6)).getPage();
         check(oreProcessing.getKey().equals(key("resources_ore_processing")) && buttons(oreProcessing).size() == 7,
                 "Ore processing resource catalog missing");
@@ -279,14 +279,19 @@ final class GuideGraphChecks {
         check(grindStone.getGui(null).getItem(4, 4) instanceof PageButton, "Grinding catalog missing");
         GuidePage grindingCatalog = ((PageButton) grindStone.getGui(null).getItem(4, 4)).getPage();
         check(grindingCatalog.getKey().equals(key("grind_stone_recipes")) &&
-                buttons(grindingCatalog).size() == 20, "Expected twenty Grind Stone recipes");
+                buttons(grindingCatalog).size() == 23, "Expected twenty original recipes and three variant groups");
         java.util.Map<String, GuidePage> grindingPages = new java.util.HashMap<>();
         for (Item button : buttons(grindingCatalog)) {
             GuidePage entry = ((PageButton) button).getPage();
-            check(entry.getGui(null).getItem(7, 5) instanceof PageButton station && station.getPage() == grindStone,
-                    "Grinding recipe missing station link: " + entry.getKey());
-            check(grindingPages.put(entry.getKey().getKey(), entry) == null, "Duplicate grinding page");
+            if (entry.getKey().getKey().startsWith("grind_variants_")) {
+                for (Item child : buttons(entry)) {
+                    checkGrindPage(((PageButton) child).getPage(), grindStone, grindingPages);
+                }
+            } else {
+                checkGrindPage(entry, grindStone, grindingPages);
+            }
         }
+        check(grindingPages.size() == 59, "All original and variant grinding pages must be reachable");
         GuidePage saw = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(8)).getPage();
         check(saw.getKey().equals(key("table_saw")), "Table Saw missing");
         check(saw.getGui(null).getItem(4, 4) instanceof PageButton, "Table Saw catalog missing");
@@ -327,6 +332,13 @@ final class GuideGraphChecks {
             check(buttons(category.getPage()).size() == expectedCount,
                     "Unexpected planned or missing content in category " + CORE_ORDER.get(index));
         }
+    }
+
+    private static void checkGrindPage(GuidePage entry, GuidePage stationPage,
+                                       java.util.Map<String, GuidePage> pages) {
+        check(entry.getGui(null).getItem(7, 5) instanceof PageButton station && station.getPage() == stationPage,
+                "Grinding recipe missing station link: " + entry.getKey());
+        check(pages.put(entry.getKey().getKey(), entry) == null, "Duplicate grinding page");
     }
 
     private static List<Item> buttons(GuidePage page) {

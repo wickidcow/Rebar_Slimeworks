@@ -194,3 +194,9 @@ Enhanced Crafting Table: top row plain Glass x3, middle row native Silicon x3, b
 - [ ] Hold plain logs, wood, stripped logs, nether stems/hyphae or planks. Right-click with main hand. Verify eight planks per log variant and four sticks per plank, no dropped entities or armor/offhand writes.
 - [ ] Fill inventory and retry with a stacked input. If the output cannot fit, no input is consumed. Test the same with an adjacent marked Output Chest and a full destination.
 - [ ] Check ordinary Stonecutter behavior outside the multiblock, counterfeit wood, offhand, permission denials and every supported guide recipe. Confirm actual client behavior and claim plugins.
+
+## Modern wood and processing variants
+- [ ] Test each current wood family (especially Poplar), ordinary/stripped logs and wood, Crimson/Warped stems and hyphae. Verify matching planks; all planks produce four sticks.
+- [ ] Both Bamboo Block variants produce four Bamboo Planks; full Bamboo Mosaic produces four sticks. Slabs, stairs, doors, saplings and roots are not treated as full raw wood blocks.
+- [ ] Crush each raw-metal storage block to nine matching native dusts. Test full stone variants with original aggregate yields (Blackstone family -> red sand).
+- [ ] Grind polished, brick, cracked/chiseled, tuff, deepslate, sandstone, red sandstone, basalt and quartz variants; verify exact quantities and colors, and no full-block output from partial geometry. Review the new guide subgroups and full destination behavior.

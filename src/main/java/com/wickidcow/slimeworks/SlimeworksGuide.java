@@ -503,7 +503,15 @@ public final class SlimeworksGuide {
         NamedPage grindingCatalog = page("grind_stone_recipes", "Grind Stone Recipes");
         GuidePage grindStoneInfo = new GrindStoneGuidePage(grindingCatalog);
         java.util.Map<String, SlimeworksRecipePage> grindingPages = new java.util.HashMap<>();
+        java.util.Map<GrindStoneRecipes.Group, NamedPage> grindingGroups =
+                new java.util.EnumMap<>(GrindStoneRecipes.Group.class);
+        grindingGroups.put(GrindStoneRecipes.Group.ORIGINAL, grindingCatalog);
         for (GrindStoneRecipes.Recipe recipe : GrindStoneRecipes.catalog(items)) {
+            NamedPage destination = grindingGroups.computeIfAbsent(recipe.group(), group -> {
+                NamedPage created = page("grind_variants_" + group.name().toLowerCase(java.util.Locale.ROOT), group.title());
+                grindingCatalog.addPage(group.icon(), created);
+                return created;
+            });
             org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
             inputs[4] = recipe.input();
             SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
@@ -516,7 +524,7 @@ public final class SlimeworksGuide {
                             "Immediate; deterministic output, no electricity",
                             "A full destination blocks processing without consuming ingredients")));
             entry.setStationPage(grindStoneInfo);
-            grindingCatalog.addPage(recipe.output(), entry);
+            destination.addPage(recipe.input(), entry);
             grindingPages.put(recipe.id(), entry);
         }
 
@@ -823,7 +831,7 @@ public final class SlimeworksGuide {
                     .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
                     .addIngredient('X', icon(Material.SMOOTH_STONE_SLAB, "Smooth Stone Slab",
                             "Two opposite horizontal supports"))
-                    .addIngredient('C', icon(Material.STONECUTTER, "Stonecutter", "Right-click with logs or planks"))
+                    .addIngredient('C', icon(Material.STONECUTTER, "Stonecutter", "Right-click with wood, bamboo or planks"))
                     .addIngredient('I', icon(Material.IRON_BLOCK, "Iron Block", "Directly below Stonecutter"))
                     .addIngredient('R', new PageButton(Material.OAK_PLANKS, catalog))
                     .addIngredient('P', icon(Material.PAPER, "How to saw",

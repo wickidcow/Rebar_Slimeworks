@@ -58,7 +58,7 @@ public final class TableSawListener implements Listener {
         var status = cut(saw, player.getInventory(), event.getItem());
         player.sendActionBar(Component.text(switch (status) {
             case CRAFTED -> "Table Saw: material cut";
-            case INPUT_MISSING -> "Hold an ordinary supported log or plank";
+            case INPUT_MISSING -> "Hold ordinary supported wood, bamboo block or planks";
             case INVALID_STRUCTURE -> "Table Saw structure changed";
             case INVALID_INVENTORY -> "Invalid player storage";
             case OUTPUT_BLOCKED -> "Table Saw destination is full; nothing consumed";

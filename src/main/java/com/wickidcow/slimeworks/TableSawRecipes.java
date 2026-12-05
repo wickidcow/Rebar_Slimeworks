@@ -26,25 +26,49 @@ public final class TableSawRecipes {
         public ItemStack output() { return ItemStack.of(outputMaterial, count); }
     }
 
-    public static List<Recipe> catalog() {
+    /** Lazy immutable catalog, discovered once from this server's material enum.
+     * No list of species, per-click registry scans or speculative enum constants. */
+    private static final class Catalog {
+        private static final List<Recipe> RECIPES = discover();
+    }
+
+    public static List<Recipe> catalog() { return Catalog.RECIPES; }
+
+    private static List<Recipe> discover() {
         var recipes = new ArrayList<Recipe>();
-        for (String family : List.of("oak", "spruce", "birch", "jungle", "acacia",
-                "dark_oak", "mangrove", "cherry", "pale_oak", "poplar", "crimson", "warped")) {
-            String prefix = family.toUpperCase(Locale.ROOT);
-            // Poplar is present in some modern material registries. No fake
-            // Material or guessed alias is created on an older target.
-            if (family.equals("poplar") && Material.getMaterial("POPLAR_PLANKS") == null) continue;
-            Material planks = Material.valueOf(prefix + "_PLANKS");
-            boolean nether = family.equals("crimson") || family.equals("warped");
-            String log = prefix + (nether ? "_STEM" : "_LOG");
-            String wood = prefix + (nether ? "_HYPHAE" : "_WOOD");
-            for (String type : List.of(log, wood, "STRIPPED_" + log, "STRIPPED_" + wood)) {
-                recipes.add(new Recipe(family, Material.valueOf(type), planks, 8));
+        var planks = java.util.Arrays.stream(Material.values())
+                .filter(material -> !material.name().startsWith("LEGACY_") &&
+                        material.name().endsWith("_PLANKS") && material.isItem() && material.isBlock())
+                .sorted(java.util.Comparator.comparing(Material::name)).toList();
+        for (Material plank : planks) {
+            String prefix = plank.name().substring(0, plank.name().length() - "_PLANKS".length());
+            String family = prefix.toLowerCase(Locale.ROOT);
+            // Ordinary and Nether wood follow the same explicit naming contract.
+            // Only existing, full-block raw inputs with a matching plank are admitted.
+            for (String suffix : List.of("_LOG", "_WOOD", "_STEM", "_HYPHAE")) {
+                for (String stripped : List.of("", "STRIPPED_")) {
+                    addIfPresent(recipes, family, stripped + prefix + suffix, plank, 8);
+                }
             }
-            recipes.add(new Recipe(family, planks, Material.STICK, 4));
+            if (family.equals("bamboo")) {
+                // Vanilla bamboo blocks yield two planks, not four like logs.
+                // Keep the saw's twofold yield without overvaluing bamboo.
+                addIfPresent(recipes, family, "BAMBOO_BLOCK", plank, 4);
+                addIfPresent(recipes, family, "STRIPPED_BAMBOO_BLOCK", plank, 4);
+                // One full mosaic is made from two half-plank slabs.
+                addIfPresent(recipes, family, "BAMBOO_MOSAIC", Material.STICK, 4);
+            }
+            recipes.add(new Recipe(family, plank, Material.STICK, 4));
         }
-        recipes.add(new Recipe("bamboo", Material.BAMBOO_PLANKS, Material.STICK, 4));
         return List.copyOf(recipes);
+    }
+
+    private static void addIfPresent(List<Recipe> recipes, String family, String name,
+                                     Material output, int count) {
+        Material input = Material.getMaterial(name);
+        if (input != null && input.isItem() && input.isBlock()) {
+            recipes.add(new Recipe(family, input, output, count));
+        }
     }
 
     public static String displayName(String key) {

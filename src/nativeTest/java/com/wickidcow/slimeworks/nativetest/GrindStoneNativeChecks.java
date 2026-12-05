@@ -38,7 +38,7 @@ final class GrindStoneNativeChecks {
         testGrinding(world, items, chests, logger);
         testCompression(world, items, chests, logger);
         testSplitOutput(world, items, chests, logger);
-        logger.info("SLIMEWORKS_NATIVE_GRIND_STONE_PASS (20 grinding recipes, 2 compression recipes, aggregate output capacity)");
+        logger.info("SLIMEWORKS_NATIVE_GRIND_STONE_PASS (59 grinding recipes, 2 compression recipes, aggregate output capacity)");
     }
 
     private static void testGrinding(World world, SlimeworksItems items, OutputChestSupport chests, Logger logger) {
@@ -59,7 +59,16 @@ final class GrindStoneNativeChecks {
             check(GrindStoneListener.hasStructure(fence), "Alternate wooden fence rejected");
 
             var catalog = GrindStoneRecipes.catalog(items);
-            check(catalog.size() == 20, "Expected twenty grinding recipes");
+            check(catalog.size() == 59, "Expected twenty baseline and thirty-nine full-block variant recipes");
+            check(catalog.stream().noneMatch(recipe -> recipe.input().getType().name().endsWith("_SLAB") ||
+                    recipe.input().getType().name().endsWith("_STAIRS") ||
+                    recipe.input().getType().name().startsWith("INFESTED_")), "Partial or infested block recipe");
+            check(catalog.stream().anyMatch(recipe -> recipe.input().getType() == Material.SMOOTH_RED_SANDSTONE &&
+                    recipe.output().equals(ItemStack.of(Material.RED_SAND, 4))), "Red sandstone variant yield missing");
+            check(catalog.stream().anyMatch(recipe -> recipe.input().getType() == Material.CHISELED_TUFF_BRICKS &&
+                    recipe.output().equals(ItemStack.of(Material.GRAVEL))), "Tuff family variant missing");
+            check(catalog.stream().anyMatch(recipe -> recipe.input().getType() == Material.QUARTZ_PILLAR &&
+                    recipe.output().equals(ItemStack.of(Material.QUARTZ, 4))), "Quartz variant yield missing");
             var ids = new HashSet<String>();
             for (var recipe : catalog) {
                 check(ids.add(recipe.id()), "Duplicate grinding recipe");

@@ -7,6 +7,7 @@ import com.wickidcow.slimeworks.TableSawListener.Status;
 import com.wickidcow.slimeworks.TableSawRecipes;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -49,8 +50,9 @@ final class TableSawNativeChecks {
             check(!TableSawListener.hasStructure(saw), "Missing base accepted");
             base.setType(Material.IRON_BLOCK, false);
             var catalog = TableSawRecipes.catalog();
-            check(catalog.size() == (Material.getMaterial("POPLAR_PLANKS") == null ? 56 : 61),
-                    "Expected all documented supported wood families");
+            // Verify against the actual server tags rather than the generator's
+            // own list or a fixed count that becomes stale with a Minecraft update.
+            assertRegistryCoverage(catalog);
             var unique = new HashSet<Material>();
             for (var recipe : catalog) {
                 check(unique.add(recipe.inputMaterial()), "Duplicate saw input");
@@ -129,6 +131,55 @@ final class TableSawNativeChecks {
         }
         logger.info("SLIMEWORKS_NATIVE_TABLE_SAW_PASS (" + TableSawRecipes.catalog().size() +
                 " recipes, storage-only debit and routing)");
+    }
+
+    private static void assertRegistryCoverage(List<TableSawRecipes.Recipe> catalog) {
+        var byInput = new java.util.EnumMap<Material, TableSawRecipes.Recipe>(Material.class);
+        for (var recipe : catalog) check(byInput.put(recipe.inputMaterial(), recipe) == null, "Duplicate saw recipe");
+        for (Material planks : Tag.PLANKS.getValues()) {
+            if (!planks.isItem()) continue;
+            var recipe = byInput.get(planks);
+            check(recipe != null && recipe.outputMaterial() == Material.STICK && recipe.count() == 4,
+                    "Registry plank missing from Table Saw: " + planks);
+        }
+        for (Material log : Tag.LOGS.getValues()) {
+            if (!log.isItem()) continue;
+            var recipe = byInput.get(log);
+            check(recipe != null, "Registry log/wood variant missing from Table Saw: " + log);
+            if (log == Material.BAMBOO_BLOCK || log == Material.STRIPPED_BAMBOO_BLOCK) {
+                check(recipe.outputMaterial() == Material.BAMBOO_PLANKS && recipe.count() == 4,
+                        "Bamboo raw block yield must be four planks");
+            } else {
+                check(Tag.PLANKS.isTagged(recipe.outputMaterial()) && recipe.count() == 8,
+                        "Log must produce eight planks: " + log);
+                String name = log.name().replaceFirst("^STRIPPED_", "")
+                        .replaceFirst("_(LOG|WOOD|STEM|HYPHAE)$", "");
+                check(recipe.outputMaterial().name().equals(name + "_PLANKS"),
+                        "Wrong wood family for " + log);
+            }
+        }
+        // The active target is 26.3: Poplar must really exist and be covered,
+        // even if a server's custom tags accidentally omit it.
+        Material poplar = Material.getMaterial("POPLAR_PLANKS");
+        check(poplar != null && byInput.containsKey(poplar), "Minecraft 26.3 Poplar planks missing");
+        for (String variant : List.of("POPLAR_LOG", "STRIPPED_POPLAR_LOG", "POPLAR_WOOD", "STRIPPED_POPLAR_WOOD")) {
+            Material input = Material.getMaterial(variant);
+            check(input != null && byInput.containsKey(input), "Missing Poplar variant: " + variant);
+            check(byInput.get(input).outputMaterial() == poplar && byInput.get(input).count() == 8,
+                    "Incorrect Poplar yield: " + variant);
+        }
+        for (Material bamboo : List.of(Material.BAMBOO_BLOCK, Material.STRIPPED_BAMBOO_BLOCK)) {
+            var recipe = byInput.get(bamboo);
+            check(recipe != null && recipe.outputMaterial() == Material.BAMBOO_PLANKS && recipe.count() == 4,
+                    "Missing bamboo block variant");
+        }
+        check(byInput.get(Material.BAMBOO_MOSAIC) != null &&
+                byInput.get(Material.BAMBOO_MOSAIC).outputMaterial() == Material.STICK &&
+                byInput.get(Material.BAMBOO_MOSAIC).count() == 4, "Bamboo mosaic missing");
+        for (Material excluded : List.of(Material.OAK_SLAB, Material.OAK_DOOR,
+                Material.BAMBOO_MOSAIC_SLAB, Material.BAMBOO, Material.MANGROVE_ROOTS)) {
+            check(!byInput.containsKey(excluded), "Unexpected raw wood recipe for " + excluded);
+        }
     }
 
     private static PlayerInventory storageProxy(Inventory storage) {

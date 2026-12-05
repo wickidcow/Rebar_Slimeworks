@@ -61,7 +61,19 @@ final class OreCrusherNativeChecks {
             north.setType(Material.AIR, false);
             south.setType(Material.AIR, false);
             var catalog = OreCrusherRecipes.catalog(items);
-            check(catalog.size() == 44, "Expected 44 crusher recipes");
+            check(catalog.size() == 76, "Expected 44 original plus 32 variant/storage-block recipes");
+            check(catalog.stream().noneMatch(recipe -> recipe.input().getType().name().endsWith("_SLAB") ||
+                    recipe.input().getType().name().endsWith("_STAIRS") ||
+                    recipe.input().getType().name().startsWith("INFESTED_")), "Partial or infested block recipe");
+            for (var metal : List.of(MetalResource.IRON, MetalResource.COPPER, MetalResource.GOLD)) {
+                Material block = Material.valueOf("RAW_" + metal.name() + "_BLOCK");
+                check(catalog.stream().anyMatch(recipe -> recipe.input().getType() == block &&
+                        recipe.input().getAmount() == 1 &&
+                        recipe.output().equals(amount(items.dust(metal), 9))), "Raw metal block yield missing: " + block);
+            }
+            check(catalog.stream().anyMatch(recipe -> recipe.input().getType() == Material.CHISELED_POLISHED_BLACKSTONE &&
+                    recipe.input().getAmount() == 8 && recipe.output().equals(ItemStack.of(Material.RED_SAND))),
+                    "Blackstone variant must retain red sand yield");
             var ids = new HashSet<String>();
             for (var recipe : catalog) {
                 check(ids.add(recipe.id()), "Duplicate crusher recipe " + recipe.id());
@@ -175,7 +187,7 @@ final class OreCrusherNativeChecks {
             north.setType(Material.AIR, false);
             south.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_ORE_CRUSHER_PASS (44 recipes, ore refinement and capacity)");
+        logger.info("SLIMEWORKS_NATIVE_ORE_CRUSHER_PASS (76 recipes, ore refinement and capacity)");
     }
 
     private static void face(Block block, BlockFace face) {

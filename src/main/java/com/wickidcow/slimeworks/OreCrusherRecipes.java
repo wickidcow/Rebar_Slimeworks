@@ -14,7 +14,8 @@ public final class OreCrusherRecipes {
         ORES("Ores and Raw Metals", Material.IRON_ORE),
         MATERIALS("Materials and Recycling", Material.COBBLESTONE),
         GOLD("Gold Recycling", Material.GOLD_INGOT),
-        REFINEMENT("Ore Refinement", Material.GUNPOWDER);
+        REFINEMENT("Ore Refinement", Material.GUNPOWDER),
+        STONE_VARIANTS("Full Stone Variants", Material.POLISHED_TUFF);
         private final String title;
         private final Material icon;
         Group(String title, Material icon) { this.title = title; this.icon = icon; }
@@ -51,6 +52,10 @@ public final class OreCrusherRecipes {
         vanilla(recipes, Group.ORES, Material.RAW_IRON, 1, items.dust(MetalResource.IRON));
         vanilla(recipes, Group.ORES, Material.RAW_COPPER, 1, items.dust(MetalResource.COPPER));
         vanilla(recipes, Group.ORES, Material.RAW_GOLD, 1, items.dust(MetalResource.GOLD));
+        // A raw-metal storage block represents nine raw pieces, not an ore block.
+        vanilla(recipes, Group.ORES, Material.RAW_IRON_BLOCK, 1, amount(items.dust(MetalResource.IRON), 9));
+        vanilla(recipes, Group.ORES, Material.RAW_COPPER_BLOCK, 1, amount(items.dust(MetalResource.COPPER), 9));
+        vanilla(recipes, Group.ORES, Material.RAW_GOLD_BLOCK, 1, amount(items.dust(MetalResource.GOLD), 9));
         vanilla(recipes, Group.ORES, Material.NETHER_QUARTZ_ORE, 1, ItemStack.of(Material.QUARTZ, 2));
         vanilla(recipes, Group.ORES, Material.NETHER_GOLD_ORE, 1, ItemStack.of(Material.GOLD_NUGGET, 8));
         vanilla(recipes, Group.ORES, Material.GILDED_BLACKSTONE, 1, ItemStack.of(Material.GOLD_NUGGET, 8));
@@ -73,6 +78,16 @@ public final class OreCrusherRecipes {
                 items.crushedOre(), items.pulverizedOre()));
         recipes.add(new Recipe("crush_pure_ore_cluster", "Pure Ore Cluster to Tiny Pile of Uranium", Group.REFINEMENT,
                 items.pureOreCluster(), items.tinyUranium()));
+        // Keep the original recipes and yields, extend the same aggregate
+        // conversion to equivalent full-block variants (not partial geometry).
+        var existing = recipes.stream().map(recipe -> recipe.input().getType())
+                .collect(java.util.stream.Collectors.toSet());
+        for (Material input : FullBlockFamilies.SAND_STONE) {
+            if (existing.add(input)) vanilla(recipes, Group.STONE_VARIANTS, input, 8, ItemStack.of(Material.SAND));
+        }
+        for (Material input : FullBlockFamilies.BLACKSTONE) {
+            if (existing.add(input)) vanilla(recipes, Group.STONE_VARIANTS, input, 8, ItemStack.of(Material.RED_SAND));
+        }
         return List.copyOf(recipes);
     }
 
