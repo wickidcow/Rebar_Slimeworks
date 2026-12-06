@@ -46,7 +46,7 @@ final class RainbowShapeTextureNativeChecks {
                         !RebarRegistry.ITEMS.getKeys().contains(family.key()),
                         "Prototype unexpectedly enabled for production: " + family);
                 // Test-only native item identity; no production mapping or asset change.
-                var template = ItemStackBuilder.rebar(family.carrier(), family.key()).build();
+                var template = new com.wickidcow.slimeworks.SlimeworksItems(addon).rainbowShape(family);
                 RebarItem.register(RainbowBlockItem.class, template, family.key());
                 registeredItems.add(family);
                 RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
@@ -112,6 +112,7 @@ final class RainbowShapeTextureNativeChecks {
                 BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
             }
             verifySharedAnimation(world, addon, logger);
+            RainbowShapeCraftingNativeChecks.run(world, addon, logger);
         } finally {
             if (BlockStorage.get(position) != null)
                 BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));

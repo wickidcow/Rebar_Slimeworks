@@ -505,6 +505,10 @@ public final class SlimeworksItems {
 
     public ItemStack rainbowRune() { return rainbowRune.clone(); }
     public ItemStack rainbowBlock(RainbowFamily family) { return rainbowBlocks.get(family).clone(); }
+    /** Candidate template only. Production registration is still gated. */
+    public ItemStack rainbowShape(RainbowShapeFamily family) {
+        return createTemplate(family.carrier(), family.key());
+    }
 
     public ItemStack essenceOfAfterlife() { return essenceOfAfterlife.clone(); }
     public ItemStack soulboundRune() { return soulboundRune.clone(); }

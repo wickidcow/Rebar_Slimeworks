@@ -202,3 +202,18 @@ no overwrite of foreign state, and no replay. This is post-write fault
 injection, not injection into the block setter itself. Exact-head CI pending.
 No actual player event adapter, protection approval, fluid or crash-atomic
 transaction is certified. Production shape registration remains disabled.
+
+## Candidate survival crafting
+
+The eight original shape families now have a shared shaped recipe catalog.
+Three authentic matching Rainbow Concrete items in any single horizontal row
+produce six slabs. Six in either mirrored stair pattern produce four stairs.
+All twenty exact grids reuse the existing Enhanced Crafting Table inventory
+planner, including its Output Chest routing and capacity/rollback guards.
+The catalog refuses missing or mismatched block/item schemas. All normal
+plugin constructors continue to exclude it; only the explicit CI validation
+factory enables it. The fixture temporarily registers the actual proposed
+model/PDC templates and exercises all twenty grids, exact quantities,
+stacking, repeated clicks, mixed palettes, model-only spoofs and full
+local/external output. No public guide entries, live recipe registration,
+resource-pack change or client placement claim is made.

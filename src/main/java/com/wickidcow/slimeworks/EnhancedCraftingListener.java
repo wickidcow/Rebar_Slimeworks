@@ -71,6 +71,18 @@ public final class EnhancedCraftingListener implements Listener {
 
     public EnhancedCraftingListener(SlimeworksItems items, Logger logger,
                                     OutputChestSupport outputChests) {
+        this(items, logger, outputChests, false);
+    }
+
+    /** Explicit gated constructor for the native shape fixture. The ordinary
+     * plugin listener never enables this catalog until production approval. */
+    public static EnhancedCraftingListener forRainbowShapeValidation(SlimeworksItems items, Logger logger,
+                                                                      OutputChestSupport outputChests) {
+        return new EnhancedCraftingListener(items, logger, outputChests, true);
+    }
+
+    private EnhancedCraftingListener(SlimeworksItems items, Logger logger,
+                                     OutputChestSupport outputChests, boolean shapeValidation) {
         this.items = Objects.requireNonNull(items);
         this.compressedCarbon = items.compressedCarbon();
         var catalog = new java.util.ArrayList<Recipe>();
@@ -83,6 +95,7 @@ public final class EnhancedCraftingListener implements Listener {
         shaped.addAll(MagicWorkbenchRecipes.enhanced(items));
         shaped.addAll(LumpRecipes.upgrades(items));
         shaped.add(PanningRecipes.netherUpgrade(items));
+        if (shapeValidation) shaped.addAll(RainbowShapeRecipes.catalog(items));
         for (var recipe : shaped) {
             catalog.add(new Recipe(recipe.pattern(), recipe.output()));
             for (var ingredient : recipe.grid()) {
