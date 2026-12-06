@@ -36,6 +36,16 @@ final class MagicalUtilityNativeChecks {
     static void run(World world, SlimeworksItems items, Logger logger) {
         var sugar = items.magicSugar();
         var backpack = items.enderBackpack();
+        var cookie = items.christmasCookie();
+        check(cookie.getType() == Material.COOKIE &&
+                RebarItem.isRebarItem(cookie, new NamespacedKey("slimeworks", "christmas_cookie")) &&
+                Key.key("slimeworks:christmas_cookie").equals(cookie.getData(DataComponentTypes.ITEM_MODEL)),
+                "Christmas Cookie model or identity missing");
+        var vanillaCookie = ItemStack.of(Material.COOKIE);
+        check(cookie.getData(DataComponentTypes.FOOD) != null &&
+                cookie.getData(DataComponentTypes.FOOD).equals(vanillaCookie.getData(DataComponentTypes.FOOD)) &&
+                cookie.getData(DataComponentTypes.CONSUMABLE).equals(vanillaCookie.getData(DataComponentTypes.CONSUMABLE)),
+                "Festive cookie must retain normal vanilla food behavior");
         check(RebarItem.isRebarItem(sugar, new NamespacedKey("slimeworks", "magic_sugar")) &&
                 Key.key("slimeworks:magic_sugar").equals(sugar.getData(DataComponentTypes.ITEM_MODEL)),
                 "Sugar model or identity missing");
@@ -58,6 +68,14 @@ final class MagicalUtilityNativeChecks {
 
         var sugarRecipe = MagicWorkbenchRecipes.enhanced(items).stream()
                 .filter(r -> r.id().equals("craft_magic_sugar")).findFirst().orElseThrow();
+        var cookieRecipe = MagicWorkbenchRecipes.enhanced(items).stream()
+                .filter(r -> r.id().equals("craft_christmas_cookie")).findFirst().orElseThrow();
+        var sixteenCookies = cookie.clone();
+        sixteenCookies.setAmount(16);
+        check(Arrays.equals(cookieRecipe.inputs(), new ItemStack[]{
+                ItemStack.of(Material.COOKIE), ItemStack.of(Material.SUGAR), ItemStack.of(Material.LIME_DYE),
+                null,null,null,null,null,null}) && cookieRecipe.output().equals(sixteenCookies),
+                "Christmas Cookie exact grid or yield");
         var backpackRecipe = MagicWorkbenchRecipes.catalog(items).stream()
                 .filter(r -> r.id().equals("craft_ender_backpack")).findFirst().orElseThrow();
         ItemStack lump = items.lump(true, 2), leather = ItemStack.of(Material.LEATHER);
@@ -79,6 +97,23 @@ final class MagicalUtilityNativeChecks {
             inv.setContents(sugarRecipe.inputs());
             check(machine.craft(table) == EnhancedCraftingListener.Outcome.CRAFTED &&
                     inv.getItem(0).equals(sugar), "Magic Sugar crafting failed");
+            inv.setContents(cookieRecipe.inputs());
+            check(machine.craft(table) == EnhancedCraftingListener.Outcome.CRAFTED &&
+                    inv.getItem(0).equals(sixteenCookies), "Christmas Cookie crafting failed");
+            check(machine.craft(table) == EnhancedCraftingListener.Outcome.PATTERN_MISMATCH &&
+                    inv.getItem(0).equals(sixteenCookies), "Christmas Cookie replay produced extra food");
+            inv.setContents(cookieRecipe.inputs());
+            var counterfeit = ItemStack.of(Material.COOKIE);
+            counterfeit.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Custom cookie")));
+            inv.setItem(0, counterfeit);
+            var cookieBefore = inv.getContents();
+            check(machine.craft(table) == EnhancedCraftingListener.Outcome.PATTERN_MISMATCH &&
+                    Arrays.equals(cookieBefore, inv.getContents()), "Modified cookie was consumed");
+            inv.setContents(cookieRecipe.inputs());
+            inv.setItem(0, cookie);
+            cookieBefore = inv.getContents();
+            check(machine.craft(table) == EnhancedCraftingListener.Outcome.PATTERN_MISMATCH &&
+                    Arrays.equals(cookieBefore, inv.getContents()), "Native cookie recycled as vanilla input");
             inv.setContents(backpackRecipe.inputs());
             check(machine.craft(table) == EnhancedCraftingListener.Outcome.PATTERN_MISMATCH,
                     "Backpack crafted at wrong station");
@@ -123,7 +158,7 @@ final class MagicalUtilityNativeChecks {
         use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,fake));
         use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,backpack));
         check(fixture.opens == 1,"Denied, stale, counterfeit, spectator or offhand backpack opened");
-        logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, two recipes and Ender Chest access)");
+        logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, three recipes and Ender Chest access)");
     }
 
     private static final class ChestAccess {

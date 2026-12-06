@@ -141,6 +141,10 @@ public final class SlimeworksGuide {
                 notes.add("Eat by holding use; grants Speed V for 30 seconds");
                 notes.add("Can be eaten at full hunger; restores no hunger or saturation");
             }
+            if (recipe.id().equals("craft_christmas_cookie")) {
+                notes.add("Festive food with normal vanilla cookie nutrition");
+                notes.add("Also a native ingredient for future Christmas rituals");
+            }
             SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
                     new NamespacedKey(plugin, recipe.id()), recipe.title(),
                     RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
@@ -750,6 +754,7 @@ public final class SlimeworksGuide {
             }
             if (cat.id().equals("food")) {
                 group.addPage(items.magicSugar(), utilityPages.get("craft_magic_sugar"));
+                group.addPage(items.christmasCookie(), utilityPages.get("craft_christmas_cookie"));
             }
             if (cat.id().equals("magic_items")) {
                 for (LumpRecipes.Family family : LumpRecipes.Family.values()) {

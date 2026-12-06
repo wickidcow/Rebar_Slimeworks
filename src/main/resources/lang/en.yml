@@ -474,3 +474,8 @@ item:
 
   rainbow_glazed_terracotta:
     name: "Rainbow Glazed Terracotta"
+
+  christmas_cookie:
+    name: "Christmas Cookie"
+    lore: |-
+      <arrow> Festive food and native Christmas crafting ingredient

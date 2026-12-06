@@ -482,3 +482,12 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Extend the isolated two-boot Paper/Rebar harness to stage all six native rainbow block families in a separate remote chunk with non-base colors. Check reconstructed Rebar identities, palette membership, authentic drops, disabled display entities, and saved glazed orientation after clean shutdown and reload; verify subsequent color changes and ensure a nearby ordinary colored wool block retains vanilla identity and color. Do not require an exact animation phase across restarts.
 - [x] Require explicit first- and second-boot rainbow fixture markers in the smoke script. Test-only change: no production scheduler, dependency, pack, namespace or version changes.
 - [ ] Exact-head CI pending. Actual scheduler re-admission during arbitrary chunk unload/reload, connected-client rendering, third-party protection, live TPS and crash durability remain unverified.
+
+## Christmas Cookie prerequisite — December 6, 2026
+
+- [x] Previous six-family rainbow restart fixture passed exact-head [CI 47609066748](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47609066748), commit `58a0b78`.
+- [x] Owner mapping row 319 CHRISTMAS_COOKIE, slimeworks:christmas_cookie, minecraft:cookie, assets/slimeworks/items/christmas_cookie.json. Register real native item with normal vanilla cookie food/consumable components, no bespoke effect or scheduled task.
+- [x] Public observable recipe facts from https://slimefun.page/item/319-christmas-cookie and Slimefun4 public recipe registration: Cookie, Sugar, Lime Dye in the top row of Enhanced Crafting Table produces 16 native Christmas Cookies. Original shared recipe planner and guide only; no copied implementation.
+- [x] Link Food and Enhanced Crafting Table utility recipes; retain exact twenty core categories. Deliberate initial year-round availability (no seasonal date gates yet), permitting future Christmas rainbow ritual progression without changing the root layout.
+- [x] Native regression source checks exact recipe, authentic model and identity, vanilla nutrition, exact 16-item output, replay rejection, and rejection of modified and native input cookies. Registry and shared guide links checked.
+- [ ] Exact-head CI pending; real-client eating/rendering and holiday rainbow recipes not yet implemented or certified. No production timer, resource pack rewrite, dependency or version changes.

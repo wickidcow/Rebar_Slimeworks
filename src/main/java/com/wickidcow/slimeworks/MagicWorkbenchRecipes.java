@@ -20,6 +20,10 @@ public final class MagicWorkbenchRecipes {
                 recipe("magic_sugar", "Magic Sugar", items.magicSugar(),
                         vanilla(Material.SUGAR), vanilla(Material.REDSTONE), vanilla(Material.GLOWSTONE_DUST),
                         null, null, null,
+                        null, null, null),
+                recipe("christmas_cookie", "Christmas Cookie", amount(items.christmasCookie(), 16),
+                        vanilla(Material.COOKIE), vanilla(Material.SUGAR), vanilla(Material.LIME_DYE),
+                        null, null, null,
                         null, null, null));
     }
 
