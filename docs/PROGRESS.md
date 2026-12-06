@@ -475,3 +475,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Rotate an existing entry before updating its physical block; remove only the same instance when stale or failed, so no reinsertion can undo synchronous lifecycle removal or exceed the cap. Shutdown permanently closes the queue to later callbacks. Existing 32 checks per five ticks and idle stop remain unchanged; no extra task, scan, chunk ticket or dependency.
 - [x] Extend real Paper/Rebar rainbow regression source to test a cap of two with six native blocks, duplicate admission, unchanged overflow color/drop identity, no hidden waiting list, later readmission and shutdown. No platform, asset or release changes.
 - [ ] Exact-head CI pending. The cap intentionally sacrifices animation for excess blocks (no immediate backfill). Large-scale profiling, actual chunk unload/reload, restart of colored blocks, connected-client behavior and protection integrations still outstanding.
+
+## Rainbow native restart fixture — December 5, 2026
+
+- [x] Admission cap exact-head CI passed on [run 47608431225](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47608431225) at `55d15cea`.
+- [x] Extend the isolated two-boot Paper/Rebar harness to stage all six native rainbow block families in a separate remote chunk with non-base colors. Check reconstructed Rebar identities, palette membership, authentic drops, disabled display entities, and saved glazed orientation after clean shutdown and reload; verify subsequent color changes and ensure a nearby ordinary colored wool block retains vanilla identity and color. Do not require an exact animation phase across restarts.
+- [x] Require explicit first- and second-boot rainbow fixture markers in the smoke script. Test-only change: no production scheduler, dependency, pack, namespace or version changes.
+- [ ] Exact-head CI pending. Actual scheduler re-admission during arbitrary chunk unload/reload, connected-client rendering, third-party protection, live TPS and crash durability remain unverified.

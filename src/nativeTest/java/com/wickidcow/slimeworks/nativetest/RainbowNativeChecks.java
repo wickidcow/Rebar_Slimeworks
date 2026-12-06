@@ -129,5 +129,74 @@ final class RainbowNativeChecks {
         }
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_PASS (six rituals, native blocks, 16 colors, bounded queue)");
     }
+    // Separate remote chunk: leave native blocks in the world for the second boot.
+    private static final int SAVED_X = 384, SAVED_Z = 384;
+
+    private static Block savedBlock(World world, RainbowFamily family) {
+        return world.getBlockAt(SAVED_X + 2 + family.ordinal() * 2,
+                world.getMinHeight() + 69, SAVED_Z + 4);
+    }
+
+    static void stageRestart(World world, SlimeworksItems items, Logger logger) {
+        world.getChunkAt(SAVED_X >> 4, SAVED_Z >> 4);
+        for (RainbowFamily family : RainbowFamily.values()) {
+            Block physical = savedBlock(world, family);
+            var placed = BlockStorage.placeBlock(physical, family.key());
+            check(placed instanceof RainbowBlock, "Cannot stage native rainbow: " + family);
+            var rainbow = (RainbowBlock) placed;
+            check(rainbow.updateColor(9) && physical.getType() == family.color(9),
+                    "Cannot stage non-base rainbow color: " + family);
+            check(items.rainbowBlock(family).equals(rainbow.getDropItem(
+                    new BlockBreakContext.PluginBreak(physical))), "Staged rainbow drop changed");
+            if (family == RainbowFamily.GLAZED) {
+                var data = (Directional) physical.getBlockData();
+                data.setFacing(BlockFace.WEST);
+                physical.setBlockData(data, false);
+            }
+        }
+        // Same physical material without Rebar identity must remain ordinary.
+        world.getBlockAt(SAVED_X + 2, world.getMinHeight() + 69, SAVED_Z + 8)
+                .setType(RainbowFamily.WOOL.color(9), false);
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_STAGED (six colored native blocks)");
+    }
+
+    static void verifyRestart(World world, SlimeworksItems items, Logger logger) {
+        world.getChunkAt(SAVED_X >> 4, SAVED_Z >> 4);
+        Block ordinary = world.getBlockAt(SAVED_X + 2, world.getMinHeight() + 69, SAVED_Z + 8);
+        try {
+            for (RainbowFamily family : RainbowFamily.values()) {
+                Block physical = savedBlock(world, family);
+                var restored = BlockStorage.get(physical);
+                check(restored instanceof RainbowBlock, "Native rainbow lost on restart: " + family);
+                var rainbow = (RainbowBlock) restored;
+                check(rainbow.family() == family && family.key().equals(rainbow.getKey()),
+                        "Wrong restored native rainbow identity: " + family);
+                // The shared animation may advance between the two boots.
+                check(family.owns(physical.getType()) && rainbow.getDisableBlockTextureEntity(),
+                        "Restored native block left palette or gained a display: " + family);
+                check(items.rainbowBlock(family).equals(rainbow.getDropItem(
+                        new BlockBreakContext.PluginBreak(physical))), "Restored native drop changed: " + family);
+                if (family == RainbowFamily.GLAZED)
+                    check(((Directional) physical.getBlockData()).getFacing() == BlockFace.WEST,
+                            "Glazed orientation lost across restart");
+                check(rainbow.updateColor(5) && physical.getType() == family.color(5),
+                        "Restored rainbow cannot animate: " + family);
+                if (family == RainbowFamily.GLAZED)
+                    check(((Directional) physical.getBlockData()).getFacing() == BlockFace.WEST,
+                            "Restored glazed orientation lost on animation");
+            }
+            check(BlockStorage.get(ordinary) == null && ordinary.getType() == RainbowFamily.WOOL.color(9),
+                    "Ordinary colored block acquired native identity or animated");
+        } finally {
+            for (RainbowFamily family : RainbowFamily.values()) {
+                Block physical = savedBlock(world, family);
+                if (BlockStorage.get(physical) instanceof RainbowBlock)
+                    BlockStorage.breakBlock(physical, new BlockBreakContext.PluginBreak(physical, false, true));
+            }
+            ordinary.setType(Material.AIR, false);
+        }
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS (six saved native identities, palette, drops, orientation)");
+    }
+
     private static void check(boolean valid,String reason){if(!valid)throw new AssertionError(reason);}
 }
