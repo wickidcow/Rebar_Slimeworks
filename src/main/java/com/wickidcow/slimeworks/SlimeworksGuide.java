@@ -133,14 +133,19 @@ public final class SlimeworksGuide {
         var utilityRecipes = new java.util.ArrayList<>(CoreComponentRecipes.utility(items));
         utilityRecipes.addAll(MagicWorkbenchRecipes.enhanced(items));
         for (var recipe : utilityRecipes) {
+            var notes = new java.util.ArrayList<>(java.util.List.of("Load the displayed exact grid, including its empty slots",
+                            "Right-click the Crafting Table above the Dispenser",
+                            "Produces " + recipe.output().getAmount() + " per click",
+                            "Blocked output consumes nothing"));
+            if (recipe.id().equals("craft_magic_sugar")) {
+                notes.add("Eat by holding use; grants Speed V for 30 seconds");
+                notes.add("Can be eaten at full hunger; restores no hunger or saturation");
+            }
             SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
                     new NamespacedKey(plugin, recipe.id()), recipe.title(),
                     RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
                     recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()},
-                    java.util.List.of("Load the displayed exact grid, including its empty slots",
-                            "Right-click the Crafting Table above the Dispenser",
-                            "Produces " + recipe.output().getAmount() + " per click",
-                            "Blocked output consumes nothing")));
+                    notes));
             preview.setStationPage(workbenchPage);
             utilityCrafting.addPage(recipe.output(), preview);
             utilityPages.put(recipe.id(), preview);
@@ -658,16 +663,21 @@ public final class SlimeworksGuide {
         GuidePage magicWorkbenchInfo = new MagicWorkbenchGuidePage(magicWorkbenchCatalog);
         java.util.Map<String, SlimeworksRecipePage> magicWorkbenchPages = new java.util.LinkedHashMap<>();
         for (var recipe : MagicWorkbenchRecipes.catalog(items)) {
-            SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
-                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
-                    RecipeViewLayout.Style.SHAPED, Material.BOOKSHELF, "Magic Workbench",
-                    recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()},
-                    java.util.List.of("Load the exact 3x3 grid into the adjacent Dispenser",
+            var notes = new java.util.ArrayList<>(java.util.List.of("Load the exact 3x3 grid into the adjacent Dispenser",
                             "Bookshelf, Crafting Table and Dispenser in one horizontal line",
                             "Right-click the central Crafting Table",
                             "Produces " + recipe.output().getAmount() + " per click",
                             "A vertical Enhanced Crafting Table takes priority; keep only one valid horizontal orientation",
-                            "A native Output Chest next to the Dispenser collects results; blocked output consumes nothing")));
+                            "A native Output Chest next to the Dispenser collects results; blocked output consumes nothing"));
+            if (recipe.id().equals("craft_ender_backpack")) {
+                notes.add("Hold the backpack in main hand and right-click air");
+                notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
+            }
+            SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
+                    RecipeViewLayout.Style.SHAPED, Material.BOOKSHELF, "Magic Workbench",
+                    recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    notes));
             preview.setStationPage(magicWorkbenchInfo);
             magicWorkbenchCatalog.addPage(recipe.output(), preview);
             magicWorkbenchPages.put(recipe.id(), preview);
@@ -738,6 +748,9 @@ public final class SlimeworksGuide {
                     group.addPage(items.armor(family, ArmorForgeRecipes.Piece.CHESTPLATE), armorGroups.get(family));
                 }
             }
+            if (cat.id().equals("food")) {
+                group.addPage(items.magicSugar(), utilityPages.get("craft_magic_sugar"));
+            }
             if (cat.id().equals("magic_items")) {
                 for (LumpRecipes.Family family : LumpRecipes.Family.values()) {
                     group.addPage(family.item(items, 1), grindingPages.get(family.obtainId()));
@@ -757,6 +770,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.filledFlask(), filledFlaskPage);
                 group.addPage(items.ancientPedestal(), magicWorkbenchPages.get("craft_ancient_pedestal"));
                 group.addPage(items.ancientAltar(), magicWorkbenchPages.get("craft_ancient_altar"));
+                group.addPage(items.enderBackpack(), magicWorkbenchPages.get("craft_ender_backpack"));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);

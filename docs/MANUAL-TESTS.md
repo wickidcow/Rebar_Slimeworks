@@ -269,3 +269,7 @@ In the Enhanced Crafting Table load three ordinary Ice across the top and bottom
 - [ ] Craft one using the Ancient Altar with a Turtle Helmet catalyst, four Ender Lump III, two Ender Runes and two Reinforced Plates.
 - [ ] In a normal crafting table use two synthetic shells or one synthetic and one natural shell with a chest; verify one plain Shulker Box, including both mixed orders, recipe book and shift-click.
 - [ ] Confirm only the actual synthetic shell has the native crafting opt-in. No generic rune or other unrelated item may be substituted.
+
+## Magic Sugar and Ender Backpack
+- [ ] Craft Magic Sugar from Sugar / Redstone / Glowstone Dust in the top row. Consume at full hunger and verify Speed V for 30 seconds with no added food/saturation. Check cancellation and actual vanilla item decrement.
+- [ ] Craft Ender Backpack at the Magic Workbench. Hold it in the main hand and right-click air; open the same Ender Chest accessible at a normal block. Verify inventory persistence, no duplicated contents or item consumption, permission denial, offhand, spectator, counterfeit and other plugins' inventory protection.

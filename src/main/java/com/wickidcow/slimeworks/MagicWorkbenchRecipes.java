@@ -16,7 +16,11 @@ public final class MagicWorkbenchRecipes {
         return List.of(recipe("magical_book_cover", "Magical Book Cover", items.magicalBookCover(),
                 null, lump, null,
                 lump, vanilla(Material.BOOK), lump,
-                null, lump, null));
+                null, lump, null),
+                recipe("magic_sugar", "Magic Sugar", items.magicSugar(),
+                        vanilla(Material.SUGAR), vanilla(Material.REDSTONE), vanilla(Material.GLOWSTONE_DUST),
+                        null, null, null,
+                        null, null, null));
     }
 
     public static List<Recipe> catalog(SlimeworksItems items) {
@@ -26,6 +30,8 @@ public final class MagicWorkbenchRecipes {
         Ingredient filled = nativeItem("filled_flask_of_knowledge", items.filledFlask());
         Ingredient pane = vanilla(Material.GLASS_PANE);
         Ingredient goldDust = nativeItem("gold_dust", items.dust(MetalResource.GOLD));
+        Ingredient ender2 = nativeItem("ender_lump_2", items.lump(true, 2));
+        Ingredient leather = vanilla(Material.LEATHER);
         return List.of(
                 recipe("common_talisman", "Common Talisman", items.commonTalisman(),
                         lump2, gold8, lump2,
@@ -50,7 +56,11 @@ public final class MagicWorkbenchRecipes {
                 recipe("ancient_altar", "Ancient Altar", items.ancientAltar(),
                         null, vanilla(Material.ENCHANTING_TABLE), null,
                         lump3, gold8, lump3,
-                        vanilla(Material.OBSIDIAN), gold8, vanilla(Material.OBSIDIAN)));
+                        vanilla(Material.OBSIDIAN), gold8, vanilla(Material.OBSIDIAN)),
+                recipe("ender_backpack", "Ender Backpack", items.enderBackpack(),
+                        ender2, leather, ender2,
+                        leather, vanilla(Material.CHEST), leather,
+                        ender2, leather, ender2));
     }
 
     private static ItemStack amount(ItemStack stack, int count) {

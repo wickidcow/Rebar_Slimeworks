@@ -69,3 +69,7 @@ permissions:
   slimeworks.runes.use:
     default: true
     description: Apply Slimeworks Soulbound and Enchantment Runes
+
+  slimeworks.enderbackpack.use:
+    default: true
+    description: Access your own Ender Chest through the Slimeworks Ender Backpack

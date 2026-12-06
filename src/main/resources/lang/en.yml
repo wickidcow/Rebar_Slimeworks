@@ -439,3 +439,14 @@ item:
     name: "Synthetic Shulker Shell"
     lore: |-
       <arrow> Can substitute for a natural Shulker Shell in crafting
+
+  ender_backpack:
+    name: "Ender Backpack"
+    lore: |-
+      <arrow> Right-click air to open your Ender Chest
+
+  magic_sugar:
+    name: "Magic Sugar"
+    lore: |-
+      <arrow> Speed V for 30 seconds
+      <arrow> Can be eaten even at full hunger

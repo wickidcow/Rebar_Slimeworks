@@ -91,6 +91,8 @@ public final class SlimeworksItems {
     private final ItemStack soulboundRune;
     private final ItemStack enchantmentRune;
     private final ItemStack syntheticShulkerShell;
+    private final ItemStack enderBackpack;
+    private final ItemStack magicSugar;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -179,6 +181,21 @@ public final class SlimeworksItems {
         this.soulboundRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_soulbound"));
         this.enchantmentRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_enchantment"));
         this.syntheticShulkerShell = createTemplate(Material.SHULKER_SHELL, new NamespacedKey(plugin, "synthetic_shulker_shell"));
+        this.enderBackpack = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "ender_backpack"));
+        this.magicSugar = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "magic_sugar"));
+        // Modern native item components own consumption and the potion effect.
+        // There is no custom inventory debit or scheduled speed refresh.
+        this.magicSugar.setData(DataComponentTypes.FOOD,
+                io.papermc.paper.datacomponent.item.FoodProperties.food()
+                        .nutrition(0).saturation(0).canAlwaysEat(true).build());
+        this.magicSugar.setData(DataComponentTypes.CONSUMABLE,
+                io.papermc.paper.datacomponent.item.Consumable.consumable()
+                        .consumeSeconds(1.6f)
+                        .animation(io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation.EAT)
+                        .addEffect(io.papermc.paper.datacomponent.item.consumable.ConsumeEffect.applyStatusEffects(
+                                java.util.List.of(new org.bukkit.potion.PotionEffect(
+                                        org.bukkit.potion.PotionEffectType.SPEED, 600, 4)), 1.0f))
+                        .build());
         for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
             for (ArmorForgeRecipes.Piece piece : ArmorForgeRecipes.Piece.values()) {
                 String id = family.itemId(piece);
@@ -290,6 +307,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, soulboundRune);
         RebarItem.register(RebarItem.class, enchantmentRune);
         RebarItem.register(SyntheticShulkerShellItem.class, syntheticShulkerShell);
+        RebarItem.register(RebarItem.class, enderBackpack);
+        RebarItem.register(RebarItem.class, magicSugar);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -477,6 +496,8 @@ public final class SlimeworksItems {
     public ItemStack soulboundRune() { return soulboundRune.clone(); }
     public ItemStack enchantmentRune() { return enchantmentRune.clone(); }
     public ItemStack syntheticShulkerShell() { return syntheticShulkerShell.clone(); }
+    public ItemStack enderBackpack() { return enderBackpack.clone(); }
+    public ItemStack magicSugar() { return magicSugar.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();
