@@ -1,5 +1,8 @@
 package com.wickidcow.slimeworks;
 
+import org.bukkit.block.Block;
+import org.bukkit.inventory.BlockInventoryHolder;
+import org.bukkit.inventory.DoubleChestInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.ItemStack;
@@ -16,7 +19,8 @@ public final class ExternalInventoryCommit {
     public static boolean commit(Inventory source, ItemStack[] sourceBefore,
                                  ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
                                  Logger logger, String context) {
-        if (source == delivery.inventory()) return false;
+        Inventory destination = delivery.inventory();
+        if (!distinctBlockInventories(source, destination, logger, context)) return false;
         return commitSource(source::getContents, source::setContents,
                 sourceBefore, sourceAfter, delivery, logger, context);
     }
@@ -25,9 +29,36 @@ public final class ExternalInventoryCommit {
     public static boolean commitStorage(PlayerInventory source, ItemStack[] sourceBefore,
                                         ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
                                         Logger logger, String context) {
-        if (source == delivery.inventory()) return false;
+        if (source == delivery.inventory() || delivery.inventory() instanceof DoubleChestInventory) return false;
         return commitSource(source::getStorageContents, source::setStorageContents,
                 sourceBefore, sourceAfter, delivery, logger, context);
+    }
+
+    /**
+     * The same placed container can produce multiple Bukkit Inventory wrappers.
+     * Compare live block holders before writes. Combined chest inventories are
+     * deliberately unsupported: a half could overlap a separate wrapper.
+     * Holderless inventories are still supported, but only object identity is
+     * available for them. This is not general external-wrapper alias detection.
+     */
+    private static boolean distinctBlockInventories(Inventory source, Inventory destination,
+                                                    Logger logger, String context) {
+        if (source == destination || source instanceof DoubleChestInventory ||
+                destination instanceof DoubleChestInventory) return false;
+        try {
+            if (source.getHolder(false) instanceof BlockInventoryHolder a &&
+                    destination.getHolder(false) instanceof BlockInventoryHolder b) {
+                Block first = a.getBlock();
+                Block second = b.getBlock();
+                return !first.getWorld().getUID().equals(second.getWorld().getUID()) ||
+                        first.getX() != second.getX() || first.getY() != second.getY() ||
+                        first.getZ() != second.getZ();
+            }
+            return true;
+        } catch (RuntimeException failure) {
+            logger.warning("SLIMEWORKS inventory holder preflight failed (" + context + "): " + failure);
+            return false;
+        }
     }
 
     private static boolean commitSource(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,

@@ -1,6 +1,7 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.EnhancedCraftingListener;
+import com.wickidcow.slimeworks.ExternalInventoryCommit;
 import com.wickidcow.slimeworks.OutputChestSupport;
 import com.wickidcow.slimeworks.OutputChestItem;
 import com.wickidcow.slimeworks.SlimeworksItems;
@@ -210,6 +211,8 @@ final class OutputChestNativeChecks {
         }
 
         checkMergePlacement(world, items, chests, y);
+        checkPhysicalAlias(world, y, log);
+        log.info("SLIMEWORKS_PHYSICAL_INVENTORY_ALIAS_PASS");
 
         // Stage PDC chest marker on a remote chunk, intentionally unmodified
         // until after full Paper shutdown and restart in the test harness.
@@ -303,6 +306,57 @@ final class OutputChestNativeChecks {
                     partner.setType(Material.AIR, false);
                 }
             }
+        }
+    }
+
+    private static void checkPhysicalAlias(World world, int y, Logger log) {
+        Block block = world.getBlockAt(FIRST_X + 7, y, FIRST_Z + 4);
+        Block other = block.getRelative(BlockFace.EAST);
+        block.setType(Material.CHEST, false);
+        other.setType(Material.DISPENSER, false);
+        Inventory source = ((Chest) block.getState()).getBlockInventory();
+        Inventory alias = ((Chest) block.getState()).getBlockInventory();
+        Inventory distinct = ((Dispenser) other.getState()).getInventory();
+        try {
+            source.clear();
+            distinct.clear();
+            source.setItem(0, ItemStack.of(Material.STONE, 2));
+            require(source != alias, "Fixture must use distinct inventory wrappers");
+            ItemStack[] before = snapshot(source);
+            ItemStack[] after = snapshot(source);
+            after[0].setAmount(1);
+            var overlap = OutputChestSupport.previewInsertion(alias, ItemStack.of(Material.BOWL));
+            require(overlap != null, "Alias fixture must have output capacity");
+            require(!ExternalInventoryCommit.commit(source, before, after, overlap, log,
+                    "same block, separate wrappers"), "Separate wrappers of same block accepted");
+            require(Arrays.equals(before, snapshot(source)) && Arrays.equals(before, snapshot(alias)),
+                    "Aliased block inventory was changed");
+            var valid = OutputChestSupport.previewInsertion(distinct, ItemStack.of(Material.BOWL));
+            require(valid != null && ExternalInventoryCommit.commit(source, before, after, valid, log,
+                    "distinct block inventories"), "Distinct physical containers rejected");
+            require(Arrays.equals(after, snapshot(source)) &&
+                    distinct.getItem(0) != null && distinct.getItem(0).equals(ItemStack.of(Material.BOWL)),
+                    "Distinct physical transfer quantities incorrect");
+
+            // Combined inventories are unsupported even if the second holder
+            // looks unrelated. No method on the combined wrapper may be called.
+            Inventory combined = (Inventory) Proxy.newProxyInstance(
+                    Inventory.class.getClassLoader(),
+                    new Class<?>[]{org.bukkit.inventory.DoubleChestInventory.class},
+                    (proxy, method, args) -> {
+                        throw new AssertionError("Combined inventory accessed: " + method.getName());
+                    });
+            var rejected = new OutputChestSupport.Delivery(combined, new ItemStack[54], new ItemStack[54]);
+            require(!ExternalInventoryCommit.commit(source, after, after, rejected, log,
+                    "combined destination"), "Combined chest destination accepted");
+            require(!ExternalInventoryCommit.commit(combined, new ItemStack[54], new ItemStack[54],
+                    valid, log, "combined source"), "Combined chest source accepted");
+            require(Arrays.equals(after, snapshot(source)), "Rejected combined inventory changed source");
+        } finally {
+            source.clear();
+            distinct.clear();
+            block.setType(Material.AIR, false);
+            other.setType(Material.AIR, false);
         }
     }
 

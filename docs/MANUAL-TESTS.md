@@ -300,3 +300,7 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 ## Output delivery proposal isolation
 
 - [ ] Require `SLIMEWORKS_DELIVERY_SNAPSHOT_PASS`: attempts to modify original and accessor-returned arrays and ItemStacks must not alter the planned debit/credit; exact source and destination quantities are asserted. Reject mismatched snapshot lengths before any writes. The smoke script now also requires the stale-plan marker. Proxy inventory fixture, not a live multi-plugin stress test.
+
+## Physical container alias guard (native fixture)
+
+- [ ] Require `SLIMEWORKS_PHYSICAL_INVENTORY_ALIAS_PASS` in the native smoke log. Two independent live inventory wrappers of the same physical chest must be rejected before any mutation; a distinct container must accept a valid debit/credit. Combined chest wrappers are rejected as unsupported for external commits. This does not certify arbitrary plugin wrappers or concurrent edits.

@@ -207,6 +207,7 @@ final class ExternalCommitChecks {
             inventory = (Inventory) Proxy.newProxyInstance(Inventory.class.getClassLoader(),
                     new Class<?>[]{Inventory.class}, (proxy, method, args) -> {
                         return switch (method.getName()) {
+                            case "getHolder" -> null;
                             case "getContents" -> copy(contents);
                             case "setContents" -> {
                                 if (writes >= script.length) throw new AssertionError("Unexpected write");
