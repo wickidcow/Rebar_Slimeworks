@@ -71,7 +71,7 @@ A pure Java transaction planner checks every input slot, **its exact required in
 
 ## Build and testing
 
-Install **JDK 25** and **Gradle 9.1**. Run:
+Install **JDK 25**, **Gradle 9.1**, and **Python 3.13**. Run:
 
 ```bash
 gradle --no-daemon clean test installationJar
@@ -81,7 +81,7 @@ Build outputs (side by side): `build/libs/Slimeworks-0.0.1.jar` (standalone, no 
 
 New build runs now provide the plugin JAR directly without an extra download ZIP. See [direct release files](docs/RELEASE-ASSETS.md) for the two-file artifact and release workflow.
 
-The eventual release must contain **exactly two installation assets**: `Slimeworks-0.0.1.jar` (directly installable JAR) and `SlimeworksResourcepack.zip` (separate resource pack). The owner-provided, repaired Slimeworks resource pack is staged at `release-assets/SlimeworksResourcepack.zip` in the active development branch and copied beside every build JAR. Its 565-entry item mapping and credits are inside that ZIP. Third-party artwork licensing remains distinct from the Java source GPL, and connected-client rendering still requires testing.
+The eventual release must contain **exactly two installation assets**: `Slimeworks-0.0.1.jar` (directly installable JAR) and `SlimeworksResourcepack.zip` (separate resource pack). The owner-provided SlimeworksRPv0.0.2.zip is now the required build output. The staging script reproduces it byte-for-byte from the pinned previous source ZIP or copies the exact new source directly, and refuses a checksum mismatch. Its 565-entry item mapping and credits are inside that ZIP. Third-party artwork licensing remains distinct from the Java source GPL, and connected-client rendering still requires testing.
 
 See [platform compatibility](docs/PLATFORM.md), [implementation and verification checklist](docs/PROGRESS.md), [gameplay baseline](docs/REFERENCE-BASELINE.md), and [resource pack mapping](docs/RESOURCE-PACK.md).
 

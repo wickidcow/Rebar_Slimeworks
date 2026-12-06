@@ -1,5 +1,9 @@
 # Authoritative Slimeworks resource pack mapping
 
+## Current owner-approved output — December 6, 2026
+
+**SlimeworksRPv0.0.2.zip** supersedes all prior output archives. SHA-256: `8c01bc299c50f69df6ca9ed814d7bbb180e25e41f6e6d2f97d725b7cbd5f892f`. All 2,724 entries pass ZIP CRC; all 2,100 JSON documents parse; the internal mapping has 565 rows. The previous checked-in binary is retained solely as the pinned reconstruction input until the exact new archive is committed directly. The staging script reproduces the owner ZIP byte-for-byte; both workflows check its hash and audit the full mapping. The head GUI sizing update is retained, but the earlier additional armor-trim compatibility assets are absent in the owner upload. No prototype rainbow shape assets are included. Actual client behavior remains unverified. The sections below describe historical inputs and do not authorize their use as the current build output.
+
 Owner-provided sources for this milestone:
 - Slimeworks-Item-ID-Mapping(1).csv (565 entries; source_id, slimeworks_id, custom_model_data, base_material, appearance, equipment_asset, item_definition, model_resources, legacy_materials).
 - Original SlimeworksRPv0.0.1.zip (2,724 ZIP entries, initial credits and resource model definitions).

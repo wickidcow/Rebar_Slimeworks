@@ -71,7 +71,7 @@ jobs:
           JAR="build/libs/Slimeworks-$VERSION.jar"
           PACK="build/libs/SlimeworksResourcepack.zip"
           test -s "$JAR" && test -s "$PACK"
-          cmp release-assets/SlimeworksResourcepack.zip "$PACK"
+          printf '%s  %s\n' '8c01bc299c50f69df6ca9ed814d7bbb180e25e41f6e6d2f97d725b7cbd5f892f' "$PACK" | sha256sum -c -
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile

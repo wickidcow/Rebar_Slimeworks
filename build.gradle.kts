@@ -45,23 +45,18 @@ tasks.jar {
 
 // Each build produces exactly two adjacent, directly usable installation files.
 // The JAR is not wrapped in a second ZIP; the Minecraft resource pack stays zipped.
-val stageResourcePack by tasks.registering {
+val stageResourcePack by tasks.registering(Exec::class) {
     group = "distribution"
-    description = "Stage SlimeworksResourcepack.zip beside the plugin JAR in build/libs"
+    description = "Stage exact owner v0.0.2 resource pack beside the plugin JAR"
     val sourcePack = layout.projectDirectory.file("release-assets/SlimeworksResourcepack.zip")
+    val stageScript = layout.projectDirectory.file("scripts/stage_resource_pack.py")
     val stagedPack = layout.buildDirectory.file("libs/SlimeworksResourcepack.zip")
-    inputs.file(sourcePack)
+    inputs.files(sourcePack, stageScript)
+    inputs.property("python", providers.gradleProperty("slimeworks.python").orElse("python"))
     outputs.file(stagedPack)
-    doLast {
-        val from = sourcePack.asFile
-        check(from.isFile && from.length() > 0L) {
-            "Missing release-assets/SlimeworksResourcepack.zip; refusing incomplete distribution"
-        }
-        val to = stagedPack.get().asFile
-        to.parentFile.mkdirs()
-        from.copyTo(to, overwrite = true)
-        check(to.isFile && to.length() == from.length())
-    }
+    commandLine(providers.gradleProperty("slimeworks.python").orElse("python").get(),
+        stageScript.asFile.absolutePath, sourcePack.asFile.absolutePath,
+        stagedPack.get().asFile.absolutePath)
 }
 
 // Whether invoked by `gradle jar`, `gradle build`, or `installationJar`,

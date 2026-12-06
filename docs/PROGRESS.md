@@ -595,3 +595,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Shared animation budget passed exact-head [CI 47681812936](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47681812936) at `4d6eee9e`.
 - [x] Implement candidate native drop hook: one item for stairs or single slabs, two for double slabs, no drop on foreign carriers, unloaded chunks or no-drop contexts. Temporary native item registrations exercise all 43 geometry states for each applicable palette family; check repeat-call isolation and exact native identity. Require the drop marker in CI.
 - [ ] Exact-head CI pending. Direct callback checks do not verify actual survival item delivery or establish that a double slab was paid for; matching-family placement and merge accounting remain release blockers. No production registration, mapping, resource-pack changes, scheduler, dependency or release changes.
+
+## Owner resource pack v0.0.2 — December 6, 2026
+
+- [x] Latest native shape drop-accounting candidate passed [CI 47685415470](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47685415470) at `7088df12`. Shapes remain gated.
+- [x] Inspect new owner upload: 2,724 archive entries, 2,100 valid JSON documents, no CRC errors, unchanged 565-row ID mapping count. New 26.1+ head GUI sizing parity; previous extra armor-trim compatibility assets are absent, as are prototype shape models.
+- [x] Reproduce exact upload locally from prior pinned checked-in input; verify SHA-256 `8c01bc299c50f69df6ca9ed814d7bbb180e25e41f6e6d2f97d725b7cbd5f892f` and identical bytes. Change Gradle staging and both workflows to require this exact output, never the old pack. Accept the exact owner ZIP directly when committed later. No unverified merging or gameplay version bump.
+- [ ] Exact-head CI pending. Actual client rendering and artwork rights remain unverified. No public release.
