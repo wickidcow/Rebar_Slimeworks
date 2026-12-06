@@ -144,3 +144,24 @@ Side/adjacent merges, protection, collision, actual water updates, creative
 handling, hand selection and one-item debit/rollback remain unimplemented.
 The caller must revalidate against current block and hand before commit.
 No production registration or pack changes.
+
+
+## Dry direct merge transaction preparation
+
+The prototype now has a separate dry-only preparation path. It checks the
+newly occupied half-block using Paper's collision query (blocks, hard entities
+and world border) and a local overlapping-entity query to conservatively
+reject other entities, including dropped items. The latter query is spatially
+limited to half a block but its result size depends on local entity density.
+It never runs on a timer. Waterlogged slabs are rejected until fluid handling
+is implemented. The detached proposal snapshots geometry, exact held stack,
+clicked face and creative mode, supplies the one-item survival remainder (null
+for an exhausted stack), and can recheck current identity, hand, geometry and
+collision before commit. Its getters cannot mutate internal snapshots.
+
+Native fixtures exercise dry top/bottom slabs for all palettes, exact debit,
+creative no-debit, defensive copies, stale quantity/mode/water state and a
+real overlapping armor stand. This is still preparation only: no player event,
+protection approval, actual inventory/world writes, physics, rollback or real
+player collision has been verified. Exact-head CI pending. Production remains
+disabled. Paper API: https://javadocs.papermc.io/paper/26.3/org/bukkit/RegionAccessor.html#hasCollisionsIn(org.bukkit.util.BoundingBox)

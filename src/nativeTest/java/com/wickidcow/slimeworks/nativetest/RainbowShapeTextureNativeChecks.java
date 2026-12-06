@@ -77,6 +77,7 @@ final class RainbowShapeTextureNativeChecks {
                         verify(shape, "slab", lower(type));
                         verifyDrop(shape, type == Slab.Type.DOUBLE ? 2 : 1);
                         verifyMergePreview(shape, type);
+                        verifyDryMergePlan(shape, type);
                     }
                 } else {
                     for (var half : Bisected.Half.values())
@@ -117,6 +118,7 @@ final class RainbowShapeTextureNativeChecks {
             for (var family : registered) RebarRegistry.BLOCKS.unregister(family.key());
             for (var family : registeredItems) RebarRegistry.ITEMS.unregister(family.key());
         }
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_DRY_MERGE_PLAN_PASS (collision, exact hand debit, stale plan and water rejection)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SLAB_PREVIEW_PASS (matching family, exposed face, detached geometry, no debit)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_DROPS_PASS (native item identity, one/two units, no-drop and foreign carrier)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_TEXTURE_PASS (eight schemas, cached state models, same-phase geometry refresh, foreign overlay cleanup)");
@@ -244,6 +246,54 @@ final class RainbowShapeTextureNativeChecks {
                 "Oversized stack admitted");
         check(before.equals(position.getBlockData().getAsString()) && held.equals(snapshot),
                 "Preview modified world state or item count");
+    }
+
+    private static void verifyDryMergePlan(RainbowShapeBlock shape, Slab.Type type) {
+        var position = shape.getBlock();
+        var originalData = position.getBlockData();
+        var held = RebarRegistry.ITEMS.getOrThrow(shape.family().key()).createNewItemStack();
+        held.setAmount(3);
+        var face = type == Slab.Type.TOP ? BlockFace.DOWN : BlockFace.UP;
+        check(shape.prepareDryDirectMerge(held, face, false) == null,
+                "Waterlogged or double slab admitted to dry commit planning");
+        if (type == Slab.Type.DOUBLE) return;
+        var dry = (Slab) originalData.clone();
+        dry.setWaterlogged(false);
+        position.setBlockData(dry, false);
+        try {
+            var plan = shape.prepareDryDirectMerge(held, face, false);
+            check(plan != null && plan.isCurrent(held, false), "Dry slab plan rejected");
+            check(plan.remainder().getAmount() == 2 && plan.remainder().isSimilar(held) &&
+                    plan.after().getType() == Slab.Type.DOUBLE &&
+                    plan.before().getType() == type, "Incorrect proposed survival debit");
+            plan.original().setAmount(1);
+            plan.remainder().setAmount(1);
+            plan.after().setType(Slab.Type.BOTTOM);
+            check(plan.original().getAmount() == 3 && plan.remainder().getAmount() == 2 &&
+                    plan.after().getType() == Slab.Type.DOUBLE, "Mutable plan snapshot escaped");
+            var changed = held.clone();
+            changed.setAmount(1);
+            check(!plan.isCurrent(changed, false) && !plan.isCurrent(held, true),
+                    "Stale hand quantity or mode admitted");
+            var single = shape.prepareDryDirectMerge(changed, face, false);
+            var creative = shape.prepareDryDirectMerge(changed, face, true);
+            check(single != null && single.remainder() == null && creative != null &&
+                    creative.remainder().equals(changed), "Single-item or creative debit incorrect");
+            var location = position.getLocation().add(0.5,
+                    type == Slab.Type.BOTTOM ? 0.6 : 0.1, 0.5);
+            var occupant = position.getWorld().spawn(location, org.bukkit.entity.ArmorStand.class);
+            try {
+                check(shape.prepareDryDirectMerge(held, face, false) == null &&
+                        !plan.isCurrent(held, false), "Occupied new half admitted");
+            } finally {
+                occupant.remove();
+            }
+            position.setBlockData(originalData, false);
+            check(!plan.isCurrent(held, false) && held.getAmount() == 3,
+                    "Water state changed but plan remained current");
+        } finally {
+            position.setBlockData(originalData, false);
+        }
     }
 
     private static void verifyDrop(RainbowShapeBlock shape, int count) {

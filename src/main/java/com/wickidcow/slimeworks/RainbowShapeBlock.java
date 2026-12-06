@@ -118,5 +118,68 @@ public final class RainbowShapeBlock extends RebarBlock {
         return result;
     }
 
+    /**
+     * Prepare an exact, detached hand debit for a dry direct merge. This is
+     * still read-only: a future event adapter must obtain protection approval
+     * and revalidate the plan immediately before any debit or world write.
+     * Waterlogged slabs are deliberately deferred until fluid handling exists.
+     */
+    public DryMergePlan prepareDryDirectMerge(ItemStack held, BlockFace face, boolean creative) {
+        Slab result = previewDirectMerge(held, face);
+        if (result == null) return null;
+        Block block = getBlock();
+        if (!(block.getBlockData() instanceof Slab before) || before.isWaterlogged()) return null;
+        // Test only the newly occupied half, not the already solid half.
+        double y = block.getY();
+        double low = y + (before.getType() == Slab.Type.BOTTOM ? 0.5 : 0.0);
+        var added = new org.bukkit.util.BoundingBox(block.getX(), low, block.getZ(),
+                block.getX() + 1.0, low + 0.5, block.getZ() + 1.0);
+        // Paper's collision check includes hard entities, blocks and world border,
+        // but not every living entity. Conservatively refuse any nearby entity
+        // overlapping the new half, including items and non-solid entities.
+        if (block.getWorld().hasCollisionsIn(added) ||
+                !block.getWorld().getNearbyEntities(added,
+                        entity -> entity.getBoundingBox().overlaps(added)).isEmpty()) return null;
+        return new DryMergePlan(this, before, result, held, face, creative);
+    }
+
+    /** Short-lived, main-thread-only proposal; not a durable reservation. */
+    public static final class DryMergePlan {
+        private final RainbowShapeBlock owner;
+        private final Slab before;
+        private final Slab after;
+        private final ItemStack original;
+        private final BlockFace face;
+        private final boolean creative;
+
+        private DryMergePlan(RainbowShapeBlock owner, Slab before, Slab after,
+                             ItemStack original, BlockFace face, boolean creative) {
+            this.owner = owner;
+            this.before = (Slab) before.clone();
+            this.after = (Slab) after.clone();
+            this.original = original.clone();
+            this.face = face;
+            this.creative = creative;
+        }
+
+        public Slab before() { return (Slab) before.clone(); }
+        public Slab after() { return (Slab) after.clone(); }
+        public ItemStack original() { return original.clone(); }
+        public ItemStack remainder() {
+            if (!creative && original.getAmount() == 1) return null;
+            ItemStack result = original.clone();
+            if (!creative) result.setAmount(result.getAmount() - 1);
+            return result;
+        }
+
+        /** Recheck identity, exact hand quantity, game mode, geometry and collision. */
+        public boolean isCurrent(ItemStack held, boolean nowCreative) {
+            if (!Bukkit.isPrimaryThread() || nowCreative != creative || !original.equals(held))
+                return false;
+            DryMergePlan current = owner.prepareDryDirectMerge(held, face, nowCreative);
+            return current != null && before.equals(current.before) && after.equals(current.after);
+        }
+    }
+
     public boolean textureInitialized() { return textureInitialized; }
 }

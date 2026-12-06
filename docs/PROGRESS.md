@@ -608,3 +608,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Owner pack v0.0.2 exact-head [CI 47690626658](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47690626658) at `62389a87` passed Python tests, Java build, pack integrity and mapping, native smoke, and both direct artifact uploads.
 - [x] Add a read-only native direct-face slab merge preview: current loaded block identity, exact same-family item template, legal stack quantity, single slab and exposed face; detached dry double geometry. No inventory debit or world mutation. Test all faces and palettes, stair rejection, foreign items, oversized stacks and proposal isolation. Require native smoke marker.
 - [ ] New exact-head CI pending. Player event wiring, protection, collision, water handling, adjacent/side merge, atomic item debit, restart and pack integration remain gated. No new scheduler, production item registration or release.
+
+
+## Dry rainbow slab merge transaction preparation — December 6, 2026
+
+- [x] Direct merge preview passed exact-head [CI 47691623216](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47691623216) at `db0bc4c6` (all build, native smoke and separate artifact steps).
+- [x] Add dry-only detached merge plan with exact hand snapshot, one-item survival debit, creative no-debit, defensive geometry/item copies, stale-plan revalidation and conservative newly occupied half collision checks. Waterlogged slabs are deferred. No mutation, new registry entry or scheduler.
+- [x] Native fixtures cover all four palettes, both single-slab halves, quantity/mode/water changes, single-item remainder, copy isolation and real armor stand obstruction; require smoke marker.
+- [ ] Exact-head CI pending. Entity query is spatially local but density-dependent. Protection authorization, event routing, hand selection, actual debit/world write, rollback, fluid/adjacent merge handling, restart, client and load tests remain gated. No release or pack changes.
