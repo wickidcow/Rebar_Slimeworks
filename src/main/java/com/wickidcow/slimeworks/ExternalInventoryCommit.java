@@ -91,6 +91,11 @@ public final class ExternalInventoryCommit {
             if (!Arrays.equals(outputAfter, destination.getContents())) {
                 throw new IllegalStateException("Output credit did not match the planned snapshot");
             }
+            // Credit callbacks may have changed the source after its debit was verified.
+            // Do not report a successful craft unless the debit still holds.
+            if (!Arrays.equals(sourceAfter, read.get())) {
+                throw new IllegalStateException("Input inventory changed during output credit");
+            }
             return true;
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS external inventory commit failed (" + context + "): " + failure);
@@ -100,6 +105,15 @@ public final class ExternalInventoryCommit {
                     destination::setContents, outputBefore, logger, context + " / Output Chest")) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): output rollback unconfirmed; input refund withheld to avoid duplication. "
+                        + "Inspect both inventories before any manual correction.");
+                return false;
+            }
+            // Once credit was attempted, an unexpected source snapshot may contain
+            // unrelated edits (including during output rollback). Do not overwrite
+            // those edits with a stale refund; require explicit reconciliation.
+            if (creditAttempted && !matches(read, sourceAfter, logger, context + " / refund preflight")) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
+                        + "): source changed after debit; input refund withheld. "
                         + "Inspect both inventories before any manual correction.");
                 return false;
             }

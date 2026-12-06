@@ -47,6 +47,7 @@ final class ExternalCommitChecks {
         checkDeliverySnapshots(logger);
         logger.info("SLIMEWORKS_DELIVERY_SNAPSHOT_PASS");
         checkSourceSnapshots(logger);
+        checkCreditSourceChanges(logger);
         logger.info("SLIMEWORKS_SOURCE_SNAPSHOT_PASS");
     }
 
@@ -222,6 +223,46 @@ final class ExternalCommitChecks {
                 Arrays.equals(untouched.contents, original) &&
                 Arrays.equals(untouchedOutput.contents, outputBefore),
                 "Malformed source plans wrote inventory");
+    }
+
+    /** The existing source-snapshot CI marker also requires these credit callback cases. */
+    private static void checkCreditSourceChanges(Logger logger) {
+        ItemStack[] before = new ItemStack[9];
+        before[0] = ItemStack.of(Material.STONE, 2);
+        ItemStack[] after = copy(before);
+        after[0].setAmount(1);
+        ItemStack[] changed = copy(after);
+        changed[4] = ItemStack.of(Material.DIRT, 3);
+        ItemStack[] outputBefore = new ItemStack[27];
+        ItemStack[] outputAfter = copy(outputBefore);
+        outputAfter[0] = ItemStack.of(Material.BOWL);
+
+        // Both apparently successful and throwing credit callbacks can change
+        // the source. Neither may overwrite the unrelated edit with a refund.
+        for (Write credit : new Write[]{Write.OK, Write.THROW_AFTER}) {
+            var source = new ScriptedInventory(before, new Write[]{Write.OK});
+            var output = new ScriptedInventory(outputBefore, new Write[]{credit, Write.OK});
+            output.afterFirstWrite = () -> source.contents = copy(changed);
+            require(!ExternalInventoryCommit.commit(source.inventory, before, after,
+                    new OutputChestSupport.Delivery(output.inventory, outputBefore, outputAfter),
+                    logger, "credit changed source: " + credit), "Changed debit reported successful");
+            require(source.writes == 1 && Arrays.equals(source.contents, changed),
+                    "Unexpected source contents overwritten by refund");
+            require(output.writes == 2 && Arrays.equals(output.contents, outputBefore),
+                    "Output not rolled back after changed debit");
+        }
+
+        // A callback can also undo the entire debit. Never retain the credit
+        // in this case or issue another source write.
+        var restoredSource = new ScriptedInventory(before, new Write[]{Write.OK});
+        var output = new ScriptedInventory(outputBefore, new Write[]{Write.OK, Write.OK});
+        output.afterFirstWrite = () -> restoredSource.contents = copy(before);
+        require(!ExternalInventoryCommit.commit(restoredSource.inventory, before, after,
+                new OutputChestSupport.Delivery(output.inventory, outputBefore, outputAfter),
+                logger, "credit restored source"), "Undone debit reported successful");
+        require(restoredSource.writes == 1 && Arrays.equals(restoredSource.contents, before)
+                && output.writes == 2 && Arrays.equals(output.contents, outputBefore),
+                "Restored source retained credit or was rewritten");
     }
 
     private enum LocalState { BEFORE, AFTER, PARTIAL }

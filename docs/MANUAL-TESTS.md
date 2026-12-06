@@ -308,3 +308,7 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 ## Source transaction snapshot isolation (native fixture)
 
 - [ ] Require `SLIMEWORKS_SOURCE_SNAPSHOT_PASS`: injected caller-side edits to the original debit/refund arrays during inventory writes must not inflate refunds, change expected output quantities or cause valid local writes to be rejected. Null and unequal-length source plans must perform no writes. These are proxy-inventory tests, not a connected-client or concurrent plugin stress test.
+
+## Post-credit debit verification (native fixture)
+
+- [ ] The existing `SLIMEWORKS_SOURCE_SNAPSHOT_PASS` marker now also requires credit callbacks that change the source during a successful or throwing output write, and a callback that restores the entire debit. The transaction must return false, restore the destination and preserve unexpected source contents without a stale refund. Reconciliation logs are expected for these intentional faults. Proxy inventory testing only; do not interpret as crash durability or live plugin interoperability.
