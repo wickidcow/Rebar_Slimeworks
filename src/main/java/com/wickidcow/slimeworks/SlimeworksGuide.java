@@ -686,19 +686,27 @@ public final class SlimeworksGuide {
                         "The filled flask uses a vanilla bottle appearance but has its own native ID",
                         "Three filled flasks are consumed by the Magical Glass recipe")));
 
-        GuidePage altarInfo = new AncientAltarGuidePage();
-        SlimeworksRecipePage blankRunePage = new SlimeworksRecipePage(new RecipeViewDefinition(
-                new NamespacedKey(plugin, "ritual_blank_rune"), "Blank Rune — Ancient Altar",
-                RecipeViewLayout.Style.SPECIAL, Material.ENCHANTING_TABLE, "Ancient Altar",
-                AncientAltarRecipes.blankRuneGrid(items), new org.bukkit.inventory.ItemStack[]{items.blankRune()},
-                java.util.List.of("Build a native Ancient Altar with eight native Pedestals",
-                        "Cardinal pedestals: two blocks from the center; diagonals: one block each axis",
-                        "Use slot 1 of every pedestal inventory, leave its other eight slots empty",
-                        "Place Magical Lump I at each cardinal pedestal and Stone at each diagonal",
-                        "Hold plain Obsidian in the main hand and right-click the altar",
-                        "One Blank Rune goes into your inventory; full storage blocks without debit")));
-        blankRunePage.setStationPage(altarInfo);
-        ((AncientAltarGuidePage) altarInfo).setRecipes(blankRunePage);
+        AncientAltarGuidePage altarInfo = new AncientAltarGuidePage();
+        NamedPage altarCatalog = page("ancient_altar_recipes", "Ancient Altar Rituals");
+        java.util.Map<String, SlimeworksRecipePage> altarPages = new java.util.LinkedHashMap<>();
+        var altarRecipes = AncientAltarRecipes.catalog(items);
+        for (var ritual : altarRecipes) {
+            SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, ritual.id()), ritual.title() + " — Ancient Altar",
+                    RecipeViewLayout.Style.SPECIAL, Material.ENCHANTING_TABLE, "Ancient Altar",
+                    ritual.grid(), new org.bukkit.inventory.ItemStack[]{ritual.result()},
+                    java.util.List.of("Build a native Ancient Altar with eight native Pedestals",
+                            "Cardinal pedestals: two blocks from center; diagonals: one block each axis",
+                            "Use slot 1 of each pedestal; leave its other eight slots empty",
+                            "The CENTER recipe cell is the item held in your main hand, not a pedestal",
+                            "Read the pattern north-to-south; each displayed item is consumed",
+                            "Right-click altar with the catalyst; produces " + ritual.result().getAmount(),
+                            "Result enters player storage; full storage blocks without debit")));
+            preview.setStationPage(altarInfo);
+            altarCatalog.addPage(ritual.result(), preview);
+            altarPages.put(ritual.id(), preview);
+        }
+        altarInfo.setRecipes(altarCatalog);
 
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
@@ -746,7 +754,8 @@ public final class SlimeworksGuide {
                 group.addPage(items.commonTalisman(), magicWorkbenchPages.get("craft_common_talisman"));
                 group.addPage(items.necroticSkull(), magicWorkbenchPages.get("craft_necrotic_skull"));
                 group.addPage(items.magicalGlass(), magicWorkbenchPages.get("craft_magical_glass"));
-                group.addPage(items.blankRune(), blankRunePage);
+                for (var ritual : altarRecipes)
+                    group.addPage(ritual.result(), altarPages.get(ritual.id()));
             }
             if (cat.id().equals("magical_gadgets")) {
                 group.addPage(items.flaskOfKnowledge(), magicWorkbenchPages.get("craft_flask_of_knowledge"));

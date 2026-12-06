@@ -246,3 +246,9 @@ In the Enhanced Crafting Table load three ordinary Ice across the top and bottom
 - [ ] In the first slot of each cardinal pedestal put Magical Lump I; in the first slot of each diagonal put Stone. Other slots must be empty. Right-click the altar with ordinary Obsidian to create one Blank Rune.
 - [ ] Repeat with stacked ingredients; check full player storage, counterfeit items, missing pedestal and blocked claim interactions. Pedestal redstone must not eject items; no other Slimeworks station may process a marked pedestal.
 - [ ] Verify client placement, correct drops, vanilla inventory content recovery, hopper interaction, restart persistence and connected player permissions. No animations or dropped ritual output entities in this design.
+
+## Elemental runes and Essence
+- [ ] Open the Ancient Altar recipe catalog from Basic Machines. Follow the fixed north-to-south diagram, with the center cell held in the main hand. Use the first slot of each native pedestal.
+- [ ] Craft Air, Earth, Fire, Water, Ender, Lightning and Rainbow using actual prior rune outputs. Confirm yields 4/4/4/4/6/4/1, respectively, and one Essence of Afterlife.
+- [ ] Check asymmetric Earth/Water/Lightning layouts, plain versus counterfeit ingredients, consumed water buckets and flint and steel, full output capacity, failed credit rollback and replay.
+- [ ] These runes are crafting components; active magic effects, Soulbound and Enchantment Rune behavior and rainbow-block animation require separate implementation and testing.

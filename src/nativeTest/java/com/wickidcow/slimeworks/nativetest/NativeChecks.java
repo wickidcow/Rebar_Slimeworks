@@ -187,6 +187,7 @@ public final class NativeChecks extends JavaPlugin {
         MagicWorkbenchNativeChecks.run(world, items, addon, getLogger());
         KnowledgeFlaskNativeChecks.run(world, items, addon, getLogger());
         AncientAltarNativeChecks.run(world, items, addon, getLogger());
+        ElementalRuneNativeChecks.run(world, items, getLogger());
         LumpNativeChecks.run(world, items, addon, getLogger());
         ArmorForgeNativeChecks.run(world, items, addon, getLogger());
         NetherPanCraftChecks.run(world, items, addon, getLogger());

@@ -38,8 +38,8 @@ public final class AncientAltarSupport implements Listener {
     private static final int[][] OFFSETS = {{-1,-1},{0,-2},{1,-1},{-2,0},{2,0},{-1,1},{0,2},{1,1}};
     private static final int[] CELLS = {0,1,2,3,5,6,7,8};
 
-    private final ItemStack altarItem, pedestalItem, result;
-    private final ItemStack[] recipe;
+    private final ItemStack altarItem, pedestalItem;
+    private final java.util.Map<Material, List<AncientAltarRecipes.Ritual>> recipes;
     private final Logger logger;
 
     public enum Status { CRAFTED, INVALID_STRUCTURE, INVALID_INVENTORY, INPUT_MISSING, OUTPUT_BLOCKED, CHANGED, COMMIT_FAILED }
@@ -48,8 +48,11 @@ public final class AncientAltarSupport implements Listener {
     public AncientAltarSupport(SlimeworksItems items, Logger logger) {
         this.altarItem = items.ancientAltar();
         this.pedestalItem = items.ancientPedestal();
-        this.recipe = AncientAltarRecipes.blankRuneGrid(items);
-        this.result = items.blankRune();
+        var index = new java.util.EnumMap<Material, List<AncientAltarRecipes.Ritual>>(Material.class);
+        for (var recipe : AncientAltarRecipes.catalog(items))
+            index.computeIfAbsent(recipe.catalystMaterial(), ignored -> new ArrayList<>()).add(recipe);
+        index.replaceAll((material, candidates) -> List.copyOf(candidates));
+        this.recipes = java.util.Map.copyOf(index);
         this.logger = Objects.requireNonNull(logger);
     }
 
@@ -110,10 +113,10 @@ public final class AncientAltarSupport implements Listener {
                 (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE)) return;
         Status status = ritual(altar, player.getInventory(), event.getItem());
         player.sendActionBar(Component.text(switch (status) {
-            case CRAFTED -> "Ancient Altar: Blank Rune created";
+            case CRAFTED -> "Ancient Altar: ritual completed. Check your inventory";
             case INVALID_STRUCTURE -> "Ancient Altar needs all eight native pedestals";
             case INVALID_INVENTORY -> "Ancient Altar: use only the first pedestal slot";
-            case INPUT_MISSING -> "Ancient Altar: check the Blank Rune ingredients and catalyst";
+            case INPUT_MISSING -> "Ancient Altar: check the exact ingredient positions and catalyst in the guide";
             case OUTPUT_BLOCKED -> "Ancient Altar: your inventory is full";
             case CHANGED -> "Ancient Altar: inventory or structure changed; retry";
             case COMMIT_FAILED -> "Ancient Altar: commit failed; inspect ingredients";
@@ -127,15 +130,17 @@ public final class AncientAltarSupport implements Listener {
     /** Snapshot-only preflight; debit all eight pedestals, then credit the player. */
     public Status ritual(Block altar, PlayerInventory player, ItemStack expectedHand) {
         if (altar == null || !loaded(altar) || !isAltar(altar.getState())) return Status.INVALID_STRUCTURE;
-        if (expectedHand == null || !recipe[4].isSimilar(expectedHand)) return Status.INPUT_MISSING;
+        if (expectedHand == null) return Status.INPUT_MISSING;
+        var candidates = recipes.getOrDefault(expectedHand.getType(), List.of());
+        if (candidates.stream().noneMatch(recipe -> recipe.matchesCatalyst(expectedHand))) return Status.INPUT_MISSING;
         int held = player.getHeldItemSlot(), limit = player.getMaxStackSize();
         ItemStack[] before = copy(player.getStorageContents());
         if (before.length != 36 || held < 0 || held > 8 || !valid(before, limit)) return Status.INVALID_INVENTORY;
         if (!Objects.equals(before[held], expectedHand)) return Status.CHANGED;
-        ItemStack[] after = copy(before);
-        consume(after, held);
-        if (!OutputChestSupport.insertResult(after, result, limit, true)) return Status.OUTPUT_BLOCKED;
-
+        // Snapshot the eight pedestals once regardless of candidate count.
+        // Match full identity and position before choosing an output quantity.
+        ItemStack[] observed = new ItemStack[9];
+        observed[4] = before[held];
         var debits = new ArrayList<Debit>(8);
         for (int i = 0; i < OFFSETS.length; i++) {
             Block block = altar.getRelative(OFFSETS[i][0], 0, OFFSETS[i][1]);
@@ -147,11 +152,26 @@ public final class AncientAltarSupport implements Listener {
             if (old.length != 9 || !valid(old, inv.getMaxStackSize())) return Status.INVALID_INVENTORY;
             for (int j = 1; j < old.length; j++) if (old[j] != null && !old[j].getType().isAir())
                 return Status.INVALID_INVENTORY;
-            if (old[0] == null || !recipe[CELLS[i]].isSimilar(old[0])) return Status.INPUT_MISSING;
+            if (old[0] == null || old[0].getType().isAir()) return Status.INPUT_MISSING;
+            observed[CELLS[i]] = old[0];
             ItemStack[] next = copy(old);
             consume(next, 0);
             debits.add(new Debit(block, inv, old, next));
         }
+        AncientAltarRecipes.Ritual selected = null;
+        for (var candidate : candidates) {
+            if (candidate.matches(observed)) {
+                selected = candidate;
+                break;
+            }
+        }
+        if (selected == null) return Status.INPUT_MISSING;
+        ItemStack[] after = copy(before);
+        consume(after, held);
+        // Capacity is checked for the selected recipe only. Never fall through
+        // to a cheaper ritual when a complete recipe cannot fit.
+        if (!OutputChestSupport.insertResult(after, selected.result(), limit, true)) return Status.OUTPUT_BLOCKED;
+
         if (!isAltar(altar.getState()) || player.getHeldItemSlot() != held ||
                 !Arrays.equals(before, player.getStorageContents())) return Status.CHANGED;
         for (Debit debit : debits)

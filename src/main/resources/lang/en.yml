@@ -398,3 +398,27 @@ item:
 
   blank_rune:
     name: "Blank Rune"
+
+  ancient_rune_air:
+    name: "Ancient Rune (Air)"
+
+  ancient_rune_earth:
+    name: "Ancient Rune (Earth)"
+
+  ancient_rune_fire:
+    name: "Ancient Rune (Fire)"
+
+  ancient_rune_water:
+    name: "Ancient Rune (Water)"
+
+  ancient_rune_ender:
+    name: "Ancient Rune (Ender)"
+
+  ancient_rune_lightning:
+    name: "Ancient Rune (Lightning)"
+
+  ancient_rune_rainbow:
+    name: "Ancient Rune (Rainbow)"
+
+  essence_of_afterlife:
+    name: "Essence of Afterlife"

@@ -2,15 +2,99 @@ package com.wickidcow.slimeworks;
 
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
 
-/** The first documented altar recipe; preview cells map to fixed pedestal positions. */
+/** Original immutable ritual catalog, shared by the altar and guide. */
 public final class AncientAltarRecipes {
     private AncientAltarRecipes() {}
+
+    /** All nine inputs required; slot four is the held catalyst. */
+    public record Ritual(String id, String title, ItemStack[] grid, ItemStack result) {
+        public Ritual {
+            Objects.requireNonNull(id);
+            Objects.requireNonNull(title);
+            Objects.requireNonNull(grid);
+            if (grid.length != 9) throw new IllegalArgumentException("Expected nine ritual inputs");
+            grid = Arrays.stream(grid).map(input -> {
+                if (input == null || input.getType().isAir() || input.getAmount() != 1)
+                    throw new IllegalArgumentException("Each ritual cell requires exactly one item");
+                return input.clone();
+            }).toArray(ItemStack[]::new);
+            result = Objects.requireNonNull(result).clone();
+            if (result.getType().isAir() || result.getAmount() < 1 ||
+                    result.getAmount() > result.getMaxStackSize())
+                throw new IllegalArgumentException("Invalid ritual output");
+        }
+        @Override public ItemStack[] grid() {
+            return Arrays.stream(grid).map(ItemStack::clone).toArray(ItemStack[]::new);
+        }
+        @Override public ItemStack result() { return result.clone(); }
+        public Material catalystMaterial() { return grid[4].getType(); }
+        public boolean matchesCatalyst(ItemStack actual) { return matchesCell(4, actual); }
+        private boolean matchesCell(int index, ItemStack actual) {
+            return actual != null && actual.getAmount() > 0 && actual.getType() == grid[index].getType()
+                    && grid[index].isSimilar(actual);
+        }
+        public boolean matches(ItemStack[] actual) {
+            if (actual.length != 9) return false;
+            for (int i = 0; i < 9; i++) if (!matchesCell(i, actual[i])) return false;
+            return true;
+        }
+    }
+
     public static ItemStack[] blankRuneGrid(SlimeworksItems items) {
-        ItemStack stone = ItemStack.of(Material.STONE);
+        ItemStack stone = vanilla(Material.STONE);
         ItemStack lump = items.lump(false, 1);
         return new ItemStack[]{stone.clone(), lump.clone(), stone.clone(),
-                lump.clone(), ItemStack.of(Material.OBSIDIAN), lump.clone(),
+                lump.clone(), vanilla(Material.OBSIDIAN), lump.clone(),
                 stone.clone(), lump.clone(), stone.clone()};
     }
+
+    public static List<Ritual> catalog(SlimeworksItems items) {
+        ItemStack m1 = items.lump(false, 1);
+        ItemStack m2 = items.lump(false, 2);
+        ItemStack m3 = items.lump(false, 3);
+        ItemStack e3 = items.lump(true, 3);
+        ItemStack feather = vanilla(Material.FEATHER);
+        ItemStack tear = vanilla(Material.GHAST_TEAR);
+        ItemStack stone = vanilla(Material.STONE);
+        ItemStack dirt = vanilla(Material.DIRT);
+        ItemStack obsidian = vanilla(Material.OBSIDIAN);
+        ItemStack fire = vanilla(Material.FIRE_CHARGE);
+        ItemStack water = vanilla(Material.WATER_BUCKET);
+        ItemStack sand = vanilla(Material.SAND);
+        ItemStack pearl = vanilla(Material.ENDER_PEARL);
+        ItemStack eye = vanilla(Material.ENDER_EYE);
+        ItemStack iron = vanilla(Material.IRON_INGOT);
+        ItemStack wool = vanilla(Material.WHITE_WOOL);
+        return List.of(
+                ritual("blank_rune", "Blank Rune", items.blankRune(), 1, blankRuneGrid(items)),
+                ritual("ancient_rune_air", "Ancient Rune (Air)", items.airRune(), 4,
+                        feather, m1, feather, tear, items.blankRune(), tear, feather, m1, feather),
+                ritual("ancient_rune_earth", "Ancient Rune (Earth)", items.earthRune(), 4,
+                        dirt, m1, stone, obsidian, items.blankRune(), obsidian, stone, m1, dirt),
+                ritual("ancient_rune_fire", "Ancient Rune (Fire)", items.fireRune(), 4,
+                        fire, m2, fire, vanilla(Material.BLAZE_POWDER), items.earthRune(),
+                        vanilla(Material.FLINT_AND_STEEL), fire, m2, fire),
+                ritual("ancient_rune_water", "Ancient Rune (Water)", items.waterRune(), 4,
+                        vanilla(Material.SALMON), m2, water, sand, items.blankRune(), sand, water, m2, vanilla(Material.COD)),
+                ritual("ancient_rune_ender", "Ancient Rune (Ender)", items.enderRune(), 6,
+                        pearl, e3, pearl, eye, items.blankRune(), eye, pearl, e3, pearl),
+                ritual("ancient_rune_lightning", "Ancient Rune (Lightning)", items.lightningRune(), 4,
+                        iron, m3, iron, items.airRune(), vanilla(Material.PHANTOM_MEMBRANE), items.waterRune(), iron, m3, iron),
+                ritual("ancient_rune_rainbow", "Ancient Rune (Rainbow)", items.rainbowRune(), 1,
+                        vanilla(Material.RED_DYE), m3, vanilla(Material.CYAN_DYE), wool, items.enderRune(), wool,
+                        vanilla(Material.YELLOW_DYE), e3, vanilla(Material.MAGENTA_DYE)),
+                ritual("essence_of_afterlife", "Essence of Afterlife", items.essenceOfAfterlife(), 1,
+                        e3, items.airRune(), e3, items.earthRune(), items.necroticSkull(), items.fireRune(), e3, items.waterRune(), e3));
+    }
+
+    private static Ritual ritual(String id, String title, ItemStack result, int count, ItemStack... grid) {
+        ItemStack output = result.clone();
+        output.setAmount(count);
+        return new Ritual("ritual_" + id, title, grid, output);
+    }
+    private static ItemStack vanilla(Material material) { return ItemStack.of(material); }
 }

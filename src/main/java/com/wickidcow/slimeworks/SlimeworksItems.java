@@ -80,6 +80,14 @@ public final class SlimeworksItems {
     private final ItemStack ancientPedestal;
     private final ItemStack ancientAltar;
     private final ItemStack blankRune;
+    private final ItemStack airRune;
+    private final ItemStack earthRune;
+    private final ItemStack fireRune;
+    private final ItemStack waterRune;
+    private final ItemStack enderRune;
+    private final ItemStack lightningRune;
+    private final ItemStack rainbowRune;
+    private final ItemStack essenceOfAfterlife;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -157,6 +165,14 @@ public final class SlimeworksItems {
         this.ancientPedestal = createTemplate(Material.DISPENSER, new NamespacedKey(plugin, "ancient_pedestal"));
         this.ancientAltar = createTemplate(Material.ENCHANTING_TABLE, new NamespacedKey(plugin, "ancient_altar"));
         this.blankRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "blank_rune"));
+        this.airRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_air"));
+        this.earthRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_earth"));
+        this.fireRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_fire"));
+        this.waterRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_water"));
+        this.enderRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_ender"));
+        this.lightningRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_lightning"));
+        this.rainbowRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_rainbow"));
+        this.essenceOfAfterlife = createTemplate(Material.GUNPOWDER, new NamespacedKey(plugin, "essence_of_afterlife"));
         for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
             for (ArmorForgeRecipes.Piece piece : ArmorForgeRecipes.Piece.values()) {
                 String id = family.itemId(piece);
@@ -257,6 +273,14 @@ public final class SlimeworksItems {
         RebarItem.register(RitualBlockItem.class, ancientPedestal);
         RebarItem.register(RitualBlockItem.class, ancientAltar);
         RebarItem.register(RebarItem.class, blankRune);
+        RebarItem.register(RebarItem.class, airRune);
+        RebarItem.register(RebarItem.class, earthRune);
+        RebarItem.register(RebarItem.class, fireRune);
+        RebarItem.register(RebarItem.class, waterRune);
+        RebarItem.register(RebarItem.class, enderRune);
+        RebarItem.register(RebarItem.class, lightningRune);
+        RebarItem.register(RebarItem.class, rainbowRune);
+        RebarItem.register(RebarItem.class, essenceOfAfterlife);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -425,6 +449,22 @@ public final class SlimeworksItems {
     public ItemStack ancientAltar() { return ancientAltar.clone(); }
 
     public ItemStack blankRune() { return blankRune.clone(); }
+
+    public ItemStack airRune() { return airRune.clone(); }
+
+    public ItemStack earthRune() { return earthRune.clone(); }
+
+    public ItemStack fireRune() { return fireRune.clone(); }
+
+    public ItemStack waterRune() { return waterRune.clone(); }
+
+    public ItemStack enderRune() { return enderRune.clone(); }
+
+    public ItemStack lightningRune() { return lightningRune.clone(); }
+
+    public ItemStack rainbowRune() { return rainbowRune.clone(); }
+
+    public ItemStack essenceOfAfterlife() { return essenceOfAfterlife.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();
