@@ -19,6 +19,8 @@ import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -99,6 +101,23 @@ public final class AncientAltarSupport implements Listener {
     public void onDispense(BlockDispenseEvent event) {
         if (event.getBlock().getType() == Material.DISPENSER && isPedestal(event.getBlock().getState()))
             event.setCancelled(true);
+    }
+
+    /** Native ritual ingredients are manually placed; never force-load a tile. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onInventoryMove(InventoryMoveItemEvent event) {
+        if (isPedestalInventory(event.getSource()) || isPedestalInventory(event.getDestination()))
+            event.setCancelled(true);
+    }
+
+    private static boolean isPedestalInventory(Inventory inventory) {
+        if (inventory.getType() != InventoryType.DISPENSER) return false;
+        var location = inventory.getLocation();
+        if (location == null || location.getWorld() == null ||
+                !location.getWorld().isChunkLoaded(location.getBlockX() >> 4, location.getBlockZ() >> 4))
+            return false;
+        Block block = location.getBlock();
+        return block.getType() == Material.DISPENSER && isPedestal(block.getState());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)

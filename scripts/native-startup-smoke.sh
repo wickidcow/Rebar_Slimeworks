@@ -111,12 +111,14 @@ grep -F 'SLIMEWORKS_NATIVE_PANNING_PASS' server.log
 grep -F 'SLIMEWORKS_EXTERNAL_COMMIT_PASS' server.log
 grep -F 'SLIMEWORKS_LOCAL_COMMIT_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_HOPPER_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_PEDESTAL_HOPPER_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_INTERACTIONS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_GUIDE_PASS' server.log
 test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 run_phase SLIMEWORKS_NATIVE_DISPENSER_PASS
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 exec 3>&-
 echo "PASS: real dispenser crafts, native item identity, full Paper shutdown and saved-world restart"
-echo "NOT VERIFIED: player event permissions, claim integrations, hoppers, in-game GUI, client textures"
+echo "NOT VERIFIED: connected-player permissions, claim integrations, arbitrary hopper networks, in-game GUI, client textures"

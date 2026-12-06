@@ -187,6 +187,7 @@ public final class NativeChecks extends JavaPlugin {
         MagicWorkbenchNativeChecks.run(world, items, addon, getLogger());
         KnowledgeFlaskNativeChecks.run(world, items, addon, getLogger());
         AncientAltarNativeChecks.run(world, items, addon, getLogger());
+        AncientAltarNativeChecks.stageRestart(world, items, getLogger());
         ElementalRuneNativeChecks.run(world, items, getLogger());
         LumpNativeChecks.run(world, items, addon, getLogger());
         ArmorForgeNativeChecks.run(world, items, addon, getLogger());
@@ -225,6 +226,7 @@ public final class NativeChecks extends JavaPlugin {
 
         OutputChestNativeChecks.runSecondBoot(world, items, addon, getLogger());
         getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS (PDC and routing)");
+        AncientAltarNativeChecks.verifyRestart(world, items, getLogger());
     }
 
     private static void fill(Inventory inventory, int amount) {

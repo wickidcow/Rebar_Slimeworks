@@ -1152,6 +1152,7 @@ public final class SlimeworksGuide {
                             "The eight native Pedestals must share the altar's height",
                             "Four cardinal positions at distance 2, four diagonals at distance 1",
                             "Open each pedestal and use its first inventory slot",
+                            "Manual loading only; hopper transfers and redstone ejection are blocked",
                             "Hold the catalyst and right-click the center",
                             "Immediate result in player storage; no display entities or timers"))
                     .build();

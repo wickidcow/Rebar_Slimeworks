@@ -144,6 +144,76 @@ final class AncientAltarNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_ANCIENT_ALTAR_PASS (native tiles, acquisition, exact ritual, capacity and rollback)");
     }
 
+    // CI-only persistent fixture in one remote chunk.
+    private static final int SAVED_X = 328, SAVED_Z = 328;
+
+    static void stageRestart(World world, SlimeworksItems items, Logger logger) {
+        world.getChunkAt(SAVED_X >> 4, SAVED_Z >> 4);
+        Block center = world.getBlockAt(SAVED_X, world.getMinHeight() + 62, SAVED_Z);
+        var machine = new AncientAltarSupport(items, logger);
+        center.setType(Material.ENCHANTING_TABLE, false);
+        check(machine.markPlacedBlock(center, items.ancientAltar()), "Stage native altar marker");
+        var inventories = new ArrayList<Inventory>();
+        for (int[] offset : OFFSETS) {
+            Block block = center.getRelative(offset[0], 0, offset[1]);
+            block.setType(Material.DISPENSER, false);
+            check(machine.markPlacedBlock(block, items.ancientPedestal()), "Stage native pedestal marker");
+            inventories.add(((Dispenser) block.getState()).getInventory());
+        }
+        fill(inventories, items, 2);
+        Inventory storage = Bukkit.createInventory(null, 36);
+        ItemStack catalyst = ItemStack.of(Material.OBSIDIAN, 2);
+        storage.setItem(4, catalyst);
+        check(machine.ritual(center, new Storage(storage).player, catalyst) == Status.CRAFTED &&
+                items.blankRune().equals(storage.getItem(0)), "Pre-restart ritual");
+        for (int i = 0; i < inventories.size(); i++) {
+            ItemStack expected = OFFSETS[i][0] == 0 || OFFSETS[i][1] == 0 ?
+                    items.lump(false, 1) : ItemStack.of(Material.STONE);
+            check(expected.equals(inventories.get(i).getItem(0)), "Expected one remaining ingredient before restart");
+        }
+        storage.clear(); // simulated player storage is intentionally not persisted
+    }
+
+    static void verifyRestart(World world, SlimeworksItems items, Logger logger) {
+        world.getChunkAt(SAVED_X >> 4, SAVED_Z >> 4);
+        Block center = world.getBlockAt(SAVED_X, world.getMinHeight() + 62, SAVED_Z);
+        check(AncientAltarSupport.isAltar(center.getState()), "Altar PDC did not survive restart");
+        var blocks = new ArrayList<Block>();
+        var inventories = new ArrayList<Inventory>();
+        try {
+            for (int[] offset : OFFSETS) {
+                Block block = center.getRelative(offset[0], 0, offset[1]);
+                blocks.add(block);
+                check(AncientAltarSupport.isPedestal(block.getState()), "Pedestal PDC did not survive restart");
+                Inventory inventory = ((Dispenser) block.getState()).getInventory();
+                inventories.add(inventory);
+                ItemStack expected = offset[0] == 0 || offset[1] == 0 ?
+                        items.lump(false, 1) : ItemStack.of(Material.STONE);
+                check(expected.equals(inventory.getItem(0)), "Saved native ingredient identity or amount changed");
+                for (int i = 1; i < inventory.getSize(); i++)
+                    check(inventory.getItem(i) == null, "Unexpected saved pedestal item");
+            }
+            Inventory storage = Bukkit.createInventory(null, 36);
+            ItemStack catalyst = ItemStack.of(Material.OBSIDIAN, 2);
+            storage.setItem(4, catalyst);
+            var player = new Storage(storage).player;
+            var machine = new AncientAltarSupport(items, logger);
+            check(machine.ritual(center, player, catalyst) == Status.CRAFTED &&
+                    items.blankRune().equals(storage.getItem(0)) &&
+                    ItemStack.of(Material.OBSIDIAN).equals(storage.getItem(4)),
+                    "Restored ritual failed");
+            for (Inventory inventory : inventories) check(inventory.isEmpty(), "Restored ritual left ingredients");
+            var before = snapshot(storage);
+            check(machine.ritual(center, player, ItemStack.of(Material.OBSIDIAN)) == Status.INPUT_MISSING &&
+                    Arrays.equals(before, snapshot(storage)), "Restart replay minted extra output");
+        } finally {
+            inventories.forEach(Inventory::clear);
+            blocks.forEach(block -> block.setType(Material.AIR, false));
+            center.setType(Material.AIR, false);
+        }
+        logger.info("SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS (nine saved markers, exact debit and replay rejection)");
+    }
+
     private static void checkAcquisition(World world, SlimeworksItems items, Logger logger) {
         var recipes = MagicWorkbenchRecipes.catalog(items);
         var pedestal = recipes.stream().filter(r -> r.id().equals("craft_ancient_pedestal")).findFirst().orElseThrow();
