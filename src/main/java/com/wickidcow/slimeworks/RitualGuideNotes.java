@@ -1,0 +1,37 @@
+package com.wickidcow.slimeworks;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/** Shared, server-independent instruction text for bounded Ancient Altar recipe lore. */
+public final class RitualGuideNotes {
+    private RitualGuideNotes() {}
+
+    public static List<String> forRecipe(String recipeId, int yield) {
+        Objects.requireNonNull(recipeId, "recipeId");
+        if (yield < 1) throw new IllegalArgumentException("Ritual yield must be positive");
+        var notes = new ArrayList<>(List.of(
+                "Build the native altar and eight pedestals as shown in the station diagram",
+                "Cardinals: two blocks from center; diagonals: one block each axis",
+                "Load only slot 1 of each pedestal by hand; leave the other eight empty",
+                "Preserve the clockwise ring order; start at any pedestal",
+                "Hold the center ingredient in your main hand and right-click the altar",
+                "Consumes all nine ingredients; produces " + yield,
+                "Result enters player storage; full storage blocks without debit"));
+        switch (recipeId) {
+            case "ritual_ancient_rune_soulbound" -> {
+                notes.add("Hold one durable equipment item in main hand and this rune in offhand");
+                notes.add("Sneak + Swap Hands (F by default); one rune protects that item on death");
+                notes.add("Vanishing-cursed or already-bound items are rejected; protection follows the item");
+            }
+            case "ritual_ancient_rune_enchantment" -> {
+                notes.add("Hold one durable equipment item in main hand and this rune in offhand");
+                notes.add("Sneak + Swap Hands (F by default); one compatible enchantment gains a level");
+                notes.add("No curses, treasure enchants, conflicts or over-level upgrades; no change means no debit");
+            }
+            default -> notes.add("Magical crafting component");
+        }
+        return List.copyOf(notes);
+    }
+}

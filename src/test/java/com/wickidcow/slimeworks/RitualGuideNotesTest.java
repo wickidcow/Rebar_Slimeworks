@@ -1,0 +1,53 @@
+package com.wickidcow.slimeworks;
+
+import org.junit.jupiter.api.Test;
+import java.util.Map;
+import static org.junit.jupiter.api.Assertions.*;
+
+class RitualGuideNotesTest {
+    @Test
+    void everyCurrentRitualFitsTheRecipePreviewLimit() {
+        var yields = Map.ofEntries(
+                Map.entry("blank_rune", 1),
+                Map.entry("ancient_rune_air", 4),
+                Map.entry("ancient_rune_earth", 4),
+                Map.entry("ancient_rune_fire", 4),
+                Map.entry("ancient_rune_water", 4),
+                Map.entry("ancient_rune_ender", 6),
+                Map.entry("ancient_rune_lightning", 4),
+                Map.entry("ancient_rune_rainbow", 1),
+                Map.entry("essence_of_afterlife", 1),
+                Map.entry("ancient_rune_soulbound", 1),
+                Map.entry("ancient_rune_enchantment", 1));
+        yields.forEach((id, count) -> {
+            var notes = RitualGuideNotes.forRecipe("ritual_" + id, count);
+            assertTrue(notes.size() <= RecipeViewDefinition.MAX_NOTES, id);
+            assertFalse(notes.stream().anyMatch(String::isBlank), id);
+            assertTrue(notes.stream().anyMatch(s -> s.contains("produces " + count)), id);
+            assertTrue(notes.stream().anyMatch(s -> s.contains("clockwise")), id);
+            assertTrue(notes.stream().anyMatch(s -> s.contains("slot 1") && s.contains("by hand")), id);
+        });
+    }
+
+    @Test
+    void bothAdvancedRunesKeepTheirDistinctApplicationInstructions() {
+        var bound = RitualGuideNotes.forRecipe("ritual_ancient_rune_soulbound", 1);
+        var enchant = RitualGuideNotes.forRecipe("ritual_ancient_rune_enchantment", 1);
+        assertEquals(10, bound.size());
+        assertEquals(10, enchant.size());
+        for (var notes : java.util.List.of(bound, enchant)) {
+            assertTrue(notes.stream().anyMatch(s -> s.contains("offhand")));
+            assertTrue(notes.stream().anyMatch(s -> s.contains("Sneak + Swap Hands")));
+            assertThrows(UnsupportedOperationException.class, () -> notes.add("Overflow"));
+        }
+        assertTrue(bound.stream().anyMatch(s -> s.contains("on death")));
+        assertTrue(bound.stream().anyMatch(s -> s.contains("Vanishing")));
+        assertTrue(enchant.stream().anyMatch(s -> s.contains("gains a level")));
+        assertTrue(enchant.stream().anyMatch(s -> s.contains("conflicts")));
+    }
+
+    @Test
+    void rejectsInvalidYield() {
+        assertThrows(IllegalArgumentException.class, () -> RitualGuideNotes.forRecipe("ritual_blank_rune", 0));
+    }
+}

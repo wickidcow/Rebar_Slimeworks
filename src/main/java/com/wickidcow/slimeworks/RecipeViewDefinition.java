@@ -14,6 +14,7 @@ import java.util.Objects;
  * gameplay registration. All mutable Bukkit ItemStacks are cloned both ways.
  */
 public final class RecipeViewDefinition {
+    public static final int MAX_NOTES = 10;
     private final NamespacedKey key;
     private final String title;
     private final RecipeViewLayout.Style style;
@@ -51,7 +52,7 @@ public final class RecipeViewDefinition {
         }
         this.ingredients = copy(ingredients);
         this.results = copy(results);
-        if (notes == null || notes.isEmpty() || notes.size() > 10 ||
+        if (notes == null || notes.isEmpty() || notes.size() > MAX_NOTES ||
                 notes.stream().anyMatch(x -> x == null || x.isBlank())) {
             throw new IllegalArgumentException("Provide 1..10 nonblank recipe notes");
         }
