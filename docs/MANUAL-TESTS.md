@@ -259,3 +259,8 @@ In the Enhanced Crafting Table load three ordinary Ice across the top and bottom
 - [ ] Start any rune pattern at each of eight pedestals while preserving clockwise order, and reject a reflected or scrambled Rainbow pattern.
 - [ ] Craft two Essence of Afterlife, then use them with four Magical Lump III, two Ender Lump III and an Ender Rune to craft Soulbound Rune.
 - [ ] Craft Enchantment Rune with four Magical Lump III, four Magical Glass and a Lightning Rune. Check models, exact one-item yield, full storage and rollback. These two runes are not yet applied to equipment; that gameplay requires separate verified implementation.
+
+## Advanced Rune effects
+- [ ] With native Soulbound or Enchantment Rune in offhand, single durable equipment item in main hand, sneak and press Swap Hands (F by default). Verify one rune is consumed and the result remains in main hand.
+- [ ] Test normal swaps, permission/creative/cancelled swaps, fake runes, already-bound equipment, vanishing curse and maxed/conflicting enchants. Native armor identity and existing enchant levels must survive application.
+- [ ] Test actual death and respawn with keepInventory on/off, duplicate identical equipment, offhand and armor; ensure no double drop or lost bound item. Test other death plugins, repair, trims and metadata. No ground-item scans.

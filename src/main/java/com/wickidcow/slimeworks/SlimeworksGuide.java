@@ -691,19 +691,31 @@ public final class SlimeworksGuide {
         java.util.Map<String, SlimeworksRecipePage> altarPages = new java.util.LinkedHashMap<>();
         var altarRecipes = AncientAltarRecipes.catalog(items);
         for (var ritual : altarRecipes) {
+            var ritualNotes = new java.util.ArrayList<>(java.util.List.of(
+                    "Build a native Ancient Altar with eight native Pedestals",
+                    "Cardinal pedestals: two blocks from center; diagonals: one block each axis",
+                    "Use slot 1 of each pedestal; leave its other eight slots empty",
+                    "The CENTER recipe cell is the item held in your main hand, not a pedestal",
+                    "Preserve the clockwise ingredient order; start at any pedestal",
+                    "Each displayed ingredient and the catalyst is consumed",
+                    "Right-click altar with the catalyst; produces " + ritual.result().getAmount(),
+                    "Result enters player storage; full storage blocks without debit"));
+            if (ritual.id().equals("ritual_ancient_rune_soulbound")) {
+                ritualNotes.add("Hold one durable equipment item in main hand and this rune in offhand");
+                ritualNotes.add("Sneak + Swap Hands (F by default); consumes one rune and protects that item on death");
+                ritualNotes.add("Vanishing-cursed or already-bound items are rejected; protection follows the item");
+            } else if (ritual.id().equals("ritual_ancient_rune_enchantment")) {
+                ritualNotes.add("Hold one durable equipment item in main hand and this rune in offhand");
+                ritualNotes.add("Sneak + Swap Hands (F by default); one random compatible vanilla enchantment gains a level");
+                ritualNotes.add("No curses, treasure enchantments, conflicts or over-level upgrades; no change means no rune spent");
+            } else {
+                ritualNotes.add("Magical crafting component");
+            }
             SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
                     new NamespacedKey(plugin, ritual.id()), ritual.title() + " — Ancient Altar",
                     RecipeViewLayout.Style.SPECIAL, Material.ENCHANTING_TABLE, "Ancient Altar",
                     ritual.grid(), new org.bukkit.inventory.ItemStack[]{ritual.result()},
-                    java.util.List.of("Build a native Ancient Altar with eight native Pedestals",
-                            "Cardinal pedestals: two blocks from center; diagonals: one block each axis",
-                            "Use slot 1 of each pedestal; leave its other eight slots empty",
-                            "The CENTER recipe cell is the item held in your main hand, not a pedestal",
-                            "Preserve the clockwise ingredient order; start at any pedestal",
-                            "Each displayed ingredient and the catalyst is consumed",
-                            "Right-click altar with the catalyst; produces " + ritual.result().getAmount(),
-                            "Result enters player storage; full storage blocks without debit",
-                            "Acquisition recipe; special rune application effects are not yet available")));
+                    ritualNotes));
             preview.setStationPage(altarInfo);
             altarCatalog.addPage(ritual.result(), preview);
             altarPages.put(ritual.id(), preview);

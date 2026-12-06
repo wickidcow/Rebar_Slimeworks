@@ -1,0 +1,159 @@
+package com.wickidcow.slimeworks;
+
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.keys.tags.EnchantmentTagKeys;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.GameMode;
+import org.bukkit.NamespacedKey;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntUnaryOperator;
+
+/** Original event-only equipment enhancement; native swap commits both proposed hands. */
+public final class AdvancedRuneListener implements Listener {
+    private static final NamespacedKey SOULBOUND = new NamespacedKey("slimeworks", "soulbound_schema");
+    private static final Component BOUND_LORE = Component.text("Soulbound", NamedTextColor.GOLD);
+    private final ItemStack soulbound, enchantment;
+    private final List<Enchantment> candidates;
+    private final IntUnaryOperator choose;
+
+    public AdvancedRuneListener(SlimeworksItems items) {
+        this(items, bound -> ThreadLocalRandom.current().nextInt(bound));
+    }
+
+    /** Deterministic roll injection for the native regression harness. */
+    public AdvancedRuneListener(SlimeworksItems items, IntUnaryOperator choose) {
+        soulbound = items.soulboundRune();
+        enchantment = items.enchantmentRune();
+        this.choose = Objects.requireNonNull(choose);
+        var registry = RegistryAccess.registryAccess().getRegistry(RegistryKey.ENCHANTMENT);
+        candidates = registry.getTagValues(EnchantmentTagKeys.IN_ENCHANTING_TABLE).stream()
+                .filter(e -> !e.isCursed())
+                .filter(e -> "minecraft".equals(registry.getKeyOrThrow(e).getNamespace()))
+                .sorted(java.util.Comparator.comparing(e -> registry.getKeyOrThrow(e).toString()))
+                .toList();
+    }
+
+    public enum Status { APPLIED, WRONG_RUNE, INVALID_TARGET, ALREADY_BOUND, NO_ENCHANTMENT }
+    public record Application(Status status, ItemStack target, ItemStack remainingRune) {}
+
+    public static boolean isBound(ItemStack item) {
+        return eligibleEquipment(item) &&
+                Integer.valueOf(1).equals(item.getPersistentDataContainer().get(SOULBOUND, PersistentDataType.INTEGER));
+    }
+
+    private static boolean eligibleEquipment(ItemStack item) {
+        return item != null && !item.getType().isAir() && item.getAmount() == 1 &&
+                item.getMaxStackSize() == 1 && item.getData(DataComponentTypes.MAX_DAMAGE) != null;
+    }
+
+    private boolean isRune(ItemStack rune) {
+        return rune != null && rune.getAmount() > 0 && rune.getAmount() <= rune.getMaxStackSize() &&
+                (soulbound.isSimilar(rune) || enchantment.isSimilar(rune));
+    }
+
+    /** Plan on private copies only; never write the player's inventory here. */
+    public Application apply(ItemStack target, ItemStack rune) {
+        if (!isRune(rune)) return rejected(Status.WRONG_RUNE);
+        if (!eligibleEquipment(target)) return rejected(Status.INVALID_TARGET);
+        ItemStack next = target.clone();
+        if (soulbound.isSimilar(rune)) {
+            if (isBound(target)) return rejected(Status.ALREADY_BOUND);
+            if (target.containsEnchantment(Enchantment.VANISHING_CURSE)) return rejected(Status.INVALID_TARGET);
+            next.editMeta(meta -> {
+                meta.getPersistentDataContainer().set(SOULBOUND, PersistentDataType.INTEGER, 1);
+                var lore = meta.lore();
+                var lines = lore == null ? new ArrayList<Component>() : new ArrayList<>(lore);
+                if (!lines.contains(BOUND_LORE)) lines.add(BOUND_LORE);
+                meta.lore(lines);
+            });
+            if (!isBound(next)) return rejected(Status.INVALID_TARGET);
+        } else {
+            var choices = available(target);
+            if (choices.isEmpty()) return rejected(Status.NO_ENCHANTMENT);
+            int index = choose.applyAsInt(choices.size());
+            if (index < 0 || index >= choices.size()) throw new IllegalStateException("Rune roll out of bounds");
+            Enchantment selected = choices.get(index);
+            int level = Math.max(selected.getStartLevel(), target.getEnchantmentLevel(selected) + 1);
+            next.addEnchantment(selected, level);
+            if (next.getEnchantmentLevel(selected) != level) return rejected(Status.NO_ENCHANTMENT);
+        }
+        ItemStack remaining = null;
+        if (rune.getAmount() > 1) {
+            remaining = rune.clone();
+            remaining.setAmount(rune.getAmount() - 1);
+        }
+        return new Application(Status.APPLIED, next, remaining);
+    }
+
+    public List<Enchantment> available(ItemStack target) {
+        if (!eligibleEquipment(target)) return List.of();
+        var existing = target.getEnchantments();
+        return candidates.stream().filter(e -> e.canEnchantItem(target) &&
+                target.getEnchantmentLevel(e) < e.getMaxLevel() &&
+                existing.keySet().stream().noneMatch(other -> !other.equals(e) &&
+                        (other.conflictsWith(e) || e.conflictsWith(other)))).toList();
+    }
+
+    private static Application rejected(Status status) { return new Application(status, null, null); }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onSwap(PlayerSwapHandItemsEvent event) {
+        if (event.isCancelled()) return;
+        var player = event.getPlayer();
+        if (!player.isSneaking()) return;
+        var inventory = player.getInventory();
+        ItemStack target = inventory.getItemInMainHand(), rune = inventory.getItemInOffHand();
+        if (!isRune(rune)) return;
+        if (!player.hasPermission("slimeworks.runes.use") ||
+                (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE) ||
+                !Objects.equals(rune, event.getMainHandItem()) || !Objects.equals(target, event.getOffHandItem())) {
+            event.setCancelled(true);
+            return;
+        }
+        var application = apply(target, rune);
+        if (application.status() != Status.APPLIED) {
+            event.setCancelled(true);
+            player.sendActionBar(Component.text(switch (application.status()) {
+                case ALREADY_BOUND -> "This item is already Soulbound";
+                case NO_ENCHANTMENT -> "No compatible enchantment can be improved";
+                default -> "Hold one eligible durable equipment item in your main hand";
+            }, NamedTextColor.YELLOW));
+            return;
+        }
+        // Event fields describe post-swap hands. No direct writes; subsequent
+        // event cancellation prevents the entire action.
+        event.setMainHandItem(application.target());
+        event.setOffHandItem(application.remainingRune());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDeath(PlayerDeathEvent event) {
+        if (event.isCancelled() || event.getKeepInventory()) return;
+        retainBoundDrops(event.getDrops(), event.getItemsToKeep());
+    }
+
+    /** Transfer existing drops, never copy live inventory contents into the keep-list. */
+    public static void retainBoundDrops(List<ItemStack> drops, List<ItemStack> keep) {
+        var iterator = drops.iterator();
+        while (iterator.hasNext()) {
+            ItemStack item = iterator.next();
+            if (!isBound(item)) continue;
+            iterator.remove();
+            keep.add(item);
+        }
+    }
+}

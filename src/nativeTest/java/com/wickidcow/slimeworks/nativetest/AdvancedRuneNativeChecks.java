@@ -1,0 +1,156 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.AdvancedRuneListener;
+import com.wickidcow.slimeworks.AdvancedRuneListener.Status;
+import com.wickidcow.slimeworks.ArmorForgeRecipes;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import io.github.pylonmc.rebar.item.RebarItem;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Logger;
+
+final class AdvancedRuneNativeChecks {
+    private AdvancedRuneNativeChecks() {}
+
+    static void run(SlimeworksItems items, Logger logger) {
+        var permission = Bukkit.getPluginManager().getPermission("slimeworks.runes.use");
+        check(permission != null && permission.getDefault().getValue(false), "Rune permission missing");
+        var listener = new AdvancedRuneListener(items, bound -> 0);
+        ItemStack sword = ItemStack.of(Material.DIAMOND_SWORD);
+        ItemStack runes = amount(items.soulboundRune(), 2);
+        var bound = listener.apply(sword, runes);
+        check(bound.status() == Status.APPLIED && AdvancedRuneListener.isBound(bound.target()) &&
+                !AdvancedRuneListener.isBound(sword) && runes.getAmount() == 2 &&
+                bound.remainingRune().equals(items.soulboundRune()), "Binding must plan exact one-rune debit");
+        check(listener.apply(bound.target(), items.soulboundRune()).status() == Status.ALREADY_BOUND,
+                "Repeat binding accepted");
+        ItemStack cursed = sword.clone();
+        cursed.addUnsafeEnchantment(Enchantment.VANISHING_CURSE, 1);
+        check(listener.apply(cursed, runes).status() == Status.INVALID_TARGET, "Vanishing curse accepted");
+        check(listener.apply(ItemStack.of(Material.DIAMOND, 2), runes).status() == Status.INVALID_TARGET,
+                "Stackable target accepted");
+        ItemStack fake = ItemStack.of(Material.FIREWORK_STAR);
+        fake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:ancient_rune_soulbound"));
+        check(listener.apply(sword, fake).status() == Status.WRONG_RUNE, "Model-only rune accepted");
+
+        var drops = new ArrayList<>(List.of(sword.clone(), bound.target(), bound.target().clone()));
+        var keep = new ArrayList<ItemStack>();
+        AdvancedRuneListener.retainBoundDrops(drops, keep);
+        check(drops.size() == 1 && drops.getFirst().equals(sword) && keep.size() == 2 &&
+                keep.stream().allMatch(AdvancedRuneListener::isBound), "Death drop conservation failed");
+        AdvancedRuneListener.retainBoundDrops(drops, keep);
+        check(drops.size() == 1 && keep.size() == 2, "Death replay duplicated an item");
+        ItemStack loreOnly = sword.clone();
+        loreOnly.editMeta(meta -> meta.lore(List.of(Component.text("Soulbound"))));
+        drops.add(loreOnly);
+        AdvancedRuneListener.retainBoundDrops(drops, keep);
+        check(drops.size() == 2 && keep.size() == 2, "Lore alone granted death protection");
+
+        ItemStack pick = ItemStack.of(Material.DIAMOND_PICKAXE);
+        pick.addEnchantment(Enchantment.FORTUNE, 1);
+        check(!listener.available(pick).contains(Enchantment.SILK_TOUCH), "Conflicting enchantment eligible");
+        var enchanted = listener.apply(pick, items.enchantmentRune());
+        check(enchanted.status() == Status.APPLIED && enchanted.remainingRune() == null &&
+                !enchanted.target().equals(pick) && enchanted.target().getEnchantmentLevel(Enchantment.FORTUNE) >= 1,
+                "Enchantment plan did not improve an item");
+        ItemStack maxed = pick.clone();
+        for (int i = 0; i < 128 && !listener.available(maxed).isEmpty(); i++) {
+            var next = listener.apply(maxed, items.enchantmentRune());
+            check(next.status() == Status.APPLIED, "Eligible enchantment refused");
+            maxed = next.target();
+        }
+        check(listener.available(maxed).isEmpty() &&
+                listener.apply(maxed, items.enchantmentRune()).status() == Status.NO_ENCHANTMENT,
+                "Maxed equipment consumed a rune");
+        for (var enchant : maxed.getEnchantments().entrySet())
+            check(enchant.getValue() <= enchant.getKey().getMaxLevel() && !enchant.getKey().isCursed(),
+                    "Unsafe enchantment added");
+        ItemStack high = sword.clone();
+        high.addUnsafeEnchantment(Enchantment.SHARPNESS, 9);
+        check(!listener.available(high).contains(Enchantment.SHARPNESS), "Overlevel enchant eligible");
+        var nativeArmor = items.armor(ArmorForgeRecipes.Family.DAMASCUS, ArmorForgeRecipes.Piece.HELMET);
+        var nativeBound = listener.apply(nativeArmor, items.soulboundRune());
+        check(nativeBound.status() == Status.APPLIED &&
+                RebarItem.isRebarItem(nativeBound.target(), new NamespacedKey("slimeworks", "damascus_steel_helmet")) &&
+                nativeBound.target().getEnchantments().equals(nativeArmor.getEnchantments()),
+                "Binding changed native armor identity or stats");
+
+        var hand = new Hands(sword, runes);
+        PlayerSwapHandItemsEvent event = hand.event();
+        listener.onSwap(event);
+        check(!event.isCancelled() && AdvancedRuneListener.isBound(event.getMainHandItem()) &&
+                event.getOffHandItem().equals(items.soulboundRune()) &&
+                hand.main.equals(sword) && hand.off.equals(runes), "Swap event failed or directly wrote inventory");
+        hand.sneaking = false;
+        event = hand.event(); listener.onSwap(event);
+        check(!event.isCancelled() && event.getMainHandItem().equals(runes) &&
+                event.getOffHandItem().equals(sword), "Normal swap intercepted");
+        hand.sneaking = true;
+        event = hand.event(); event.setCancelled(true); listener.onSwap(event);
+        check(event.isCancelled() && event.getMainHandItem().equals(runes), "Cancelled swap modified");
+        hand.permitted = false;
+        event = hand.event(); listener.onSwap(event);
+        check(event.isCancelled() && event.getMainHandItem().equals(runes), "Denied swap modified");
+        hand.permitted = true; hand.mode = GameMode.CREATIVE;
+        event = hand.event(); listener.onSwap(event);
+        check(event.isCancelled(), "Creative swap accepted");
+        hand.mode = GameMode.SURVIVAL;
+        event = hand.event(); event.setOffHandItem(ItemStack.of(Material.IRON_SWORD)); listener.onSwap(event);
+        check(event.isCancelled(), "Stale proposed swap accepted");
+
+        var enchantHand = new Hands(pick, items.enchantmentRune());
+        event = enchantHand.event(); listener.onSwap(event);
+        check(!event.isCancelled() && !event.getMainHandItem().equals(pick) &&
+                (event.getOffHandItem() == null || event.getOffHandItem().getType().isAir()),
+                "Last enchantment rune did not consume through native swap output");
+        var rejectedHand = new Hands(maxed, items.enchantmentRune());
+        event = rejectedHand.event(); listener.onSwap(event);
+        check(event.isCancelled() && event.getMainHandItem().equals(items.enchantmentRune()),
+                "No available enchantment must leave both hands untouched");
+        logger.info("SLIMEWORKS_NATIVE_ADVANCED_RUNES_PASS (native swap proposals, exact rune debit and death-drop transfer)");
+    }
+
+    private static final class Hands {
+        final ItemStack main, off;
+        boolean sneaking = true, permitted = true;
+        GameMode mode = GameMode.SURVIVAL;
+        final PlayerInventory inventory;
+        final Player player;
+        Hands(ItemStack main, ItemStack off) {
+            this.main = main.clone(); this.off = off.clone();
+            inventory = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
+                    new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
+                        case "getItemInMainHand" -> this.main.clone();
+                        case "getItemInOffHand" -> this.off.clone();
+                        default -> throw new AssertionError("Unexpected hand write/read: " + method.getName());
+                    });
+            player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
+                    new Class<?>[]{Player.class}, (self, method, args) -> switch (method.getName()) {
+                        case "getInventory" -> inventory;
+                        case "isSneaking" -> sneaking;
+                        case "hasPermission" -> permitted;
+                        case "getGameMode" -> mode;
+                        case "sendActionBar" -> null;
+                        default -> throw new AssertionError("Unexpected player call: " + method.getName());
+                    });
+        }
+        PlayerSwapHandItemsEvent event() { return new PlayerSwapHandItemsEvent(player, off.clone(), main.clone()); }
+    }
+    private static ItemStack amount(ItemStack item, int count) {
+        ItemStack copy = item.clone(); copy.setAmount(count); return copy;
+    }
+    private static void check(boolean valid, String reason) { if (!valid) throw new AssertionError(reason); }
+}

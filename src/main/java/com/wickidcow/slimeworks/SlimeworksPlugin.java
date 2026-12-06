@@ -42,6 +42,7 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         OutputChestSupport outputChests = new OutputChestSupport(this, items);
         getServer().getPluginManager().registerEvents(outputChests, this);
         getServer().getPluginManager().registerEvents(new AncientAltarSupport(items, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new AdvancedRuneListener(items), this);
         getServer().getPluginManager().registerEvents(
                 new EnhancedCraftingListener(items, getLogger(), outputChests), this);
         getServer().getPluginManager().registerEvents(new GoldPanListener(items), this);

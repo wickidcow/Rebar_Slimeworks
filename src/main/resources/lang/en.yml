@@ -425,6 +425,12 @@ item:
 
   ancient_rune_soulbound:
     name: "Ancient Rune (Soulbound)"
+    lore: |-
+      <arrow> Hold equipment in main hand, rune in offhand
+      <arrow> Sneak and swap hands to bind one item
 
   ancient_rune_enchantment:
     name: "Ancient Rune (Enchantment)"
+    lore: |-
+      <arrow> Hold equipment in main hand, rune in offhand
+      <arrow> Sneak and swap hands to enchant one item

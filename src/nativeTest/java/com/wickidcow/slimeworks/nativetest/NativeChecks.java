@@ -189,6 +189,7 @@ public final class NativeChecks extends JavaPlugin {
         AncientAltarNativeChecks.run(world, items, addon, getLogger());
         AncientAltarNativeChecks.stageRestart(world, items, getLogger());
         ElementalRuneNativeChecks.run(world, items, getLogger());
+        AdvancedRuneNativeChecks.run(items, getLogger());
         LumpNativeChecks.run(world, items, addon, getLogger());
         ArmorForgeNativeChecks.run(world, items, addon, getLogger());
         NetherPanCraftChecks.run(world, items, addon, getLogger());
