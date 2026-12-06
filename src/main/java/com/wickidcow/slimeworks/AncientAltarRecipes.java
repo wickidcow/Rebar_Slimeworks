@@ -10,6 +10,9 @@ import java.util.Objects;
 public final class AncientAltarRecipes {
     private AncientAltarRecipes() {}
 
+    // Clockwise ring beginning northwest; the center catalyst is never rotated.
+    private static final int[] RING = {0,1,2,5,8,7,6,3};
+
     /** All nine inputs required; slot four is the held catalyst. */
     public record Ritual(String id, String title, ItemStack[] grid, ItemStack result) {
         public Ritual {
@@ -38,9 +41,21 @@ public final class AncientAltarRecipes {
                     && grid[index].isSimilar(actual);
         }
         public boolean matches(ItemStack[] actual) {
-            if (actual.length != 9) return false;
-            for (int i = 0; i < 9; i++) if (!matchesCell(i, actual[i])) return false;
-            return true;
+            if (actual == null || actual.length != 9 || !matchesCatalyst(actual[4])) return false;
+            // Preserve clockwise order while permitting any starting pedestal,
+            // including the documented cardinal/diagonal interchange.
+            // Read the caller's single snapshot; no additional world access.
+            for (int shift = 0; shift < RING.length; shift++) {
+                boolean matched = true;
+                for (int i = 0; i < RING.length; i++) {
+                    if (!matchesCell(RING[i], actual[RING[(i + shift) % RING.length]])) {
+                        matched = false;
+                        break;
+                    }
+                }
+                if (matched) return true;
+            }
+            return false;
         }
     }
 
@@ -88,7 +103,12 @@ public final class AncientAltarRecipes {
                         vanilla(Material.RED_DYE), m3, vanilla(Material.CYAN_DYE), wool, items.enderRune(), wool,
                         vanilla(Material.YELLOW_DYE), e3, vanilla(Material.MAGENTA_DYE)),
                 ritual("essence_of_afterlife", "Essence of Afterlife", items.essenceOfAfterlife(), 1,
-                        e3, items.airRune(), e3, items.earthRune(), items.necroticSkull(), items.fireRune(), e3, items.waterRune(), e3));
+                        e3, items.airRune(), e3, items.earthRune(), items.necroticSkull(), items.fireRune(), e3, items.waterRune(), e3),
+                ritual("ancient_rune_soulbound", "Ancient Rune (Soulbound)", items.soulboundRune(), 1,
+                        m3, items.essenceOfAfterlife(), m3, e3, items.enderRune(), e3, m3, items.essenceOfAfterlife(), m3),
+                ritual("ancient_rune_enchantment", "Ancient Rune (Enchantment)", items.enchantmentRune(), 1,
+                        m3, items.magicalGlass(), m3, items.magicalGlass(), items.lightningRune(), items.magicalGlass(), m3,
+                        items.magicalGlass(), m3));
     }
 
     private static Ritual ritual(String id, String title, ItemStack result, int count, ItemStack... grid) {

@@ -699,9 +699,11 @@ public final class SlimeworksGuide {
                             "Cardinal pedestals: two blocks from center; diagonals: one block each axis",
                             "Use slot 1 of each pedestal; leave its other eight slots empty",
                             "The CENTER recipe cell is the item held in your main hand, not a pedestal",
-                            "Read the pattern north-to-south; each displayed item is consumed",
+                            "Preserve the clockwise ingredient order; start at any pedestal",
+                            "Each displayed ingredient and the catalyst is consumed",
                             "Right-click altar with the catalyst; produces " + ritual.result().getAmount(),
-                            "Result enters player storage; full storage blocks without debit")));
+                            "Result enters player storage; full storage blocks without debit",
+                            "Acquisition recipe; special rune application effects are not yet available")));
             preview.setStationPage(altarInfo);
             altarCatalog.addPage(ritual.result(), preview);
             altarPages.put(ritual.id(), preview);
@@ -1153,6 +1155,7 @@ public final class SlimeworksGuide {
                             "Four cardinal positions at distance 2, four diagonals at distance 1",
                             "Open each pedestal and use its first inventory slot",
                             "Manual loading only; hopper transfers and redstone ejection are blocked",
+                            "Preserve the clockwise ingredient order; start at any pedestal",
                             "Hold the catalyst and right-click the center",
                             "Immediate result in player storage; no display entities or timers"))
                     .build();

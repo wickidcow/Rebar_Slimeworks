@@ -88,6 +88,8 @@ public final class SlimeworksItems {
     private final ItemStack lightningRune;
     private final ItemStack rainbowRune;
     private final ItemStack essenceOfAfterlife;
+    private final ItemStack soulboundRune;
+    private final ItemStack enchantmentRune;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -173,6 +175,8 @@ public final class SlimeworksItems {
         this.lightningRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_lightning"));
         this.rainbowRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_rainbow"));
         this.essenceOfAfterlife = createTemplate(Material.GUNPOWDER, new NamespacedKey(plugin, "essence_of_afterlife"));
+        this.soulboundRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_soulbound"));
+        this.enchantmentRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_enchantment"));
         for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
             for (ArmorForgeRecipes.Piece piece : ArmorForgeRecipes.Piece.values()) {
                 String id = family.itemId(piece);
@@ -281,6 +285,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, lightningRune);
         RebarItem.register(RebarItem.class, rainbowRune);
         RebarItem.register(RebarItem.class, essenceOfAfterlife);
+        RebarItem.register(RebarItem.class, soulboundRune);
+        RebarItem.register(RebarItem.class, enchantmentRune);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -465,6 +471,8 @@ public final class SlimeworksItems {
     public ItemStack rainbowRune() { return rainbowRune.clone(); }
 
     public ItemStack essenceOfAfterlife() { return essenceOfAfterlife.clone(); }
+    public ItemStack soulboundRune() { return soulboundRune.clone(); }
+    public ItemStack enchantmentRune() { return enchantmentRune.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();

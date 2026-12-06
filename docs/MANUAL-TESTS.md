@@ -254,3 +254,8 @@ In the Enhanced Crafting Table load three ordinary Ice across the top and bottom
 - [ ] These runes are crafting components; active magic effects, Soulbound and Enchantment Rune behavior and rainbow-block animation require separate implementation and testing.
 
 - [ ] Ancient Altar manual-only policy: put a hopper above a native pedestal and another below it. Verify neither inserts nor extracts items, source and destination quantities are unchanged, and ordinary dispensers still transfer normally. Manual opening and retrieval must continue working. Cleanly restart with one completed and one remaining ritual set; check the nine native markers and exact remaining items, finish the second ritual, and reject a third click. CI now exercises the real hopper fixtures and clean two-boot server sequence; connected-player behavior and abrupt crashes are separate tests.
+
+## Ordered altar rotations and advanced rune acquisition
+- [ ] Start any rune pattern at each of eight pedestals while preserving clockwise order, and reject a reflected or scrambled Rainbow pattern.
+- [ ] Craft two Essence of Afterlife, then use them with four Magical Lump III, two Ender Lump III and an Ender Rune to craft Soulbound Rune.
+- [ ] Craft Enchantment Rune with four Magical Lump III, four Magical Glass and a Lightning Rune. Check models, exact one-item yield, full storage and rollback. These two runes are not yet applied to equipment; that gameplay requires separate verified implementation.

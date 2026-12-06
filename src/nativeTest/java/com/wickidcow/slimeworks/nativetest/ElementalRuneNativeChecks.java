@@ -28,11 +28,12 @@ final class ElementalRuneNativeChecks {
     private ElementalRuneNativeChecks() {}
     private static final int[][] OFFSETS = {{-1,-1},{0,-2},{1,-1},{-2,0},{2,0},{-1,1},{0,2},{1,1}};
     private static final int[] CELLS = {0,1,2,3,5,6,7,8};
+    private static final int[] RING = {0,1,2,5,8,7,6,3};
 
     static void run(World world, SlimeworksItems items, Logger logger) {
         var machine = new AncientAltarSupport(items, logger);
         var catalog = AncientAltarRecipes.catalog(items);
-        check(catalog.size() == 9, "Expected nine altar rituals");
+        check(catalog.size() == 11, "Expected eleven altar rituals");
         var byId = new LinkedHashMap<String, AncientAltarRecipes.Ritual>();
         for (var recipe : catalog) check(byId.put(recipe.id(), recipe) == null, "Duplicate altar recipe");
 
@@ -44,7 +45,8 @@ final class ElementalRuneNativeChecks {
                 Map.entry("blank", items.blankRune()), Map.entry("air", items.airRune()),
                 Map.entry("earth", items.earthRune()), Map.entry("fire", items.fireRune()),
                 Map.entry("water", items.waterRune()), Map.entry("ender", items.enderRune()),
-                Map.entry("skull", items.necroticSkull()));
+                Map.entry("skull", items.necroticSkull()), Map.entry("essence", items.essenceOfAfterlife()),
+                Map.entry("glass", items.magicalGlass()), Map.entry("lightning", items.lightningRune()));
         String[][] fixtures = {
                 {"blank_rune","1","STONE m1 STONE m1 OBSIDIAN m1 STONE m1 STONE"},
                 {"ancient_rune_air","4","FEATHER m1 FEATHER GHAST_TEAR blank GHAST_TEAR FEATHER m1 FEATHER"},
@@ -54,7 +56,9 @@ final class ElementalRuneNativeChecks {
                 {"ancient_rune_ender","6","ENDER_PEARL e3 ENDER_PEARL ENDER_EYE blank ENDER_EYE ENDER_PEARL e3 ENDER_PEARL"},
                 {"ancient_rune_lightning","4","IRON_INGOT m3 IRON_INGOT air PHANTOM_MEMBRANE water IRON_INGOT m3 IRON_INGOT"},
                 {"ancient_rune_rainbow","1","RED_DYE m3 CYAN_DYE WHITE_WOOL ender WHITE_WOOL YELLOW_DYE e3 MAGENTA_DYE"},
-                {"essence_of_afterlife","1","e3 air e3 earth skull fire e3 water e3"}
+                {"essence_of_afterlife","1","e3 air e3 earth skull fire e3 water e3"},
+                {"ancient_rune_soulbound","1","m3 essence m3 e3 ender e3 m3 essence m3"},
+                {"ancient_rune_enchantment","1","m3 glass m3 glass lightning glass m3 glass m3"}
         };
         for (String[] fixture : fixtures) {
             var recipe = byId.get("ritual_" + fixture[0]);
@@ -89,15 +93,19 @@ final class ElementalRuneNativeChecks {
                 inventories.add(((Dispenser) block.getState()).getInventory());
             }
 
-            // Each exact ritual consumes every cell once and awards its full yield.
+            // Every recipe may start at any of eight pedestals. The center
+            // catalyst is unchanged; arbitrary permutations remain invalid.
             for (var recipe : catalog) {
-                load(recipe.grid(), inventories, storage);
-                check(machine.ritual(altar, fixture.player, recipe.grid()[4]) == Status.CRAFTED &&
-                        storage.getItem(0).equals(recipe.result()) && storage.getItem(4) == null,
-                        "Native rune ritual failed: " + recipe.id());
-                for (Inventory inventory : inventories) check(inventory.isEmpty(), "Ritual retained an input");
-                check(machine.ritual(altar, fixture.player, recipe.grid()[4]) == Status.CHANGED,
-                        "Stale ritual catalyst replay accepted");
+                for (int shift = 0; shift < RING.length; shift++) {
+                    ItemStack[] rotated = rotate(recipe.grid(), shift);
+                    load(rotated, inventories, storage);
+                    check(machine.ritual(altar, fixture.player, rotated[4]) == Status.CRAFTED &&
+                            storage.getItem(0).equals(recipe.result()) && storage.getItem(4) == null,
+                            "Native ritual failed at shift " + shift + ": " + recipe.id());
+                    for (Inventory inventory : inventories) check(inventory.isEmpty(), "Ritual retained an input");
+                    check(machine.ritual(altar, fixture.player, rotated[4]) == Status.CHANGED,
+                            "Stale ritual catalyst replay accepted");
+                }
             }
 
             // The same catalyst does not permit an incomplete or swapped layout.
@@ -146,24 +154,31 @@ final class ElementalRuneNativeChecks {
                 check(machine.ritual(altar, fixture.player, blank.grid()[4]) == Status.CRAFTED, "Blank prerequisite failed");
                 deposit(bank, "blank_rune", storage.getItem(0));
             }
+            // Soulbound consumes two separately produced Essence outputs.
             for (var recipe : catalog.subList(1, catalog.size())) {
-                ItemStack[] actual = recipe.grid();
-                for (int i = 0; i < actual.length; i++) {
-                    if (!RebarItem.isRebarItem(actual[i]) || actual[i].getType() != Material.FIREWORK_STAR) continue;
-                    String id = actual[i].getData(DataComponentTypes.ITEM_MODEL).value();
-                    ItemStack available = bank.get(id);
-                    check(available != null && available.getAmount() > 0 && available.isSimilar(actual[i]),
-                            "Missing actual earlier ritual result: " + id);
-                    actual[i] = amount(available, 1);
-                    if (available.getAmount() == 1) bank.remove(id);
-                    else available.setAmount(available.getAmount() - 1);
+                if (recipe.id().equals("ritual_ancient_rune_soulbound")) {
+                    check(bank.get("essence_of_afterlife").equals(items.essenceOfAfterlife()), "Missing first Essence");
+                    craftFromBank(byId.get("ritual_essence_of_afterlife"), bank, inventories, storage, altar, machine, fixture, items);
+                    check(bank.get("essence_of_afterlife").equals(amount(items.essenceOfAfterlife(), 2)), "Missing second Essence");
                 }
-                load(actual, inventories, storage);
-                check(machine.ritual(altar, fixture.player, actual[4]) == Status.CRAFTED &&
-                        storage.getItem(0).equals(recipe.result()), "Dependent rune failed: " + recipe.id());
-                deposit(bank, recipe.id().substring("ritual_".length()), storage.getItem(0));
+                craftFromBank(recipe, bank, inventories, storage, altar, machine, fixture, items);
             }
-            check(bank.get("essence_of_afterlife").equals(items.essenceOfAfterlife()), "Missing final Essence output");
+            check(!bank.containsKey("essence_of_afterlife") &&
+                    bank.get("ancient_rune_soulbound").equals(items.soulboundRune()) &&
+                    bank.get("ancient_rune_enchantment").equals(items.enchantmentRune()),
+                    "Advanced ritual chain did not conserve dependencies");
+
+            // An asymmetric Rainbow ring cannot be reflected or scrambled.
+            var rainbow = byId.get("ritual_ancient_rune_rainbow");
+            ItemStack[] reflected = rainbow.grid();
+            ItemStack[] original = rainbow.grid();
+            for (int i = 0; i < RING.length; i++)
+                reflected[RING[i]] = original[RING[(RING.length - i) % RING.length]];
+            load(reflected, inventories, storage);
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, reflected[4]) == Status.INPUT_MISSING &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Reflected Rainbow ring accepted");
 
             // Fault injection after the result write must remove the credit
             // before restoring all eight pedestal snapshots.
@@ -179,7 +194,37 @@ final class ElementalRuneNativeChecks {
             pedestals.forEach(block -> block.setType(Material.AIR, false));
             altar.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (nine rituals, native yields, dependency chain and capacity)");
+        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (eleven rituals, eight rotations, native yields and dependency chain)");
+    }
+
+    private static ItemStack[] rotate(ItemStack[] grid, int shift) {
+        ItemStack[] result = new ItemStack[9];
+        result[4] = grid[4].clone();
+        for (int i = 0; i < RING.length; i++)
+            result[RING[(i + shift) % RING.length]] = grid[RING[i]].clone();
+        return result;
+    }
+
+    private static void craftFromBank(AncientAltarRecipes.Ritual recipe, Map<String, ItemStack> bank,
+                                      List<Inventory> inventories, Inventory storage, Block altar,
+                                      AncientAltarSupport machine, Storage fixture, SlimeworksItems items) {
+        ItemStack[] actual = recipe.grid();
+        for (int i = 0; i < actual.length; i++) {
+            ItemStack input = actual[i];
+            if (!RebarItem.isRebarItem(input) ||
+                    (input.getType() != Material.FIREWORK_STAR && !input.isSimilar(items.essenceOfAfterlife()))) continue;
+            String id = input.getData(DataComponentTypes.ITEM_MODEL).value();
+            ItemStack available = bank.get(id);
+            check(available != null && available.getAmount() > 0 && available.isSimilar(input),
+                    "Missing actual earlier ritual result: " + id);
+            actual[i] = amount(available, 1);
+            if (available.getAmount() == 1) bank.remove(id);
+            else available.setAmount(available.getAmount() - 1);
+        }
+        load(actual, inventories, storage);
+        check(machine.ritual(altar, fixture.player, actual[4]) == Status.CRAFTED &&
+                storage.getItem(0).equals(recipe.result()), "Dependent rune failed: " + recipe.id());
+        deposit(bank, recipe.id().substring("ritual_".length()), storage.getItem(0));
     }
 
     private static void deposit(Map<String, ItemStack> bank, String id, ItemStack item) {
