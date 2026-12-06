@@ -200,6 +200,7 @@ public final class NativeChecks extends JavaPlugin {
         TableSawNativeChecks.run(world, items, addon, getLogger());
         PanningNativeChecks.run(world, items, addon, getLogger());
         ExternalCommitChecks.run(getLogger());
+        ElectricityNativeChecks.run(world, getLogger());
         OutputChestNativeChecks.runFirstBoot(world, items, addon, getLogger());
         getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS (native marker, routing, full blocking)");
         return items;
