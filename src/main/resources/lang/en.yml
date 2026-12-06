@@ -456,3 +456,21 @@ item:
     lore: |-
       <arrow> Advances immature Nether Wart by one growth stage
       <arrow> Right-click a Nether Wart crop
+
+  rainbow_wool:
+    name: "Rainbow Wool"
+
+  rainbow_glass:
+    name: "Rainbow Glass"
+
+  rainbow_glass_pane:
+    name: "Rainbow Glass Pane"
+
+  rainbow_clay:
+    name: "Rainbow Clay"
+
+  rainbow_concrete:
+    name: "Rainbow Concrete"
+
+  rainbow_glazed_terracotta:
+    name: "Rainbow Glazed Terracotta"

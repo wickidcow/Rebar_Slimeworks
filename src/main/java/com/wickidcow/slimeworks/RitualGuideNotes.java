@@ -38,7 +38,13 @@ public final class RitualGuideNotes {
                 notes.add("Right-click immature Nether Wart with this item in your main hand");
                 notes.add("Consumes one meal for one growth stage; mature crops and denied growth cost nothing");
             }
-            default -> notes.add("Magical crafting component");
+            default -> {
+                if (recipeId.startsWith("ritual_rainbow_")) {
+                    notes.add("Place the native block to cycle through all sixteen colors");
+                    notes.add("Animation is budgeted; large installations may update more slowly");
+                    notes.add("Break the block to recover the native Rainbow item");
+                } else notes.add("Magical crafting component");
+            }
         }
         return List.copyOf(notes);
     }

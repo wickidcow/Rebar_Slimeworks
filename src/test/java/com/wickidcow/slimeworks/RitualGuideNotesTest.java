@@ -20,7 +20,13 @@ class RitualGuideNotesTest {
                 Map.entry("ancient_rune_soulbound", 1),
                 Map.entry("ancient_rune_enchantment", 1),
                 Map.entry("synthetic_shulker_shell", 1),
-                Map.entry("infernal_bonemeal", 8));
+                Map.entry("infernal_bonemeal", 8),
+                Map.entry("rainbow_wool", 8),
+                Map.entry("rainbow_glass", 8),
+                Map.entry("rainbow_glass_pane", 8),
+                Map.entry("rainbow_clay", 8),
+                Map.entry("rainbow_concrete", 8),
+                Map.entry("rainbow_glazed_terracotta", 8));
         yields.forEach((id, count) -> {
             var notes = RitualGuideNotes.forRecipe("ritual_" + id, count);
             assertTrue(notes.size() <= RecipeViewDefinition.MAX_NOTES, id);

@@ -10,6 +10,7 @@ import java.util.Locale;
 /** Standalone native Rebar addon; no Slimefun or Pylon runtime dependency. */
 public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
     private SlimeworksGuide guide;
+    private RainbowAnimation rainbowAnimation;
 
     @Override
     public JavaPlugin getJavaPlugin() {
@@ -37,6 +38,9 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         registerWithRebar();
         SlimeworksItems items = new SlimeworksItems(this);
         items.register();
+        rainbowAnimation = new RainbowAnimation(this, getConfig().getInt("rainbow.blocks-per-update", 32),
+                getConfig().getInt("rainbow.color-interval-ticks", 20), getConfig().getBoolean("rainbow.animate", true));
+        getServer().getPluginManager().registerEvents(rainbowAnimation, this);
         guide = new SlimeworksGuide(this, items);
         guide.install();
         OutputChestSupport outputChests = new OutputChestSupport(this, items);
@@ -67,6 +71,7 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
 
     @Override
     public void onDisable() {
+        if (rainbowAnimation != null) rainbowAnimation.close();
         if (guide != null) guide.uninstall();
     }
 }

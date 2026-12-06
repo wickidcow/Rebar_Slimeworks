@@ -32,7 +32,8 @@ final class ElementalRuneNativeChecks {
 
     static void run(World world, SlimeworksItems items, Logger logger) {
         var machine = new AncientAltarSupport(items, logger);
-        var catalog = AncientAltarRecipes.catalog(items);
+        var catalog = AncientAltarRecipes.catalog(items).stream()
+                .filter(recipe -> !recipe.id().startsWith("ritual_rainbow_")).toList();
         check(catalog.size() == 13, "Expected thirteen altar rituals");
         var byId = new LinkedHashMap<String, AncientAltarRecipes.Ritual>();
         for (var recipe : catalog) check(byId.put(recipe.id(), recipe) == null, "Duplicate altar recipe");

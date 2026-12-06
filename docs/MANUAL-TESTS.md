@@ -281,3 +281,8 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 ## Infernal Bonemeal
 - [ ] Craft eight at the Ancient Altar using the guide. Right-click immature Nether Wart in survival: one meal, one growth stage; no meal spent on mature crops.
 - [ ] Test other plants, offhand, counterfeit, creative and permission denial; native meal must not behave as vanilla bone meal. Test protected claims and actual cancellation of growth and fertilization, inventory debit, and repeated clicks.
+
+## Rainbow blocks
+- [ ] Craft and place all six normal rainbow blocks; verify eight per ritual, all colors, native break drop, pane connections and glazed facing.
+- [ ] Test real player placement, cancellation, piston, explosion, external replacement, chunk unload/reload and restart. Profile large installations at the default animation budget; animation can be disabled.
+- [ ] Seasonal variants remain planned.

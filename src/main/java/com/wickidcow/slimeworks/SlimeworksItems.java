@@ -87,6 +87,7 @@ public final class SlimeworksItems {
     private final ItemStack enderRune;
     private final ItemStack lightningRune;
     private final ItemStack rainbowRune;
+    private final Map<RainbowFamily, ItemStack> rainbowBlocks = new EnumMap<>(RainbowFamily.class);
     private final ItemStack essenceOfAfterlife;
     private final ItemStack soulboundRune;
     private final ItemStack enchantmentRune;
@@ -178,6 +179,8 @@ public final class SlimeworksItems {
         this.enderRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_ender"));
         this.lightningRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_lightning"));
         this.rainbowRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_rainbow"));
+        for (RainbowFamily family : RainbowFamily.values())
+            rainbowBlocks.put(family, createTemplate(family.base(), family.key()));
         this.essenceOfAfterlife = createTemplate(Material.GUNPOWDER, new NamespacedKey(plugin, "essence_of_afterlife"));
         this.soulboundRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_soulbound"));
         this.enchantmentRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_enchantment"));
@@ -305,6 +308,10 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, enderRune);
         RebarItem.register(RebarItem.class, lightningRune);
         RebarItem.register(RebarItem.class, rainbowRune);
+        for (RainbowFamily family : RainbowFamily.values()) {
+            RebarItem.register(RainbowBlockItem.class, rainbowBlocks.get(family), family.key());
+            io.github.pylonmc.rebar.block.RebarBlock.register(family.key(), family.base(), RainbowBlock.class);
+        }
         RebarItem.register(RebarItem.class, essenceOfAfterlife);
         RebarItem.register(RebarItem.class, soulboundRune);
         RebarItem.register(RebarItem.class, enchantmentRune);
@@ -494,6 +501,7 @@ public final class SlimeworksItems {
     public ItemStack lightningRune() { return lightningRune.clone(); }
 
     public ItemStack rainbowRune() { return rainbowRune.clone(); }
+    public ItemStack rainbowBlock(RainbowFamily family) { return rainbowBlocks.get(family).clone(); }
 
     public ItemStack essenceOfAfterlife() { return essenceOfAfterlife.clone(); }
     public ItemStack soulboundRune() { return soulboundRune.clone(); }

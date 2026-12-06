@@ -1,0 +1,112 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.*;
+import io.github.pylonmc.rebar.block.BlockStorage;
+import io.github.pylonmc.rebar.block.context.BlockBreakContext;
+import io.github.pylonmc.rebar.item.RebarItem;
+import org.bukkit.*;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Dispenser;
+import org.bukkit.block.data.Directional;
+import org.bukkit.block.data.MultipleFacing;
+import org.bukkit.block.data.Waterlogged;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.plugin.java.JavaPlugin;
+import java.lang.reflect.Proxy;
+import java.util.*;
+import java.util.logging.Logger;
+
+final class RainbowNativeChecks {
+    private RainbowNativeChecks() {}
+    private static final int[][] RING = {{-1,-1},{0,-2},{1,-1},{-2,0},{2,0},{-1,1},{0,2},{1,1}};
+
+    static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
+        var catalog = AncientAltarRecipes.catalog(items);
+        check(catalog.size() == 19, "Expected nineteen rituals");
+        var machine = new AncientAltarSupport(items, logger);
+        Block altar = world.getBlockAt(52, world.getMinHeight()+67, 57);
+        var pedestals = new ArrayList<Block>();
+        Inventory storage = Bukkit.createInventory(null,36);
+        PlayerInventory player = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
+                new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch(method.getName()) {
+                    case "getHeldItemSlot" -> 4;
+                    case "getMaxStackSize" -> storage.getMaxStackSize();
+                    case "getStorageContents" -> storage.getContents();
+                    case "setStorageContents" -> { storage.setContents((ItemStack[]) args[0]); yield null; }
+                    default -> throw new AssertionError("Unexpected player inventory call: " + method.getName());
+                });
+        var blocks = new ArrayList<RainbowBlock>();
+        var queue = new RainbowAnimation(addon,2,20,true);
+        var disabled = new RainbowAnimation(addon,2,20,false);
+        try {
+            altar.setType(Material.ENCHANTING_TABLE,false);
+            check(machine.markPlacedBlock(altar,items.ancientAltar()),"Mark altar");
+            for (int[] offset : RING) {
+                Block pedestal = altar.getRelative(offset[0],0,offset[1]);
+                pedestal.setType(Material.DISPENSER,false);
+                check(machine.markPlacedBlock(pedestal,items.ancientPedestal()),"Mark pedestal");
+                pedestals.add(pedestal);
+            }
+            int i=0;
+            for (RainbowFamily family : RainbowFamily.values()) {
+                var ritual = catalog.stream().filter(r -> r.id().equals("ritual_"+family.key().getKey())).findFirst().orElseThrow();
+                ItemStack[] exact=new ItemStack[9];
+                Arrays.fill(exact,ItemStack.of(family.base()));
+                exact[4]=items.rainbowRune();
+                ItemStack expected=items.rainbowBlock(family);expected.setAmount(8);
+                check(Arrays.equals(ritual.grid(),exact) && ritual.result().equals(expected),"Wrong rainbow ritual");
+                for(Block pedestal:pedestals)((Dispenser)pedestal.getState()).getInventory().setItem(0,ItemStack.of(family.base()));
+                storage.clear();storage.setItem(4,ItemStack.of(Material.FIREWORK_STAR));
+                check(machine.ritual(altar,player,storage.getItem(4))==AncientAltarSupport.Status.INPUT_MISSING,"Fake rune accepted");
+                storage.setItem(4,items.rainbowRune());
+                check(machine.ritual(altar,player,items.rainbowRune())==AncientAltarSupport.Status.CRAFTED &&
+                        expected.equals(storage.getItem(0)) && storage.getItem(4)==null,"Rainbow ritual failed");
+                for(Block pedestal:pedestals)check(((Dispenser)pedestal.getState()).getInventory().isEmpty(),"Ingredient retained");
+                check(RebarItem.isRebarItem(expected,family.key()),"Native item identity missing");
+                Block physical=world.getBlockAt(50+i++,world.getMinHeight()+65,57);
+                var placed=BlockStorage.placeBlock(physical,family.key());
+                check(placed instanceof RainbowBlock,"Native block placement failed");
+                var block=(RainbowBlock)placed;blocks.add(block);queue.track(block);disabled.track(block);
+                check(block.getDisableBlockTextureEntity(),"Unexpected display entity");
+                var seen=EnumSet.noneOf(Material.class);
+                for(int phase=0;phase<16;phase++){
+                    check(block.updateColor(phase)&&physical.getType()==family.color(phase),"Wrong color");
+                    seen.add(physical.getType());
+                    check(items.rainbowBlock(family).equals(block.getDropItem(new BlockBreakContext.PluginBreak(physical))),"Native drop lost");
+                }
+                check(seen.size()==16 && family.base().name().startsWith("WHITE_"),"Wrong palette");
+                if(family==RainbowFamily.PANE){
+                    var data=physical.getBlockData();((MultipleFacing)data).setFace(BlockFace.NORTH,true);
+                    ((Waterlogged)data).setWaterlogged(true);physical.setBlockData(data,false);
+                    check(block.updateColor(1)&&((MultipleFacing)physical.getBlockData()).hasFace(BlockFace.NORTH)&&
+                            ((Waterlogged)physical.getBlockData()).isWaterlogged(),"Pane state lost");
+                }
+                if(family==RainbowFamily.GLAZED){
+                    var data=(Directional)physical.getBlockData();data.setFacing(BlockFace.WEST);physical.setBlockData(data,false);
+                    check(block.updateColor(1)&&((Directional)physical.getBlockData()).getFacing()==BlockFace.WEST,"Facing lost");
+                }
+            }
+            check(queue.running()&&queue.trackedCount()==6&&!disabled.running(),"Task lifecycle");
+            for(var block:blocks)block.updateColor(0);
+            for(int batch=1;batch<=3;batch++)
+                check(queue.step(1)==2&&blocks.stream().filter(b->b.getBlock().getType()==b.family().color(1)).count()==batch*2L,"Budget/fairness");
+            for(var block:blocks)queue.untrack(block);
+            check(!queue.running()&&queue.trackedCount()==0,"Idle task retained");
+            Block ordinary=world.getBlockAt(56,world.getMinHeight()+65,57);ordinary.setType(Material.WHITE_WOOL,false);
+            check(BlockStorage.get(ordinary)==null,"Ordinary block registered");ordinary.setType(Material.AIR,false);
+            var first=blocks.getFirst();first.getBlock().setType(Material.STONE,false);
+            check(!first.updateColor(2)&&first.getBlock().getType()==Material.STONE&&
+                    first.getDropItem(new BlockBreakContext.PluginBreak(first.getBlock()))==null,"Foreign block overwritten");
+        } finally {
+            queue.close();disabled.close();storage.clear();
+            for(var block:blocks)BlockStorage.breakBlock(block.getBlock(),new BlockBreakContext.PluginBreak(block.getBlock(),false,true));
+            for(var pedestal:pedestals){((Dispenser)pedestal.getState()).getInventory().clear();pedestal.setType(Material.AIR,false);}
+            altar.setType(Material.AIR,false);
+        }
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_PASS (six rituals, native blocks, 16 colors, bounded queue)");
+    }
+    private static void check(boolean valid,String reason){if(!valid)throw new AssertionError(reason);}
+}

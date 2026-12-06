@@ -763,7 +763,8 @@ public final class SlimeworksGuide {
                 group.addPage(items.necroticSkull(), magicWorkbenchPages.get("craft_necrotic_skull"));
                 group.addPage(items.magicalGlass(), magicWorkbenchPages.get("craft_magical_glass"));
                 for (var ritual : altarRecipes)
-                    group.addPage(ritual.result(), altarPages.get(ritual.id()));
+                    if (!ritual.id().startsWith("ritual_rainbow_"))
+                        group.addPage(ritual.result(), altarPages.get(ritual.id()));
             }
             if (cat.id().equals("magical_gadgets")) {
                 group.addPage(items.flaskOfKnowledge(), magicWorkbenchPages.get("craft_flask_of_knowledge"));
@@ -772,6 +773,8 @@ public final class SlimeworksGuide {
                 group.addPage(items.ancientAltar(), magicWorkbenchPages.get("craft_ancient_altar"));
                 group.addPage(items.enderBackpack(), magicWorkbenchPages.get("craft_ender_backpack"));
                 group.addPage(items.infernalBonemeal(), altarPages.get("ritual_infernal_bonemeal"));
+                for (RainbowFamily family : RainbowFamily.values())
+                    group.addPage(items.rainbowBlock(family), altarPages.get("ritual_" + family.key().getKey()));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);

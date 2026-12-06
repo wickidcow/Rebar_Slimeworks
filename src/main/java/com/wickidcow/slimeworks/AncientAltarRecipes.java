@@ -84,7 +84,7 @@ public final class AncientAltarRecipes {
         ItemStack eye = vanilla(Material.ENDER_EYE);
         ItemStack iron = vanilla(Material.IRON_INGOT);
         ItemStack wool = vanilla(Material.WHITE_WOOL);
-        return List.of(
+        var rituals = new java.util.ArrayList<>(List.of(
                 ritual("blank_rune", "Blank Rune", items.blankRune(), 1, blankRuneGrid(items)),
                 ritual("ancient_rune_air", "Ancient Rune (Air)", items.airRune(), 4,
                         feather, m1, feather, tear, items.blankRune(), tear, feather, m1, feather),
@@ -115,7 +115,13 @@ public final class AncientAltarRecipes {
                 ritual("infernal_bonemeal", "Infernal Bonemeal", items.infernalBonemeal(), 8,
                         vanilla(Material.NETHER_WART), items.earthRune(), vanilla(Material.NETHER_WART),
                         m2, vanilla(Material.BONE_MEAL), m2,
-                        vanilla(Material.NETHER_WART), vanilla(Material.BLAZE_POWDER), vanilla(Material.NETHER_WART)));
+                        vanilla(Material.NETHER_WART), vanilla(Material.BLAZE_POWDER), vanilla(Material.NETHER_WART))));
+        for (RainbowFamily family : RainbowFamily.values()) {
+            ItemStack white = vanilla(family.base());
+            rituals.add(ritual(family.key().getKey(), family.title(), items.rainbowBlock(family), 8,
+                    white, white, white, white, items.rainbowRune(), white, white, white, white));
+        }
+        return List.copyOf(rituals);
     }
 
     private static Ritual ritual(String id, String title, ItemStack result, int count, ItemStack... grid) {
