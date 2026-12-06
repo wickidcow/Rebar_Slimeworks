@@ -264,3 +264,8 @@ In the Enhanced Crafting Table load three ordinary Ice across the top and bottom
 - [ ] With native Soulbound or Enchantment Rune in offhand, single durable equipment item in main hand, sneak and press Swap Hands (F by default). Verify one rune is consumed and the result remains in main hand.
 - [ ] Test normal swaps, permission/creative/cancelled swaps, fake runes, already-bound equipment, vanishing curse and maxed/conflicting enchants. Native armor identity and existing enchant levels must survive application.
 - [ ] Test actual death and respawn with keepInventory on/off, duplicate identical equipment, offhand and armor; ensure no double drop or lost bound item. Test other death plugins, repair, trims and metadata. No ground-item scans.
+
+## Synthetic Shulker Shell
+- [ ] Craft one using the Ancient Altar with a Turtle Helmet catalyst, four Ender Lump III, two Ender Runes and two Reinforced Plates.
+- [ ] In a normal crafting table use two synthetic shells or one synthetic and one natural shell with a chest; verify one plain Shulker Box, including both mixed orders, recipe book and shift-click.
+- [ ] Confirm only the actual synthetic shell has the native crafting opt-in. No generic rune or other unrelated item may be substituted.

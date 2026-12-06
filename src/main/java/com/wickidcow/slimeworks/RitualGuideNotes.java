@@ -30,6 +30,10 @@ public final class RitualGuideNotes {
                 notes.add("Sneak + Swap Hands (F by default); one compatible enchantment gains a level");
                 notes.add("No curses, treasure enchants, conflicts or over-level upgrades; no change means no debit");
             }
+            case "ritual_synthetic_shulker_shell" -> {
+                notes.add("Use as an ordinary Shulker Shell in vanilla crafting");
+                notes.add("Two shells and a chest make one Shulker Box; natural and synthetic shells may be mixed");
+            }
             default -> notes.add("Magical crafting component");
         }
         return List.copyOf(notes);

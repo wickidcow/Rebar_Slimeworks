@@ -434,3 +434,8 @@ item:
     lore: |-
       <arrow> Hold equipment in main hand, rune in offhand
       <arrow> Sneak and swap hands to enchant one item
+
+  synthetic_shulker_shell:
+    name: "Synthetic Shulker Shell"
+    lore: |-
+      <arrow> Can substitute for a natural Shulker Shell in crafting

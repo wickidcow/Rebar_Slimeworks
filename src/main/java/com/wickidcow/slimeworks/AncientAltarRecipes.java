@@ -108,7 +108,10 @@ public final class AncientAltarRecipes {
                         m3, items.essenceOfAfterlife(), m3, e3, items.enderRune(), e3, m3, items.essenceOfAfterlife(), m3),
                 ritual("ancient_rune_enchantment", "Ancient Rune (Enchantment)", items.enchantmentRune(), 1,
                         m3, items.magicalGlass(), m3, items.magicalGlass(), items.lightningRune(), items.magicalGlass(), m3,
-                        items.magicalGlass(), m3));
+                        items.magicalGlass(), m3),
+                ritual("synthetic_shulker_shell", "Synthetic Shulker Shell", items.syntheticShulkerShell(), 1,
+                        e3, items.enderRune(), e3, items.reinforcedPlate(), vanilla(Material.TURTLE_HELMET),
+                        items.reinforcedPlate(), e3, items.enderRune(), e3));
     }
 
     private static Ritual ritual(String id, String title, ItemStack result, int count, ItemStack... grid) {

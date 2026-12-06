@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("nether_gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3"), key("battery"), key("copper_wire"), key("electro_magnet"), key("electric_motor"), key("heating_coil"), key("cooling_unit"), key("chain"), key("magical_book_cover"), key("common_talisman"), key("necrotic_skull"), key("flask_of_knowledge"), key("filled_flask_of_knowledge"), key("magical_glass"), key("ancient_pedestal"), key("ancient_altar"), key("blank_rune"), key("ancient_rune_air"), key("ancient_rune_earth"), key("ancient_rune_fire"), key("ancient_rune_water"), key("ancient_rune_ender"), key("ancient_rune_lightning"), key("ancient_rune_rainbow"), key("essence_of_afterlife"), key("ancient_rune_soulbound"), key("ancient_rune_enchantment")));
+                key("gold_pan"), key("nether_gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3"), key("battery"), key("copper_wire"), key("electro_magnet"), key("electric_motor"), key("heating_coil"), key("cooling_unit"), key("chain"), key("magical_book_cover"), key("common_talisman"), key("necrotic_skull"), key("flask_of_knowledge"), key("filled_flask_of_knowledge"), key("magical_glass"), key("ancient_pedestal"), key("ancient_altar"), key("blank_rune"), key("ancient_rune_air"), key("ancient_rune_earth"), key("ancient_rune_fire"), key("ancient_rune_water"), key("ancient_rune_ender"), key("ancient_rune_lightning"), key("ancient_rune_rainbow"), key("essence_of_afterlife"), key("ancient_rune_soulbound"), key("ancient_rune_enchantment"), key("synthetic_shulker_shell")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -316,7 +316,7 @@ final class GuideGraphChecks {
         }
         check(grindingPages.size() == 65, "All grinding pages must be reachable");
         GuidePage magical = ((PageButton) categories.get(9)).getPage();
-        check(buttons(magical).size() == 21, "Expected six core lumps, four earlier components and eleven ritual results");
+        check(buttons(magical).size() == 22, "Expected six core lumps, four earlier components and twelve ritual results");
         GuidePage magicWorkbench = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(11)).getPage();
         check(magicWorkbench.getKey().equals(key("magic_workbench")), "Magic Workbench missing");
         check(magicWorkbench.getGui(null).getItem(4, 4) instanceof PageButton, "Missing Magic Workbench catalog");
@@ -363,11 +363,11 @@ final class GuideGraphChecks {
         check(altar.getKey().equals(key("ancient_altar")), "Ancient Altar structure page missing");
         check(altar.getGui(null).getItem(6, 5) instanceof PageButton, "Missing altar ritual catalog");
         GuidePage rituals = ((PageButton) altar.getGui(null).getItem(6, 5)).getPage();
-        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 11,
-                "All eleven altar rituals must be reachable");
+        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 12,
+                "All twelve altar rituals must be reachable");
         var ritualIds = List.of("blank_rune", "ancient_rune_air", "ancient_rune_earth",
                 "ancient_rune_fire", "ancient_rune_water", "ancient_rune_ender",
-                "ancient_rune_lightning", "ancient_rune_rainbow", "essence_of_afterlife", "ancient_rune_soulbound", "ancient_rune_enchantment");
+                "ancient_rune_lightning", "ancient_rune_rainbow", "essence_of_afterlife", "ancient_rune_soulbound", "ancient_rune_enchantment", "synthetic_shulker_shell");
         for (int i = 0; i < ritualIds.size(); i++) {
             GuidePage ritual = ((PageButton) buttons(rituals).get(i)).getPage();
             check(ritual == ((PageButton) buttons(magical).get(10 + i)).getPage() &&
@@ -459,7 +459,7 @@ final class GuideGraphChecks {
                 case "tools" -> 2;
                 case "miscellaneous_items" -> 4;
                 case "technical_components" -> 11;
-                case "magic_items" -> 21;
+                case "magic_items" -> 22;
                 case "magical_gadgets" -> 4;
                 case "resources" -> 7;
                 default -> 0;

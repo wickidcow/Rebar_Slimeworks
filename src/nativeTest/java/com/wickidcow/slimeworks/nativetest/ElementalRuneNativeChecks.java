@@ -33,7 +33,7 @@ final class ElementalRuneNativeChecks {
     static void run(World world, SlimeworksItems items, Logger logger) {
         var machine = new AncientAltarSupport(items, logger);
         var catalog = AncientAltarRecipes.catalog(items);
-        check(catalog.size() == 11, "Expected eleven altar rituals");
+        check(catalog.size() == 12, "Expected twelve altar rituals");
         var byId = new LinkedHashMap<String, AncientAltarRecipes.Ritual>();
         for (var recipe : catalog) check(byId.put(recipe.id(), recipe) == null, "Duplicate altar recipe");
 
@@ -46,7 +46,8 @@ final class ElementalRuneNativeChecks {
                 Map.entry("earth", items.earthRune()), Map.entry("fire", items.fireRune()),
                 Map.entry("water", items.waterRune()), Map.entry("ender", items.enderRune()),
                 Map.entry("skull", items.necroticSkull()), Map.entry("essence", items.essenceOfAfterlife()),
-                Map.entry("glass", items.magicalGlass()), Map.entry("lightning", items.lightningRune()));
+                Map.entry("glass", items.magicalGlass()), Map.entry("lightning", items.lightningRune()),
+                Map.entry("plate", items.reinforcedPlate()));
         String[][] fixtures = {
                 {"blank_rune","1","STONE m1 STONE m1 OBSIDIAN m1 STONE m1 STONE"},
                 {"ancient_rune_air","4","FEATHER m1 FEATHER GHAST_TEAR blank GHAST_TEAR FEATHER m1 FEATHER"},
@@ -58,7 +59,8 @@ final class ElementalRuneNativeChecks {
                 {"ancient_rune_rainbow","1","RED_DYE m3 CYAN_DYE WHITE_WOOL ender WHITE_WOOL YELLOW_DYE e3 MAGENTA_DYE"},
                 {"essence_of_afterlife","1","e3 air e3 earth skull fire e3 water e3"},
                 {"ancient_rune_soulbound","1","m3 essence m3 e3 ender e3 m3 essence m3"},
-                {"ancient_rune_enchantment","1","m3 glass m3 glass lightning glass m3 glass m3"}
+                {"ancient_rune_enchantment","1","m3 glass m3 glass lightning glass m3 glass m3"},
+                {"synthetic_shulker_shell","1","e3 ender e3 plate TURTLE_HELMET plate e3 ender e3"}
         };
         for (String[] fixture : fixtures) {
             var recipe = byId.get("ritual_" + fixture[0]);
@@ -163,6 +165,9 @@ final class ElementalRuneNativeChecks {
                 }
                 craftFromBank(recipe, bank, inventories, storage, altar, machine, fixture, items);
             }
+            check(bank.get("synthetic_shulker_shell").equals(items.syntheticShulkerShell()) &&
+                    bank.get("ancient_rune_ender").getAmount() == 2, "Synthetic shell did not spend two real Ender Runes");
+            checkShellCrafting(world, bank.get("synthetic_shulker_shell"), items);
             check(!bank.containsKey("essence_of_afterlife") &&
                     bank.get("ancient_rune_soulbound").equals(items.soulboundRune()) &&
                     bank.get("ancient_rune_enchantment").equals(items.enchantmentRune()),
@@ -194,7 +199,32 @@ final class ElementalRuneNativeChecks {
             pedestals.forEach(block -> block.setType(Material.AIR, false));
             altar.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (eleven rituals, eight rotations, native yields and dependency chain)");
+        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (twelve rituals, eight rotations, native yields, dependency chain and synthetic shell crafting)");
+    }
+
+    private static void checkShellCrafting(World world, ItemStack shell, SlimeworksItems items) {
+        Class<?> vanillaIngredient = io.github.pylonmc.rebar.item.interfaces.VanillaCraftingIngredientItem.class;
+        check(RebarItem.isRebarItem(shell, vanillaIngredient), "Synthetic shell lacks Rebar's vanilla crafting opt-in");
+        check(!RebarItem.isRebarItem(items.enderRune(), vanillaIngredient), "Unrelated rune is a vanilla crafting ingredient");
+        check(!RebarItem.isRebarItem(ItemStack.of(Material.SHULKER_SHELL), vanillaIngredient),
+                "Ordinary shell must remain vanilla");
+        // Exercise actual Paper recipe matching with both synthetic shells
+        // and mixed natural/synthetic inputs in both orders. Rebar's marker
+        // opt-in, rather than a parallel crafting listener, permits vanilla use.
+        for (int variant = 0; variant < 3; variant++) {
+            ItemStack[] matrix = new ItemStack[9];
+            matrix[1] = variant == 1 ? ItemStack.of(Material.SHULKER_SHELL) : shell.clone();
+            matrix[4] = ItemStack.of(Material.CHEST);
+            matrix[7] = variant == 2 ? ItemStack.of(Material.SHULKER_SHELL) : shell.clone();
+            var recipe = Bukkit.getCraftingRecipe(matrix, world);
+            check(recipe != null && recipe.getResult().getType() == Material.SHULKER_BOX &&
+                    recipe.getResult().getAmount() == 1 && !RebarItem.isRebarItem(recipe.getResult()),
+                    "Synthetic/mixed vanilla Shulker Box recipe did not match: " + variant);
+        }
+        ItemStack[] incomplete = new ItemStack[9];
+        incomplete[1] = shell.clone();
+        incomplete[4] = ItemStack.of(Material.CHEST);
+        check(Bukkit.getCraftingRecipe(incomplete, world) == null, "One shell must not craft a box");
     }
 
     private static ItemStack[] rotate(ItemStack[] grid, int shift) {
