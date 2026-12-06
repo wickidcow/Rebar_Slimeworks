@@ -64,3 +64,23 @@ checks physical geometry, not client rendering. The current owner-approved
 
 No production behavior, dependencies, existing block IDs or release assets are
 changed by this prototype.
+
+## Native shape renderer candidate (second milestone)
+
+The eight planned families now have original Java catalog and block classes.
+Model keys are precomputed once per palette/geometry state. The candidate
+uses real stone slab/stair carriers, selects the generated shape model from
+actual block data, and changes only packet texture metadata on a palette
+advance. It leaves all collision, half, facing, corner and waterlogging
+properties intact. It avoids eagerly creating a texture for an unseen shape
+and does not start a new scheduler.
+
+A CI-only fixture registers all eight actual Rebar block schemas temporarily,
+checks their packet texture item data for every state and palette, and removes
+the schemas before the test ends. Production registration remains disabled.
+This fixture does NOT test receipt of packets by real players or whether
+the visual layer covers the underlying stone carrier correctly. The direct
+namespaced model candidate requires a matching resource pack; fallback for
+players without the pack is not solved. Rebar's own dirty metadata transport
+and per-tick texture traversal still need connected-player and load testing.
+No approved pack or item registry has been changed.

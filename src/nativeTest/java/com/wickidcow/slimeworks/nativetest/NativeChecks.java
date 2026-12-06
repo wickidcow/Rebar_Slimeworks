@@ -193,6 +193,7 @@ public final class NativeChecks extends JavaPlugin {
         ElementalRuneNativeChecks.run(world, items, getLogger());
         RainbowNativeChecks.run(world, items, addon, getLogger());
         RainbowShapeNativeChecks.run(world, getLogger());
+        RainbowShapeTextureNativeChecks.run(world, getLogger());
         RainbowNativeChecks.stageRestart(world, items, getLogger());
         AdvancedRuneNativeChecks.run(items, getLogger());
         LumpNativeChecks.run(world, items, addon, getLogger());
