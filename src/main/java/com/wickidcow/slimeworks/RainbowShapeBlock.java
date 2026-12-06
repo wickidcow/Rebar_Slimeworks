@@ -2,6 +2,9 @@ package com.wickidcow.slimeworks;
 
 import io.github.pylonmc.rebar.block.RebarBlock;
 import io.github.pylonmc.rebar.block.context.BlockCreateContext;
+import io.github.pylonmc.rebar.block.context.BlockBreakContext;
+import io.github.pylonmc.rebar.registry.RebarRegistry;
+import org.bukkit.block.data.type.Slab;
 import io.github.pylonmc.rebar.entity.packet.BlockTextureEntity;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.key.Key;
@@ -67,6 +70,22 @@ public final class RainbowShapeBlock extends RebarBlock {
                 refreshBlockTextureItem();
         }
         return model != null;
+    }
+
+    /**
+     * Drop native identity rather than the carrier. Double slabs represent two
+     * units; production registration must remain gated on safe slab merging.
+     */
+    @Override public ItemStack getDropItem(BlockBreakContext context) {
+        if (!context.normallyDrops()) return null;
+        Block block = getBlock();
+        if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
+            return null;
+        var data = block.getBlockData();
+        if (data.getMaterial() != family.carrier()) return null;
+        ItemStack result = RebarRegistry.ITEMS.getOrThrow(getKey()).createNewItemStack();
+        result.setAmount(data instanceof Slab slab && slab.getType() == Slab.Type.DOUBLE ? 2 : 1);
+        return result;
     }
 
     public boolean textureInitialized() { return textureInitialized; }

@@ -113,3 +113,16 @@ carrier eviction and idle shutdown. Actual scheduler timing under connected
 load and Rebar's separate texture traversal are not certified. The eight
 shapes still have no production registry entries, crafting, pack integration
 or safe slab merging implementation.
+
+
+## Native drop candidate
+
+The unregistered shape class now returns its own registry item for normal
+breaks: one for a stair or single slab and two for a double slab. A foreign
+carrier, unloaded chunk or no-drop context returns nothing. The native
+fixture temporarily registers item templates as well as block schemas and
+checks every geometry for exact quantity and identity, repeat-call isolation,
+and no-drop behavior. These are direct drop-hook assertions, not a simulated
+survival inventory or proof that real block-break events deliver the items.
+Production registration stays disabled until matching-family slab merge and
+placement accounting, actual event delivery, restart and pack gates pass.

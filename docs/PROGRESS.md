@@ -588,3 +588,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Generalize the existing event-fed animation queue to full native rainbow blocks and candidate native shapes, dispatching the appropriate update without creating a new scheduler. One queue cap and bounded batch budget cover both, and old-instance unload/break callbacks cannot remove a newer entry.
 - [x] Native fixture exercises mixed real Rebar placement/break events, exact two-entry FIFO batches, cap/duplicate/disabled behavior, later overflow readmission, preservation of top/waterlogged slab and oriented corner stairs, lazy texture initialization, foreign-carrier eviction and idle shutdown. Require the new mixed-queue smoke marker.
 - [ ] Exact-head CI pending. No production shape registration, resource-pack revision or release; survival placement/merge/drop, recipe/guide, saved-world persistence, actual client rendering/fallback and measured TPS still gated. The existing Rebar texture transport retains its own traversal costs.
+
+
+## Rainbow shape drop candidate — December 6, 2026
+
+- [x] Shared animation budget passed exact-head [CI 47681812936](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47681812936) at `4d6eee9e`.
+- [x] Implement candidate native drop hook: one item for stairs or single slabs, two for double slabs, no drop on foreign carriers, unloaded chunks or no-drop contexts. Temporary native item registrations exercise all 43 geometry states for each applicable palette family; check repeat-call isolation and exact native identity. Require the drop marker in CI.
+- [ ] Exact-head CI pending. Direct callback checks do not verify actual survival item delivery or establish that a double slab was paid for; matching-family placement and merge accounting remain release blockers. No production registration, mapping, resource-pack changes, scheduler, dependency or release changes.

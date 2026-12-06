@@ -3,6 +3,9 @@ package com.wickidcow.slimeworks.nativetest;
 import com.wickidcow.slimeworks.RainbowShapeBlock;
 import com.wickidcow.slimeworks.RainbowAnimation;
 import com.wickidcow.slimeworks.RainbowBlock;
+import com.wickidcow.slimeworks.RainbowBlockItem;
+import io.github.pylonmc.rebar.item.RebarItem;
+import io.github.pylonmc.rebar.item.builder.ItemStackBuilder;
 import com.wickidcow.slimeworks.RainbowFamily;
 import com.wickidcow.slimeworks.RainbowShapeFamily;
 import io.github.pylonmc.rebar.block.BlockStorage;
@@ -35,12 +38,17 @@ final class RainbowShapeTextureNativeChecks {
 
     static void run(World world, JavaPlugin addon, Logger logger) {
         var registered = new ArrayList<RainbowShapeFamily>();
+        var registeredItems = new ArrayList<RainbowShapeFamily>();
         var position = world.getBlockAt(45, world.getMinHeight() + 86, 45);
         try {
             for (var family : RainbowShapeFamily.values()) {
                 check(!RebarRegistry.BLOCKS.getKeys().contains(family.key()) &&
                         !RebarRegistry.ITEMS.getKeys().contains(family.key()),
                         "Prototype unexpectedly enabled for production: " + family);
+                // Test-only native item identity; no production mapping or asset change.
+                var template = ItemStackBuilder.rebar(family.carrier(), family.key()).build();
+                RebarItem.register(RainbowBlockItem.class, template, family.key());
+                registeredItems.add(family);
                 RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
                 registered.add(family);
                 var placed = BlockStorage.placeBlock(position, family.key());
@@ -67,6 +75,7 @@ final class RainbowShapeTextureNativeChecks {
                         slab.setWaterlogged(type != Slab.Type.DOUBLE);
                         position.setBlockData(slab, false);
                         verify(shape, "slab", lower(type));
+                        verifyDrop(shape, type == Slab.Type.DOUBLE ? 2 : 1);
                     }
                 } else {
                     for (var half : Bisected.Half.values())
@@ -77,9 +86,12 @@ final class RainbowShapeTextureNativeChecks {
                                 stairs.setWaterlogged(true);
                                 position.setBlockData(stairs, false);
                                 verify(shape, "stairs", lower(half) + "/" + lower(facing) + "/" + lower(corner));
+                                verifyDrop(shape, 1);
                             }
                 }
                 position.setType(Material.DIRT, false);
+                check(shape.getDropItem(new BlockBreakContext.PluginBreak(position)) == null,
+                        "Foreign carrier returned a native shape drop");
                 check(!shape.advanceColor(2) && position.getType() == Material.DIRT &&
                         Key.key("minecraft:air").equals(shape.getBlockTextureItem().getData(DataComponentTypes.ITEM_MODEL)) &&
                         Key.key("minecraft:air").equals(texture.getItemStack().getData(DataComponentTypes.ITEM_MODEL)),
@@ -100,7 +112,9 @@ final class RainbowShapeTextureNativeChecks {
                 BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
             position.setType(Material.AIR, false);
             for (var family : registered) RebarRegistry.BLOCKS.unregister(family.key());
+            for (var family : registeredItems) RebarRegistry.ITEMS.unregister(family.key());
         }
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_DROPS_PASS (native item identity, one/two units, no-drop and foreign carrier)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_TEXTURE_PASS (eight schemas, cached state models, same-phase geometry refresh, foreign overlay cleanup)");
     }
 
@@ -191,6 +205,23 @@ final class RainbowShapeTextureNativeChecks {
             }
         }
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_MIXED_QUEUE_PASS (shared budget, cap, real place/break callbacks, lazy overlays)");
+    }
+
+    private static void verifyDrop(RainbowShapeBlock shape, int count) {
+        var position = shape.getBlock();
+        var before = position.getBlockData().getAsString();
+        var expected = RebarRegistry.ITEMS.getOrThrow(shape.family().key()).createNewItemStack();
+        var drop = shape.getDropItem(new BlockBreakContext.PluginBreak(position));
+        check(drop != null && drop.isSimilar(expected) && drop.getAmount() == count,
+                "Incorrect native shape drop: " + shape.family() + " / " + before);
+        drop.setAmount(1);
+        var next = shape.getDropItem(new BlockBreakContext.PluginBreak(position));
+        check(next != null && next.isSimilar(expected) && next.getAmount() == count &&
+                before.equals(position.getBlockData().getAsString()),
+                "Drop calculation mutated the template or carrier");
+        var noDrop = new BlockBreakContext.PluginBreak(position, false, true);
+        check(!noDrop.normallyDrops() && shape.getDropItem(noDrop) == null,
+                "No-drop context returned a shape item");
     }
 
     private static boolean modelMatches(RainbowShapeBlock shape, int phase) {
