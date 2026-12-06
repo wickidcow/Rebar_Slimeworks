@@ -41,6 +41,8 @@ final class RainbowShapeTextureNativeChecks {
         var registeredItems = new ArrayList<RainbowShapeFamily>();
         var position = world.getBlockAt(45, world.getMinHeight() + 86, 45);
         try {
+            var items = new com.wickidcow.slimeworks.SlimeworksItems(addon);
+            expectRejectedCatalog(items, RainbowShapeFamily.SLAB.key());
             for (var family : RainbowShapeFamily.values()) {
                 check(!RebarRegistry.BLOCKS.getKeys().contains(family.key()) &&
                         !RebarRegistry.ITEMS.getKeys().contains(family.key()),
@@ -112,7 +114,21 @@ final class RainbowShapeTextureNativeChecks {
                 BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
             }
             verifySharedAnimation(world, addon, logger);
+            // No live shape remains at this position. Temporarily substitute
+            // an incompatible schema, then restore the exact test registration.
+            var family = RainbowShapeFamily.SLAB;
+            RebarRegistry.BLOCKS.unregister(family.key());
+            try {
+                expectRejectedCatalog(items, family.key());
+                RebarBlock.register(family.key(), Material.STONE_STAIRS, RainbowShapeBlock.class);
+                expectRejectedCatalog(items, family.key());
+            } finally {
+                if (RebarRegistry.BLOCKS.get(family.key()) != null)
+                    RebarRegistry.BLOCKS.unregister(family.key());
+                RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
+            }
             RainbowShapeCraftingNativeChecks.run(world, addon, logger);
+            logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_REGISTRY_PASS (missing and incompatible shape schemas rejected)");
         } finally {
             if (BlockStorage.get(position) != null)
                 BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
@@ -133,6 +149,18 @@ final class RainbowShapeTextureNativeChecks {
      * queue. Run bounded batches synchronously inside this fixture; no timing
      * or connected-client claim is made.
      */
+    private static void expectRejectedCatalog(com.wickidcow.slimeworks.SlimeworksItems items,
+                                              org.bukkit.NamespacedKey key) {
+        try {
+            com.wickidcow.slimeworks.RainbowShapeRecipes.catalog(items);
+        } catch (IllegalStateException expected) {
+            check(expected.getMessage().equals("Shape registry is not ready: " + key),
+                    "Unexpected shape registry rejection: " + expected);
+            return;
+        }
+        throw new AssertionError("Incomplete shape registry accepted: " + key);
+    }
+
     private static void verifySharedAnimation(World world, JavaPlugin addon, Logger logger) {
         var positions = new ArrayList<org.bukkit.block.Block>();
         for (int x=40; x<45; x++)

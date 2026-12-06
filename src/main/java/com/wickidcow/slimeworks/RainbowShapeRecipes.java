@@ -23,8 +23,19 @@ public final class RainbowShapeRecipes {
                     block.getBlockClass() != RainbowShapeBlock.class ||
                     !schema.getOriginalTemplate().isSimilar(items.rainbowShape(family)))
                 throw new IllegalStateException("Shape registry is not ready: " + family.key());
+            // A shape recipe must consume an actual registered native concrete,
+            // not just a locally constructed item template with a matching key.
+            var concrete = family.concrete();
+            var concreteSchema = RebarRegistry.ITEMS.get(concrete.key());
+            var concreteBlock = RebarRegistry.BLOCKS.get(concrete.key());
+            if (concreteSchema == null || concreteBlock == null ||
+                    !concrete.key().equals(concreteSchema.getRebarBlockKey()) ||
+                    concreteBlock.getMaterial() != concrete.base() ||
+                    concreteBlock.getBlockClass() != RainbowBlock.class ||
+                    !concreteSchema.getOriginalTemplate().isSimilar(items.rainbowBlock(concrete)))
+                throw new IllegalStateException("Shape ingredient registry is not ready: " + concrete.key());
             var input = new TechnicalCraftingRecipes.Ingredient(
-                    family.concrete().key().toString(), items.rainbowBlock(family.concrete()));
+                    concrete.key().toString(), concreteSchema.createNewItemStack());
             var output = schema.createNewItemStack(family.carrier() == Material.STONE_SLAB ? 6 : 4);
             String id = "craft_" + family.key().getKey();
             String title = family.carrier() == Material.STONE_SLAB ? "Rainbow Slab" : "Rainbow Stairs";

@@ -217,3 +217,14 @@ model/PDC templates and exercises all twenty grids, exact quantities,
 stacking, repeated clicks, mixed palettes, model-only spoofs and full
 local/external output. No public guide entries, live recipe registration,
 resource-pack change or client placement claim is made.
+
+## Candidate recipe registry admission
+
+Exact-head CI 47715171865 passed the twenty candidate recipe grids and native
+inventory/backpressure suite. The catalog now also checks each concrete input's
+registered item template, block key, base carrier and block class before using
+the registered item factory as its ingredient. A CI-only fixture checks that
+missing and incompatible shape schemas fail closed, restores its temporary
+schema and then runs the full twenty-grid suite. This does not test missing
+concrete schemas by removing live production registrations. No production
+shape registration, pack change, placement authorization or release.

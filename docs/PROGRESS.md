@@ -637,3 +637,9 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Add original gated shape catalog: twelve single-row slab patterns and eight mirrored stair patterns for four palettes. Require matching native item/model/schema and block registration. Reuse existing bounded Enhanced Crafting Table and native Output Chest commit path; normal constructors exclude shapes.
 - [x] Real-dispenser CI fixture exercises all 20 grids, exact six/four output, native identities, repeated stacked inputs, ordinary-listener exclusion, mixed and model-only counterfeit rejection, local and external backpressure. Require its smoke marker.
 - [ ] Exact-head CI pending; production listener, guide, resource-pack extension, protection-aware player placement/merging, water handling, saved-world persistence, connected-client rendering and live TPS remain gated. No new timers, dependencies, release or owner pack changes.
+
+## Rainbow shape recipe registry admission — December 6, 2026
+
+- [x] Candidate crafting passed exact-head [CI 47715171865](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47715171865) at `ef7bf80b`: unit tests, native Paper/Rebar transactions, complete pack verification and separate artifact staging.
+- [x] Check native concrete input item/block schema, carrier, block class and exact template before constructing gated shape recipes from registered items. Native fixture rejects missing and incompatible shape block schemas, then restores the test-only schema and exercises all twenty grids.
+- [ ] Exact-head CI pending. Negative concrete registry tests, real player events, protection, fluids, client rendering, persistence, asset rights and live TPS remain gated. No release or platform change.
