@@ -75,8 +75,17 @@ final class RainbowShapeTextureNativeChecks {
                 }
                 position.setType(Material.DIRT, false);
                 check(!shape.advanceColor(2) && position.getType() == Material.DIRT &&
-                        Key.key("minecraft:air").equals(shape.getBlockTextureItem().getData(DataComponentTypes.ITEM_MODEL)),
-                        "Foreign block overwritten or received a shape model");
+                        Key.key("minecraft:air").equals(shape.getBlockTextureItem().getData(DataComponentTypes.ITEM_MODEL)) &&
+                        Key.key("minecraft:air").equals(texture.getItemStack().getData(DataComponentTypes.ITEM_MODEL)),
+                        "Foreign block overwritten or retained a stale packet overlay");
+                // Recovery on the same palette phase must restore the model,
+                // without rewriting the replacement carrier's native state.
+                position.setBlockData(family.carrier().createBlockData(), false);
+                String restored = position.getBlockData().getAsString();
+                check(shape.advanceColor(0) &&
+                        family.model(position.getBlockData(), 0).equals(texture.getItemStack().getData(DataComponentTypes.ITEM_MODEL)) &&
+                        restored.equals(position.getBlockData().getAsString()),
+                        "Same-phase carrier recovery did not restore the packet model");
                 BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
             }
         } finally {
@@ -85,16 +94,16 @@ final class RainbowShapeTextureNativeChecks {
             position.setType(Material.AIR, false);
             for (var family : registered) RebarRegistry.BLOCKS.unregister(family.key());
         }
-        logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_TEXTURE_PASS (eight schemas, cached state models, packet texture metadata)");
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_TEXTURE_PASS (eight schemas, cached state models, same-phase geometry refresh, foreign overlay cleanup)");
     }
 
     private static void verify(RainbowShapeBlock shape, String kind, String suffix) {
         var position = shape.getBlock();
         var before = position.getBlockData().getAsString();
         var palette = shape.family().concrete();
-        // Simulate Rebar's state-change refresh, then advance through every
-        // color and check the actual packet entity's item metadata.
-        shape.refreshBlockTextureItem();
+        // Do not manually refresh after changing the native geometry. Each
+        // preceding loop finishes at phase zero, so the next state's first
+        // update must repair the overlay even if the phase has not changed.
         for (int phase = 0; phase <= palette.colorCount(); phase++) {
             String color = palette.color(phase).getKey().getKey().replaceFirst("_concrete$", "");
             Key expected = Key.key("slimeworks:prototype/rainbow_shapes/" + kind + "/" + color + "/" + suffix);

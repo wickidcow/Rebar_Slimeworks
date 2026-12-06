@@ -84,3 +84,15 @@ namespaced model candidate requires a matching resource pack; fallback for
 players without the pack is not solved. Rebar's own dirty metadata transport
 and per-tick texture traversal still need connected-player and load testing.
 No approved pack or item registry has been changed.
+
+## Same-phase geometry reconciliation
+
+The renderer now compares the desired geometry/palette model against the
+actual initialized packet texture metadata on each admitted update. This
+repairs a geometry change even when the palette phase has not advanced, and
+replaces the stale overlay with the air model when a loaded carrier is no
+longer valid. Unseen shapes still do not initialize a texture. The fixture no
+longer manually refreshes the texture after changing geometry, and checks
+foreign-carrier cleanup and same-phase recovery in addition to all states.
+No new listener or scheduler; this is still a CI-only candidate, not a
+survival placement or client rendering guarantee.

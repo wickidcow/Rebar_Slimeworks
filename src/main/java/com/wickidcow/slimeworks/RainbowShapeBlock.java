@@ -54,13 +54,19 @@ public final class RainbowShapeBlock extends RebarBlock {
     public boolean advanceColor(int newPhase) {
         if (!getBlock().getWorld().isChunkLoaded(getBlock().getX() >> 4, getBlock().getZ() >> 4))
             return false;
-        if (family.model(getBlock().getBlockData(), newPhase) == null) return false;
-        int next = family.phaseIndex(newPhase);
-        if (next != phase) {
-            phase = next;
-            if (textureInitialized) refreshBlockTextureItem();
+        Key model = family.model(getBlock().getBlockData(), newPhase);
+        if (model != null) phase = family.phaseIndex(newPhase);
+        if (textureInitialized) {
+            // The geometry can change while the palette phase stays the same
+            // (slab merge, stair corner/half change). Compare the actual packet
+            // model rather than the phase, and clear a stale overlay on a
+            // foreign carrier. Do not create textures for unseen blocks.
+            Key desired = model == null ? Key.key("minecraft:air") : model;
+            var entity = getBlockTextureEntity();
+            if (entity != null && !desired.equals(entity.getItemStack().getData(DataComponentTypes.ITEM_MODEL)))
+                refreshBlockTextureItem();
         }
-        return true;
+        return model != null;
     }
 
     public boolean textureInitialized() { return textureInitialized; }
