@@ -304,3 +304,7 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 ## Physical container alias guard (native fixture)
 
 - [ ] Require `SLIMEWORKS_PHYSICAL_INVENTORY_ALIAS_PASS` in the native smoke log. Two independent live inventory wrappers of the same physical chest must be rejected before any mutation; a distinct container must accept a valid debit/credit. Combined chest wrappers are rejected as unsupported for external commits. This does not certify arbitrary plugin wrappers or concurrent edits.
+
+## Source transaction snapshot isolation (native fixture)
+
+- [ ] Require `SLIMEWORKS_SOURCE_SNAPSHOT_PASS`: injected caller-side edits to the original debit/refund arrays during inventory writes must not inflate refunds, change expected output quantities or cause valid local writes to be rejected. Null and unequal-length source plans must perform no writes. These are proxy-inventory tests, not a connected-client or concurrent plugin stress test.

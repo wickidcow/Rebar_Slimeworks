@@ -64,6 +64,11 @@ public final class ExternalInventoryCommit {
     private static boolean commitSource(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
                                         ItemStack[] sourceBefore, ItemStack[] sourceAfter,
                                         OutputChestSupport.Delivery delivery, Logger logger, String context) {
+        // Caller-owned arrays and their ItemStacks are mutable. Freeze the
+        // debit and refund plans before inventory callbacks can alter them.
+        if (!sameShape(sourceBefore, sourceAfter)) return false;
+        sourceBefore = copy(sourceBefore);
+        sourceAfter = copy(sourceAfter);
         Inventory destination = delivery.inventory();
         ItemStack[] outputBefore = delivery.before();
         ItemStack[] outputAfter = delivery.after();
@@ -121,6 +126,9 @@ public final class ExternalInventoryCommit {
 
     private static boolean commitSingle(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
                                         ItemStack[] before, ItemStack[] after, Logger logger, String context) {
+        if (!sameShape(before, after)) return false;
+        before = copy(before);
+        after = copy(after);
         if (!matches(read, before, logger, context + " / local preflight")) return false;
         try {
             write.accept(copy(after));
@@ -155,6 +163,10 @@ public final class ExternalInventoryCommit {
             logger.severe("SLIMEWORKS rollback verification failed (" + context + "): " + failure);
             return false;
         }
+    }
+
+    private static boolean sameShape(ItemStack[] before, ItemStack[] after) {
+        return before != null && after != null && before.length == after.length;
     }
 
     private static ItemStack[] copy(ItemStack[] stacks) {

@@ -46,6 +46,8 @@ final class ExternalCommitChecks {
         logger.info("SLIMEWORKS_STALE_COMMIT_PASS (5 stale/alias scenarios)");
         checkDeliverySnapshots(logger);
         logger.info("SLIMEWORKS_DELIVERY_SNAPSHOT_PASS");
+        checkSourceSnapshots(logger);
+        logger.info("SLIMEWORKS_SOURCE_SNAPSHOT_PASS");
     }
 
     private static void check(Logger logger, String label, Write[] sourceWrites, Write[] destinationWrites,
@@ -164,6 +166,62 @@ final class ExternalCommitChecks {
         } catch (IllegalArgumentException expectedFailure) {
             // Rejected before any inventory mutation.
         }
+    }
+
+    private static void checkSourceSnapshots(Logger logger) {
+        ItemStack[] original = new ItemStack[9];
+        original[0] = ItemStack.of(Material.STONE, 2);
+        ItemStack[] before = copy(original);
+        ItemStack[] after = copy(original);
+        after[0].setAmount(1);
+        ItemStack[] outputBefore = new ItemStack[27];
+        ItemStack[] outputAfter = copy(outputBefore);
+        outputAfter[0] = ItemStack.of(Material.BOWL);
+        var source = new ScriptedInventory(original, new Write[]{Write.OK, Write.OK});
+        var output = new ScriptedInventory(outputBefore, new Write[]{Write.THROW_BEFORE});
+        // A synchronous callback must not change the expected debit or
+        // inflate the refund if credit subsequently fails.
+        source.afterFirstWrite = () -> {
+            before[0].setAmount(64);
+            before[4] = ItemStack.of(Material.DIAMOND);
+            after[0].setAmount(32);
+        };
+        require(!ExternalInventoryCommit.commit(source.inventory, before, after,
+                new OutputChestSupport.Delivery(output.inventory, outputBefore, outputAfter),
+                logger, "mutable source rollback"), "Failed credit reported success");
+        require(source.writes == 2 && Arrays.equals(source.contents, original) &&
+                output.writes == 1 && Arrays.equals(output.contents, outputBefore),
+                "Caller mutation changed refund or debit verification");
+
+        ItemStack[] localBefore = copy(original);
+        ItemStack[] localAfter = copy(original);
+        localAfter[0].setAmount(1);
+        localAfter[1] = ItemStack.of(Material.BOWL);
+        ItemStack[] expected = copy(localAfter);
+        var local = new ScriptedInventory(original, new Write[]{Write.OK});
+        local.afterFirstWrite = () -> {
+            localBefore[0].setAmount(64);
+            localAfter[1].setAmount(64);
+            localAfter[0] = null;
+        };
+        require(ExternalInventoryCommit.commitLocal(local.inventory, localBefore, localAfter,
+                logger, "mutable local success"), "Valid local write rejected after caller mutation");
+        require(local.writes == 1 && Arrays.equals(local.contents, expected),
+                "Caller mutation altered local transaction");
+
+        var untouched = new ScriptedInventory(original, new Write[0]);
+        var untouchedOutput = new ScriptedInventory(outputBefore, new Write[0]);
+        var delivery = new OutputChestSupport.Delivery(untouchedOutput.inventory, outputBefore, outputAfter);
+        require(!ExternalInventoryCommit.commit(untouched.inventory, original, new ItemStack[1],
+                delivery, logger, "short source plan"), "Short source plan accepted");
+        require(!ExternalInventoryCommit.commitLocal(untouched.inventory, original, new ItemStack[10],
+                logger, "long local plan"), "Long local plan accepted");
+        require(!ExternalInventoryCommit.commitLocal(untouched.inventory, original, null,
+                logger, "null local plan"), "Null local plan accepted");
+        require(untouched.writes == 0 && untouchedOutput.writes == 0 &&
+                Arrays.equals(untouched.contents, original) &&
+                Arrays.equals(untouchedOutput.contents, outputBefore),
+                "Malformed source plans wrote inventory");
     }
 
     private enum LocalState { BEFORE, AFTER, PARTIAL }
