@@ -32,7 +32,19 @@ class RitualGuideNotesTest {
                 Map.entry("rainbow_glass_pane_xmas", 2),
                 Map.entry("rainbow_clay_xmas", 2),
                 Map.entry("rainbow_concrete_xmas", 2),
-                Map.entry("rainbow_glazed_terracotta_xmas", 2));
+                Map.entry("rainbow_glazed_terracotta_xmas", 2),
+                Map.entry("rainbow_wool_valentine", 2),
+                Map.entry("rainbow_glass_valentine", 2),
+                Map.entry("rainbow_glass_pane_valentine", 2),
+                Map.entry("rainbow_clay_valentine", 2),
+                Map.entry("rainbow_concrete_valentine", 2),
+                Map.entry("rainbow_glazed_terracotta_valentine", 2),
+                Map.entry("rainbow_wool_halloween", 2),
+                Map.entry("rainbow_glass_halloween", 2),
+                Map.entry("rainbow_glass_pane_halloween", 2),
+                Map.entry("rainbow_clay_halloween", 2),
+                Map.entry("rainbow_concrete_halloween", 2),
+                Map.entry("rainbow_glazed_terracotta_halloween", 2));
         yields.forEach((id, count) -> {
             var notes = RitualGuideNotes.forRecipe("ritual_" + id, count);
             assertTrue(notes.size() <= RecipeViewDefinition.MAX_NOTES, id);
@@ -65,6 +77,15 @@ class RitualGuideNotesTest {
         var notes = RitualGuideNotes.forRecipe("ritual_rainbow_wool_xmas", 2);
         assertTrue(notes.stream().anyMatch(s -> s.contains("white, red and green") && s.contains("year-round")));
         assertFalse(notes.stream().anyMatch(s -> s.contains("sixteen")));
+    }
+
+    @Test
+    void remainingHolidayPalettesAreDescribedAccurately() {
+        for (var example : Map.of("valentine", "pink and magenta", "halloween", "orange and black").entrySet()) {
+            var notes = RitualGuideNotes.forRecipe("ritual_rainbow_wool_" + example.getKey(), 2);
+            assertTrue(notes.stream().anyMatch(s -> s.contains(example.getValue()) && s.contains("year-round")));
+            assertFalse(notes.stream().anyMatch(s -> s.contains("sixteen")));
+        }
     }
 
     @Test

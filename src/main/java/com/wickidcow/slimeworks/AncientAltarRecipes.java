@@ -117,16 +117,37 @@ public final class AncientAltarRecipes {
                         m2, vanilla(Material.BONE_MEAL), m2,
                         vanilla(Material.NETHER_WART), vanilla(Material.BLAZE_POWDER), vanilla(Material.NETHER_WART))));
         for (RainbowFamily family : RainbowFamily.values()) {
-            ItemStack white = vanilla(family.base());
-            if (family.christmas()) {
-                ItemStack red = vanilla(Material.RED_DYE), green = vanilla(Material.GREEN_DYE);
-                ItemStack cookie = items.christmasCookie();
-                rituals.add(ritual(family.key().getKey(), family.title(), items.rainbowBlock(family), 2,
-                        red, cookie, green, white, items.rainbowRune(), white, green, cookie, red));
-            } else {
+            ItemStack white = vanilla(family.whiteBase());
+            if (family.season() == RainbowFamily.Season.NORMAL) {
                 rituals.add(ritual(family.key().getKey(), family.title(), items.rainbowBlock(family), 8,
                         white, white, white, white, items.rainbowRune(), white, white, white, white));
+                continue;
             }
+            // All three holidays share the same ring geometry; only the three
+            // ingredient types differ. The two structural blocks are always white,
+            // independently of the seasonal output's mapped base material.
+            ItemStack firstDye, secondDye, decoration;
+            switch (family.season()) {
+                case CHRISTMAS -> {
+                    firstDye = vanilla(Material.RED_DYE);
+                    secondDye = vanilla(Material.GREEN_DYE);
+                    decoration = items.christmasCookie();
+                }
+                case VALENTINE -> {
+                    firstDye = vanilla(Material.RED_DYE);
+                    secondDye = vanilla(Material.PINK_DYE);
+                    decoration = vanilla(Material.POPPY);
+                }
+                case HALLOWEEN -> {
+                    firstDye = vanilla(Material.ORANGE_DYE);
+                    secondDye = vanilla(Material.BLACK_DYE);
+                    decoration = vanilla(Material.PUMPKIN);
+                }
+                default -> throw new IllegalStateException("Unknown seasonal rainbow: " + family);
+            }
+            rituals.add(ritual(family.key().getKey(), family.title(), items.rainbowBlock(family), 2,
+                    firstDye, decoration, secondDye, white, items.rainbowRune(), white,
+                    secondDye, decoration, firstDye));
         }
         return List.copyOf(rituals);
     }

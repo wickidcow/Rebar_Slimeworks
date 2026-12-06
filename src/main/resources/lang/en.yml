@@ -497,3 +497,39 @@ item:
 
   rainbow_glazed_terracotta_xmas:
     name: "Rainbow Glazed Terracotta (Christmas)"
+
+  rainbow_wool_valentine:
+    name: "Rainbow Wool (Valentine's Day)"
+
+  rainbow_glass_valentine:
+    name: "Rainbow Glass (Valentine's Day)"
+
+  rainbow_glass_pane_valentine:
+    name: "Rainbow Glass Pane (Valentine's Day)"
+
+  rainbow_clay_valentine:
+    name: "Rainbow Clay (Valentine's Day)"
+
+  rainbow_concrete_valentine:
+    name: "Rainbow Concrete (Valentine's Day)"
+
+  rainbow_glazed_terracotta_valentine:
+    name: "Rainbow Glazed Terracotta (Valentine's Day)"
+
+  rainbow_wool_halloween:
+    name: "Rainbow Wool (Halloween)"
+
+  rainbow_glass_halloween:
+    name: "Rainbow Glass (Halloween)"
+
+  rainbow_glass_pane_halloween:
+    name: "Rainbow Glass Pane (Halloween)"
+
+  rainbow_clay_halloween:
+    name: "Rainbow Clay (Halloween)"
+
+  rainbow_concrete_halloween:
+    name: "Rainbow Concrete (Halloween)"
+
+  rainbow_glazed_terracotta_halloween:
+    name: "Rainbow Glazed Terracotta (Halloween)"

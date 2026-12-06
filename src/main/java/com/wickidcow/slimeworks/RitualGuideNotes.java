@@ -40,9 +40,13 @@ public final class RitualGuideNotes {
             }
             default -> {
                 if (recipeId.startsWith("ritual_rainbow_")) {
-                    notes.add(recipeId.endsWith("_xmas")
-                            ? "Place to cycle through white, red and green; craftable year-round"
-                            : "Place the native block to cycle through all sixteen colors");
+                    if (recipeId.endsWith("_xmas"))
+                        notes.add("Place to cycle through white, red and green; craftable year-round");
+                    else if (recipeId.endsWith("_valentine"))
+                        notes.add("Place to cycle through pink and magenta; craftable year-round");
+                    else if (recipeId.endsWith("_halloween"))
+                        notes.add("Place to cycle through orange and black; craftable year-round");
+                    else notes.add("Place the native block to cycle through all sixteen colors");
                     notes.add("Animation is budgeted; large installations may update more slowly");
                     notes.add("Break the block to recover the native Rainbow item");
                 } else notes.add("Magical crafting component");
