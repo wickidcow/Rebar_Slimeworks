@@ -118,8 +118,15 @@ public final class AncientAltarRecipes {
                         vanilla(Material.NETHER_WART), vanilla(Material.BLAZE_POWDER), vanilla(Material.NETHER_WART))));
         for (RainbowFamily family : RainbowFamily.values()) {
             ItemStack white = vanilla(family.base());
-            rituals.add(ritual(family.key().getKey(), family.title(), items.rainbowBlock(family), 8,
-                    white, white, white, white, items.rainbowRune(), white, white, white, white));
+            if (family.christmas()) {
+                ItemStack red = vanilla(Material.RED_DYE), green = vanilla(Material.GREEN_DYE);
+                ItemStack cookie = items.christmasCookie();
+                rituals.add(ritual(family.key().getKey(), family.title(), items.rainbowBlock(family), 2,
+                        red, cookie, green, white, items.rainbowRune(), white, green, cookie, red));
+            } else {
+                rituals.add(ritual(family.key().getKey(), family.title(), items.rainbowBlock(family), 8,
+                        white, white, white, white, items.rainbowRune(), white, white, white, white));
+            }
         }
         return List.copyOf(rituals);
     }

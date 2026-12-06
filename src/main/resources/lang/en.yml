@@ -479,3 +479,21 @@ item:
     name: "Christmas Cookie"
     lore: |-
       <arrow> Festive food and native Christmas crafting ingredient
+
+  rainbow_wool_xmas:
+    name: "Rainbow Wool (Christmas)"
+
+  rainbow_glass_xmas:
+    name: "Rainbow Glass (Christmas)"
+
+  rainbow_glass_pane_xmas:
+    name: "Rainbow Glass Pane (Christmas)"
+
+  rainbow_clay_xmas:
+    name: "Rainbow Clay (Christmas)"
+
+  rainbow_concrete_xmas:
+    name: "Rainbow Concrete (Christmas)"
+
+  rainbow_glazed_terracotta_xmas:
+    name: "Rainbow Glazed Terracotta (Christmas)"

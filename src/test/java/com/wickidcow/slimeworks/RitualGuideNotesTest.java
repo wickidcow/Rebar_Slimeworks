@@ -26,7 +26,13 @@ class RitualGuideNotesTest {
                 Map.entry("rainbow_glass_pane", 8),
                 Map.entry("rainbow_clay", 8),
                 Map.entry("rainbow_concrete", 8),
-                Map.entry("rainbow_glazed_terracotta", 8));
+                Map.entry("rainbow_glazed_terracotta", 8),
+                Map.entry("rainbow_wool_xmas", 2),
+                Map.entry("rainbow_glass_xmas", 2),
+                Map.entry("rainbow_glass_pane_xmas", 2),
+                Map.entry("rainbow_clay_xmas", 2),
+                Map.entry("rainbow_concrete_xmas", 2),
+                Map.entry("rainbow_glazed_terracotta_xmas", 2));
         yields.forEach((id, count) -> {
             var notes = RitualGuideNotes.forRecipe("ritual_" + id, count);
             assertTrue(notes.size() <= RecipeViewDefinition.MAX_NOTES, id);
@@ -52,6 +58,13 @@ class RitualGuideNotesTest {
         assertTrue(bound.stream().anyMatch(s -> s.contains("Vanishing")));
         assertTrue(enchant.stream().anyMatch(s -> s.contains("gains a level")));
         assertTrue(enchant.stream().anyMatch(s -> s.contains("conflicts")));
+    }
+
+    @Test
+    void christmasPaletteAndAvailabilityAreDescribedAccurately() {
+        var notes = RitualGuideNotes.forRecipe("ritual_rainbow_wool_xmas", 2);
+        assertTrue(notes.stream().anyMatch(s -> s.contains("white, red and green") && s.contains("year-round")));
+        assertFalse(notes.stream().anyMatch(s -> s.contains("sixteen")));
     }
 
     @Test

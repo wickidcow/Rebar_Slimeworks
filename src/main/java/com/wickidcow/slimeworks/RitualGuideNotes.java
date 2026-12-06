@@ -40,7 +40,9 @@ public final class RitualGuideNotes {
             }
             default -> {
                 if (recipeId.startsWith("ritual_rainbow_")) {
-                    notes.add("Place the native block to cycle through all sixteen colors");
+                    notes.add(recipeId.endsWith("_xmas")
+                            ? "Place to cycle through white, red and green; craftable year-round"
+                            : "Place the native block to cycle through all sixteen colors");
                     notes.add("Animation is budgeted; large installations may update more slowly");
                     notes.add("Break the block to recover the native Rainbow item");
                 } else notes.add("Magical crafting component");

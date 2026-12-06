@@ -287,3 +287,8 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 - [ ] Test real player placement, cancellation, piston, explosion, external replacement, chunk unload/reload and restart. Profile large installations at the default animation budget; animation can be disabled.
 - [ ] Seasonal variants remain planned.
 - [ ] Set `rainbow.max-tracked-blocks: 2` on staging and restart. Place three native rainbow blocks in one loaded area; two animate, one stays static but drops its native item. Break one tracked block; the skipped block only becomes eligible on a later load/place. Verify no overflow backlog or repeated capacity warnings, then restore the default.
+
+### Christmas Rainbow Blocks
+- Craft the six seasonal blocks in the Ancient Altar using the guide's ordered ring. Confirm two outputs per recipe, one Rainbow Rune and two authentic Christmas Cookies consumed; ordinary cookies must not work.
+- Place each, check only white/red/green phases, and break to recover its specific Christmas item rather than the normal rainbow equivalent. Verify seasonal panes preserve connections and waterlogging, and seasonal glazed terracotta preserves facing.
+- Test mixed normal/Christmas installations at the configured animation capacity, unload/reload and clean restart; confirm identity and palette survive and that no ordinary blocks animate. Record live TPS and client behavior separately from native fixtures.

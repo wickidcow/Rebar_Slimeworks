@@ -25,7 +25,7 @@ final class RainbowNativeChecks {
 
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         var catalog = AncientAltarRecipes.catalog(items);
-        check(catalog.size() == 19, "Expected nineteen rituals");
+        check(catalog.size() == 25, "Expected twenty-five rituals");
         var machine = new AncientAltarSupport(items, logger);
         Block altar = world.getBlockAt(52, world.getMinHeight()+67, 57);
         var pedestals = new ArrayList<Block>();
@@ -39,7 +39,7 @@ final class RainbowNativeChecks {
                     default -> throw new AssertionError("Unexpected player inventory call: " + method.getName());
                 });
         var blocks = new ArrayList<RainbowBlock>();
-        var queue = new RainbowAnimation(addon,2,20,6,true);
+        var queue = new RainbowAnimation(addon,2,20,12,true);
         var disabled = new RainbowAnimation(addon,2,20,6,false);
         var capped = new RainbowAnimation(addon,2,20,2,true);
         try {
@@ -57,12 +57,31 @@ final class RainbowNativeChecks {
                 ItemStack[] exact=new ItemStack[9];
                 Arrays.fill(exact,ItemStack.of(family.base()));
                 exact[4]=items.rainbowRune();
-                ItemStack expected=items.rainbowBlock(family);expected.setAmount(8);
+                boolean seasonal = family.key().getKey().endsWith("_xmas");
+                check(family.christmas() == seasonal, "Wrong seasonal classification");
+                if (seasonal) {
+                    exact[0]=ItemStack.of(Material.RED_DYE); exact[8]=ItemStack.of(Material.RED_DYE);
+                    exact[2]=ItemStack.of(Material.GREEN_DYE); exact[6]=ItemStack.of(Material.GREEN_DYE);
+                    exact[1]=items.christmasCookie(); exact[7]=items.christmasCookie();
+                }
+                ItemStack expected=items.rainbowBlock(family);expected.setAmount(seasonal?2:8);
                 check(Arrays.equals(ritual.grid(),exact) && ritual.result().equals(expected),"Wrong rainbow ritual");
-                for(Block pedestal:pedestals)((Dispenser)pedestal.getState()).getInventory().setItem(0,ItemStack.of(family.base()));
+                check(net.kyori.adventure.key.Key.key(family.key().toString()).equals(
+                        expected.getData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL)), "Wrong mapped item model");
+                int[] cells={0,1,2,3,5,6,7,8};
+                for(int j=0;j<cells.length;j++)
+                    ((Dispenser)pedestals.get(j).getState()).getInventory().setItem(0,exact[cells[j]].clone());
                 storage.clear();storage.setItem(4,ItemStack.of(Material.FIREWORK_STAR));
                 check(machine.ritual(altar,player,storage.getItem(4))==AncientAltarSupport.Status.INPUT_MISSING,"Fake rune accepted");
                 storage.setItem(4,items.rainbowRune());
+                if (seasonal) {
+                    Inventory north=((Dispenser)pedestals.get(1).getState()).getInventory();
+                    north.setItem(0,ItemStack.of(Material.COOKIE));
+                    check(machine.ritual(altar,player,items.rainbowRune())==AncientAltarSupport.Status.INPUT_MISSING
+                            && north.getItem(0).equals(ItemStack.of(Material.COOKIE))
+                            && storage.getItem(4).equals(items.rainbowRune()), "Ordinary cookie accepted or consumed");
+                    north.setItem(0,items.christmasCookie());
+                }
                 check(machine.ritual(altar,player,items.rainbowRune())==AncientAltarSupport.Status.CRAFTED &&
                         expected.equals(storage.getItem(0)) && storage.getItem(4)==null,"Rainbow ritual failed");
                 for(Block pedestal:pedestals)check(((Dispenser)pedestal.getState()).getInventory().isEmpty(),"Ingredient retained");
@@ -73,26 +92,32 @@ final class RainbowNativeChecks {
                 var block=(RainbowBlock)placed;blocks.add(block);queue.track(block);disabled.track(block);
                 check(block.getDisableBlockTextureEntity(),"Unexpected display entity");
                 var seen=EnumSet.noneOf(Material.class);
-                for(int phase=0;phase<16;phase++){
+                for(int phase=0;phase<family.colorCount();phase++){
                     check(block.updateColor(phase)&&physical.getType()==family.color(phase),"Wrong color");
                     seen.add(physical.getType());
                     check(items.rainbowBlock(family).equals(block.getDropItem(new BlockBreakContext.PluginBreak(physical))),"Native drop lost");
                 }
-                check(seen.size()==16 && family.base().name().startsWith("WHITE_"),"Wrong palette");
-                if(family==RainbowFamily.PANE){
+                check(seen.size()==(seasonal?3:16) && family.base().name().startsWith("WHITE_"),"Wrong palette");
+                if (seasonal) {
+                    String suffix=family.base().name().substring("WHITE_".length());
+                    check(seen.equals(EnumSet.of(Material.valueOf("WHITE_"+suffix),Material.valueOf("RED_"+suffix),
+                            Material.valueOf("GREEN_"+suffix))) && !family.owns(Material.valueOf("BLUE_"+suffix)),
+                            "Christmas palette escaped white/red/green");
+                }
+                if(family==RainbowFamily.PANE || family==RainbowFamily.PANE_XMAS){
                     var data=physical.getBlockData();((MultipleFacing)data).setFace(BlockFace.NORTH,true);
                     ((Waterlogged)data).setWaterlogged(true);physical.setBlockData(data,false);
                     check(block.updateColor(1)&&((MultipleFacing)physical.getBlockData()).hasFace(BlockFace.NORTH)&&
                             ((Waterlogged)physical.getBlockData()).isWaterlogged(),"Pane state lost");
                 }
-                if(family==RainbowFamily.GLAZED){
+                if((family==RainbowFamily.GLAZED || family==RainbowFamily.GLAZED_XMAS)){
                     var data=(Directional)physical.getBlockData();data.setFacing(BlockFace.WEST);physical.setBlockData(data,false);
                     check(block.updateColor(1)&&((Directional)physical.getBlockData()).getFacing()==BlockFace.WEST,"Facing lost");
                 }
             }
-            check(queue.running()&&queue.trackedCount()==6&&!disabled.running(),"Task lifecycle");
+            check(queue.running()&&queue.trackedCount()==12&&!disabled.running(),"Task lifecycle");
             for(var block:blocks)block.updateColor(0);
-            for(int batch=1;batch<=3;batch++)
+            for(int batch=1;batch<=6;batch++)
                 check(queue.step(1)==2&&blocks.stream().filter(b->b.getBlock().getType()==b.family().color(1)).count()==batch*2L,"Budget/fairness");
             for(var block:blocks)queue.untrack(block);
             check(!queue.running()&&queue.trackedCount()==0,"Idle task retained");
@@ -116,7 +141,7 @@ final class RainbowNativeChecks {
             capped.close();
             capped.track(blocks.getFirst());
             check(!capped.running() && capped.trackedCount()==0,"Closed queue rearmed");
-            Block ordinary=world.getBlockAt(56,world.getMinHeight()+65,57);ordinary.setType(Material.WHITE_WOOL,false);
+            Block ordinary=world.getBlockAt(62,world.getMinHeight()+65,57);ordinary.setType(Material.WHITE_WOOL,false);
             check(BlockStorage.get(ordinary)==null,"Ordinary block registered");ordinary.setType(Material.AIR,false);
             var first=blocks.getFirst();first.getBlock().setType(Material.STONE,false);
             check(!first.updateColor(2)&&first.getBlock().getType()==Material.STONE&&
@@ -127,14 +152,14 @@ final class RainbowNativeChecks {
             for(var pedestal:pedestals){((Dispenser)pedestal.getState()).getInventory().clear();pedestal.setType(Material.AIR,false);}
             altar.setType(Material.AIR,false);
         }
-        logger.info("SLIMEWORKS_NATIVE_RAINBOW_PASS (six rituals, native blocks, 16 colors, bounded queue)");
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_PASS (twelve rituals, normal and Christmas palettes, bounded queue)");
     }
     // Separate remote chunk: leave native blocks in the world for the second boot.
     private static final int SAVED_X = 384, SAVED_Z = 384;
 
     private static Block savedBlock(World world, RainbowFamily family) {
-        return world.getBlockAt(SAVED_X + 2 + family.ordinal() * 2,
-                world.getMinHeight() + 69, SAVED_Z + 4);
+        return world.getBlockAt(SAVED_X + 2 + (family.ordinal() % 6) * 2,
+                world.getMinHeight() + 69, SAVED_Z + 4 + (family.ordinal() / 6) * 2);
     }
 
     static void stageRestart(World world, SlimeworksItems items, Logger logger) {
@@ -144,11 +169,11 @@ final class RainbowNativeChecks {
             var placed = BlockStorage.placeBlock(physical, family.key());
             check(placed instanceof RainbowBlock, "Cannot stage native rainbow: " + family);
             var rainbow = (RainbowBlock) placed;
-            check(rainbow.updateColor(9) && physical.getType() == family.color(9),
+            check(rainbow.updateColor(1) && physical.getType() == family.color(1),
                     "Cannot stage non-base rainbow color: " + family);
             check(items.rainbowBlock(family).equals(rainbow.getDropItem(
                     new BlockBreakContext.PluginBreak(physical))), "Staged rainbow drop changed");
-            if (family == RainbowFamily.GLAZED) {
+            if ((family == RainbowFamily.GLAZED || family == RainbowFamily.GLAZED_XMAS)) {
                 var data = (Directional) physical.getBlockData();
                 data.setFacing(BlockFace.WEST);
                 physical.setBlockData(data, false);
@@ -157,7 +182,7 @@ final class RainbowNativeChecks {
         // Same physical material without Rebar identity must remain ordinary.
         world.getBlockAt(SAVED_X + 2, world.getMinHeight() + 69, SAVED_Z + 8)
                 .setType(RainbowFamily.WOOL.color(9), false);
-        logger.info("SLIMEWORKS_NATIVE_RAINBOW_STAGED (six colored native blocks)");
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_STAGED (twelve colored native blocks)");
     }
 
     static void verifyRestart(World world, SlimeworksItems items, Logger logger) {
@@ -176,12 +201,12 @@ final class RainbowNativeChecks {
                         "Restored native block left palette or gained a display: " + family);
                 check(items.rainbowBlock(family).equals(rainbow.getDropItem(
                         new BlockBreakContext.PluginBreak(physical))), "Restored native drop changed: " + family);
-                if (family == RainbowFamily.GLAZED)
+                if ((family == RainbowFamily.GLAZED || family == RainbowFamily.GLAZED_XMAS))
                     check(((Directional) physical.getBlockData()).getFacing() == BlockFace.WEST,
                             "Glazed orientation lost across restart");
                 check(rainbow.updateColor(5) && physical.getType() == family.color(5),
                         "Restored rainbow cannot animate: " + family);
-                if (family == RainbowFamily.GLAZED)
+                if ((family == RainbowFamily.GLAZED || family == RainbowFamily.GLAZED_XMAS))
                     check(((Directional) physical.getBlockData()).getFacing() == BlockFace.WEST,
                             "Restored glazed orientation lost on animation");
             }
@@ -195,7 +220,7 @@ final class RainbowNativeChecks {
             }
             ordinary.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS (six saved native identities, palette, drops, orientation)");
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS (twelve saved native identities, palette, drops, orientation)");
     }
 
     private static void check(boolean valid,String reason){if(!valid)throw new AssertionError(reason);}
