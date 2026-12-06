@@ -44,6 +44,8 @@ final class ExternalCommitChecks {
         logger.info("SLIMEWORKS_LOCAL_COMMIT_PASS (8 injected write scenarios)");
         checkStalePlans(logger);
         logger.info("SLIMEWORKS_STALE_COMMIT_PASS (5 stale/alias scenarios)");
+        checkDeliverySnapshots(logger);
+        logger.info("SLIMEWORKS_DELIVERY_SNAPSHOT_PASS");
     }
 
     private static void check(Logger logger, String label, Write[] sourceWrites, Write[] destinationWrites,
@@ -119,6 +121,49 @@ final class ExternalCommitChecks {
         require(debitingSource.writes == 2 && Arrays.equals(debitingSource.contents, before) &&
                 changingOutput.writes == 0 && Arrays.equals(changingOutput.contents, outputChanged),
                 "Concurrent destination change overwritten or source not restored");
+    }
+
+    private static void checkDeliverySnapshots(Logger logger) {
+        ItemStack[] sourceBefore = new ItemStack[9];
+        sourceBefore[0] = ItemStack.of(Material.STONE, 2);
+        ItemStack[] sourceAfter = copy(sourceBefore);
+        sourceAfter[0].setAmount(1);
+        ItemStack[] outputBefore = new ItemStack[27];
+        outputBefore[4] = ItemStack.of(Material.DIRT, 3);
+        ItemStack[] outputAfter = copy(outputBefore);
+        outputAfter[0] = ItemStack.of(Material.BOWL);
+        var source = new ScriptedInventory(sourceBefore, new Write[]{Write.OK});
+        var output = new ScriptedInventory(outputBefore, new Write[]{Write.OK});
+        var delivery = new OutputChestSupport.Delivery(output.inventory, outputBefore, outputAfter);
+        // Mutate original arrays and stacks after construction.
+        outputBefore[4].setAmount(9);
+        outputBefore[5] = ItemStack.of(Material.STONE);
+        outputAfter[0].setAmount(12);
+        outputAfter[4] = null;
+        // Mutate arrays and stacks returned by both accessors.
+        ItemStack[] exposedBefore = delivery.before();
+        exposedBefore[4].setAmount(15);
+        exposedBefore[6] = ItemStack.of(Material.STONE);
+        ItemStack[] exposedAfter = delivery.after();
+        exposedAfter[0].setAmount(20);
+        exposedAfter[7] = ItemStack.of(Material.STONE);
+        require(OutputChestSupport.stillMatches(delivery), "Delivery preflight snapshot escaped");
+        require(ExternalInventoryCommit.commit(source.inventory, sourceBefore, sourceAfter,
+                delivery, logger, "immutable delivery"), "Valid immutable delivery rejected");
+        require(source.contents[0].getAmount() == 1 && source.writes == 1,
+                "Immutable delivery debit incorrect");
+        ItemStack[] expected = new ItemStack[27];
+        expected[0] = ItemStack.of(Material.BOWL);
+        expected[4] = ItemStack.of(Material.DIRT, 3);
+        require(Arrays.equals(output.contents, expected) && output.writes == 1,
+                "Mutated proposal changed output quantities or slots");
+        require(Arrays.equals(delivery.after(), expected), "Commit mutated stored proposal");
+        try {
+            new OutputChestSupport.Delivery(output.inventory, new ItemStack[9], new ItemStack[27]);
+            throw new AssertionError("Mismatched delivery snapshot sizes accepted");
+        } catch (IllegalArgumentException expectedFailure) {
+            // Rejected before any inventory mutation.
+        }
     }
 
     private enum LocalState { BEFORE, AFTER, PARTIAL }

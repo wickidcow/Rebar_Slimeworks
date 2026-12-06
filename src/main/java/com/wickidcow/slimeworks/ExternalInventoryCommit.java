@@ -34,9 +34,11 @@ public final class ExternalInventoryCommit {
                                         ItemStack[] sourceBefore, ItemStack[] sourceAfter,
                                         OutputChestSupport.Delivery delivery, Logger logger, String context) {
         Inventory destination = delivery.inventory();
+        ItemStack[] outputBefore = delivery.before();
+        ItemStack[] outputAfter = delivery.after();
         // Refuse stale plans without writing or restoring either inventory.
         if (!matches(read, sourceBefore, logger, context + " / source preflight") ||
-                !matches(destination::getContents, delivery.before(), logger, context + " / output preflight"))
+                !matches(destination::getContents, outputBefore, logger, context + " / output preflight"))
             return false;
         boolean creditAttempted = false;
         try {
@@ -46,11 +48,11 @@ public final class ExternalInventoryCommit {
             }
             // A synchronous callback during debit may have changed the destination.
             // Do not overwrite it or roll it back if we have not attempted credit.
-            if (!Arrays.equals(delivery.before(), destination.getContents()))
+            if (!Arrays.equals(outputBefore, destination.getContents()))
                 throw new IllegalStateException("Output inventory changed during input debit");
             creditAttempted = true;
-            destination.setContents(copy(delivery.after()));
-            if (!Arrays.equals(delivery.after(), destination.getContents())) {
+            destination.setContents(copy(outputAfter));
+            if (!Arrays.equals(outputAfter, destination.getContents())) {
                 throw new IllegalStateException("Output credit did not match the planned snapshot");
             }
             return true;
@@ -59,7 +61,7 @@ public final class ExternalInventoryCommit {
             // A setter can throw AFTER applying a write. Never refund inputs
             // while the corresponding output may still be in the destination.
             if (creditAttempted && !restoreAndVerify(destination::getContents,
-                    destination::setContents, delivery.before(), logger, context + " / Output Chest")) {
+                    destination::setContents, outputBefore, logger, context + " / Output Chest")) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): output rollback unconfirmed; input refund withheld to avoid duplication. "
                         + "Inspect both inventories before any manual correction.");

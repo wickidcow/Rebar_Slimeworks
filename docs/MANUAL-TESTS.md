@@ -296,3 +296,7 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 ## Shared transaction stale-plan defense (automated fault injection)
 
 - [ ] Confirm the native harness reports `SLIMEWORKS_STALE_COMMIT_PASS` alongside the existing external/local commit markers. It must reject stale local/source/output snapshots without writes, reject identical source/destination objects, and preserve an output change injected during debit while restoring the source. This is proxy-inventory testing, not a live multi-plugin stress result.
+
+## Output delivery proposal isolation
+
+- [ ] Require `SLIMEWORKS_DELIVERY_SNAPSHOT_PASS`: attempts to modify original and accessor-returned arrays and ItemStacks must not alter the planned debit/credit; exact source and destination quantities are asserted. Reject mismatched snapshot lengths before any writes. The smoke script now also requires the stale-plan marker. Proxy inventory fixture, not a live multi-plugin stress test.

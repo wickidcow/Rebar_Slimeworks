@@ -166,7 +166,22 @@ public final class OutputChestSupport implements Listener {
      * Caller must recheck both snapshots on the owning server thread before
      * committing any changes.
      */
-    public record Delivery(Inventory inventory, ItemStack[] before, ItemStack[] after) {}
+    public record Delivery(Inventory inventory, ItemStack[] before, ItemStack[] after) {
+        public Delivery {
+            Objects.requireNonNull(inventory, "inventory");
+            Objects.requireNonNull(before, "before");
+            Objects.requireNonNull(after, "after");
+            if (before.length != after.length) {
+                throw new IllegalArgumentException("Delivery snapshot lengths differ");
+            }
+            before = cloneContents(before);
+            after = cloneContents(after);
+        }
+
+        // Records are only shallowly immutable by default.
+        @Override public ItemStack[] before() { return cloneContents(before); }
+        @Override public ItemStack[] after() { return cloneContents(after); }
+    }
 
     public static Delivery previewInsertion(Inventory destination, ItemStack result) {
         if (destination == null || result == null || result.getType().isAir() ||
@@ -237,6 +252,6 @@ public final class OutputChestSupport implements Listener {
 
     public static boolean stillMatches(Delivery delivery) {
         return delivery != null &&
-                Arrays.equals(delivery.before(), delivery.inventory().getContents());
+                Arrays.equals(delivery.before, delivery.inventory().getContents());
     }
 }
