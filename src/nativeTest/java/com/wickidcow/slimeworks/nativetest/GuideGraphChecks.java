@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("nether_gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3"), key("battery"), key("copper_wire"), key("electro_magnet"), key("electric_motor"), key("heating_coil"), key("chain")));
+                key("gold_pan"), key("nether_gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3"), key("battery"), key("copper_wire"), key("electro_magnet"), key("electric_motor"), key("heating_coil"), key("chain"), key("magical_book_cover"), key("common_talisman"), key("necrotic_skull")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -250,8 +250,8 @@ final class GuideGraphChecks {
         }
         check(machine.getGui(null).getItem(5, 5) instanceof PageButton, "Utility recipe catalog missing");
         GuidePage utilityCrafting = ((PageButton) machine.getGui(null).getItem(5, 5)).getPage();
-        check(utilityCrafting.getKey().equals(key("utility_crafting")) && buttons(utilityCrafting).size() == 2,
-                "Expected Output Chest and Chain recipes");
+        check(utilityCrafting.getKey().equals(key("utility_crafting")) && buttons(utilityCrafting).size() == 3,
+                "Expected Output Chest, Chain and Magical Book Cover recipes");
         GuidePage chestRecipe = ((PageButton) buttons(utilityCrafting).getFirst()).getPage();
         check(chestRecipe.getKey().equals(key("craft_output_chest")) &&
                 outputChestInfo.getGui(null).getItem(4, 4) instanceof PageButton chestLink &&
@@ -316,7 +316,26 @@ final class GuideGraphChecks {
         }
         check(grindingPages.size() == 65, "All grinding pages must be reachable");
         GuidePage magical = ((PageButton) categories.get(9)).getPage();
-        check(buttons(magical).size() == 6, "Expected six obtainable core lump items");
+        check(buttons(magical).size() == 9, "Expected six core lumps and three magical components");
+        GuidePage magicWorkbench = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(11)).getPage();
+        check(magicWorkbench.getKey().equals(key("magic_workbench")), "Magic Workbench missing");
+        check(magicWorkbench.getGui(null).getItem(4, 4) instanceof PageButton, "Missing Magic Workbench catalog");
+        GuidePage magicWorkbenchCatalog = ((PageButton) magicWorkbench.getGui(null).getItem(4, 4)).getPage();
+        check(magicWorkbenchCatalog.getKey().equals(key("magic_workbench_recipes")) &&
+                buttons(magicWorkbenchCatalog).size() == 2, "Expected both Magic Workbench recipes");
+        GuidePage cover = ((PageButton) buttons(magical).get(6)).getPage();
+        check(cover == ((PageButton) buttons(utilityCrafting).get(2)).getPage() &&
+                cover.getKey().equals(key("craft_magical_book_cover")) &&
+                cover.getGui(null).getItem(7, 5) instanceof PageButton coverStation &&
+                coverStation.getPage() == machine, "Book Cover must link to Enhanced Crafting Table");
+        for (int i = 0; i < 2; i++) {
+            GuidePage entry = ((PageButton) buttons(magicWorkbenchCatalog).get(i)).getPage();
+            check(entry == ((PageButton) buttons(magical).get(7 + i)).getPage() &&
+                    entry.getKey().equals(key(i == 0 ? "craft_common_talisman" : "craft_necrotic_skull")),
+                    "Magic Workbench catalog must share exact magical item pages");
+            check(entry.getGui(null).getItem(7, 5) instanceof PageButton station &&
+                    station.getPage() == magicWorkbench, "Magic recipe must link to its station");
+        }
         check(machine.getGui(null).getItem(7, 4) instanceof PageButton, "Lump upgrade catalog missing");
         GuidePage lumpCrafting = ((PageButton) machine.getGui(null).getItem(7, 4)).getPage();
         check(lumpCrafting.getKey().equals(key("lump_crafting")) &&
@@ -400,12 +419,12 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 11;
+                case "basic_machines" -> 12;
                 case "armor" -> 6;
                 case "tools" -> 2;
                 case "miscellaneous_items" -> 4;
                 case "technical_components" -> 10;
-                case "magic_items" -> 6;
+                case "magic_items" -> 9;
                 case "resources" -> 7;
                 default -> 0;
             };

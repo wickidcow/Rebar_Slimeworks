@@ -70,6 +70,9 @@ public final class SlimeworksItems {
     private final ItemStack electricMotor;
     private final ItemStack heatingCoil;
     private final ItemStack chain;
+    private final ItemStack magicalBookCover;
+    private final ItemStack commonTalisman;
+    private final ItemStack necroticSkull;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -133,6 +136,9 @@ public final class SlimeworksItems {
         this.electricMotor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "electric_motor"));
         this.heatingCoil = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "heating_coil"));
         this.chain = createTemplate(Material.STRING, new NamespacedKey(plugin, "chain"));
+        this.magicalBookCover = createTemplate(Material.PAPER, new NamespacedKey(plugin, "magical_book_cover"));
+        this.commonTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "common_talisman"));
+        this.necroticSkull = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "necrotic_skull"));
         for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
             for (ArmorForgeRecipes.Piece piece : ArmorForgeRecipes.Piece.values()) {
                 String id = family.itemId(piece);
@@ -223,6 +229,9 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, electricMotor);
         RebarItem.register(RebarItem.class, heatingCoil);
         RebarItem.register(RebarItem.class, chain);
+        RebarItem.register(RebarItem.class, magicalBookCover);
+        RebarItem.register(RebarItem.class, commonTalisman);
+        RebarItem.register(RebarItem.class, necroticSkull);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -371,6 +380,12 @@ public final class SlimeworksItems {
     public ItemStack heatingCoil() { return heatingCoil.clone(); }
 
     public ItemStack chain() { return chain.clone(); }
+
+    public ItemStack magicalBookCover() { return magicalBookCover.clone(); }
+
+    public ItemStack commonTalisman() { return commonTalisman.clone(); }
+
+    public ItemStack necroticSkull() { return necroticSkull.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();

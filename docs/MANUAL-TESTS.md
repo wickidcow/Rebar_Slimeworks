@@ -225,3 +225,9 @@ Use five plain Nether Brick items, not blocks, around the native Gold Pan: brick
 - [ ] Craft a native Output Chest using five Lead Ingots, a Hopper and a Chest; use the exact guide pattern (bottom-left/right empty). Place it beside a machine and verify routing, break/drop, restart persistence and protection against vanilla double-chest merging.
 - [ ] Craft Battery, eight Copper Wire, Electromagnet, Electric Motor and Heating Coil. Verify native quantities and exact 3x3 patterns, reject ordinary Copper and counterfeit components. Test full destination and repeated crafting.
 - [ ] Craft eight Chain items from three native Steel Ingots in the anti-diagonal. Craft all four Chainmail pieces using these native chains; check unenchanted armor, correct mapping and client rendering.
+
+## Magic Workbench
+- [ ] Build Bookshelf, Crafting Table, Dispenser in one straight horizontal line. Test all four orientations, Chiseled Bookshelf rejection, and a cross with two matching pairs. A vertical Enhanced Crafting Table should retain priority.
+- [ ] Craft Magical Book Cover at the Enhanced Crafting Table and Common Talisman / Necrotic Skull at the Magic Workbench using the exact displayed ingredients.
+- [ ] Reject wrong station, incorrect shapes, plain Gold Ingots and model-only Magical Lumps. Verify repeated output stacking, local collection and a full adjacent native Output Chest without input loss.
+- [ ] Check default permission and real claim protection, guide navigation and all three item models. These isolated native checks are not a connected-client rendering or TPS test.

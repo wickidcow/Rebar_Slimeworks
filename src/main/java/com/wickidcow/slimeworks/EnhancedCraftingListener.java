@@ -56,6 +56,8 @@ public final class EnhancedCraftingListener implements Listener {
     private final Map<Material, List<NativeIngredient>> nativeIngredients;
     private final List<Recipe> recipes;
     private final List<Recipe> armorRecipes;
+    private final List<Recipe> magicRecipes;
+    private static final List<BlockFace> HORIZONTAL = List.of(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST);
     private final Logger logger;
     private final OutputChestSupport outputChests;
     // Chat messages are rate-limited; action bars still show every result.
@@ -78,6 +80,7 @@ public final class EnhancedCraftingListener implements Listener {
         var shaped = new java.util.ArrayList<>(TechnicalCraftingRecipes.catalog(items));
         shaped.addAll(CoreComponentRecipes.electrical(items));
         shaped.addAll(CoreComponentRecipes.utility(items));
+        shaped.addAll(MagicWorkbenchRecipes.enhanced(items));
         shaped.addAll(LumpRecipes.upgrades(items));
         shaped.add(PanningRecipes.netherUpgrade(items));
         for (var recipe : shaped) {
@@ -101,6 +104,16 @@ public final class EnhancedCraftingListener implements Listener {
             }
         }
         this.armorRecipes = List.copyOf(armorCatalog);
+        var magicCatalog = new java.util.ArrayList<Recipe>();
+        for (var entry : MagicWorkbenchRecipes.catalog(items)) {
+            magicCatalog.add(new Recipe(entry.pattern(), entry.output()));
+            for (var ingredient : entry.grid()) {
+                if (ingredient != null && ingredient.id().startsWith("slimeworks:")) {
+                    nativeInputs.putIfAbsent(ingredient.id(), ingredient.stack());
+                }
+            }
+        }
+        this.magicRecipes = List.copyOf(magicCatalog);
         var index = new java.util.EnumMap<Material, List<NativeIngredient>>(Material.class);
         nativeInputs.forEach((id, template) ->
                 index.computeIfAbsent(template.getType(), ignored -> new java.util.ArrayList<>())
@@ -124,6 +137,11 @@ public final class EnhancedCraftingListener implements Listener {
         if (top.getType() != Material.CRAFTING_TABLE) return;
         Block bottom = top.getRelative(BlockFace.DOWN);
         if (bottom.getType() != Material.DISPENSER) {
+            Block magicInput = findMagicDispenser(top);
+            if (magicInput != null) {
+                onMagicWorkbench(event, top);
+                return;
+            }
             // An upside-down structure looks similar but cannot craft.
             // Explain the mistake rather than silently opening a crafting GUI.
             if (top.getRelative(BlockFace.UP).getType() == Material.DISPENSER) {
@@ -161,6 +179,57 @@ public final class EnhancedCraftingListener implements Listener {
             case COMMIT_FAILED -> notice(player, "Crafting failed without confirmation; check dispenser contents.", NamedTextColor.RED);
             case INVALID_STRUCTURE -> { /* Structure no longer exists. */ }
         }
+    }
+
+    private void onMagicWorkbench(PlayerInteractEvent event, Block top) {
+        if (event.useInteractedBlock() == Event.Result.DENY ||
+                event.useItemInHand() == Event.Result.DENY) return;
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        if (!player.hasPermission("slimeworks.magicworkbench.use")) {
+            notice(player, "You do not have permission to use the Magic Workbench.", NamedTextColor.RED);
+            return;
+        }
+        Outcome outcome = craftMagic(top);
+        String message = switch (outcome) {
+            case CRAFTED -> "Magic Workbench: recipe crafted. Check the Output Chest or Dispenser.";
+            case PATTERN_MISMATCH -> "Magic Workbench: unrecognized recipe; check the Magical Items guide.";
+            case OUTPUT_BLOCKED -> "Magic Workbench: output full; nothing consumed.";
+            case INSUFFICIENT_INGREDIENTS -> "Magic Workbench: insufficient ingredients.";
+            case INVALID_STRUCTURE -> "Magic Workbench structure changed or is ambiguous.";
+            case INVALID_INVENTORY -> "Magic Workbench inventory is invalid.";
+            case CHANGED -> "Magic Workbench inventory changed; retry.";
+            case COMMIT_FAILED -> "Magic Workbench commit failed; inspect inventory.";
+        };
+        notice(player, message, outcome == Outcome.CRAFTED ? NamedTextColor.GREEN : NamedTextColor.YELLOW);
+    }
+
+    /** Bookshelf and dispenser on opposite horizontal sides of one table.
+     * A vertical Enhanced Crafting Table keeps priority. More than one valid
+     * horizontal orientation is ambiguous and never picks an inventory.
+     * Only loaded neighbors are inspected; no chunk tickets or scans. */
+    public static Block findMagicDispenser(Block table) {
+        if (table == null || table.getType() != Material.CRAFTING_TABLE ||
+                table.getRelative(BlockFace.DOWN).getType() == Material.DISPENSER) return null;
+        Block found = null;
+        for (BlockFace direction : HORIZONTAL) {
+            Block dispenser = table.getRelative(direction);
+            Block shelf = table.getRelative(direction.getOppositeFace());
+            if (!loaded(dispenser) || !loaded(shelf)) continue;
+            if (dispenser.getType() != Material.DISPENSER || shelf.getType() != Material.BOOKSHELF) continue;
+            if (found != null) return null;
+            found = dispenser;
+        }
+        return found;
+    }
+
+    private static boolean loaded(Block block) {
+        return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
+    }
+
+    public Outcome craftMagic(Block table) {
+        Block dispenser = findMagicDispenser(table);
+        return dispenser == null ? Outcome.INVALID_STRUCTURE : craftStation(dispenser, magicRecipes, "Magic Workbench");
     }
 
     private void onArmorForge(PlayerInteractEvent event, Block top) {
@@ -214,7 +283,7 @@ public final class EnhancedCraftingListener implements Listener {
         return craftStation(bottom, recipes, "Enhanced Crafting Table");
     }
 
-    /** The two stations use the same transactional planner but disjoint catalogs. */
+    /** All three stations use the same transactional planner but disjoint catalogs. */
     private Outcome craftStation(Block bottom, List<Recipe> candidates, String station) {
         if (bottom.getType() != Material.DISPENSER ||
                 !(bottom.getState() instanceof Dispenser dispenser)) return Outcome.INVALID_STRUCTURE;

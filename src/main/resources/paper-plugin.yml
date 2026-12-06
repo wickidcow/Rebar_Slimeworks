@@ -53,3 +53,7 @@ permissions:
   slimeworks.armorforge.use:
     default: true
     description: Use the Slimeworks Armor Forge
+
+  slimeworks.magicworkbench.use:
+    default: true
+    description: Use the Slimeworks Magic Workbench

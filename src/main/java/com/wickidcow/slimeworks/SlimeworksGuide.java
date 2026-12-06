@@ -130,7 +130,9 @@ public final class SlimeworksGuide {
             technicalPages.put(recipe.id(), entry);
         }
         java.util.Map<String, SlimeworksRecipePage> utilityPages = new java.util.LinkedHashMap<>();
-        for (var recipe : CoreComponentRecipes.utility(items)) {
+        var utilityRecipes = new java.util.ArrayList<>(CoreComponentRecipes.utility(items));
+        utilityRecipes.addAll(MagicWorkbenchRecipes.enhanced(items));
+        for (var recipe : utilityRecipes) {
             SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
                     new NamespacedKey(plugin, recipe.id()), recipe.title(),
                     RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
@@ -652,6 +654,24 @@ public final class SlimeworksGuide {
             set.addPage(recipe.output(), preview);
         }
 
+        NamedPage magicWorkbenchCatalog = page("magic_workbench_recipes", "Magic Workbench Recipes");
+        GuidePage magicWorkbenchInfo = new MagicWorkbenchGuidePage(magicWorkbenchCatalog);
+        java.util.Map<String, SlimeworksRecipePage> magicWorkbenchPages = new java.util.LinkedHashMap<>();
+        for (var recipe : MagicWorkbenchRecipes.catalog(items)) {
+            SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
+                    RecipeViewLayout.Style.SHAPED, Material.BOOKSHELF, "Magic Workbench",
+                    recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    java.util.List.of("Load the exact 3x3 grid into the adjacent Dispenser",
+                            "Bookshelf, Crafting Table and Dispenser in one horizontal line",
+                            "Right-click the central Crafting Table",
+                            "A vertical Enhanced Crafting Table takes priority; keep only one valid horizontal orientation",
+                            "A native Output Chest next to the Dispenser collects results; blocked output consumes nothing")));
+            preview.setStationPage(magicWorkbenchInfo);
+            magicWorkbenchCatalog.addPage(recipe.output(), preview);
+            magicWorkbenchPages.put(recipe.id(), preview);
+        }
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
@@ -666,6 +686,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.STONECUTTER, tableSawInfo);
                 group.addPage(Material.OAK_TRAPDOOR, panningInfo);
                 group.addPage(Material.ANVIL, armorForgeInfo);
+                group.addPage(Material.BOOKSHELF, magicWorkbenchInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(items.goldPan(), goldPanPage);
@@ -692,6 +713,9 @@ public final class SlimeworksGuide {
                         group.addPage(family.item(items, tier), lumpPages.get(family.upgradeId(tier)));
                     }
                 }
+                group.addPage(items.magicalBookCover(), utilityPages.get("craft_magical_book_cover"));
+                group.addPage(items.commonTalisman(), magicWorkbenchPages.get("craft_common_talisman"));
+                group.addPage(items.necroticSkull(), magicWorkbenchPages.get("craft_necrotic_skull"));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);
@@ -1022,6 +1046,37 @@ public final class SlimeworksGuide {
                             "Load the displayed 3x3 recipe and right-click the Anvil",
                             "Collect one unstackable armor piece or route into Output Chest",
                             "No energy, no anvil damage, no background processing"))
+                    .build();
+        }
+    }
+
+    private final class MagicWorkbenchGuidePage implements GuidePage {
+        private final GuidePage catalog;
+        private MagicWorkbenchGuidePage(GuidePage catalog) { this.catalog = catalog; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "magic_workbench"); }
+        @Override public Component getTitle() {
+            return Component.text("Magic Workbench — Multiblock", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder().setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . . . . . . .",
+                            ". . . H T D . . .",
+                            ". . . . . . . . .",
+                            ". . . . R . . . .",
+                            ". . . . I . . . .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('H', icon(Material.BOOKSHELF, "Bookshelf", "Opposite the Dispenser"))
+                    .addIngredient('T', icon(Material.CRAFTING_TABLE, "Crafting Table", "Right-click the central table"))
+                    .addIngredient('D', icon(Material.DISPENSER, "Dispenser", "Same height as the table; load the exact grid"))
+                    .addIngredient('R', new PageButton(items.commonTalisman(), catalog))
+                    .addIngredient('I', icon(Material.PAPER, "How to craft",
+                            "Bookshelf — Crafting Table — Dispenser in one horizontal line",
+                            "Any horizontal orientation; use one dispenser only",
+                            "Do not put a second Dispenser below the table",
+                            "Manual crafting; no animations, ticking or electricity",
+                            "Native Output Chest adjacent to the Dispenser collects results"))
                     .build();
         }
     }

@@ -368,3 +368,12 @@ item:
 
   chain_boots:
     name: "Chainmail Boots"
+
+  magical_book_cover:
+    name: "Magical Book Cover"
+
+  common_talisman:
+    name: "Common Talisman"
+
+  necrotic_skull:
+    name: "Necrotic Skull"
