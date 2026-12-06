@@ -19,7 +19,7 @@ public final class RainbowAnimation implements Listener, AutoCloseable {
     private final JavaPlugin plugin;
     private final int budget, colorInterval, maxTracked;
     private final boolean enabled;
-    private final LinkedHashMap<Block, RainbowBlock> queue = new LinkedHashMap<>();
+    private final LinkedHashMap<Block, RebarBlock> queue = new LinkedHashMap<>();
     private BukkitTask task;
     private boolean capacityWarning, closed;
 
@@ -36,8 +36,8 @@ public final class RainbowAnimation implements Listener, AutoCloseable {
     @EventHandler public void onBreak(RebarBlockBreakEvent event) { untrack(event.getRebarBlock()); }
 
     public void track(RebarBlock block) {
-        if (!enabled || closed || !(block instanceof RainbowBlock rainbow)) return;
-        Block position = rainbow.getBlock();
+        if (!enabled || closed || !supports(block)) return;
+        Block position = block.getBlock();
         // No overflow backlog: native identity and break drops remain independent of animation.
         if (!queue.containsKey(position) && queue.size() >= maxTracked) {
             if (!capacityWarning) {
@@ -47,15 +47,17 @@ public final class RainbowAnimation implements Listener, AutoCloseable {
             }
             return;
         }
-        queue.put(position, rainbow);
+        queue.put(position, block);
         if (task == null)
             task = Bukkit.getScheduler().runTaskTimer(plugin,
                     () -> step(Math.floorDiv(Bukkit.getCurrentTick(), colorInterval)), 5L, 5L);
     }
 
     public void untrack(RebarBlock block) {
-        if (!(block instanceof RainbowBlock rainbow)) return;
-        queue.remove(rainbow.getBlock(), rainbow);
+        if (!supports(block)) return;
+        // A delayed unload/break for an older instance must not remove a
+        // newly loaded replacement at the same physical position.
+        if (queue.get(block.getBlock()) == block) queue.remove(block.getBlock());
         stopIfEmpty();
     }
 
@@ -66,13 +68,13 @@ public final class RainbowAnimation implements Listener, AutoCloseable {
             if (entry == null) break;
             processed++;
             Block block = entry.getKey();
-            RainbowBlock rainbow = entry.getValue();
+            RebarBlock rainbow = entry.getValue();
             // Rotate the existing entry before touching Bukkit. Keep its capacity slot reserved
             // and never reinsert an entry removed/replaced by a synchronous lifecycle callback.
             queue.putLast(block, rainbow);
             try {
                 if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) ||
-                        BlockStorage.get(block) != rainbow || !rainbow.updateColor(phase))
+                        BlockStorage.get(block) != rainbow || !advance(rainbow, phase))
                     queue.remove(block, rainbow);
             } catch (RuntimeException failure) {
                 queue.remove(block, rainbow);
@@ -81,6 +83,15 @@ public final class RainbowAnimation implements Listener, AutoCloseable {
         }
         stopIfEmpty();
         return processed;
+    }
+
+    private static boolean supports(RebarBlock block) {
+        return block instanceof RainbowBlock || block instanceof RainbowShapeBlock;
+    }
+
+    private static boolean advance(RebarBlock block, int phase) {
+        if (block instanceof RainbowBlock rainbow) return rainbow.updateColor(phase);
+        return block instanceof RainbowShapeBlock shape && shape.advanceColor(phase);
     }
 
     public int trackedCount() { return queue.size(); }

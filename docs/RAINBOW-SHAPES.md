@@ -96,3 +96,20 @@ longer manually refreshes the texture after changing geometry, and checks
 foreign-carrier cleanup and same-phase recovery in addition to all states.
 No new listener or scheduler; this is still a CI-only candidate, not a
 survival placement or client rendering guarantee.
+
+## Shared bounded animation
+
+Both full rainbow blocks and candidate slabs/stairs now enter the same
+existing event-fed animation queue. One position cap and one per-batch budget
+apply to the mixed population. Full blocks still use native material changes;
+partial blocks update packet metadata only. No independent shape timer or
+unbounded overflow queue is introduced. Lifecycle removal uses instance
+identity, preventing an older unload callback from evicting a replacement.
+
+The native fixture temporarily registers shape schemas and exercises real
+Rebar place/break callbacks, mixed FIFO batches, duplicate/cap admission,
+overflow readmission, physical state preservation, lazy textures, stale
+carrier eviction and idle shutdown. Actual scheduler timing under connected
+load and Rebar's separate texture traversal are not certified. The eight
+shapes still have no production registry entries, crafting, pack integration
+or safe slab merging implementation.

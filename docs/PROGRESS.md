@@ -581,3 +581,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Compare actual initialized packet item model to the desired geometry/palette model instead of relying on phase changes alone. Repair stale same-phase geometry and clear foreign-carrier overlays; preserve all physical block data and retain the unloaded-chunk guard and lazy texture initialization.
 - [x] Extend the native fixture across all eight families: remove manual refresh between geometry states, check packet air metadata on foreign carrier, then restore a valid carrier at the prior phase and verify the correct model without physical writes.
 - [ ] Exact-head CI pending. No production registration, new scheduler, dependencies or release changes. Actual client appearance, viewer delivery, survival placement/stacking/drops, protection, restart, resource-pack integration and load tests remain gated.
+
+## Shared rainbow shape animation budget — December 6, 2026
+
+- [x] Geometry reconciliation passed exact-head [CI 47679690158](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47679690158) at `046d2b5b`.
+- [x] Generalize the existing event-fed animation queue to full native rainbow blocks and candidate native shapes, dispatching the appropriate update without creating a new scheduler. One queue cap and bounded batch budget cover both, and old-instance unload/break callbacks cannot remove a newer entry.
+- [x] Native fixture exercises mixed real Rebar placement/break events, exact two-entry FIFO batches, cap/duplicate/disabled behavior, later overflow readmission, preservation of top/waterlogged slab and oriented corner stairs, lazy texture initialization, foreign-carrier eviction and idle shutdown. Require the new mixed-queue smoke marker.
+- [ ] Exact-head CI pending. No production shape registration, resource-pack revision or release; survival placement/merge/drop, recipe/guide, saved-world persistence, actual client rendering/fallback and measured TPS still gated. The existing Rebar texture transport retains its own traversal costs.

@@ -1,6 +1,9 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.RainbowShapeBlock;
+import com.wickidcow.slimeworks.RainbowAnimation;
+import com.wickidcow.slimeworks.RainbowBlock;
+import com.wickidcow.slimeworks.RainbowFamily;
 import com.wickidcow.slimeworks.RainbowShapeFamily;
 import io.github.pylonmc.rebar.block.BlockStorage;
 import io.github.pylonmc.rebar.block.RebarBlock;
@@ -8,6 +11,7 @@ import io.github.pylonmc.rebar.block.context.BlockBreakContext;
 import io.github.pylonmc.rebar.registry.RebarRegistry;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.key.Key;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.BlockFace;
@@ -15,6 +19,8 @@ import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.type.Slab;
 import org.bukkit.block.data.type.Stairs;
 import org.bukkit.entity.ItemDisplay;
+import org.bukkit.event.HandlerList;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
 import java.util.Locale;
@@ -27,7 +33,7 @@ import java.util.logging.Logger;
 final class RainbowShapeTextureNativeChecks {
     private RainbowShapeTextureNativeChecks() {}
 
-    static void run(World world, Logger logger) {
+    static void run(World world, JavaPlugin addon, Logger logger) {
         var registered = new ArrayList<RainbowShapeFamily>();
         var position = world.getBlockAt(45, world.getMinHeight() + 86, 45);
         try {
@@ -88,6 +94,7 @@ final class RainbowShapeTextureNativeChecks {
                         "Same-phase carrier recovery did not restore the packet model");
                 BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
             }
+            verifySharedAnimation(world, addon, logger);
         } finally {
             if (BlockStorage.get(position) != null)
                 BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
@@ -95,6 +102,100 @@ final class RainbowShapeTextureNativeChecks {
             for (var family : registered) RebarRegistry.BLOCKS.unregister(family.key());
         }
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_TEXTURE_PASS (eight schemas, cached state models, same-phase geometry refresh, foreign overlay cleanup)");
+    }
+
+    /**
+     * Real Rebar lifecycle callbacks feed both block kinds into one test
+     * queue. Run bounded batches synchronously inside this fixture; no timing
+     * or connected-client claim is made.
+     */
+    private static void verifySharedAnimation(World world, JavaPlugin addon, Logger logger) {
+        var positions = new ArrayList<org.bukkit.block.Block>();
+        for (int x=40; x<45; x++)
+            positions.add(world.getBlockAt(x, world.getMinHeight()+87, 44));
+        var mixed = new RainbowAnimation(addon, 2, 20, 4, true);
+        var disabled = new RainbowAnimation(addon, 2, 20, 4, false);
+        Bukkit.getPluginManager().registerEvents(mixed, addon);
+        try {
+            var first = (RainbowBlock) BlockStorage.placeBlock(positions.get(0), RainbowFamily.WOOL.key());
+            var slab = (RainbowShapeBlock) BlockStorage.placeBlock(positions.get(1), RainbowShapeFamily.SLAB.key());
+            var second = (RainbowBlock) BlockStorage.placeBlock(positions.get(2), RainbowFamily.GLASS.key());
+            var stair = (RainbowShapeBlock) BlockStorage.placeBlock(positions.get(3), RainbowShapeFamily.STAIRS.key());
+            var overflow = (RainbowShapeBlock) BlockStorage.placeBlock(positions.get(4), RainbowShapeFamily.SLAB_XMAS.key());
+            check(first != null && slab != null && second != null && stair != null && overflow != null,
+                    "Could not place mixed rainbow fixture");
+            check(mixed.running() && mixed.trackedCount() == 4, "Mixed lifecycle admission exceeded cap");
+            mixed.track(slab); // Duplicate admission at capacity is idempotent.
+            disabled.track(first); disabled.track(slab);
+            check(mixed.trackedCount() == 4 && !disabled.running() && disabled.trackedCount() == 0,
+                    "Duplicate admission or disabled mixed queue failed");
+
+            var slabData = (Slab) slab.getBlock().getBlockData();
+            slabData.setType(Slab.Type.TOP);
+            slabData.setWaterlogged(true);
+            slab.getBlock().setBlockData(slabData, false);
+            var stairsData = (Stairs) stair.getBlock().getBlockData();
+            stairsData.setFacing(BlockFace.WEST);
+            stairsData.setHalf(Bisected.Half.TOP);
+            stairsData.setShape(Stairs.Shape.INNER_LEFT);
+            stair.getBlock().setBlockData(stairsData, false);
+            String slabBefore = slab.getBlock().getBlockData().getAsString();
+            String stairsBefore = stair.getBlock().getBlockData().getAsString();
+            var stairTexture = stair.getBlockTextureEntity();
+            check(stairTexture != null && !slab.textureInitialized() && !overflow.textureInitialized(),
+                    "Unexpected eager texture initialization");
+
+            check(mixed.step(1) == 2 &&
+                    first.getBlock().getType() == first.family().color(1) &&
+                    modelMatches(slab, 1) &&
+                    second.getBlock().getType() == second.family().color(0) &&
+                    modelMatches(stair, 0) && modelMatches(overflow, 0),
+                    "First mixed update exceeded budget or lost FIFO order");
+            check(mixed.step(1) == 2 &&
+                    second.getBlock().getType() == second.family().color(1) &&
+                    modelMatches(stair, 1) && modelMatches(overflow, 0),
+                    "Second mixed update was not fair");
+            check(slabBefore.equals(slab.getBlock().getBlockData().getAsString()) &&
+                    stairsBefore.equals(stair.getBlock().getBlockData().getAsString()) &&
+                    !slab.textureInitialized() && !overflow.textureInitialized(),
+                    "Shared phase update changed physical state or initialized an unseen texture");
+            check(stair.family().model(stair.getBlock().getBlockData(), 1)
+                    .equals(stairTexture.getItemStack().getData(DataComponentTypes.ITEM_MODEL)),
+                    "Shared queue did not refresh initialized packet model");
+
+            BlockStorage.breakBlock(first.getBlock(), new BlockBreakContext.PluginBreak(first.getBlock(), false, true));
+            check(mixed.trackedCount() == 3 && modelMatches(overflow, 0),
+                    "Break did not release slot or secretly admit overflow");
+            mixed.track(overflow); // Model a later lifecycle admission with room.
+            check(mixed.trackedCount() == 4, "Shape readmission failed");
+            stair.getBlock().setType(Material.DIRT, false);
+            check(mixed.step(2) == 2 && mixed.step(2) == 2 &&
+                    mixed.trackedCount() == 3 && modelMatches(overflow, 2) &&
+                    stair.getBlock().getType() == Material.DIRT &&
+                    Key.key("minecraft:air").equals(stairTexture.getItemStack().getData(DataComponentTypes.ITEM_MODEL)),
+                    "Foreign carrier was not evicted and its overlay cleared");
+            for (var position : positions)
+                if (BlockStorage.get(position) != null)
+                    BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
+            check(mixed.trackedCount() == 0 && !mixed.running(), "Mixed queue failed idle shutdown");
+            mixed.close();
+            mixed.track(slab);
+            check(!mixed.running() && mixed.trackedCount() == 0, "Closed mixed queue rearmed");
+        } finally {
+            mixed.close(); disabled.close();
+            HandlerList.unregisterAll(mixed);
+            for (var position : positions) {
+                if (BlockStorage.get(position) != null)
+                    BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
+                position.setType(Material.AIR, false);
+            }
+        }
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_MIXED_QUEUE_PASS (shared budget, cap, real place/break callbacks, lazy overlays)");
+    }
+
+    private static boolean modelMatches(RainbowShapeBlock shape, int phase) {
+        return shape.family().model(shape.getBlock().getBlockData(), phase)
+                .equals(shape.getBlockTextureItem().getData(DataComponentTypes.ITEM_MODEL));
     }
 
     private static void verify(RainbowShapeBlock shape, String kind, String suffix) {
