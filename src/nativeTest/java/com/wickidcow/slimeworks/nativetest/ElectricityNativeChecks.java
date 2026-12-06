@@ -111,6 +111,7 @@ final class ElectricityNativeChecks {
                 && ElectricityManager.getNodeById(acceptor.getId()) == null,
                 "Storage fixture nodes must not remain registered");
         characterizeCompetingConsumers(origin, seconds, logger);
+        characterizeMixedStorage(origin, seconds, logger);
         logger.info("SLIMEWORKS_NATIVE_ELECTRICITY_PROBE_PASS (consumer delivery, storage and competing-load diagnostics)");
     }
 
@@ -171,6 +172,62 @@ final class ElectricityNativeChecks {
                 && ElectricityManager.getNodeById(large.getId()) == null,
                 "Competing-load fixture nodes must not remain registered");
         logger.info("SLIMEWORKS_REBAR_COMPETING_LOAD_PROBE_PASS (diagnostic, funded and no-supply transitions)");
+    }
+
+
+    /**
+     * A funded load and storage share one supply. Storage may accept only
+     * the residual offer; its accepted energy plus the funded load's
+     * interval energy should equal the producer debit.
+     */
+    private static void characterizeMixedStorage(BlockPosition origin, double seconds, Logger logger) {
+        var source = new ElectricProducerNode("slimeworks_native_mixed_source", origin, 20.0);
+        var load = new ElectricConsumerNode("slimeworks_native_mixed_load",
+                origin.addScalar(1, 0, 0), 10.0);
+        var storage = new ElectricAcceptorNode("slimeworks_native_mixed_storage",
+                origin.addScalar(2, 0, 0));
+        double[] debit = {0.0}, offered = {0.0}, accepted = {0.0};
+        boolean[] sampled = {false};
+        source.onPowerTake(amount -> debit[0] += amount);
+        storage.onAccept(amount -> {
+            if (sampled[0]) return 0.0;
+            sampled[0] = true;
+            offered[0] = amount;
+            accepted[0] = Math.min(1.0, amount);
+            return accepted[0];
+        });
+        try {
+            ElectricityManager.addNode(source);
+            ElectricityManager.addNode(load);
+            ElectricityManager.addNode(storage);
+            source.connect(load);
+            source.connect(storage);
+            source.getNetwork().tick();
+            require(load.isPowered(), "Mixed fixture load must be funded");
+            require(sampled[0] && Double.isFinite(offered[0]) && offered[0] > 0.0,
+                    "Mixed fixture must receive a finite residual offer");
+            double expected = 10.0 * seconds + accepted[0];
+            require(Double.isFinite(debit[0]) && debit[0] >= 0.0
+                    && debit[0] <= 20.0 * seconds + 1e-6,
+                    "Mixed fixture debit outside available supply");
+            boolean conserved = Math.abs(expected - debit[0]) < 1e-6;
+            boolean residual = Math.abs(offered[0] - 10.0 * seconds) < 1e-6;
+            logger.info("SLIMEWORKS_REBAR_MIXED_STORAGE_PROBE offered=" + offered[0]
+                    + " accepted=" + accepted[0] + " expected=" + expected
+                    + " producerDebit=" + debit[0] + " residual=" + residual
+                    + " conserved=" + conserved);
+            if (!conserved || !residual) {
+                logger.warning("Slimeworks mixed storage integration blocked: residual or debit mismatch");
+            }
+        } finally {
+            remove(storage);
+            remove(load);
+            remove(source);
+        }
+        require(ElectricityManager.getNodeById(source.getId()) == null
+                && ElectricityManager.getNodeById(load.getId()) == null
+                && ElectricityManager.getNodeById(storage.getId()) == null,
+                "Mixed fixture nodes must not remain registered");
     }
 
     private static void remove(ElectricNode node) {
