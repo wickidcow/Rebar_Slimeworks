@@ -16,6 +16,7 @@ public final class ExternalInventoryCommit {
     public static boolean commit(Inventory source, ItemStack[] sourceBefore,
                                  ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
                                  Logger logger, String context) {
+        if (source == delivery.inventory()) return false;
         return commitSource(source::getContents, source::setContents,
                 sourceBefore, sourceAfter, delivery, logger, context);
     }
@@ -24,6 +25,7 @@ public final class ExternalInventoryCommit {
     public static boolean commitStorage(PlayerInventory source, ItemStack[] sourceBefore,
                                         ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
                                         Logger logger, String context) {
+        if (source == delivery.inventory()) return false;
         return commitSource(source::getStorageContents, source::setStorageContents,
                 sourceBefore, sourceAfter, delivery, logger, context);
     }
@@ -32,12 +34,20 @@ public final class ExternalInventoryCommit {
                                         ItemStack[] sourceBefore, ItemStack[] sourceAfter,
                                         OutputChestSupport.Delivery delivery, Logger logger, String context) {
         Inventory destination = delivery.inventory();
+        // Refuse stale plans without writing or restoring either inventory.
+        if (!matches(read, sourceBefore, logger, context + " / source preflight") ||
+                !matches(destination::getContents, delivery.before(), logger, context + " / output preflight"))
+            return false;
         boolean creditAttempted = false;
         try {
             write.accept(copy(sourceAfter));
             if (!Arrays.equals(sourceAfter, read.get())) {
                 throw new IllegalStateException("Input debit did not match the planned snapshot");
             }
+            // A synchronous callback during debit may have changed the destination.
+            // Do not overwrite it or roll it back if we have not attempted credit.
+            if (!Arrays.equals(delivery.before(), destination.getContents()))
+                throw new IllegalStateException("Output inventory changed during input debit");
             creditAttempted = true;
             destination.setContents(copy(delivery.after()));
             if (!Arrays.equals(delivery.after(), destination.getContents())) {
@@ -78,6 +88,7 @@ public final class ExternalInventoryCommit {
 
     private static boolean commitSingle(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
                                         ItemStack[] before, ItemStack[] after, Logger logger, String context) {
+        if (!matches(read, before, logger, context + " / local preflight")) return false;
         try {
             write.accept(copy(after));
             if (Arrays.equals(after, read.get())) return true;

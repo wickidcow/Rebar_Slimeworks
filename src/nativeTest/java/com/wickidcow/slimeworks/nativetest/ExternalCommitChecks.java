@@ -42,6 +42,8 @@ final class ExternalCommitChecks {
         checkLocal(logger, "rollback ignored", new Write[]{Write.THROW_AFTER, Write.IGNORE}, false, LocalState.AFTER, 2);
         checkLocal(logger, "partial write and rejected rollback", new Write[]{Write.PARTIAL, Write.THROW_BEFORE}, false, LocalState.PARTIAL, 2);
         logger.info("SLIMEWORKS_LOCAL_COMMIT_PASS (8 injected write scenarios)");
+        checkStalePlans(logger);
+        logger.info("SLIMEWORKS_STALE_COMMIT_PASS (5 stale/alias scenarios)");
     }
 
     private static void check(Logger logger, String label, Write[] sourceWrites, Write[] destinationWrites,
@@ -67,6 +69,56 @@ final class ExternalCommitChecks {
         require(!(refunded && credited), label + ": cannot both refund and credit");
         require(before[0].getAmount() == 2 && after[0].getAmount() == 1,
                 label + ": immutable transaction snapshots");
+    }
+
+    private static void checkStalePlans(Logger logger) {
+        ItemStack[] before = new ItemStack[9];
+        before[0] = ItemStack.of(Material.STONE, 2);
+        ItemStack[] after = copy(before);
+        after[0].setAmount(1);
+        ItemStack[] changed = copy(before);
+        changed[0].setAmount(3);
+        ItemStack[] outputBefore = new ItemStack[27];
+        ItemStack[] outputAfter = copy(outputBefore);
+        outputAfter[0] = ItemStack.of(Material.BOWL);
+        ItemStack[] outputChanged = copy(outputBefore);
+        outputChanged[4] = ItemStack.of(Material.DIRT, 3);
+
+        var staleSource = new ScriptedInventory(changed, new Write[0]);
+        var freshOutput = new ScriptedInventory(outputBefore, new Write[0]);
+        require(!ExternalInventoryCommit.commit(staleSource.inventory, before, after,
+                new OutputChestSupport.Delivery(freshOutput.inventory, outputBefore, outputAfter),
+                logger, "stale source"), "Stale source accepted");
+        require(staleSource.writes == 0 && freshOutput.writes == 0 &&
+                Arrays.equals(staleSource.contents, changed), "Stale source changed");
+
+        var freshSource = new ScriptedInventory(before, new Write[0]);
+        var staleOutput = new ScriptedInventory(outputChanged, new Write[0]);
+        require(!ExternalInventoryCommit.commit(freshSource.inventory, before, after,
+                new OutputChestSupport.Delivery(staleOutput.inventory, outputBefore, outputAfter),
+                logger, "stale destination"), "Stale destination accepted");
+        require(freshSource.writes == 0 && staleOutput.writes == 0 &&
+                Arrays.equals(staleOutput.contents, outputChanged), "Stale destination changed");
+
+        require(!ExternalInventoryCommit.commitLocal(staleSource.inventory, before, after,
+                logger, "stale local"), "Stale local snapshot accepted");
+        require(staleSource.writes == 0 && Arrays.equals(staleSource.contents, changed),
+                "Stale local inventory changed");
+
+        require(!ExternalInventoryCommit.commit(freshSource.inventory, before, after,
+                new OutputChestSupport.Delivery(freshSource.inventory, before, after),
+                logger, "aliased inventory"), "Same inventory accepted as source and destination");
+        require(freshSource.writes == 0, "Aliased inventory written");
+
+        var changingOutput = new ScriptedInventory(outputBefore, new Write[0]);
+        var debitingSource = new ScriptedInventory(before, new Write[]{Write.OK, Write.OK});
+        debitingSource.afterFirstWrite = () -> changingOutput.contents = copy(outputChanged);
+        require(!ExternalInventoryCommit.commit(debitingSource.inventory, before, after,
+                new OutputChestSupport.Delivery(changingOutput.inventory, outputBefore, outputAfter),
+                logger, "destination changed during debit"), "Changed destination accepted");
+        require(debitingSource.writes == 2 && Arrays.equals(debitingSource.contents, before) &&
+                changingOutput.writes == 0 && Arrays.equals(changingOutput.contents, outputChanged),
+                "Concurrent destination change overwritten or source not restored");
     }
 
     private enum LocalState { BEFORE, AFTER, PARTIAL }
@@ -102,6 +154,7 @@ final class ExternalCommitChecks {
     private static final class ScriptedInventory {
         private ItemStack[] contents;
         private int writes;
+        private Runnable afterFirstWrite = () -> {};
         private final Inventory inventory;
 
         ScriptedInventory(ItemStack[] initial, Write[] script) {
@@ -120,6 +173,7 @@ final class ExternalCommitChecks {
                                 } else if (write != Write.IGNORE) {
                                     contents = copy((ItemStack[]) args[0]);
                                 }
+                                if (writes == 1) afterFirstWrite.run();
                                 if (write == Write.THROW_AFTER) throw new IllegalStateException("Injected after write");
                                 yield null;
                             }

@@ -292,3 +292,7 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 - Craft the six seasonal blocks in the Ancient Altar using the guide's ordered ring. Confirm two outputs per recipe, one Rainbow Rune and two authentic Christmas Cookies consumed; ordinary cookies must not work.
 - Place each, check only white/red/green phases, and break to recover its specific Christmas item rather than the normal rainbow equivalent. Verify seasonal panes preserve connections and waterlogging, and seasonal glazed terracotta preserves facing.
 - Test mixed normal/Christmas installations at the configured animation capacity, unload/reload and clean restart; confirm identity and palette survive and that no ordinary blocks animate. Record live TPS and client behavior separately from native fixtures.
+
+## Shared transaction stale-plan defense (automated fault injection)
+
+- [ ] Confirm the native harness reports `SLIMEWORKS_STALE_COMMIT_PASS` alongside the existing external/local commit markers. It must reject stale local/source/output snapshots without writes, reject identical source/destination objects, and preserve an output change injected during debit while restoring the source. This is proxy-inventory testing, not a live multi-plugin stress result.
