@@ -39,8 +39,9 @@ final class RainbowNativeChecks {
                     default -> throw new AssertionError("Unexpected player inventory call: " + method.getName());
                 });
         var blocks = new ArrayList<RainbowBlock>();
-        var queue = new RainbowAnimation(addon,2,20,true);
-        var disabled = new RainbowAnimation(addon,2,20,false);
+        var queue = new RainbowAnimation(addon,2,20,6,true);
+        var disabled = new RainbowAnimation(addon,2,20,6,false);
+        var capped = new RainbowAnimation(addon,2,20,2,true);
         try {
             altar.setType(Material.ENCHANTING_TABLE,false);
             check(machine.markPlacedBlock(altar,items.ancientAltar()),"Mark altar");
@@ -95,13 +96,33 @@ final class RainbowNativeChecks {
                 check(queue.step(1)==2&&blocks.stream().filter(b->b.getBlock().getType()==b.family().color(1)).count()==batch*2L,"Budget/fairness");
             for(var block:blocks)queue.untrack(block);
             check(!queue.running()&&queue.trackedCount()==0,"Idle task retained");
+            // Overflow has no retained backlog. Repeated admission of the same position
+            // must not consume another slot, and rejected blocks retain native drop identity.
+            for (var block : blocks) { block.updateColor(0); capped.track(block); }
+            capped.track(blocks.getFirst());
+            check(capped.running() && capped.trackedCount()==2,"Animation capacity exceeded");
+            check(capped.step(2)==2,"Capped batch size");
+            for (int index=0;index<blocks.size();index++) {
+                var block=blocks.get(index);
+                check(block.getBlock().getType()==block.family().color(index<2?2:0),"Overflow animated unexpectedly");
+                check(items.rainbowBlock(block.family()).equals(block.getDropItem(new BlockBreakContext.PluginBreak(block.getBlock()))),"Overflow lost native drop");
+            }
+            capped.untrack(blocks.get(2)); // A rejected block must not evict another entry.
+            capped.untrack(blocks.getFirst());
+            check(capped.trackedCount()==1 && capped.step(3)==1,"Overflow was secretly queued");
+            capped.track(blocks.get(2)); // Simulate later load with newly available capacity.
+            check(capped.trackedCount()==2 && capped.step(4)==2 &&
+                    blocks.get(2).getBlock().getType()==blocks.get(2).family().color(4),"Readmission failed");
+            capped.close();
+            capped.track(blocks.getFirst());
+            check(!capped.running() && capped.trackedCount()==0,"Closed queue rearmed");
             Block ordinary=world.getBlockAt(56,world.getMinHeight()+65,57);ordinary.setType(Material.WHITE_WOOL,false);
             check(BlockStorage.get(ordinary)==null,"Ordinary block registered");ordinary.setType(Material.AIR,false);
             var first=blocks.getFirst();first.getBlock().setType(Material.STONE,false);
             check(!first.updateColor(2)&&first.getBlock().getType()==Material.STONE&&
                     first.getDropItem(new BlockBreakContext.PluginBreak(first.getBlock()))==null,"Foreign block overwritten");
         } finally {
-            queue.close();disabled.close();storage.clear();
+            queue.close();disabled.close();capped.close();storage.clear();
             for(var block:blocks)BlockStorage.breakBlock(block.getBlock(),new BlockBreakContext.PluginBreak(block.getBlock(),false,true));
             for(var pedestal:pedestals){((Dispenser)pedestal.getState()).getInventory().clear();pedestal.setType(Material.AIR,false);}
             altar.setType(Material.AIR,false);

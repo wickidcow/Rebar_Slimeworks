@@ -39,7 +39,8 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         SlimeworksItems items = new SlimeworksItems(this);
         items.register();
         rainbowAnimation = new RainbowAnimation(this, getConfig().getInt("rainbow.blocks-per-update", 32),
-                getConfig().getInt("rainbow.color-interval-ticks", 20), getConfig().getBoolean("rainbow.animate", true));
+                getConfig().getInt("rainbow.color-interval-ticks", 20),
+                getConfig().getInt("rainbow.max-tracked-blocks", 4096), getConfig().getBoolean("rainbow.animate", true));
         getServer().getPluginManager().registerEvents(rainbowAnimation, this);
         guide = new SlimeworksGuide(this, items);
         guide.install();

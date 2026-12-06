@@ -9,5 +9,8 @@ rainbow:
   animate: true
   # Max loaded blocks examined per 5-tick update, clamped to 1..256.
   blocks-per-update: 32
+  # Hard admission limit, clamped to 1..16384; excess blocks remain native but static.
+  # A skipped block can join on a later load/place if there is room. No overflow queue.
+  max-tracked-blocks: 4096
   # Shared color phase duration in ticks, clamped to 5..1200.
   color-interval-ticks: 20

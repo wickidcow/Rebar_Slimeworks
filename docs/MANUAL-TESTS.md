@@ -286,3 +286,4 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 - [ ] Craft and place all six normal rainbow blocks; verify eight per ritual, all colors, native break drop, pane connections and glazed facing.
 - [ ] Test real player placement, cancellation, piston, explosion, external replacement, chunk unload/reload and restart. Profile large installations at the default animation budget; animation can be disabled.
 - [ ] Seasonal variants remain planned.
+- [ ] Set `rainbow.max-tracked-blocks: 2` on staging and restart. Place three native rainbow blocks in one loaded area; two animate, one stays static but drops its native item. Break one tracked block; the skipped block only becomes eligible on a later load/place. Verify no overflow backlog or repeated capacity warnings, then restore the default.

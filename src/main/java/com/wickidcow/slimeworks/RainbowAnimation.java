@@ -17,13 +17,15 @@ import java.util.LinkedHashMap;
 /** Single event-fed bounded task. No world scan, per-block timer or forced chunk loads. */
 public final class RainbowAnimation implements Listener, AutoCloseable {
     private final JavaPlugin plugin;
-    private final int budget, colorInterval;
+    private final int budget, colorInterval, maxTracked;
     private final boolean enabled;
     private final LinkedHashMap<Block, RainbowBlock> queue = new LinkedHashMap<>();
     private BukkitTask task;
+    private boolean capacityWarning, closed;
 
-    public RainbowAnimation(JavaPlugin plugin, int budget, int colorInterval, boolean enabled) {
+    public RainbowAnimation(JavaPlugin plugin, int budget, int colorInterval, int maxTracked, boolean enabled) {
         this.plugin = plugin;
+        this.maxTracked = Math.clamp(maxTracked, 1, 16384);
         this.budget = Math.clamp(budget, 1, 256);
         this.colorInterval = Math.clamp(colorInterval, 5, 1200);
         this.enabled = enabled;
@@ -34,8 +36,18 @@ public final class RainbowAnimation implements Listener, AutoCloseable {
     @EventHandler public void onBreak(RebarBlockBreakEvent event) { untrack(event.getRebarBlock()); }
 
     public void track(RebarBlock block) {
-        if (!enabled || !(block instanceof RainbowBlock rainbow)) return;
-        queue.put(rainbow.getBlock(), rainbow);
+        if (!enabled || closed || !(block instanceof RainbowBlock rainbow)) return;
+        Block position = rainbow.getBlock();
+        // No overflow backlog: native identity and break drops remain independent of animation.
+        if (!queue.containsKey(position) && queue.size() >= maxTracked) {
+            if (!capacityWarning) {
+                capacityWarning = true;
+                plugin.getLogger().warning("Rainbow animation capacity reached (" + maxTracked
+                        + "); additional blocks remain static until a future load/place with room.");
+            }
+            return;
+        }
+        queue.put(position, rainbow);
         if (task == null)
             task = Bukkit.getScheduler().runTaskTimer(plugin,
                     () -> step(Math.floorDiv(Bukkit.getCurrentTick(), colorInterval)), 5L, 5L);
@@ -50,16 +62,20 @@ public final class RainbowAnimation implements Listener, AutoCloseable {
     public int step(int phase) {
         int count = Math.min(budget, queue.size()), processed = 0;
         for (int i = 0; i < count; i++) {
-            var entry = queue.pollFirstEntry();
+            var entry = queue.firstEntry();
             if (entry == null) break;
             processed++;
             Block block = entry.getKey();
             RainbowBlock rainbow = entry.getValue();
+            // Rotate the existing entry before touching Bukkit. Keep its capacity slot reserved
+            // and never reinsert an entry removed/replaced by a synchronous lifecycle callback.
+            queue.putLast(block, rainbow);
             try {
-                if (block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) &&
-                        BlockStorage.get(block) == rainbow && rainbow.updateColor(phase))
-                    queue.put(block, rainbow);
+                if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) ||
+                        BlockStorage.get(block) != rainbow || !rainbow.updateColor(phase))
+                    queue.remove(block, rainbow);
             } catch (RuntimeException failure) {
+                queue.remove(block, rainbow);
                 plugin.getLogger().warning("Rainbow update disabled at " + block.getLocation() + ": " + failure.getMessage());
             }
         }
@@ -76,5 +92,5 @@ public final class RainbowAnimation implements Listener, AutoCloseable {
             task = null;
         }
     }
-    @Override public void close() { queue.clear(); stopIfEmpty(); }
+    @Override public void close() { closed = true; queue.clear(); stopIfEmpty(); }
 }
