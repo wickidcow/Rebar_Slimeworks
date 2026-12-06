@@ -728,6 +728,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.electromagnet(), technicalPages.get("craft_electro_magnet"));
                 group.addPage(items.electricMotor(), technicalPages.get("craft_electric_motor"));
                 group.addPage(items.heatingCoil(), technicalPages.get("craft_heating_coil"));
+                group.addPage(items.coolingUnit(), technicalPages.get("craft_cooling_unit"));
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);

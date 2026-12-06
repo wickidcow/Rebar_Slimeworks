@@ -69,6 +69,7 @@ public final class SlimeworksItems {
     private final ItemStack electromagnet;
     private final ItemStack electricMotor;
     private final ItemStack heatingCoil;
+    private final ItemStack coolingUnit;
     private final ItemStack chain;
     private final ItemStack magicalBookCover;
     private final ItemStack commonTalisman;
@@ -135,6 +136,7 @@ public final class SlimeworksItems {
         this.electromagnet = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "electro_magnet"));
         this.electricMotor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "electric_motor"));
         this.heatingCoil = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "heating_coil"));
+        this.coolingUnit = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "cooling_unit"));
         this.chain = createTemplate(Material.STRING, new NamespacedKey(plugin, "chain"));
         this.magicalBookCover = createTemplate(Material.PAPER, new NamespacedKey(plugin, "magical_book_cover"));
         this.commonTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "common_talisman"));
@@ -228,6 +230,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, electromagnet);
         RebarItem.register(RebarItem.class, electricMotor);
         RebarItem.register(RebarItem.class, heatingCoil);
+        RebarItem.register(RebarItem.class, coolingUnit);
         RebarItem.register(RebarItem.class, chain);
         RebarItem.register(RebarItem.class, magicalBookCover);
         RebarItem.register(RebarItem.class, commonTalisman);
@@ -378,6 +381,8 @@ public final class SlimeworksItems {
     public ItemStack electricMotor() { return electricMotor.clone(); }
 
     public ItemStack heatingCoil() { return heatingCoil.clone(); }
+
+    public ItemStack coolingUnit() { return coolingUnit.clone(); }
 
     public ItemStack chain() { return chain.clone(); }
 

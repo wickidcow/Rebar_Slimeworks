@@ -354,6 +354,9 @@ item:
   heating_coil:
     name: "Heating Coil"
 
+  cooling_unit:
+    name: "Cooling Unit"
+
   chain:
     name: "Chain"
 

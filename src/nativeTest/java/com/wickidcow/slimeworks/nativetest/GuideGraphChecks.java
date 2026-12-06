@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("nether_gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3"), key("battery"), key("copper_wire"), key("electro_magnet"), key("electric_motor"), key("heating_coil"), key("chain"), key("magical_book_cover"), key("common_talisman"), key("necrotic_skull")));
+                key("gold_pan"), key("nether_gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3"), key("battery"), key("copper_wire"), key("electro_magnet"), key("electric_motor"), key("heating_coil"), key("cooling_unit"), key("chain"), key("magical_book_cover"), key("common_talisman"), key("necrotic_skull")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -228,8 +228,8 @@ final class GuideGraphChecks {
         GuidePage technical = ((PageButton) categories.get(11)).getPage();
         var technicalKeys = List.of("obtain_basic_circuit_board", "craft_advanced_circuit_board",
                 "smelt_magnet", "craft_power_crystal", "craft_solar_panel",
-                "craft_battery", "craft_copper_wire", "craft_electro_magnet", "craft_electric_motor", "craft_heating_coil");
-        check(buttons(technical).size() == technicalKeys.size(), "All ten implemented technical components must be reachable");
+                "craft_battery", "craft_copper_wire", "craft_electro_magnet", "craft_electric_motor", "craft_heating_coil", "craft_cooling_unit");
+        check(buttons(technical).size() == technicalKeys.size(), "All eleven implemented technical components must be reachable");
         for (int i = 0; i < technicalKeys.size(); i++) {
             GuidePage entry = ((PageButton) buttons(technical).get(i)).getPage();
             check(entry.getKey().equals(key(technicalKeys.get(i))) && entry.getGui(null) != null,
@@ -240,8 +240,8 @@ final class GuideGraphChecks {
         check(machine.getGui(null).getItem(1, 4) instanceof PageButton, "Technical crafting catalog missing");
         GuidePage technicalCrafting = ((PageButton) machine.getGui(null).getItem(1, 4)).getPage();
         check(technicalCrafting.getKey().equals(key("technical_crafting")) &&
-                buttons(technicalCrafting).size() == 8, "Expected eight technical shaped recipes");
-        for (int i = 0; i < 8; i++) {
+                buttons(technicalCrafting).size() == 9, "Expected nine technical shaped recipes");
+        for (int i = 0; i < 9; i++) {
             GuidePage entry = ((PageButton) buttons(technicalCrafting).get(i)).getPage();
             check(entry == ((PageButton) buttons(technical).get(i == 0 ? 1 : i + 2)).getPage(),
                     "Technical recipe catalog must reuse the same pages");
@@ -423,7 +423,7 @@ final class GuideGraphChecks {
                 case "armor" -> 6;
                 case "tools" -> 2;
                 case "miscellaneous_items" -> 4;
-                case "technical_components" -> 10;
+                case "technical_components" -> 11;
                 case "magic_items" -> 9;
                 case "resources" -> 7;
                 default -> 0;

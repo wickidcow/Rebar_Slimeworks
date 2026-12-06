@@ -25,6 +25,8 @@ public final class CoreComponentRecipes {
         Ingredient wire = nativeItem("copper_wire", items.copperWire());
         Ingredient electro = nativeItem("electro_magnet", items.electromagnet());
         Ingredient motor = nativeItem("electric_motor", items.electricMotor());
+        Ingredient aluminum = nativeItem("aluminum_ingot", items.ingot(MetalResource.ALUMINUM));
+        Ingredient ice = vanilla(Material.ICE);
 
         return List.of(
                 recipe("battery", "Battery", items.battery(),
@@ -46,7 +48,11 @@ public final class CoreComponentRecipes {
                 recipe("heating_coil", "Heating Coil", items.heatingCoil(),
                         wire, wire, wire,
                         wire, motor, wire,
-                        wire, wire, wire));
+                        wire, wire, wire),
+                recipe("cooling_unit", "Cooling Unit", items.coolingUnit(),
+                        ice, ice, ice,
+                        aluminum, motor, aluminum,
+                        ice, ice, ice));
     }
 
     public static List<Recipe> utility(SlimeworksItems items) {

@@ -231,3 +231,7 @@ Use five plain Nether Brick items, not blocks, around the native Gold Pan: brick
 - [ ] Craft Magical Book Cover at the Enhanced Crafting Table and Common Talisman / Necrotic Skull at the Magic Workbench using the exact displayed ingredients.
 - [ ] Reject wrong station, incorrect shapes, plain Gold Ingots and model-only Magical Lumps. Verify repeated output stacking, local collection and a full adjacent native Output Chest without input loss.
 - [ ] Check default permission and real claim protection, guide navigation and all three item models. These isolated native checks are not a connected-client rendering or TPS test.
+
+## Cooling Unit
+
+In the Enhanced Crafting Table load three ordinary Ice across the top and bottom rows; native Aluminum Ingot, Electric Motor, Aluminum Ingot across the middle. One Cooling Unit should appear per craft. Packed/blue ice, model-only aluminum, misplaced or missing ingredients must fail. With double quantities in all nine slots and no Output Chest, processing must block without debit; attach a native Output Chest and confirm two clicks produce exactly two units, no remaining inputs, no third result. Verify the same recipe is reachable from Technical Components and the station's recipe catalog. This does not implement refrigeration or energy networks.

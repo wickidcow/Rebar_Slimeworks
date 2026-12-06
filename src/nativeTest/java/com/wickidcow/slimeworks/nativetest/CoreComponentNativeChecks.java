@@ -33,7 +33,7 @@ final class CoreComponentNativeChecks {
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         var recipes = new ArrayList<>(CoreComponentRecipes.electrical(items));
         recipes.addAll(CoreComponentRecipes.utility(items));
-        check(recipes.size() == 7, "Expected seven new shaped recipes");
+        check(recipes.size() == 8, "Expected eight component shaped recipes");
         Map<String, TechnicalCraftingRecipes.Recipe> byId = new HashMap<>();
         for (var recipe : recipes) check(byId.put(recipe.id(), recipe) == null, "Duplicate component recipe");
 
@@ -57,6 +57,9 @@ final class CoreComponentNativeChecks {
                 wire, wire, wire, null, items.electromagnet(), null, wire, wire, wire);
         assertRecipe(byId, "heating_coil", items.heatingCoil(),
                 wire, wire, wire, wire, items.electricMotor(), wire, wire, wire, wire);
+        ItemStack ice = ItemStack.of(Material.ICE), aluminum = items.ingot(MetalResource.ALUMINUM);
+        assertRecipe(byId, "cooling_unit", items.coolingUnit(),
+                ice, ice, ice, aluminum, items.electricMotor(), aluminum, ice, ice, ice);
 
         Block table = world.getBlockAt(54, world.getMinHeight() + 55, 54);
         Block dispenser = table.getRelative(BlockFace.DOWN);
@@ -170,6 +173,31 @@ final class CoreComponentNativeChecks {
                 ItemStack[] coilGrid = byId.get("craft_heating_coil").inputs();
                 for (int i = 0; i < 9; i++) coilGrid[i] = i == 4 ? motor : amount(moreWires, 1);
                 craftGrid(coilGrid, inv, output, table, routed, items.heatingCoil());
+
+                // The cooling branch requires a second real motor, not a
+                // duplicate of the one already spent on the heating coil.
+                ItemStack nextBattery = craftOnce(byId.get("craft_battery"), inv, output, table, routed);
+                ItemStack[] nextMagnetGrid = byId.get("craft_electro_magnet").inputs();
+                nextMagnetGrid[4] = nextBattery;
+                ItemStack nextMagnet = craftGrid(nextMagnetGrid, inv, output, table, routed, items.electromagnet());
+                ItemStack nextWires = craftOnce(byId.get("craft_copper_wire"), inv, output, table, routed);
+                ItemStack[] nextMotorGrid = byId.get("craft_electric_motor").inputs();
+                nextMotorGrid[4] = nextMagnet;
+                for (int cell : new int[]{0,1,2,6,7,8}) nextMotorGrid[cell] = amount(nextWires, 1);
+                ItemStack nextMotor = craftGrid(nextMotorGrid, inv, output, table, routed, items.electricMotor());
+                ItemStack[] coolingGrid = byId.get("craft_cooling_unit").inputs();
+                coolingGrid[4] = nextMotor;
+                // Packed and blue ice are not interchangeable with ordinary Ice.
+                for (Material wrongIce : List.of(Material.PACKED_ICE, Material.BLUE_ICE)) {
+                    inv.setContents(coolingGrid);
+                    inv.setItem(0, ItemStack.of(wrongIce));
+                    output.clear();
+                    var wrongBefore = snapshot(inv);
+                    check(routed.craft(table) == Outcome.PATTERN_MISMATCH &&
+                            Arrays.equals(wrongBefore, snapshot(inv)) && output.isEmpty(),
+                            "Wrong cooling ingredient consumed");
+                }
+                craftGrid(coolingGrid, inv, output, table, routed, items.coolingUnit());
             } finally {
                 output.clear();
                 chest.setType(Material.AIR, false);
@@ -179,7 +207,7 @@ final class CoreComponentNativeChecks {
             dispenser.setType(Material.AIR, false);
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS (7 exact grids, survival Output Chest, electrical progression and capacity)");
+        logger.info("SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS (8 exact grids, survival Output Chest, heating/cooling progression and capacity)");
     }
 
     private static ItemStack craftOnce(TechnicalCraftingRecipes.Recipe recipe, Inventory inv, Inventory output,
