@@ -363,8 +363,8 @@ final class GuideGraphChecks {
         check(altar.getKey().equals(key("ancient_altar")), "Ancient Altar structure page missing");
         check(altar.getGui(null).getItem(6, 5) instanceof PageButton, "Missing altar ritual catalog");
         GuidePage rituals = ((PageButton) altar.getGui(null).getItem(6, 5)).getPage();
-        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 9,
-                "All nine altar rituals must be reachable");
+        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 11,
+                "All eleven altar rituals must be reachable");
         var ritualIds = List.of("blank_rune", "ancient_rune_air", "ancient_rune_earth",
                 "ancient_rune_fire", "ancient_rune_water", "ancient_rune_ender",
                 "ancient_rune_lightning", "ancient_rune_rainbow", "essence_of_afterlife", "ancient_rune_soulbound", "ancient_rune_enchantment");
