@@ -1,5 +1,6 @@
 package com.wickidcow.slimeworks;
 
+import io.github.pylonmc.rebar.item.RebarItem;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.GameMode;
@@ -35,6 +36,8 @@ import java.util.logging.Logger;
 /** Persistent native ritual tiles and bounded click-only eight-inventory processing. */
 public final class AncientAltarSupport implements Listener {
     private static final NamespacedKey MARKER = new NamespacedKey("slimeworks", "ritual_tile_schema");
+    private static final NamespacedKey ALTAR_ITEM = new NamespacedKey("slimeworks", "ancient_altar");
+    private static final NamespacedKey PEDESTAL_ITEM = new NamespacedKey("slimeworks", "ancient_pedestal");
     private static final int ALTAR = 1, PEDESTAL = 2;
     // Row-major positions in the recipe grid, excluding the central catalyst.
     private static final int[][] OFFSETS = {{-1,-1},{0,-2},{1,-1},{-2,0},{2,0},{-1,1},{0,2},{1,1}};
@@ -66,20 +69,26 @@ public final class AncientAltarSupport implements Listener {
     public static boolean isAltar(BlockState state) { return marked(state, Material.ENCHANTING_TABLE, ALTAR); }
 
     public boolean markPlacedBlock(Block block, ItemStack item) {
-        if (block == null || item == null) return false;
+        if (block == null || item == null || item.getAmount() < 1 ||
+                item.getAmount() > item.getMaxStackSize()) return false;
         int role;
         if (altarItem.isSimilar(item) && block.getType() == Material.ENCHANTING_TABLE) role = ALTAR;
         else if (pedestalItem.isSimilar(item) && block.getType() == Material.DISPENSER) role = PEDESTAL;
         else return false;
         if (!(block.getState() instanceof TileState tile)) return false;
-        tile.getPersistentDataContainer().set(MARKER, PersistentDataType.INTEGER, role);
-        return tile.update(true, false) && marked(block.getState(), block.getType(), role);
+        var pdc = tile.getPersistentDataContainer();
+        if (pdc.has(MARKER) && !marked(tile, block.getType(), role)) return false;
+        pdc.set(MARKER, PersistentDataType.INTEGER, role);
+        return tile.update(false, false) && marked(block.getState(), block.getType(), role);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
         ItemStack item = event.getItemInHand();
-        if (!event.canBuild() || (!altarItem.isSimilar(item) && !pedestalItem.isSimilar(item))) return;
+        if (!event.canBuild() || event.isCancelled()) return;
+        // Recognized but altered/old-schema items must not be consumed as
+        // ordinary vanilla blocks. Never accept model/name alone as identity.
+        if (!RebarItem.isRebarItem(item, ALTAR_ITEM) && !RebarItem.isRebarItem(item, PEDESTAL_ITEM)) return;
         if (!markPlacedBlock(event.getBlockPlaced(), item)) event.setCancelled(true);
     }
 

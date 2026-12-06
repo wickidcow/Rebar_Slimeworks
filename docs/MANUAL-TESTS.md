@@ -273,3 +273,7 @@ In the Enhanced Crafting Table load three ordinary Ice across the top and bottom
 ## Magic Sugar and Ender Backpack
 - [ ] Craft Magic Sugar from Sugar / Redstone / Glowstone Dust in the top row. Consume at full hunger and verify Speed V for 30 seconds with no added food/saturation. Check cancellation and actual vanilla item decrement.
 - [ ] Craft Ender Backpack at the Magic Workbench. Hold it in the main hand and right-click air; open the same Ender Chest accessible at a normal block. Verify inventory persistence, no duplicated contents or item consumption, permission denial, offhand, spectator, counterfeit and other plugins' inventory protection.
+
+## Native tile identity guards
+
+On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedestal items for placement and ordinary break recovery. A copy retaining the Rebar ID but carrying a noncurrent slimeworks:item_schema_version must refuse placement; no ordinary block should consume it. In the native fixture, stage an unknown tile marker version and verify it is not downgraded by marker writers. Only an unmodified single vanilla chest drop is eligible for native recovery; modified or multi-item drops must be left untouched. Unknown tile markers require explicit administrative investigation rather than automatic conversion.

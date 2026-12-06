@@ -70,6 +70,30 @@ final class OutputChestNativeChecks {
             // Simulate the actual Bukkit placement callback instead of
             // bypassing it through a helper; the placed item has native PDC.
             Player synthetic = proxyPlayer();
+            var itemSchema = new org.bukkit.NamespacedKey("slimeworks", "item_schema_version");
+            var tileSchema = new org.bukkit.NamespacedKey("slimeworks", "output_chest_block_schema");
+            for (int version : new int[]{0, 2}) {
+                ItemStack altered = items.outputChest();
+                altered.editMeta(meta -> meta.getPersistentDataContainer().set(itemSchema,
+                        org.bukkit.persistence.PersistentDataType.INTEGER, version));
+                require(RebarItem.isRebarItem(altered, items.outputChestKey()), "Fixture must retain Rebar ID");
+                require(!chests.markPlacedBlock(nativeChest, altered), "Unsupported item schema accepted");
+                BlockPlaceEvent rejected = new BlockPlaceEvent(nativeChest, nativeChest.getState(),
+                        dispenser, altered, synthetic, true);
+                chests.onPlace(rejected);
+                require(rejected.isCancelled() && !chests.hasNativeMarker(nativeChest.getState()),
+                        "Unsupported item schema must cancel placement without marking");
+            }
+            Chest unknown = (Chest) nativeChest.getState();
+            unknown.getPersistentDataContainer().set(tileSchema, org.bukkit.persistence.PersistentDataType.INTEGER, 2);
+            require(unknown.update(false, false), "Stage unsupported tile schema");
+            require(!chests.markPlacedBlock(nativeChest, items.outputChest()) &&
+                    chests.findNearby(dispenser) == null, "Unknown tile version must not be downgraded or routed");
+            unknown = (Chest) nativeChest.getState();
+            require(Integer.valueOf(2).equals(unknown.getPersistentDataContainer().get(tileSchema,
+                    org.bukkit.persistence.PersistentDataType.INTEGER)), "Unsupported marker changed");
+            unknown.getPersistentDataContainer().remove(tileSchema);
+            require(unknown.update(false, false), "Restore clean fixture");
             BlockPlaceEvent placed = new BlockPlaceEvent(nativeChest,
                     nativeChest.getState(), dispenser, items.outputChest(), synthetic, true);
             chests.onPlace(placed);
@@ -91,6 +115,21 @@ final class OutputChestNativeChecks {
                         "Output Chest drop must remain exactly one item");
             } finally {
                 rawChestDrop.remove();
+            }
+
+            // Other plugins may modify the drop or combine several chests.
+            // Do not rewrite those stacks or change their quantities.
+            ItemStack modified = ItemStack.of(Material.CHEST);
+            modified.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Other plugin chest")));
+            for (ItemStack expected : List.of(modified, ItemStack.of(Material.CHEST, 2))) {
+                Item entity = world.dropItem(nativeChest.getLocation().add(0.5, 0.5, 0.5), expected.clone());
+                try {
+                    chests.onDrop(new BlockDropItemEvent(nativeChest, nativeChest.getState(), synthetic,
+                            new ArrayList<>(List.of(entity))));
+                    require(expected.equals(entity.getItemStack()), "Modified or multi-item drop was rewritten");
+                } finally {
+                    entity.remove();
+                }
             }
 
             Item vanillaDrop = world.dropItem(vanillaChest.getLocation().add(0.5, 0.5, 0.5),

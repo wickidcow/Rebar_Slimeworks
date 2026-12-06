@@ -46,6 +46,7 @@ final class AncientAltarNativeChecks {
         ItemStack obsidian = ItemStack.of(Material.OBSIDIAN);
         try {
             check(!machine.markPlacedBlock(center, ItemStack.of(Material.ENCHANTING_TABLE)), "Vanilla altar accepted");
+            checkTilePlacement(machine, center, items.ancientAltar());
             check(machine.markPlacedBlock(center, items.ancientAltar()) && AncientAltarSupport.isAltar(center.getState()),
                     "Native altar marker missing");
             for (int[] offset : OFFSETS) {
@@ -53,6 +54,7 @@ final class AncientAltarNativeChecks {
                 blocks.add(block);
                 block.setType(Material.DISPENSER, false);
                 check(!machine.markPlacedBlock(block, ItemStack.of(Material.DISPENSER)), "Vanilla pedestal accepted");
+                checkTilePlacement(machine, block, items.ancientPedestal());
                 check(machine.markPlacedBlock(block, items.ancientPedestal()) && AncientAltarSupport.isPedestal(block.getState()),
                         "Native pedestal marker missing");
                 inventories.add(((Dispenser) block.getState()).getInventory());
@@ -142,6 +144,32 @@ final class AncientAltarNativeChecks {
             center.setType(Material.AIR, false);
         }
         logger.info("SLIMEWORKS_NATIVE_ANCIENT_ALTAR_PASS (native tiles, acquisition, exact ritual, capacity and rollback)");
+    }
+
+    private static void checkTilePlacement(AncientAltarSupport machine, Block block, ItemStack authentic) {
+        var itemSchema = new NamespacedKey("slimeworks", "item_schema_version");
+        var tileSchema = new NamespacedKey("slimeworks", "ritual_tile_schema");
+        var integer = org.bukkit.persistence.PersistentDataType.INTEGER;
+        var player = (org.bukkit.entity.Player) Proxy.newProxyInstance(
+                org.bukkit.entity.Player.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.entity.Player.class}, (proxy, method, args) -> null);
+        ItemStack outdated = authentic.clone();
+        outdated.editMeta(meta -> meta.getPersistentDataContainer().set(itemSchema, integer, 0));
+        check(!machine.markPlacedBlock(block, outdated), "Old-schema ritual item accepted");
+        var event = new org.bukkit.event.block.BlockPlaceEvent(block, block.getState(),
+                block.getRelative(BlockFace.DOWN), outdated, player, true);
+        machine.onPlace(event);
+        check(event.isCancelled() && !AncientAltarSupport.isAltar(block.getState()) &&
+                !AncientAltarSupport.isPedestal(block.getState()), "Old-schema ritual placement did not fail closed");
+        var tile = (org.bukkit.block.TileState) block.getState();
+        tile.getPersistentDataContainer().set(tileSchema, integer, 99);
+        check(tile.update(false, false), "Stage unknown ritual tile version");
+        check(!machine.markPlacedBlock(block, authentic), "Unknown ritual tile marker overwritten");
+        tile = (org.bukkit.block.TileState) block.getState();
+        check(Integer.valueOf(99).equals(tile.getPersistentDataContainer().get(tileSchema, integer)),
+                "Unknown ritual tile marker changed");
+        tile.getPersistentDataContainer().remove(tileSchema);
+        check(tile.update(false, false), "Restore unmarked ritual fixture");
     }
 
     // CI-only persistent fixture in one remote chunk.

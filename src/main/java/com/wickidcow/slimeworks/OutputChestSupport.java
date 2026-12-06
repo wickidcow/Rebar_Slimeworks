@@ -40,11 +40,13 @@ public final class OutputChestSupport implements Listener {
 
     private final SlimeworksItems items;
     private final NamespacedKey marker;
+    private final ItemStack template;
 
     public OutputChestSupport(JavaPlugin plugin, SlimeworksItems items) {
         Objects.requireNonNull(plugin, "plugin");
         this.items = Objects.requireNonNull(items, "items");
         this.marker = new NamespacedKey(plugin, "output_chest_block_schema");
+        this.template = items.outputChest();
     }
 
     /**
@@ -53,7 +55,8 @@ public final class OutputChestSupport implements Listener {
      */
     public boolean markPlacedBlock(Block placed, ItemStack placedItem) {
         if (placed == null || placed.getType() != Material.CHEST ||
-                !RebarItem.isRebarItem(placedItem, items.outputChestKey())) {
+                placedItem == null || !template.isSimilar(placedItem) ||
+                placedItem.getAmount() < 1 || placedItem.getAmount() > template.getMaxStackSize()) {
             return false;
         }
         if (!(placed.getState() instanceof Chest state)) return false;
@@ -61,8 +64,11 @@ public final class OutputChestSupport implements Listener {
                 chestData.getType() != Type.SINGLE) {
             return false;
         }
-        state.getPersistentDataContainer().set(marker, PersistentDataType.INTEGER, 1);
-        return state.update(true, false);
+        // Never silently downgrade an existing marker of an unknown schema.
+        var pdc = state.getPersistentDataContainer();
+        if (pdc.has(marker) && !hasNativeMarker(state)) return false;
+        pdc.set(marker, PersistentDataType.INTEGER, 1);
+        return state.update(false, false) && isNativeChest(placed.getState());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -112,8 +118,9 @@ public final class OutputChestSupport implements Listener {
         if (!hasNativeMarker(event.getBlockState())) return;
         for (Item dropped : event.getItems()) {
             ItemStack original = dropped.getItemStack();
-            if (original != null && original.getType() == Material.CHEST) {
-                dropped.setItemStack(items.outputChest());
+            if (original != null && original.getAmount() == 1 &&
+                    original.isSimilar(ItemStack.of(Material.CHEST))) {
+                dropped.setItemStack(template.clone());
                 return; // Exactly ONE replacement, never extra drops.
             }
         }
