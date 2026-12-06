@@ -1,0 +1,66 @@
+# Slimeworks-exclusive rainbow slabs and stairs (prototype)
+
+Owner requested new slabs and stairs in addition to the 24 existing rainbow
+blocks. These are new Slimeworks content, not a claim of legacy parity.
+
+## Planned native IDs and palettes
+
+- `rainbow_slab`, `rainbow_stairs`: 16 dye colors.
+- `rainbow_slab_xmas`, `rainbow_stairs_xmas`: white/red/green.
+- `rainbow_slab_valentine`, `rainbow_stairs_valentine`: pink/magenta.
+- `rainbow_slab_halloween`, `rainbow_stairs_halloween`: orange/black.
+
+Use the existing `slimeworks` namespace. Proposed survival yields follow vanilla
+shaped crafting: three authentic matching Rainbow Concrete blocks -> six slabs,
+six -> four stairs. Exact grids, mirrored stairs and inventory transactions must
+be implemented and tested before registering recipes. Keep all editions
+year-round, as with current holiday blocks.
+
+## Why this needs a different implementation
+
+Vanilla colored concrete is a full block. Do not replace a slab or stair with
+colored concrete and thereby change its collision or suffocate players. Use
+actual vanilla slab/stair block data as the collision carrier. Rebar's public
+block-texture API provides packet-based item displays for custom block visuals,
+including partial-block bounding-box centering; see the pinned
+[RebarBlock](https://github.com/pylonmc/rebar/blob/0.46.1-26.3/rebar/src/main/kotlin/io/github/pylonmc/rebar/block/RebarBlock.kt)
+and [BlockTextureEntity](https://github.com/pylonmc/rebar/blob/0.46.1-26.3/rebar/src/main/kotlin/io/github/pylonmc/rebar/entity/packet/BlockTextureEntity.kt).
+This is a candidate renderer, not a proven animation transport. Verify color
+refresh delivery to viewers, no z-fighting/occlusion issues, corner changes,
+waterlogging and the fallback appearance without the pack before enabling it.
+Do not add one real display entity or scheduler per block.
+
+## First milestone implemented
+
+The checked-in 43-state collision manifest covers three slab states (bottom,
+top, double) and forty stair states (two halves, four facings, five shapes).
+The offline generator builds each state's geometry for all sixteen vanilla
+concrete textures, 688 block models and their render item definitions, plus
+eight planned inventory item definitions. No copied texture files, no global
+vanilla model overrides. All generator output is isolated, deterministic,
+and refuses a nonempty output directory.
+
+```sh
+python3 scripts/generate_rainbow_shape_models.py build/rainbow-shape-prototype
+python3 -m unittest discover -s scripts/tests -v
+```
+
+The native Paper harness independently compares the collision mask of all 43
+states, including waterlogging where valid, with the same manifest. This
+checks physical geometry, not client rendering. The current owner-approved
+565-row release ZIP is untouched; no new items or recipes are registered yet.
+
+## Before playable registration
+
+1. Verify all 43 collision states and model assets in CI.
+2. Prove packet model refresh for a bounded shared palette update; preserve
+   server-side native slab/stair block data, chunk and viewer lifecycle.
+3. Implement native placement and safe same-variant slab stacking, exact
+   one/two-item break drops, corner updates, protection checks and restart
+   persistence. Never combine unrelated vanilla or differing seasonal slabs.
+4. Allocate eight nonconflicting mapping rows, integrate generated models into
+   the matching staged resource pack, and validate release ZIP + direct JAR.
+5. Add survival recipes, guide links, real-client and load/performance tests.
+
+No production behavior, dependencies, existing block IDs or release assets are
+changed by this prototype.

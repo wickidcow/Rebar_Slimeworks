@@ -554,3 +554,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Valentine palette pink/magenta, Halloween orange/black. Year-round crafting is a deliberate choice consistent with existing Christmas content. Update localization, guide notes and exact guide counts (37 total altar rituals, 30 Magical Gadgets entries). No artwork changes.
 - [x] Extend native regression source across all 24 families, exact independent recipe layouts, wrong seasonal ingredient rejection, actual native placement, palette membership, drop identity, pane state, glazed orientation, queue budget/fairness, clean restart and ordinary-block isolation; update note-budget tests. Test blocks occupy bounded grids in loaded chunks.
 - [ ] Exact-head CI pending. Live TPS, actual connected clients, claim/protection integration, arbitrary unload/reload and abrupt crash behavior remain unverified. No powered machine registration or production release.
+
+## Rainbow slabs and stairs prototype — December 6, 2026
+
+- [x] All 24 existing rainbow blocks passed exact-head [CI 47668691616](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47668691616) at `24bd6915`.
+- [x] Owner requests eight additional Slimeworks-exclusive slab/stair types across four palettes. Add original collision-state manifest (3 slab, 40 stair states), deterministic generator (688 models + 688 render definitions + 8 planned inventory definitions), offline tests and native Paper collision-mask fixture; require its smoke marker. Preserve the current release ZIP and gameplay registry.
+- [x] Document native shape carrier, Rebar packet-overlay rendering candidate, proposed shaped recipes, safe double-slab placement/drop requirements and client/performance gates in [RAINBOW-SHAPES.md](RAINBOW-SHAPES.md).
+- [ ] Exact-head CI pending. No playable slab/stair items, actual packet animation, new resource pack release or registration claimed. Live client rendering, slab merging, neighbor changes, protection, and load remain open.
