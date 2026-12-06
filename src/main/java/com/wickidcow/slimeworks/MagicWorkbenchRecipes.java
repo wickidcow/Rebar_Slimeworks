@@ -1,0 +1,85 @@
+package com.wickidcow.slimeworks;
+
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
+import java.util.List;
+import com.wickidcow.slimeworks.TechnicalCraftingRecipes.Ingredient;
+import com.wickidcow.slimeworks.TechnicalCraftingRecipes.Recipe;
+
+/** Original shaped component data shared by gameplay and guide. */
+public final class MagicWorkbenchRecipes {
+    private MagicWorkbenchRecipes() {}
+
+    /** Magical Book Cover belongs at the Enhanced Crafting Table. */
+    public static List<Recipe> enhanced(SlimeworksItems items) {
+        Ingredient lump = nativeItem("magic_lump_2", items.lump(false, 2));
+        return List.of(recipe("magical_book_cover", "Magical Book Cover", items.magicalBookCover(),
+                null, lump, null,
+                lump, vanilla(Material.BOOK), lump,
+                null, lump, null),
+                recipe("magic_sugar", "Magic Sugar", items.magicSugar(),
+                        vanilla(Material.SUGAR), vanilla(Material.REDSTONE), vanilla(Material.GLOWSTONE_DUST),
+                        null, null, null,
+                        null, null, null),
+                recipe("christmas_cookie", "Christmas Cookie", amount(items.christmasCookie(), 16),
+                        vanilla(Material.COOKIE), vanilla(Material.SUGAR), vanilla(Material.LIME_DYE),
+                        null, null, null,
+                        null, null, null));
+    }
+
+    public static List<Recipe> catalog(SlimeworksItems items) {
+        Ingredient lump2 = nativeItem("magic_lump_2", items.lump(false, 2));
+        Ingredient lump3 = nativeItem("magic_lump_3", items.lump(false, 3));
+        Ingredient gold8 = nativeItem("gold_8k", items.gold(8));
+        Ingredient filled = nativeItem("filled_flask_of_knowledge", items.filledFlask());
+        Ingredient pane = vanilla(Material.GLASS_PANE);
+        Ingredient goldDust = nativeItem("gold_dust", items.dust(MetalResource.GOLD));
+        Ingredient ender2 = nativeItem("ender_lump_2", items.lump(true, 2));
+        Ingredient leather = vanilla(Material.LEATHER);
+        return List.of(
+                recipe("common_talisman", "Common Talisman", items.commonTalisman(),
+                        lump2, gold8, lump2,
+                        null, vanilla(Material.EMERALD), null,
+                        lump2, gold8, lump2),
+                recipe("necrotic_skull", "Necrotic Skull", items.necroticSkull(),
+                        lump3, null, lump3,
+                        null, vanilla(Material.WITHER_SKELETON_SKULL), null,
+                        lump3, null, lump3),
+                recipe("flask_of_knowledge", "Flask of Knowledge", amount(items.flaskOfKnowledge(), 8),
+                        null, null, null,
+                        lump2, pane, lump2,
+                        null, lump2, null),
+                recipe("magical_glass", "Magical Glass", items.magicalGlass(),
+                        lump2, goldDust, lump2,
+                        filled, pane, filled,
+                        lump2, filled, lump2),
+                recipe("ancient_pedestal", "Ancient Pedestal", amount(items.ancientPedestal(), 4),
+                        vanilla(Material.OBSIDIAN), gold8, vanilla(Material.OBSIDIAN),
+                        null, vanilla(Material.STONE), null,
+                        vanilla(Material.OBSIDIAN), gold8, vanilla(Material.OBSIDIAN)),
+                recipe("ancient_altar", "Ancient Altar", items.ancientAltar(),
+                        null, vanilla(Material.ENCHANTING_TABLE), null,
+                        lump3, gold8, lump3,
+                        vanilla(Material.OBSIDIAN), gold8, vanilla(Material.OBSIDIAN)),
+                recipe("ender_backpack", "Ender Backpack", items.enderBackpack(),
+                        ender2, leather, ender2,
+                        leather, vanilla(Material.CHEST), leather,
+                        ender2, leather, ender2));
+    }
+
+    private static ItemStack amount(ItemStack stack, int count) {
+        ItemStack copy = stack.clone();
+        copy.setAmount(count);
+        return copy;
+    }
+
+    private static Recipe recipe(String id, String title, ItemStack output, Ingredient... grid) {
+        return new Recipe("craft_" + id, title, grid, output);
+    }
+    private static Ingredient vanilla(Material material) {
+        return new Ingredient(material.getKey().toString(), ItemStack.of(material));
+    }
+    private static Ingredient nativeItem(String id, ItemStack item) {
+        return new Ingredient("slimeworks:" + id, item);
+    }
+}

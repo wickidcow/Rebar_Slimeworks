@@ -1,0 +1,314 @@
+# Slimeworks v0.0.1 — manual gameplay acceptance checklist
+
+**Status: pending.** This is a human-run acceptance plan, not evidence that these checks passed.
+Perform on a **disposable test server** with Paper 26.3, Java 25, upstream Rebar
+0.46.1-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
+SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this test.
+
+## Fresh-install and guide
+
+- [ ] Boot a never-Slimefun world using only Rebar + Slimeworks. Confirm no Pylon, Slimefun4 or Slimefun Legacy dependency is required.
+- [ ] In the Rebar Guide click **Slimeworks** → **Core / Addons** → **Slimeworks Core**. Confirm the selection offers only implemented Core, and Core displays all 20 categories in the specified order. Back returns through Core / Addons to the Rebar root.
+- [ ] Verify exactly twenty categories and the owner's exact order from docs/PROGRESS.md.
+- [ ] Confirm Back is exactly the **second top-row slot** (column 2), and Search is exactly the **second from the right** (column 8), on the Core / Addons screen, Core category screen, subcategories, Enhanced Crafting Table details and Gold Pan recipe page. Back must return to the prior page.
+- [ ] Open Basic Machines > Enhanced Crafting Table: visually confirm the labeled **vertical** Crafting Table-over-Dispenser diagram and activation instructions.
+- [ ] Open Tools > Gold Pan: **Back** occupies the second top-row slot and **Search** occupies the second from the top-right (eighth slot), with neutral gray header panes in the outer corners; below the header is a green-glass frame around the lowered 3 × 3 Dispenser inputs. The **processing arrow is one cell LEFT** of the output area. The right-hand side is a **3 × 3 possible-output grid (nine slots)** with the Gold Pan in the CENTER and eight gray placeholder panes. The **Enhanced Crafting Table station icon is immediately LEFT** of the bottom-right Recipe Instructions icon. Check that clicking the station opens its multiblock explanation and Back returns correctly.
+- [ ] Confirm planned addons do not appear as working crafting items or grant cheat-spawnable placeholders.
+
+## Enhanced Crafting Table — dispenser inventory
+
+Place a **Crafting Table directly above a Dispenser** (not Dropper). Face the Dispenser in several directions.
+
+The first available recipe is:
+
+```text
+  STONE | BOWL  | STONE
+  STONE | STONE | STONE
+  empty | empty | empty
+```
+
+- [ ] Insert one of each and right-click the upper crafting table with the main hand: exactly one native Gold Pan is produced **in the Dispenser**, with precisely 5 Stone and 1 Bowl consumed.
+- [ ] Repeat with each ingredient stack set to 64: one Gold Pan appears, and each of the six ingredient stacks changes from 64 to 63. **Without removing that output**, right-click again: the Gold Pan output stack becomes 2, and each ingredient stack becomes 62. Repeatedly craft up to 64 outputs, consuming one set per click and never creating a free item.
+- [ ] A second fast right-click without replenishing ingredients produces **no** additional Gold Pan.
+- [ ] Try offhand interaction, left click, a Dropper below the table, wrong recipe shape, a **foreign item** in an otherwise-required-empty recipe slot and a renamed Bowl: no unauthorized item consumption or output.
+- [ ] With enough ingredients, place an **authentic Gold Pan x64** in a required-empty slot: further crafting must be blocked, with no ingredient loss. At Gold Pan x63, precisely one additional craft should merge into that stack.
+- [ ] Try two finished Gold Pan stacks in different empty recipe slots, or a fake renamed/model-only Bowl: no recipe bypass or extra item generation.
+- [ ] Remove permission `slimeworks.craft.use` and retry: no craft. Restore permission when finished.
+- [ ] Have two connected test players interact rapidly and observe exact total items. Test during normal hopper insertion/extraction; no extra or lost items.
+- [ ] Break/rebuild the structure, unload its chunk naturally, return, and restart the server with a real crafted item still in a container. Check stable native identity and exact counts.
+
+## Ore Washer → nine Metal Dusts → Smeltery → Ingots
+
+- [ ] Build a Cauldron on the bottom, a wooden Fence directly above it, then a Dispenser **on top**. Place genuine `slimeworks:sifted_ore` into that upper Dispenser. Close it and RIGHT-CLICK the middle Fence.
+- [ ] Exactly **one** Sifted Ore must be consumed and exactly **one** native Dust produced. Nine possible dusts: Iron, Gold, Copper, Tin, Silver, Aluminum, Lead, Zinc, Magnesium. Chance should be ~1/9 each over many rolls; do not expect all nine from one operation.
+- [ ] Repeat with stacks of Sifted Ore, several dust results and a nearly/full Dispenser. Never create free dust and never consume an item when no output can fit.
+- [ ] Use an ordinary Chest beside the Dispenser; outputs must stay in the Dispenser. Then use a real Output Chest; new dusts must route there. A full Output Chest must block without loss.
+- [ ] Test missing Cauldron, wrong block order, wrong item model, offhand, no `slimeworks.washer.use` permission, and cancelled/protected interactions; nothing must process.
+- [ ] Build the Smeltery: Nether Brick Fence directly **above** a Dispenser, Nether Bricks on BOTH opposite sides of that Dispenser, and a lit Fire block directly **below** it. Load one genuine native dust into the Dispenser and right-click the Nether Brick Fence.
+- [ ] All nine dusts must yield one matching Ingot. Iron Dust → vanilla Iron Ingot; Gold Dust → native 4-Carat Gold Ingot; Lead Dust → authentic `slimeworks:lead_ingot`. Other dusts yield their matching native ingots.
+- [ ] Check empty/unlit fire, incorrect supports, fake lookalike dust, full output, Output Chest routing, hopper interactions, and saved-item identity after server restart.
+- [ ] Check that both machines show consistent Back/Search in the top row and matching machine/recipe pages in Rebar Guide → Slimeworks → Core / Addons → Slimeworks Core → Basic Machines / Resources.
+- [ ] Use `/spark profiler` on a disposable test server while several players repeatedly wash/smelt. These machines are click-only; no tick scanning should appear.
+
+## Native Output Chest (survival recipe still pending)
+
+- [ ] Obtain an authentic `slimeworks:output_chest` for **operator testing** using native Rebar item tools. The 5-Lead-Ingot recipe is **not** implemented yet, and an ordinary Chest must not count.
+- [ ] Place a SINGLE Output Chest directly **N/E/S/W** of the Dispenser under the Crafting Table; place an ordinary vanilla Chest on a different side.
+- [ ] Craft a Gold Pan with normal ingredients. Exactly one item should appear in the native Output Chest (not the Dispenser or vanilla Chest) and only one set of ingredients should disappear.
+- [ ] Refill ingredients and craft a second Gold Pan. The native Output Chest should have two, merging if compatible.
+- [ ] Completely fill the Output Chest, then try crafting again. No ingredients should be consumed and no Gold Pan should appear anywhere.
+- [ ] Remove the native Output Chest and repeat crafting with only an ordinary Chest beside the Dispenser. The result must return to the Dispenser.
+- [ ] Restart the server with an Output Chest placed; check it retains its native marker and still receives new results.
+- [ ] Break the Output Chest with Survival drops enabled; the native Slimeworks Output Chest item should return, not a generic Chest. Test block protections and keep a backup; explosions/double-chest conversion remain unverified.
+
+## Gold Pan and protection
+
+- [ ] Right-click gravel with a legitimate native Gold Pan: exactly one gravel block is processed and one documented result occurs.
+- [ ] Use a renamed vanilla Bowl or lookalike model: **no** Gold Pan processing.
+- [ ] Deny `slimeworks.tools.goldpan`: no gravel consumption or reward.
+- [ ] Protect the gravel and crafting station with the actual server's claim plugin; test both owners and outsiders. Denied edits must produce **zero** rewards and leave the block intact.
+- [ ] Test both hands, creative/survival rules and relevant custom item metadata without relying on lore or texture alone for item identity.
+
+## Resources and server load
+
+- [ ] Install SlimeworksResourcepack.zip on a Minecraft **26.3 client**. Confirm Gold Pan and Sifted Ore textures, all relevant guide icons, and displayed multiblock instructions.
+- [ ] Restart the client with the pack enabled and disabled. Confirm graceful vanilla fallback and no missing purple/black textures on relevant items.
+- [ ] Measure TPS/MSPT using spark on an **isolated representative test server** while several players repeatedly craft or use Gold Pans, with and without nearby hopper activity. Save a profiler URL and workloads. Do not infer "lag-free" from one quiet idle test.
+- [ ] Before distributing assets publicly, review third-party image, model and texture licenses individually. Credits alone are not permission.
+
+## Release gate
+
+Mark a check verified only with the real server/client versions, test method and observed result. Core is NOT finished; Output Chest, Ore Washer and all subsequent machinery remain planned. The eventual GitHub Release must have exactly **two installation downloads**: Slimeworks-0.0.1.jar and SlimeworksResourcepack.zip.
+
+### Metal machine survival permissions
+
+- [ ] As a fresh non-OP with no extra permission grants, successfully operate both machines.
+- [ ] Explicitly deny `slimeworks.washer.use` and `slimeworks.smeltery.use` separately; a denied click must leave the dispenser unchanged. Restore permissions afterward.
+- [ ] With a claim plugin, deny interaction with each activation fence and verify no input consumption or output. Offhand and left-click interactions must not process recipes.
+
+## Smeltery: Duralumin
+- [ ] Load two each of native Aluminum Dust, Copper Dust and Aluminum Ingot in separate dispenser slots. Right-click twice; two native Duralumin Ingots should stack, with no ingredients left. A third click must not produce another ingot.
+- [ ] Try a model-only fake Aluminum Ingot; it must not satisfy the Duralumin recipe. A valid dust can still be smelted individually.
+- [ ] Fill the local dispenser with nonmatching stacks and two of each ingredient; processing must be blocked without consuming ingredients. Repeat with a full adjacent native Output Chest, then clear space and ensure exactly one result is routed.
+- [ ] Verify the Duralumin model, English name and recipe via both the Smeltery and Resources > Alloys, including back navigation.
+
+## Smeltery: Billon
+- [ ] Load two each of native Silver Dust, Copper Dust and Silver Ingot in separate dispenser slots. Right-click twice; two native Billon Ingots should stack, with no ingredients left. A third click must not produce another ingot.
+- [ ] Try a model-only fake Silver Ingot; it must not satisfy the Billon recipe. A valid dust can still be smelted individually.
+- [ ] Fill the local dispenser with nonmatching stacks and two of each ingredient; processing must be blocked without consuming ingredients. Repeat with a full adjacent native Output Chest, then clear space and ensure exactly one result is routed.
+- [ ] Verify the Billon model, English name and recipe via both the Smeltery and Resources > Alloys, including back navigation.
+
+## Smeltery: Aluminum Brass
+- [ ] Load two each of authentic Aluminum Dust, Brass Ingot and Aluminum Ingot in separate dispenser slots. Two clicks should yield exactly two stacked native Aluminum Brass Ingots; a third must not produce another.
+- [ ] Try a model-only Brass Ingot; it must not satisfy the recipe. Ordinary dust processing may still occur.
+- [ ] Test complete inputs with a full local dispenser and marked Output Chest separately. Ingredients must remain unchanged when blocked. Clear space and verify one routed result.
+- [ ] Verify item model, English name and both recipe links (Smeltery and Resources > Alloys), including back navigation.
+
+## Smeltery guide navigation and item names
+- [ ] Open Basic Machines > Smeltery; click Ingots and Alloys and confirm the same recipes as Resources > Ingots and Alloys. Each recipe's station button must return to the Smeltery diagram, with normal Back/Search controls retained.
+- [ ] Hover native dusts and alloy ingredients: show their actual localized item names (not Sugar, Brick or Gold Ingot merely because those are base materials), with exact required amounts in the tooltip.
+- [ ] Open Gold Dust's recipe: its output name is 4-Carat Gold. Other ingot recipes must not mention 4-Carat Gold as an alternate output. Check immediate processing, deterministic output and no electrical energy.
+
+## Smeltery: Aluminum Bronze
+- [ ] Load two each of authentic Aluminum Dust, Bronze Ingot and Aluminum Ingot in separate dispenser slots. Two clicks should yield exactly two stacked native Aluminum Bronze Ingots; a third must not produce another.
+- [ ] Try a model-only Bronze Ingot; it must not satisfy the recipe. Ordinary dust processing may still occur.
+- [ ] With both Brass and Bronze Ingots present and only one Aluminum Dust and Aluminum Ingot, Aluminum Brass takes priority; Bronze remains untouched.
+- [ ] Test complete inputs with a full local dispenser and marked Output Chest separately. Ingredients must remain unchanged when blocked. Clear space and verify one routed result.
+- [ ] Verify the item model, name and both recipe paths including back navigation.
+
+## Smeltery: Corinthian Bronze
+- [ ] Load two each of authentic Silver Dust, Gold Dust, Copper Dust and Bronze Ingot in separate slots. Two clicks yield two stacked native Corinthian Bronze Ingots; a third must not produce another.
+- [ ] A model-only Bronze Ingot must not satisfy the alloy; ordinary dust smelting may still occur.
+- [ ] Add authentic Silver Ingot to a complete Corinthian Bronze recipe; Billon must retain priority and leave Gold Dust and Bronze untouched.
+- [ ] Test blocked local and native external output separately. Both inventories must remain unchanged when blocked. Clear space and confirm exactly one output.
+- [ ] Confirm model, localized name, all four inputs, and both recipe paths with back navigation.
+
+## Compressor and Carbon
+- [ ] Build upward-facing Dispenser between two opposite Pistons with Nether Brick Fence above. Test both axes, and confirm an incorrectly facing Dispenser is not recognized.
+- [ ] Compress 8 Coal split across slots to 1 Carbon; 8 Coal Blocks to 9 Carbon; 4 Charcoal to 1 Coal; 4 native Carbon to 1 Compressed Carbon.
+- [ ] Test repeated clicks, insufficient ingredients, counterfeit Carbon and full local/external output inventories. Verify no loss and no extra output.
+- [ ] Verify the shared recipe catalog through Basic Machines and Resources, English alloy names and Carbon textures on a real client.
+
+## Steel and Steel Plate
+- [ ] In the lit Smeltery, use one Iron Dust, one Carbon and one ordinary Iron Ingot; verify one native Steel Ingot. Repeat with stacked ingredients and fake Carbon.
+- [ ] In the Compressor, insert seven Steel Ingots (no result), then add one native Steel Ingot (one Steel Plate). Test full local and external destinations without ingredient loss.
+- [ ] Verify both guide recipe pages, their station links, English names and models.
+
+## Carbon Chunk through Carbonado
+- [ ] In Enhanced Crafting Table, place plain Flint in the center and one native Compressed Carbon in every surrounding cell. Verify one native Carbon Chunk; wrong shape or fake Compressed Carbon must not craft.
+- [ ] Repeat with stacked inputs and no free output slot; nothing is consumed. Repeat with adjacent native Output Chest; each click consumes one full grid.
+- [ ] Build Pressure Chamber: top Slab/Dispenser facing DOWN/Slab, middle Piston/Glass/Piston, bottom Piston/Cauldron/Piston, aligned on one axis. Click Cauldron with native Carbon Chunk in the top Dispenser. Verify one Synthetic Diamond.
+- [ ] Smelt native Synthetic Diamond + native Carbon Chunk + plain Glass Pane, then press Raw Carbonado into Carbonado. Vanilla Diamond is not accepted. Test full output destinations, permission denial, offhand, all four recipe pages and textures.
+
+## Damascus Steel
+- [ ] Put 1 native Steel Ingot, 1 native Iron Dust, 1 native Carbon and 1 plain Iron Ingot in arbitrary Dispenser slots; right-click the lit Smeltery. Exactly one native Damascus Steel must appear rather than basic Steel. Repeat with two sets and verify no extra result.
+- [ ] Substitute model-only Steel: it cannot satisfy Damascus. The complete basic Steel recipe may still run and must preserve the fake.
+- [ ] Fill local and adjacent native output inventories separately, leaving room only for basic Steel. A complete Damascus recipe must not fall back; both inventories must remain unchanged. Free space and verify exactly one result.
+- [ ] Check English localization, item model, Alloys recipe order and station return link on a connected client.
+
+## Advanced alloy progression
+- [ ] Refine eleven Gold Dust into one 24-carat Gold Ingot, through all ten intermediate refinement recipes.
+- [ ] Collect Steel between clicks for ordinary Steel; leave it in the Dispenser with remaining ingredients to produce Damascus on the next click.
+- [ ] Craft Hardened Metal, then Reinforced Alloy with all six native ingredients. Reject lower-purity or model-only gold.
+- [ ] Compress eight Reinforced Alloy Ingots, including split stacks, into one native Reinforced Plate. Test full output inventories and guide/model rendering.
+
+## Ore Crusher and ore refinement
+- [ ] Build two opposite Iron Bars around an upward-facing Dispenser, Nether Brick Fence directly above. Test both axes and incorrect orientation.
+- [ ] Test ore doubling, raw metals, recycling, and aggregate recipes; check exact outputs and full local/external inventory behavior.
+- [ ] Crush Sifted Ore twice, wash Pulverized Ore into Pure Ore Cluster, then crush the cluster into Tiny Pile of Uranium. Reject model-only items. Confirm new resource and machine guide pages, permissions and models.
+
+## Grind Stone and recycling
+- [ ] Place any wooden Fence directly above an upward-facing Dispenser and right-click. Wrong orientation and Nether Brick Fence must not grind.
+- [ ] Grind ordinary aggregates into Gravel; one Dirt into Stone Chunk; Wheat into Wheat Flour; one Diamond into four Carbon. Test all catalog recipes, counterfeit inputs and blocked outputs.
+- [ ] Compress four native Stone Chunks or eight plain Flint into one Cobblestone. Verify split stacks, actual output chest routing, correct resource-pack models and guide pages.
+
+- [ ] Load two Blaze Rods into a Grind Stone with all other slots occupied. With two compatible Blaze Powder stacks at 62 each, one click fills both to 64 and consumes exactly one rod; with 62 and 63, it must consume none. Repeat with an adjacent native Output Chest, including a renamed powder stack which must not count as capacity. A full routed output must not fall back to the dispenser.
+
+## Output Chest double placement protection
+- [ ] Place a native Output Chest as a single chest, then try to merge a vanilla Chest from either side for every facing. The second placement must be rejected and the original chest must retain its contents, marker and machine routing; the placed item must remain in the player's inventory.
+- [ ] Verify ordinary double chests still form, a deliberately separate single chest next to a native chest remains allowed, and placing a native chest to form a double chest is still denied. Repeat near a chunk boundary and with claim plugins. Existing double chests and explosion recovery remain separate test cases.
+
+## Remaining alloys and synthetic gems
+- [ ] Produce Silicon from one Quartz Block and use it to make Ferrosilicon; make Redstone Alloy using the four documented ingredients. Verify native IDs and exact quantities.
+- [ ] Craft Nickel, then Cobalt. A complete Cobalt recipe takes precedence over Nickel when both match. Remove earlier alloy ingredients to avoid unintended recipe selection.
+- [ ] Produce Gilded Iron from 24-carat gold and Iron Dust; reject lower-purity gold.
+- [ ] Smelt Sapphire and Emerald using the guide recipes; verify English names, texture rendering and authentic item stacking. Vanilla villager/enchanting parity is a separate test.
+- [ ] Verify every new recipe with full local/external destinations and no ingredient consumption on rejection.
+
+## Technical components
+- [ ] Kill Iron Golems with a player; observe a configurable Basic Circuit Board drop (75% default). Other mobs and deaths without a credited player must not produce boards. Test the 0 and 100 settings after restart.
+- [ ] Fill all nine slots with the displayed Advanced Circuit Board or Power Crystal recipe. Verify one native result. Reject wrong slots, ordinary vanilla rails/diamonds, and model-only fake items.
+- [ ] With stacked ingredients in all nine cells, local crafting must refuse to consume ingredients when no result slot can be freed. Repeat with an adjacent native Output Chest; block a full destination and verify exact routed output.
+- [ ] Smelt native Nickel Ingot, Aluminum Dust, Iron Dust and Cobalt Ingot into Magnet. Verify shared guide entries and actual client textures.
+
+## External inventory commit failure recovery
+
+Native harness tests exceptions before/after debit, credit and rollback, plus ignored writes. If the destination can be verified at its original contents, refund the input; otherwise report a failed craft and withhold the refund to prevent duplication of a possibly credited result. Inspect both inventories and logs containing `SLIMEWORKS RECONCILIATION REQUIRED` before any manual refund. No automatic repair or crash-durable guarantee. Injected tests do not replace live claim-plugin tests.
+
+## Photovoltaic Cell
+
+Enhanced Crafting Table: top row plain Glass x3, middle row native Silicon x3, bottom row native Ferrosilicon x3 (one item per cell). Click once for one native Photovoltaic Cell (slimeworks:solar_panel). Swap rows or substitute a model-only Ferrosilicon: no craft, inventory unchanged. Stacked full-grid inputs must use an adjacent native Output Chest; a blocked destination consumes nothing. Collect the output before retrying. This component does not generate energy and is not a placeable daylight detector.
+
+## Table Saw
+- [ ] Place an Iron Block beneath a Stonecutter with Smooth Stone Slabs on two opposite sides at Stonecutter height. Test both orientations.
+- [ ] Hold plain logs, wood, stripped logs, nether stems/hyphae or planks. Right-click with main hand. Verify eight planks per log variant and four sticks per plank, no dropped entities or armor/offhand writes.
+- [ ] Fill inventory and retry with a stacked input. If the output cannot fit, no input is consumed. Test the same with an adjacent marked Output Chest and a full destination.
+- [ ] Check ordinary Stonecutter behavior outside the multiblock, counterfeit wood, offhand, permission denials and every supported guide recipe. Confirm actual client behavior and claim plugins.
+
+## Modern wood and processing variants
+- [ ] Test each current wood family (especially Poplar), ordinary/stripped logs and wood, Crimson/Warped stems and hyphae. Verify matching planks; all planks produce four sticks.
+- [ ] Both Bamboo Block variants produce four Bamboo Planks; full Bamboo Mosaic produces four sticks. Slabs, stairs, doors, saplings and roots are not treated as full raw wood blocks.
+- [ ] Crush each raw-metal storage block to nine matching native dusts. Test full stone variants with original aggregate yields (Blackstone family -> red sand).
+- [ ] Grind polished, brick, cracked/chiseled, tuff, deepslate, sandstone, red sandstone, basalt and quartz variants; verify exact quantities and colors, and no full-block output from partial geometry. Review the new guide subgroups and full destination behavior.
+
+## Automated Panning Machine
+- [ ] Place any wooden Trapdoor (including Pale Oak and Poplar) directly above an empty or water Cauldron. Hold Gravel or Soul Sand, right-click once; verify one result from the documented table.
+- [ ] Verify new variants with same wooden trapdoor tag, metal trapdoors rejected, no offhand or permission-denied conversion.
+- [ ] Fill the inventory or Output Chest so only one possible outcome fits; no input should be consumed and no roll drawn. Free sufficient space for every possibility and retry.
+- [ ] Check full result conservation, native Sifted Ore and no item entities. Test the Table Saw again after the shared held-material refactor.
+
+## Magical and Ender Lumps
+
+Grind one Nether Wart or Eye of Ender for two corresponding tier I lumps. Four matching native lumps in the top-left 2x2 Enhanced Crafting Table grid craft one next tier (through III). Grind a higher tier to recover four lower-tier items. Do not mix families, use modified or model-only lookalikes, or shift the square. Test a full Output Chest: no input consumed. Verify exact quantity and identity after repeated crafts and recycling; there must be no resource gain from the upgrade/recycle loop. All 65 grinding recipes are exercised by the native harness. Actual connected client rendering is a separate check.
+
+## Nether Gold Pan
+
+Use five plain Nether Brick items, not blocks, around the native Gold Pan: brick/pan/brick, three bricks, then three empty cells. Test stacked crafting and full routed Output Chest. Right-click Soul Sand with an authentic Nether Gold Pan in the main hand. One block disappears; one of six guide rewards drops; the tool remains. Repeat on consumed block, plain/model-only bowl, regular Gold Pan, offhand, Gravel, Soul Soil and a protected claim; none should give a reward. Live protection and spawn-event interference remain manual checks.
+
+## Armor Forge
+- [ ] Build an undamaged Anvil directly above an upward-facing Dispenser; test any anvil orientation, damaged anvils and ordinary anvils outside the structure.
+- [ ] Craft all four pieces for Damascus Steel, Reinforced Alloy, Cactus, Gilded Iron and 12-Carat Gold using the shown standard armor patterns. Confirm exact consumption and the documented enchantments; Cactus should be green leather.
+- [ ] Test ordinary ingots and counterfeit native alloy items, wrong pattern, wrong station, permission denial, offhand, output collection between crafts and adjacent native Output Chest capacity.
+- [ ] Equip each set with a real client; confirm texture, armor protection, durability, trims and repair behavior. These live tests are separate from isolated CI.
+
+## Output Chest and electrical progression
+- [ ] Craft a native Output Chest using five Lead Ingots, a Hopper and a Chest; use the exact guide pattern (bottom-left/right empty). Place it beside a machine and verify routing, break/drop, restart persistence and protection against vanilla double-chest merging.
+- [ ] Craft Battery, eight Copper Wire, Electromagnet, Electric Motor and Heating Coil. Verify native quantities and exact 3x3 patterns, reject ordinary Copper and counterfeit components. Test full destination and repeated crafting.
+- [ ] Craft eight Chain items from three native Steel Ingots in the anti-diagonal. Craft all four Chainmail pieces using these native chains; check unenchanted armor, correct mapping and client rendering.
+
+## Magic Workbench
+- [ ] Build Bookshelf, Crafting Table, Dispenser in one straight horizontal line. Test all four orientations, Chiseled Bookshelf rejection, and a cross with two matching pairs. A vertical Enhanced Crafting Table should retain priority.
+- [ ] Craft Magical Book Cover at the Enhanced Crafting Table and Common Talisman / Necrotic Skull at the Magic Workbench using the exact displayed ingredients.
+- [ ] Reject wrong station, incorrect shapes, plain Gold Ingots and model-only Magical Lumps. Verify repeated output stacking, local collection and a full adjacent native Output Chest without input loss.
+- [ ] Check default permission and real claim protection, guide navigation and all three item models. These isolated native checks are not a connected-client rendering or TPS test.
+
+## Cooling Unit
+
+In the Enhanced Crafting Table load three ordinary Ice across the top and bottom rows; native Aluminum Ingot, Electric Motor, Aluminum Ingot across the middle. One Cooling Unit should appear per craft. Packed/blue ice, model-only aluminum, misplaced or missing ingredients must fail. With double quantities in all nine slots and no Output Chest, processing must block without debit; attach a native Output Chest and confirm two clicks produce exactly two units, no remaining inputs, no third result. Verify the same recipe is reachable from Technical Components and the station's recipe catalog. This does not implement refrigeration or energy networks.
+
+## Knowledge Flasks and Magical Glass
+- [ ] Craft eight empty flasks in Magic Workbench. Hold an authentic empty flask and right-click at level 1 or higher; consumes one level while retaining bar progress. Full storage with stacked flasks must not consume XP.
+- [ ] Right-click an authentic filled flask; grants exactly seven points and consumes one, with no orb entities. Test at high levels, level zero, creative mode, offhand, denied interaction, repeated clicks and stale held item. Ordinary bottles retain vanilla behavior.
+- [ ] Craft Magical Glass with three genuine filled flasks; normal bottles and model-only fakes must fail. Confirm exact grid, full destinations and guide/renderer. Filled flask intentionally uses vanilla experience bottle appearance.
+
+## Ancient Altar
+- [ ] Craft the native Altar and eight Pedestals at Magic Workbench. Place the altar centrally, four pedestals two blocks away in cardinal directions and four one-block diagonal pedestals at the same height.
+- [ ] In the first slot of each cardinal pedestal put Magical Lump I; in the first slot of each diagonal put Stone. Other slots must be empty. Right-click the altar with ordinary Obsidian to create one Blank Rune.
+- [ ] Repeat with stacked ingredients; check full player storage, counterfeit items, missing pedestal and blocked claim interactions. Pedestal redstone must not eject items; no other Slimeworks station may process a marked pedestal.
+- [ ] Verify client placement, correct drops, vanilla inventory content recovery, hopper interaction, restart persistence and connected player permissions. No animations or dropped ritual output entities in this design.
+
+## Elemental runes and Essence
+- [ ] Open the Ancient Altar recipe catalog from Basic Machines. Follow the fixed north-to-south diagram, with the center cell held in the main hand. Use the first slot of each native pedestal.
+- [ ] Craft Air, Earth, Fire, Water, Ender, Lightning and Rainbow using actual prior rune outputs. Confirm yields 4/4/4/4/6/4/1, respectively, and one Essence of Afterlife.
+- [ ] Check asymmetric Earth/Water/Lightning layouts, plain versus counterfeit ingredients, consumed water buckets and flint and steel, full output capacity, failed credit rollback and replay.
+- [ ] These runes are crafting components; active magic effects, Soulbound and Enchantment Rune behavior and rainbow-block animation require separate implementation and testing.
+
+- [ ] Ancient Altar manual-only policy: put a hopper above a native pedestal and another below it. Verify neither inserts nor extracts items, source and destination quantities are unchanged, and ordinary dispensers still transfer normally. Manual opening and retrieval must continue working. Cleanly restart with one completed and one remaining ritual set; check the nine native markers and exact remaining items, finish the second ritual, and reject a third click. CI now exercises the real hopper fixtures and clean two-boot server sequence; connected-player behavior and abrupt crashes are separate tests.
+
+## Ordered altar rotations and advanced rune acquisition
+- [ ] Start any rune pattern at each of eight pedestals while preserving clockwise order, and reject a reflected or scrambled Rainbow pattern.
+- [ ] Craft two Essence of Afterlife, then use them with four Magical Lump III, two Ender Lump III and an Ender Rune to craft Soulbound Rune.
+- [ ] Craft Enchantment Rune with four Magical Lump III, four Magical Glass and a Lightning Rune. Check models, exact one-item yield, full storage and rollback. These two runes are not yet applied to equipment; that gameplay requires separate verified implementation.
+
+## Advanced Rune effects
+- [ ] With native Soulbound or Enchantment Rune in offhand, single durable equipment item in main hand, sneak and press Swap Hands (F by default). Verify one rune is consumed and the result remains in main hand.
+- [ ] Test normal swaps, permission/creative/cancelled swaps, fake runes, already-bound equipment, vanishing curse and maxed/conflicting enchants. Native armor identity and existing enchant levels must survive application.
+- [ ] Test actual death and respawn with keepInventory on/off, duplicate identical equipment, offhand and armor; ensure no double drop or lost bound item. Test other death plugins, repair, trims and metadata. No ground-item scans.
+
+## Synthetic Shulker Shell
+- [ ] Craft one using the Ancient Altar with a Turtle Helmet catalyst, four Ender Lump III, two Ender Runes and two Reinforced Plates.
+- [ ] In a normal crafting table use two synthetic shells or one synthetic and one natural shell with a chest; verify one plain Shulker Box, including both mixed orders, recipe book and shift-click.
+- [ ] Confirm only the actual synthetic shell has the native crafting opt-in. No generic rune or other unrelated item may be substituted.
+
+## Magic Sugar and Ender Backpack
+- [ ] Craft Magic Sugar from Sugar / Redstone / Glowstone Dust in the top row. Consume at full hunger and verify Speed V for 30 seconds with no added food/saturation. Check cancellation and actual vanilla item decrement.
+- [ ] Craft Ender Backpack at the Magic Workbench. Hold it in the main hand and right-click air; open the same Ender Chest accessible at a normal block. Verify inventory persistence, no duplicated contents or item consumption, permission denial, offhand, spectator, counterfeit and other plugins' inventory protection.
+
+## Native tile identity guards
+
+On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedestal items for placement and ordinary break recovery. A copy retaining the Rebar ID but carrying a noncurrent slimeworks:item_schema_version must refuse placement; no ordinary block should consume it. In the native fixture, stage an unknown tile marker version and verify it is not downgraded by marker writers. Only an unmodified single vanilla chest drop is eligible for native recovery; modified or multi-item drops must be left untouched. Unknown tile markers require explicit administrative investigation rather than automatic conversion.
+
+## Infernal Bonemeal
+- [ ] Craft eight at the Ancient Altar using the guide. Right-click immature Nether Wart in survival: one meal, one growth stage; no meal spent on mature crops.
+- [ ] Test other plants, offhand, counterfeit, creative and permission denial; native meal must not behave as vanilla bone meal. Test protected claims and actual cancellation of growth and fertilization, inventory debit, and repeated clicks.
+
+## Rainbow blocks
+- [ ] Craft and place all six normal rainbow blocks; verify eight per ritual, all colors, native break drop, pane connections and glazed facing.
+- [ ] Test real player placement, cancellation, piston, explosion, external replacement, chunk unload/reload and restart. Profile large installations at the default animation budget; animation can be disabled.
+- [ ] Seasonal variants remain planned.
+- [ ] Set `rainbow.max-tracked-blocks: 2` on staging and restart. Place three native rainbow blocks in one loaded area; two animate, one stays static but drops its native item. Break one tracked block; the skipped block only becomes eligible on a later load/place. Verify no overflow backlog or repeated capacity warnings, then restore the default.
+
+### Christmas Rainbow Blocks
+- Craft the six seasonal blocks in the Ancient Altar using the guide's ordered ring. Confirm two outputs per recipe, one Rainbow Rune and two authentic Christmas Cookies consumed; ordinary cookies must not work.
+- Place each, check only white/red/green phases, and break to recover its specific Christmas item rather than the normal rainbow equivalent. Verify seasonal panes preserve connections and waterlogging, and seasonal glazed terracotta preserves facing.
+- Test mixed normal/Christmas installations at the configured animation capacity, unload/reload and clean restart; confirm identity and palette survive and that no ordinary blocks animate. Record live TPS and client behavior separately from native fixtures.
+
+## Shared transaction stale-plan defense (automated fault injection)
+
+- [ ] Confirm the native harness reports `SLIMEWORKS_STALE_COMMIT_PASS` alongside the existing external/local commit markers. It must reject stale local/source/output snapshots without writes, reject identical source/destination objects, and preserve an output change injected during debit while restoring the source. This is proxy-inventory testing, not a live multi-plugin stress result.
+
+## Output delivery proposal isolation
+
+- [ ] Require `SLIMEWORKS_DELIVERY_SNAPSHOT_PASS`: attempts to modify original and accessor-returned arrays and ItemStacks must not alter the planned debit/credit; exact source and destination quantities are asserted. Reject mismatched snapshot lengths before any writes. The smoke script now also requires the stale-plan marker. Proxy inventory fixture, not a live multi-plugin stress test.
+
+## Physical container alias guard (native fixture)
+
+- [ ] Require `SLIMEWORKS_PHYSICAL_INVENTORY_ALIAS_PASS` in the native smoke log. Two independent live inventory wrappers of the same physical chest must be rejected before any mutation; a distinct container must accept a valid debit/credit. Combined chest wrappers are rejected as unsupported for external commits. This does not certify arbitrary plugin wrappers or concurrent edits.
+
+## Source transaction snapshot isolation (native fixture)
+
+- [ ] Require `SLIMEWORKS_SOURCE_SNAPSHOT_PASS`: injected caller-side edits to the original debit/refund arrays during inventory writes must not inflate refunds, change expected output quantities or cause valid local writes to be rejected. Null and unequal-length source plans must perform no writes. These are proxy-inventory tests, not a connected-client or concurrent plugin stress test.
+
+## Post-credit debit verification (native fixture)
+
+- [ ] The existing `SLIMEWORKS_SOURCE_SNAPSHOT_PASS` marker now also requires credit callbacks that change the source during a successful or throwing output write, and a callback that restores the entire debit. The transaction must return false, restore the destination and preserve unexpected source contents without a stale refund. Reconciliation logs are expected for these intentional faults. Proxy inventory testing only; do not interpret as crash durability or live plugin interoperability.

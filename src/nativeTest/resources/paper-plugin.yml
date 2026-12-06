@@ -1,0 +1,14 @@
+name: SlimeworksNativeChecks
+main: com.wickidcow.slimeworks.nativetest.NativeChecks
+version: '0.0.1'
+api-version: '26.3'
+dependencies:
+  server:
+    Slimeworks:
+      required: true
+      load: BEFORE
+      join-classpath: true
+    Rebar:
+      required: true
+      load: BEFORE
+      join-classpath: true

@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# CI-only: boot real Paper 26.3/Rebar twice against the same disposable world.
+# Tests dispenser crafting, authoritative native PDC identity, and restart survival.
+set -euo pipefail
+ROOT="$(pwd)"
+TMP="$(mktemp -d)"
+SERVER_PID=""
+cleanup() {
+    if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
+        kill "$SERVER_PID" 2>/dev/null || true
+        wait "$SERVER_PID" 2>/dev/null || true
+    fi
+    rm -rf "$TMP" || true
+}
+trap cleanup EXIT
+mkdir -p "$TMP/plugins"
+curl -fL --retry 3 --max-time 80 \
+    https://github.com/pylonmc/rebar/releases/download/0.46.1-26.3/rebar-0.46.1-26.3.jar \
+    -o "$TMP/plugins/rebar-0.46.1-26.3.jar"
+echo "d4f1d30640b814c26f275ffa5b05686cf25e561518448bd5c4780e9973ef6b13  $TMP/plugins/rebar-0.46.1-26.3.jar" | sha256sum -c -
+VERSION="$(sed -n 's/^slimeworks.version=//p' "$ROOT/gradle.properties")"
+test -n "$VERSION"
+cp "$ROOT/build/libs/Slimeworks-$VERSION.jar" "$TMP/plugins/"
+cp "$ROOT/build/native-test/SlimeworksNativeChecks.jar" "$TMP/plugins/"
+curl -fL --retry 3 --max-time 60 \
+    -H 'User-Agent: Slimeworks-CI/0.0.1 (https://github.com/wickidcow/Rebar_Slimeworks)' \
+    https://fill.papermc.io/v3/projects/paper/versions/26.3/builds/273 \
+    -o "$TMP/paper.json"
+PAPER_URL="$(jq -er '.downloads["server:default"].url' "$TMP/paper.json")"
+PAPER_SHA="$(jq -er '.downloads["server:default"].checksums.sha256' "$TMP/paper.json")"
+[[ "$PAPER_URL" == https://fill-data.papermc.io/* ]]
+[[ "$PAPER_SHA" == "2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364" ]]
+curl -fL --retry 3 --max-time 120 "$PAPER_URL" -o "$TMP/paper.jar"
+echo "$PAPER_SHA  $TMP/paper.jar" | sha256sum -c -
+cd "$TMP"
+echo "eula=true" > eula.txt
+cat >server.properties <<EOF
+server-ip=127.0.0.1
+online-mode=true
+level-type=minecraft:flat
+generate-structures=false
+view-distance=3
+simulation-distance=3
+EOF
+mkfifo minecraft.stdin
+exec 3<>minecraft.stdin
+
+run_phase() {
+    local phase="$1"
+    echo "Starting isolated Paper/Rebar validation phase: $phase"
+    java -Xms512M -Xmx2G -jar paper.jar nogui <&3 >server.log 2>&1 &
+    SERVER_PID="$!"
+    local passed=false
+    for n in $(seq 1 210); do
+        # Only rely on the stable Slimeworks startup signature; adding new
+        # core machines must never silently invalidate a two-boot smoke test.
+        if grep -Fq 'loaded | Rebar addon | report issues:' server.log \
+            && grep -Fq 'Done (' server.log \
+            && grep -Fq "$phase" server.log; then
+            passed=true
+            break
+        fi
+        if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+        if grep -Fq 'SLIMEWORKS_NATIVE_DISPENSER_FAIL' server.log; then break; fi
+        if grep -Eq 'Error occurred while enabling Slimeworks|Could not load plugin.*Slimeworks|Exception.*Slimeworks|Failed to load plugin.*Slimeworks' server.log; then break; fi
+        sleep 1
+    done
+    if [[ "$passed" != true ]]; then
+        tail -n 170 server.log
+        return 1
+    fi
+    grep -F "$phase" server.log
+    echo 'stop' >&3
+    for n in $(seq 1 45); do
+        if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+        sleep 1
+    done
+    if kill -0 "$SERVER_PID" 2>/dev/null; then
+        tail -n 170 server.log
+        return 1
+    fi
+    wait "$SERVER_PID"
+    SERVER_PID=""
+    if grep -Eq 'Error occurred while (enabling|disabling) Slimeworks|Could not load plugin.*Slimeworks' server.log; then
+        tail -n 170 server.log
+        return 1
+    fi
+}
+
+run_phase SLIMEWORKS_NATIVE_PHASE1_PASS
+grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_METALS_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_COMPRESSOR_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_CARBONADO_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_ADVANCED_ALLOYS_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_ORE_CRUSHER_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_GRIND_STONE_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_SUPPLEMENTAL_SMELTERY_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_TECHNICAL_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_KNOWLEDGE_FLASK_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_INFERNAL_BONEMEAL_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_RAINBOW_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_RAINBOW_STAGED' server.log
+grep -F 'SLIMEWORKS_NATIVE_ADVANCED_RUNES_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_LUMPS_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_ARMOR_FORGE_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_NETHER_PAN_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_NETHER_PAN_CRAFT_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_TABLE_SAW_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_PANNING_PASS' server.log
+grep -F 'SLIMEWORKS_EXTERNAL_COMMIT_PASS' server.log
+grep -F 'SLIMEWORKS_LOCAL_COMMIT_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_ELECTRICITY_PROBE_PASS' server.log
+grep -F 'SLIMEWORKS_REBAR_STORAGE_PROBE' server.log
+grep -F 'SLIMEWORKS_REBAR_COMPETING_LOAD_PROBE tick=1' server.log
+grep -F 'SLIMEWORKS_REBAR_COMPETING_LOAD_PROBE tick=2' server.log
+grep -F 'SLIMEWORKS_REBAR_COMPETING_LOAD_PROBE_PASS' server.log
+grep -F 'SLIMEWORKS_STALE_COMMIT_PASS' server.log
+grep -F 'SLIMEWORKS_DELIVERY_SNAPSHOT_PASS' server.log
+grep -F 'SLIMEWORKS_SOURCE_SNAPSHOT_PASS' server.log
+grep -F 'SLIMEWORKS_PHYSICAL_INVENTORY_ALIAS_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_HOPPER_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_PEDESTAL_HOPPER_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_INTERACTIONS_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_GUIDE_PASS' server.log
+test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
+run_phase SLIMEWORKS_NATIVE_DISPENSER_PASS
+grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS' server.log
+test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
+exec 3>&-
+echo "PASS: real dispenser crafts, native item identity, full Paper shutdown and saved-world restart"
+echo "NOT VERIFIED: connected-player permissions, claim integrations, arbitrary hopper networks, in-game GUI, client textures"

@@ -1,0 +1,535 @@
+addon: "Slimeworks"
+item:
+  gold_pan:
+    name: "Gold Pan"
+    lore: |-
+      <arrow> Right click gravel to search for resources
+      <arrow> Outputs: Flint 40%, Sifted Ore 35%, Clay 20%, Iron Nugget 5%
+  nether_gold_pan:
+    name: "Nether Gold Pan"
+    lore: |-
+      <arrow> Right click Soul Sand to search for resources
+      <arrow> Quartz 50%, Gold Nugget 25%, Nether Wart 10%
+      <arrow> Blaze Powder 8%, Glowstone Dust 5%, Ghast Tear 2%
+  sifted_ore:
+    name: "Sifted Ore"
+    lore: |-
+      <arrow> Resource obtained from using a Gold Pan on gravel
+      <arrow> Wash into one of nine metal dusts using an Ore Washer
+  output_chest:
+    name: "Output Chest"
+    lore: |-
+      <arrow> Place next to an Enhanced Crafting Table's Dispenser
+      <arrow> Crafted results route here before they enter the Dispenser
+      <arrow> Native item only: survival crafting recipe is not yet available
+
+  iron_dust: {name: "Iron Dust"}
+  gold_dust: {name: "Gold Dust"}
+  copper_dust: {name: "Copper Dust"}
+  tin_dust: {name: "Tin Dust"}
+  silver_dust: {name: "Silver Dust"}
+  aluminum_dust: {name: "Aluminum Dust"}
+  lead_dust: {name: "Lead Dust"}
+  zinc_dust: {name: "Zinc Dust"}
+  magnesium_dust: {name: "Magnesium Dust"}
+  gold_4k: {name: "Gold Ingot (4-Carat)"}
+  copper_ingot: {name: "Copper Ingot"}
+  tin_ingot: {name: "Tin Ingot"}
+  silver_ingot: {name: "Silver Ingot"}
+  aluminum_ingot: {name: "Aluminum Ingot"}
+  lead_ingot: {name: "Lead Ingot"}
+  zinc_ingot: {name: "Zinc Ingot"}
+  magnesium_ingot: {name: "Magnesium Ingot"}
+
+  salt:
+    name: "Salt"
+    lore: |-
+      <arrow> Wash two plain Sand in an Ore Washer
+      <arrow> Crafting ingredient
+
+  solder_ingot:
+    name: "Solder Ingot"
+    lore: |-
+      <arrow> Smelt Lead Dust, Tin Dust and Lead Ingot together
+      <arrow> Alloy crafting ingredient
+
+  bronze_ingot:
+    name: "Bronze Ingot"
+    lore: |-
+      <arrow> Smelt Copper Dust, Tin Dust and Copper Ingot together
+      <arrow> Alloy crafting ingredient
+
+  brass_ingot:
+    name: "Brass Ingot"
+    lore: |-
+      <arrow> Smelt Copper Dust, Zinc Dust and Copper Ingot together
+      <arrow> Alloy crafting ingredient
+
+  duralumin_ingot:
+    name: "Duralumin Ingot"
+    lore: |-
+      <arrow> Smelt Aluminum Dust, Copper Dust and Aluminum Ingot together
+      <arrow> Alloy crafting ingredient
+
+  billon_ingot:
+    name: "Billon Ingot"
+    lore: |-
+      <arrow> Smelt Silver Dust, Copper Dust and Silver Ingot together
+      <arrow> Alloy crafting ingredient
+
+  aluminum_brass_ingot:
+    name: "Aluminum Brass Ingot"
+    lore: |-
+      <arrow> Smelt Aluminum Dust, Brass Ingot and Aluminum Ingot together
+      <arrow> Alloy crafting ingredient
+
+  aluminum_bronze_ingot:
+    name: "Aluminum Bronze Ingot"
+    lore: |-
+      <arrow> Smelt Aluminum Dust, Bronze Ingot and Aluminum Ingot together
+      <arrow> Alloy crafting ingredient
+
+  corinthian_bronze_ingot:
+    name: "Corinthian Bronze Ingot"
+    lore: |-
+      <arrow> Smelt Silver Dust, Gold Dust, Copper Dust and Bronze Ingot together
+      <arrow> Alloy crafting ingredient
+
+  carbon:
+    name: "Carbon"
+    lore: |-
+      <arrow> Compress 8 Coal or 8 Coal Blocks
+      <arrow> Coal Blocks produce 9 Carbon
+  compressed_carbon:
+    name: "Compressed Carbon"
+    lore: |-
+      <arrow> Compress 4 Carbon in a Compressor
+
+  steel_ingot:
+    name: "Steel Ingot"
+    lore: |-
+      <arrow> Smelt Iron Dust, Carbon and Iron Ingot together
+      <arrow> Compress eight Steel Ingots to create a Steel Plate
+  damascus_steel_ingot:
+    name: "Damascus Steel Ingot"
+    lore: |-
+      <arrow> Smelt Steel Ingot, Iron Dust, Carbon and plain Iron Ingot together
+      <arrow> Advanced alloy crafting ingredient
+  steel_plate:
+    name: "Steel Plate"
+    lore: |-
+      <arrow> Compress eight Steel Ingots
+      <arrow> Crafting component
+
+  carbon_chunk:
+    name: "Carbon Chunk"
+    lore: |-
+      <arrow> Craft eight Compressed Carbon around one Flint
+  synthetic_diamond:
+    name: "Synthetic Diamond"
+    lore: |-
+      <arrow> Press one Carbon Chunk in a Pressure Chamber
+  raw_carbonado:
+    name: "Raw Carbonado"
+    lore: |-
+      <arrow> Smelt Synthetic Diamond, Carbon Chunk and Glass Pane
+  carbonado:
+    name: "Carbonado"
+    lore: |-
+      <arrow> Press one Raw Carbonado in a Pressure Chamber
+
+  hardened_metal_ingot:
+    name: "Hardened Metal"
+    lore: |-
+      <arrow> Alloy Damascus Steel, Duralumin, Compressed Carbon and Aluminum Bronze
+  reinforced_alloy_ingot:
+    name: "Reinforced Alloy Ingot"
+    lore: |-
+      <arrow> Advanced alloy produced by the Smeltery
+  reinforced_plate:
+    name: "Reinforced Plate"
+    lore: |-
+      <arrow> Compress eight Reinforced Alloy Ingots
+
+  gold_6k:
+    name: "Gold Ingot (6-Carat)"
+    lore: |-
+      <arrow> Refined from 4-Carat Gold and one Gold Dust
+
+  gold_8k:
+    name: "Gold Ingot (8-Carat)"
+    lore: |-
+      <arrow> Refined from 6-Carat Gold and one Gold Dust
+
+  gold_10k:
+    name: "Gold Ingot (10-Carat)"
+    lore: |-
+      <arrow> Refined from 8-Carat Gold and one Gold Dust
+
+  gold_12k:
+    name: "Gold Ingot (12-Carat)"
+    lore: |-
+      <arrow> Refined from 10-Carat Gold and one Gold Dust
+
+  gold_14k:
+    name: "Gold Ingot (14-Carat)"
+    lore: |-
+      <arrow> Refined from 12-Carat Gold and one Gold Dust
+
+  gold_16k:
+    name: "Gold Ingot (16-Carat)"
+    lore: |-
+      <arrow> Refined from 14-Carat Gold and one Gold Dust
+
+  gold_18k:
+    name: "Gold Ingot (18-Carat)"
+    lore: |-
+      <arrow> Refined from 16-Carat Gold and one Gold Dust
+
+  gold_20k:
+    name: "Gold Ingot (20-Carat)"
+    lore: |-
+      <arrow> Refined from 18-Carat Gold and one Gold Dust
+
+  gold_22k:
+    name: "Gold Ingot (22-Carat)"
+    lore: |-
+      <arrow> Refined from 20-Carat Gold and one Gold Dust
+
+  gold_24k:
+    name: "Gold Ingot (24-Carat)"
+    lore: |-
+      <arrow> Refined from 22-Carat Gold and one Gold Dust
+
+  crushed_ore:
+    name: "Crushed Ore"
+
+  pulverized_ore:
+    name: "Pulverized Ore"
+
+  pure_ore_cluster:
+    name: "Pure Ore Cluster"
+
+  tiny_uranium:
+    name: "Tiny Pile of Uranium"
+
+  sulfate:
+    name: "Sulfate"
+
+  stone_chunk:
+    name: "Stone Chunk"
+    lore: |-
+      <arrow> Produced by grinding Dirt
+      <arrow> Compress four Stone Chunks into Cobblestone
+  wheat_flour:
+    name: "Wheat Flour"
+    lore: |-
+      <arrow> Grind one Wheat
+      <arrow> Crafting ingredient
+
+  silicon:
+    name: "Silicon"
+
+  ferrosilicon:
+    name: "Ferrosilicon"
+
+  nickel_ingot:
+    name: "Nickel Ingot"
+
+  cobalt_ingot:
+    name: "Cobalt Ingot"
+
+  gilded_iron:
+    name: "Gilded Iron"
+
+  redstone_alloy:
+    name: "Redstone Alloy Ingot"
+
+  synthetic_sapphire:
+    name: "Synthetic Sapphire"
+
+  synthetic_emerald:
+    name: "Synthetic Emerald"
+
+  basic_circuit_board:
+    name: "Basic Circuit Board"
+
+  advanced_circuit_board:
+    name: "Advanced Circuit Board"
+
+  magnet:
+    name: "Magnet"
+
+  power_crystal:
+    name: "Power Crystal"
+
+  solar_panel:
+    name: "Photovoltaic Cell"
+
+  magic_lump_1:
+    name: "Magical Lump - I"
+  magic_lump_2:
+    name: "Magical Lump - II"
+  magic_lump_3:
+    name: "Magical Lump - III"
+  ender_lump_1:
+    name: "Ender Lump - I"
+  ender_lump_2:
+    name: "Ender Lump - II"
+  ender_lump_3:
+    name: "Ender Lump - III"
+
+  damascus_steel_helmet:
+    name: "Damascus Steel Helmet"
+
+  damascus_steel_chestplate:
+    name: "Damascus Steel Chestplate"
+
+  damascus_steel_leggings:
+    name: "Damascus Steel Leggings"
+
+  damascus_steel_boots:
+    name: "Damascus Steel Boots"
+
+  reinforced_alloy_helmet:
+    name: "Reinforced Helmet"
+
+  reinforced_alloy_chestplate:
+    name: "Reinforced Chestplate"
+
+  reinforced_alloy_leggings:
+    name: "Reinforced Leggings"
+
+  reinforced_alloy_boots:
+    name: "Reinforced Boots"
+
+  cactus_helmet:
+    name: "Cactus Helmet"
+
+  cactus_chestplate:
+    name: "Cactus Chestplate"
+
+  cactus_leggings:
+    name: "Cactus Leggings"
+
+  cactus_boots:
+    name: "Cactus Boots"
+
+  gilded_iron_helmet:
+    name: "Gilded Iron Helmet"
+
+  gilded_iron_chestplate:
+    name: "Gilded Iron Chestplate"
+
+  gilded_iron_leggings:
+    name: "Gilded Iron Leggings"
+
+  gilded_iron_boots:
+    name: "Gilded Iron Boots"
+
+  gold_12k_helmet:
+    name: "Golden Helmet (12-Carat)"
+
+  gold_12k_chestplate:
+    name: "Golden Chestplate (12-Carat)"
+
+  gold_12k_leggings:
+    name: "Golden Leggings (12-Carat)"
+
+  gold_12k_boots:
+    name: "Golden Boots (12-Carat)"
+
+  battery:
+    name: "Battery"
+
+  copper_wire:
+    name: "Copper Wire"
+
+  electro_magnet:
+    name: "Electromagnet"
+
+  electric_motor:
+    name: "Electric Motor"
+
+  heating_coil:
+    name: "Heating Coil"
+
+  cooling_unit:
+    name: "Cooling Unit"
+
+  chain:
+    name: "Chain"
+
+  chain_helmet:
+    name: "Chainmail Helmet"
+
+  chain_chestplate:
+    name: "Chainmail Chestplate"
+
+  chain_leggings:
+    name: "Chainmail Leggings"
+
+  chain_boots:
+    name: "Chainmail Boots"
+
+  magical_book_cover:
+    name: "Magical Book Cover"
+
+  common_talisman:
+    name: "Common Talisman"
+
+  necrotic_skull:
+    name: "Necrotic Skull"
+
+  flask_of_knowledge:
+    name: "Flask of Knowledge"
+
+  filled_flask_of_knowledge:
+    name: "Filled Flask of Knowledge"
+
+  magical_glass:
+    name: "Magical Glass"
+
+  ancient_pedestal:
+    name: "Ancient Pedestal"
+
+  ancient_altar:
+    name: "Ancient Altar"
+
+  blank_rune:
+    name: "Blank Rune"
+
+  ancient_rune_air:
+    name: "Ancient Rune (Air)"
+
+  ancient_rune_earth:
+    name: "Ancient Rune (Earth)"
+
+  ancient_rune_fire:
+    name: "Ancient Rune (Fire)"
+
+  ancient_rune_water:
+    name: "Ancient Rune (Water)"
+
+  ancient_rune_ender:
+    name: "Ancient Rune (Ender)"
+
+  ancient_rune_lightning:
+    name: "Ancient Rune (Lightning)"
+
+  ancient_rune_rainbow:
+    name: "Ancient Rune (Rainbow)"
+
+  essence_of_afterlife:
+    name: "Essence of Afterlife"
+
+  ancient_rune_soulbound:
+    name: "Ancient Rune (Soulbound)"
+    lore: |-
+      <arrow> Hold equipment in main hand, rune in offhand
+      <arrow> Sneak and swap hands to bind one item
+
+  ancient_rune_enchantment:
+    name: "Ancient Rune (Enchantment)"
+    lore: |-
+      <arrow> Hold equipment in main hand, rune in offhand
+      <arrow> Sneak and swap hands to enchant one item
+
+  synthetic_shulker_shell:
+    name: "Synthetic Shulker Shell"
+    lore: |-
+      <arrow> Can substitute for a natural Shulker Shell in crafting
+
+  ender_backpack:
+    name: "Ender Backpack"
+    lore: |-
+      <arrow> Right-click air to open your Ender Chest
+
+  magic_sugar:
+    name: "Magic Sugar"
+    lore: |-
+      <arrow> Speed V for 30 seconds
+      <arrow> Can be eaten even at full hunger
+
+  infernal_bonemeal:
+    name: "Infernal Bonemeal"
+    lore: |-
+      <arrow> Advances immature Nether Wart by one growth stage
+      <arrow> Right-click a Nether Wart crop
+
+  rainbow_wool:
+    name: "Rainbow Wool"
+
+  rainbow_glass:
+    name: "Rainbow Glass"
+
+  rainbow_glass_pane:
+    name: "Rainbow Glass Pane"
+
+  rainbow_clay:
+    name: "Rainbow Clay"
+
+  rainbow_concrete:
+    name: "Rainbow Concrete"
+
+  rainbow_glazed_terracotta:
+    name: "Rainbow Glazed Terracotta"
+
+  christmas_cookie:
+    name: "Christmas Cookie"
+    lore: |-
+      <arrow> Festive food and native Christmas crafting ingredient
+
+  rainbow_wool_xmas:
+    name: "Rainbow Wool (Christmas)"
+
+  rainbow_glass_xmas:
+    name: "Rainbow Glass (Christmas)"
+
+  rainbow_glass_pane_xmas:
+    name: "Rainbow Glass Pane (Christmas)"
+
+  rainbow_clay_xmas:
+    name: "Rainbow Clay (Christmas)"
+
+  rainbow_concrete_xmas:
+    name: "Rainbow Concrete (Christmas)"
+
+  rainbow_glazed_terracotta_xmas:
+    name: "Rainbow Glazed Terracotta (Christmas)"
+
+  rainbow_wool_valentine:
+    name: "Rainbow Wool (Valentine's Day)"
+
+  rainbow_glass_valentine:
+    name: "Rainbow Glass (Valentine's Day)"
+
+  rainbow_glass_pane_valentine:
+    name: "Rainbow Glass Pane (Valentine's Day)"
+
+  rainbow_clay_valentine:
+    name: "Rainbow Clay (Valentine's Day)"
+
+  rainbow_concrete_valentine:
+    name: "Rainbow Concrete (Valentine's Day)"
+
+  rainbow_glazed_terracotta_valentine:
+    name: "Rainbow Glazed Terracotta (Valentine's Day)"
+
+  rainbow_wool_halloween:
+    name: "Rainbow Wool (Halloween)"
+
+  rainbow_glass_halloween:
+    name: "Rainbow Glass (Halloween)"
+
+  rainbow_glass_pane_halloween:
+    name: "Rainbow Glass Pane (Halloween)"
+
+  rainbow_clay_halloween:
+    name: "Rainbow Clay (Halloween)"
+
+  rainbow_concrete_halloween:
+    name: "Rainbow Concrete (Halloween)"
+
+  rainbow_glazed_terracotta_halloween:
+    name: "Rainbow Glazed Terracotta (Halloween)"

@@ -1,0 +1,79 @@
+name: Slimeworks
+main: com.wickidcow.slimeworks.SlimeworksPlugin
+version: '0.0.1'
+description: Independently developed Slimeworks addon for Rebar
+api-version: '26.3'
+authors:
+  - wickidcow
+website: https://github.com/wickidcow/Rebar_Slimeworks
+dependencies:
+  server:
+    Rebar:
+      required: true
+      load: BEFORE
+      join-classpath: true
+permissions:
+  slimeworks.craft.use:
+    default: true
+    description: Use the Slimeworks Enhanced Crafting Table
+  slimeworks.tools.goldpan:
+    default: true
+    description: Use Slimeworks Gold Pan and Nether Gold Pan
+  slimeworks.washer.use:
+    default: true
+    description: Use the Slimeworks Ore Washer
+  slimeworks.smeltery.use:
+    default: true
+    description: Use the Slimeworks Smeltery
+
+  slimeworks.compressor.use:
+    default: true
+    description: Use the Slimeworks Compressor
+
+  slimeworks.pressure.use:
+    default: true
+    description: Use the Slimeworks Pressure Chamber
+
+  slimeworks.crusher.use:
+    default: true
+    description: Use the Slimeworks Ore Crusher
+
+  slimeworks.grindstone.use:
+    default: true
+    description: Use the Slimeworks Grind Stone
+
+  slimeworks.tablesaw.use:
+    default: true
+    description: Use the Slimeworks Table Saw
+
+  slimeworks.panning.use:
+    default: true
+    description: Use the Slimeworks Automated Panning Machine
+
+  slimeworks.armorforge.use:
+    default: true
+    description: Use the Slimeworks Armor Forge
+
+  slimeworks.magicworkbench.use:
+    default: true
+    description: Use the Slimeworks Magic Workbench
+
+  slimeworks.knowledgeflask.use:
+    default: true
+    description: Fill and redeem Slimeworks Flasks of Knowledge
+
+  slimeworks.ancientaltar.use:
+    default: true
+    description: Perform Slimeworks Ancient Altar rituals
+
+  slimeworks.runes.use:
+    default: true
+    description: Apply Slimeworks Soulbound and Enchantment Runes
+
+  slimeworks.enderbackpack.use:
+    default: true
+    description: Access your own Ender Chest through the Slimeworks Ender Backpack
+
+  slimeworks.infernalbonemeal.use:
+    default: true
+    description: Grow Nether Wart using Slimeworks Infernal Bonemeal

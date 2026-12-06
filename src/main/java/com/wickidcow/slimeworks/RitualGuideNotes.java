@@ -1,0 +1,57 @@
+package com.wickidcow.slimeworks;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/** Shared, server-independent instruction text for bounded Ancient Altar recipe lore. */
+public final class RitualGuideNotes {
+    private RitualGuideNotes() {}
+
+    public static List<String> forRecipe(String recipeId, int yield) {
+        Objects.requireNonNull(recipeId, "recipeId");
+        if (yield < 1) throw new IllegalArgumentException("Ritual yield must be positive");
+        var notes = new ArrayList<>(List.of(
+                "Build the native altar and eight pedestals as shown in the station diagram",
+                "Cardinals: two blocks from center; diagonals: one block each axis",
+                "Load only slot 1 of each pedestal by hand; leave the other eight empty",
+                "Preserve the clockwise ring order; start at any pedestal",
+                "Hold the center ingredient in your main hand and right-click the altar",
+                "Consumes all nine ingredients; produces " + yield,
+                "Result enters player storage; full storage blocks without debit"));
+        switch (recipeId) {
+            case "ritual_ancient_rune_soulbound" -> {
+                notes.add("Hold one durable equipment item in main hand and this rune in offhand");
+                notes.add("Sneak + Swap Hands (F by default); one rune protects that item on death");
+                notes.add("Vanishing-cursed or already-bound items are rejected; protection follows the item");
+            }
+            case "ritual_ancient_rune_enchantment" -> {
+                notes.add("Hold one durable equipment item in main hand and this rune in offhand");
+                notes.add("Sneak + Swap Hands (F by default); one compatible enchantment gains a level");
+                notes.add("No curses, treasure enchants, conflicts or over-level upgrades; no change means no debit");
+            }
+            case "ritual_synthetic_shulker_shell" -> {
+                notes.add("Use as an ordinary Shulker Shell in vanilla crafting");
+                notes.add("Two shells and a chest make one Shulker Box; natural and synthetic shells may be mixed");
+            }
+            case "ritual_infernal_bonemeal" -> {
+                notes.add("Right-click immature Nether Wart with this item in your main hand");
+                notes.add("Consumes one meal for one growth stage; mature crops and denied growth cost nothing");
+            }
+            default -> {
+                if (recipeId.startsWith("ritual_rainbow_")) {
+                    if (recipeId.endsWith("_xmas"))
+                        notes.add("Place to cycle through white, red and green; craftable year-round");
+                    else if (recipeId.endsWith("_valentine"))
+                        notes.add("Place to cycle through pink and magenta; craftable year-round");
+                    else if (recipeId.endsWith("_halloween"))
+                        notes.add("Place to cycle through orange and black; craftable year-round");
+                    else notes.add("Place the native block to cycle through all sixteen colors");
+                    notes.add("Animation is budgeted; large installations may update more slowly");
+                    notes.add("Break the block to recover the native Rainbow item");
+                } else notes.add("Magical crafting component");
+            }
+        }
+        return List.copyOf(notes);
+    }
+}

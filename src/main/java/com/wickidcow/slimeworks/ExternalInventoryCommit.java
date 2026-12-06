@@ -1,0 +1,193 @@
+package com.wickidcow.slimeworks;
+
+import org.bukkit.block.Block;
+import org.bukkit.inventory.BlockInventoryHolder;
+import org.bukkit.inventory.DoubleChestInventory;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.ItemStack;
+import java.util.Arrays;
+import java.util.logging.Logger;
+import java.util.function.Supplier;
+import java.util.function.Consumer;
+
+/** Bounded synchronous local and two-inventory commits; not crash-durable.
+ * Callers preflight and recheck snapshots on the owning server thread. */
+public final class ExternalInventoryCommit {
+    private ExternalInventoryCommit() {}
+
+    public static boolean commit(Inventory source, ItemStack[] sourceBefore,
+                                 ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
+                                 Logger logger, String context) {
+        Inventory destination = delivery.inventory();
+        if (!distinctBlockInventories(source, destination, logger, context)) return false;
+        return commitSource(source::getContents, source::setContents,
+                sourceBefore, sourceAfter, delivery, logger, context);
+    }
+
+    /** Only storage slots are debited; armor, offhand and cursor are never written. */
+    public static boolean commitStorage(PlayerInventory source, ItemStack[] sourceBefore,
+                                        ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
+                                        Logger logger, String context) {
+        if (source == delivery.inventory() || delivery.inventory() instanceof DoubleChestInventory) return false;
+        return commitSource(source::getStorageContents, source::setStorageContents,
+                sourceBefore, sourceAfter, delivery, logger, context);
+    }
+
+    /**
+     * The same placed container can produce multiple Bukkit Inventory wrappers.
+     * Compare live block holders before writes. Combined chest inventories are
+     * deliberately unsupported: a half could overlap a separate wrapper.
+     * Holderless inventories are still supported, but only object identity is
+     * available for them. This is not general external-wrapper alias detection.
+     */
+    private static boolean distinctBlockInventories(Inventory source, Inventory destination,
+                                                    Logger logger, String context) {
+        if (source == destination || source instanceof DoubleChestInventory ||
+                destination instanceof DoubleChestInventory) return false;
+        try {
+            if (source.getHolder(false) instanceof BlockInventoryHolder a &&
+                    destination.getHolder(false) instanceof BlockInventoryHolder b) {
+                Block first = a.getBlock();
+                Block second = b.getBlock();
+                return !first.getWorld().getUID().equals(second.getWorld().getUID()) ||
+                        first.getX() != second.getX() || first.getY() != second.getY() ||
+                        first.getZ() != second.getZ();
+            }
+            return true;
+        } catch (RuntimeException failure) {
+            logger.warning("SLIMEWORKS inventory holder preflight failed (" + context + "): " + failure);
+            return false;
+        }
+    }
+
+    private static boolean commitSource(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                        ItemStack[] sourceBefore, ItemStack[] sourceAfter,
+                                        OutputChestSupport.Delivery delivery, Logger logger, String context) {
+        // Caller-owned arrays and their ItemStacks are mutable. Freeze the
+        // debit and refund plans before inventory callbacks can alter them.
+        if (!sameShape(sourceBefore, sourceAfter)) return false;
+        sourceBefore = copy(sourceBefore);
+        sourceAfter = copy(sourceAfter);
+        Inventory destination = delivery.inventory();
+        ItemStack[] outputBefore = delivery.before();
+        ItemStack[] outputAfter = delivery.after();
+        // Refuse stale plans without writing or restoring either inventory.
+        if (!matches(read, sourceBefore, logger, context + " / source preflight") ||
+                !matches(destination::getContents, outputBefore, logger, context + " / output preflight"))
+            return false;
+        boolean creditAttempted = false;
+        try {
+            write.accept(copy(sourceAfter));
+            if (!Arrays.equals(sourceAfter, read.get())) {
+                throw new IllegalStateException("Input debit did not match the planned snapshot");
+            }
+            // A synchronous callback during debit may have changed the destination.
+            // Do not overwrite it or roll it back if we have not attempted credit.
+            if (!Arrays.equals(outputBefore, destination.getContents()))
+                throw new IllegalStateException("Output inventory changed during input debit");
+            creditAttempted = true;
+            destination.setContents(copy(outputAfter));
+            if (!Arrays.equals(outputAfter, destination.getContents())) {
+                throw new IllegalStateException("Output credit did not match the planned snapshot");
+            }
+            // Credit callbacks may have changed the source after its debit was verified.
+            // Do not report a successful craft unless the debit still holds.
+            if (!Arrays.equals(sourceAfter, read.get())) {
+                throw new IllegalStateException("Input inventory changed during output credit");
+            }
+            return true;
+        } catch (RuntimeException failure) {
+            logger.severe("SLIMEWORKS external inventory commit failed (" + context + "): " + failure);
+            // A setter can throw AFTER applying a write. Never refund inputs
+            // while the corresponding output may still be in the destination.
+            if (creditAttempted && !restoreAndVerify(destination::getContents,
+                    destination::setContents, outputBefore, logger, context + " / Output Chest")) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
+                        + "): output rollback unconfirmed; input refund withheld to avoid duplication. "
+                        + "Inspect both inventories before any manual correction.");
+                return false;
+            }
+            // Once credit was attempted, an unexpected source snapshot may contain
+            // unrelated edits (including during output rollback). Do not overwrite
+            // those edits with a stale refund; require explicit reconciliation.
+            if (creditAttempted && !matches(read, sourceAfter, logger, context + " / refund preflight")) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
+                        + "): source changed after debit; input refund withheld. "
+                        + "Inspect both inventories before any manual correction.");
+                return false;
+            }
+            if (!restoreAndVerify(read, write, sourceBefore, logger, context + " / source inventory")) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
+                        + "): input rollback unconfirmed; inspect both inventories.");
+            }
+            return false;
+        }
+    }
+
+    /** Commit a single storage snapshot; never write equipment or offhand slots. */
+    public static boolean commitStorageOnly(PlayerInventory source, ItemStack[] before, ItemStack[] after,
+                                            Logger logger, String context) {
+        return commitSingle(source::getStorageContents, source::setStorageContents,
+                before, after, logger, context);
+    }
+
+    /** Commit a single dispenser snapshot, including both input debit and output. */
+    public static boolean commitLocal(Inventory inventory, ItemStack[] before, ItemStack[] after,
+                                      Logger logger, String context) {
+        return commitSingle(inventory::getContents, inventory::setContents, before, after, logger, context);
+    }
+
+    private static boolean commitSingle(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                        ItemStack[] before, ItemStack[] after, Logger logger, String context) {
+        if (!sameShape(before, after)) return false;
+        before = copy(before);
+        after = copy(after);
+        if (!matches(read, before, logger, context + " / local preflight")) return false;
+        try {
+            write.accept(copy(after));
+            if (Arrays.equals(after, read.get())) return true;
+            throw new IllegalStateException("Local write did not match the planned snapshot");
+        } catch (RuntimeException failure) {
+            logger.severe("SLIMEWORKS local inventory commit failed (" + context + "): " + failure);
+            if (!restoreAndVerify(read, write, before, logger, context)) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
+                        + "): local rollback unconfirmed; inspect inventory before any manual correction.");
+            }
+            return false;
+        }
+    }
+
+    private static boolean restoreAndVerify(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                            ItemStack[] before, Logger logger, String context) {
+        if (matches(read, before, logger, context)) return true;
+        try {
+            write.accept(copy(before));
+        } catch (RuntimeException failure) {
+            logger.severe("SLIMEWORKS rollback write failed (" + context + "): " + failure);
+        }
+        return matches(read, before, logger, context);
+    }
+
+    private static boolean matches(Supplier<ItemStack[]> read, ItemStack[] expected,
+                                   Logger logger, String context) {
+        try {
+            return Arrays.equals(expected, read.get());
+        } catch (RuntimeException failure) {
+            logger.severe("SLIMEWORKS rollback verification failed (" + context + "): " + failure);
+            return false;
+        }
+    }
+
+    private static boolean sameShape(ItemStack[] before, ItemStack[] after) {
+        return before != null && after != null && before.length == after.length;
+    }
+
+    private static ItemStack[] copy(ItemStack[] stacks) {
+        ItemStack[] result = new ItemStack[stacks.length];
+        for (int i = 0; i < stacks.length; i++) {
+            result[i] = stacks[i] == null ? null : stacks[i].clone();
+        }
+        return result;
+    }
+}

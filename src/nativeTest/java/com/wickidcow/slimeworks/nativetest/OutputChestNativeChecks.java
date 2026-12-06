@@ -1,0 +1,405 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.EnhancedCraftingListener;
+import com.wickidcow.slimeworks.ExternalInventoryCommit;
+import com.wickidcow.slimeworks.OutputChestSupport;
+import com.wickidcow.slimeworks.OutputChestItem;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import io.github.pylonmc.rebar.item.RebarItem;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Chest;
+import org.bukkit.block.Dispenser;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.event.block.BlockDropItemEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.Arrays;
+import java.util.logging.Logger;
+
+import static com.wickidcow.slimeworks.EnhancedCraftingListener.Outcome.*;
+
+/**
+ * CI-only native Paper tests. Isolated temporary blocks are removed; the test
+ * world never runs machine tick scans or force-loads chunks in production.
+ */
+final class OutputChestNativeChecks {
+    private static final int FIRST_X = 32, FIRST_Z = 32;
+    private static final int SAVED_X = 288, SAVED_Z = 288;
+
+    private OutputChestNativeChecks() {}
+
+    static void runFirstBoot(World world, SlimeworksItems items, JavaPlugin addon, Logger log) {
+        OutputChestSupport chests = new OutputChestSupport(addon, items);
+        EnhancedCraftingListener machine = new EnhancedCraftingListener(items, log, chests);
+        int y = world.getMinHeight() + 24;
+
+        Block table = world.getBlockAt(FIRST_X, y, FIRST_Z);
+        Block dispenser = table.getRelative(BlockFace.DOWN);
+        Block nativeChest = dispenser.getRelative(BlockFace.EAST);
+        Block vanillaChest = dispenser.getRelative(BlockFace.NORTH);
+
+        table.setType(Material.CRAFTING_TABLE, false);
+        dispenser.setType(Material.DISPENSER, false);
+        nativeChest.setType(Material.CHEST, false);
+        vanillaChest.setType(Material.CHEST, false);
+        Inventory inputs = ((Dispenser) dispenser.getState()).getInventory();
+        Inventory outputs = ((Chest) nativeChest.getState()).getInventory();
+        Inventory vanilla = ((Chest) vanillaChest.getState()).getInventory();
+
+        try {
+            require(RebarItem.isRebarItem(items.outputChest(), OutputChestItem.class),
+                    "Native Output Chest must be a VanillaBlockItem to allow real-player placement");
+
+            ItemStack fake = ItemStack.of(Material.CHEST);
+            fake.editMeta(meta -> meta.displayName(
+                    net.kyori.adventure.text.Component.text("Output Chest")));
+            require(!chests.markPlacedBlock(nativeChest, fake),
+                    "A renamed vanilla Chest cannot create an output marker");
+            require(chests.findNearby(dispenser) == null,
+                    "Unmarked ordinary chests must not intercept machine outputs");
+
+            // Simulate the actual Bukkit placement callback instead of
+            // bypassing it through a helper; the placed item has native PDC.
+            Player synthetic = proxyPlayer();
+            var itemSchema = new org.bukkit.NamespacedKey("slimeworks", "item_schema_version");
+            var tileSchema = new org.bukkit.NamespacedKey("slimeworks", "output_chest_block_schema");
+            for (int version : new int[]{0, 2}) {
+                ItemStack altered = items.outputChest();
+                altered.editMeta(meta -> meta.getPersistentDataContainer().set(itemSchema,
+                        org.bukkit.persistence.PersistentDataType.INTEGER, version));
+                require(RebarItem.isRebarItem(altered, items.outputChestKey()), "Fixture must retain Rebar ID");
+                require(!chests.markPlacedBlock(nativeChest, altered), "Unsupported item schema accepted");
+                BlockPlaceEvent rejected = new BlockPlaceEvent(nativeChest, nativeChest.getState(),
+                        dispenser, altered, synthetic, true);
+                chests.onPlace(rejected);
+                require(rejected.isCancelled() && !chests.hasNativeMarker(nativeChest.getState()),
+                        "Unsupported item schema must cancel placement without marking");
+            }
+            Chest unknown = (Chest) nativeChest.getState();
+            unknown.getPersistentDataContainer().set(tileSchema, org.bukkit.persistence.PersistentDataType.INTEGER, 2);
+            require(unknown.update(false, false), "Stage unsupported tile schema");
+            require(!chests.markPlacedBlock(nativeChest, items.outputChest()) &&
+                    chests.findNearby(dispenser) == null, "Unknown tile version must not be downgraded or routed");
+            unknown = (Chest) nativeChest.getState();
+            require(Integer.valueOf(2).equals(unknown.getPersistentDataContainer().get(tileSchema,
+                    org.bukkit.persistence.PersistentDataType.INTEGER)), "Unsupported marker changed");
+            unknown.getPersistentDataContainer().set(tileSchema,
+                    org.bukkit.persistence.PersistentDataType.STRING, "future-schema");
+            require(unknown.update(false, false), "Stage wrong-type chest marker");
+            require(!chests.hasNativeMarker(nativeChest.getState()) &&
+                    !chests.isNativeChest(nativeChest.getState()) &&
+                    chests.findNearby(dispenser) == null, "Wrong-type marker must not route");
+            require(!chests.markPlacedBlock(nativeChest, items.outputChest()),
+                    "Wrong-type chest marker must not be overwritten");
+            BlockPlaceEvent wrongType = new BlockPlaceEvent(nativeChest, nativeChest.getState(),
+                    dispenser, items.outputChest(), synthetic, true);
+            chests.onPlace(wrongType);
+            require(wrongType.isCancelled(), "Wrong-type chest marker must cancel native placement");
+            unknown = (Chest) nativeChest.getState();
+            require("future-schema".equals(unknown.getPersistentDataContainer().get(tileSchema,
+                    org.bukkit.persistence.PersistentDataType.STRING)), "Wrong-type marker changed");
+            unknown.getPersistentDataContainer().remove(tileSchema);
+            require(unknown.update(false, false), "Restore clean fixture");
+            BlockPlaceEvent placed = new BlockPlaceEvent(nativeChest,
+                    nativeChest.getState(), dispenser, items.outputChest(), synthetic, true);
+            chests.onPlace(placed);
+            require(chests.isNativeChest(nativeChest.getState()),
+                    "Native block-placement event did not persist the Output Chest marker");
+
+            // During a real survival break Bukkit calculates one vanilla chest
+            // drop and fires BlockDropItemEvent. Only that drop may be replaced.
+            Item rawChestDrop = world.dropItem(nativeChest.getLocation().add(0.5, 0.5, 0.5),
+                    ItemStack.of(Material.CHEST));
+            try {
+                BlockDropItemEvent dropEvent = new BlockDropItemEvent(nativeChest,
+                        nativeChest.getState(), synthetic,
+                        new ArrayList<>(List.of(rawChestDrop)));
+                chests.onDrop(dropEvent);
+                require(RebarItem.isRebarItem(rawChestDrop.getItemStack(), items.outputChestKey()),
+                        "Survival chest drop must retain native Output Chest item identity");
+                require(rawChestDrop.getItemStack().getAmount() == 1,
+                        "Output Chest drop must remain exactly one item");
+            } finally {
+                rawChestDrop.remove();
+            }
+
+            // Other plugins may modify the drop or combine several chests.
+            // Do not rewrite those stacks or change their quantities.
+            ItemStack modified = ItemStack.of(Material.CHEST);
+            modified.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Other plugin chest")));
+            for (ItemStack expected : List.of(modified, ItemStack.of(Material.CHEST, 2))) {
+                Item entity = world.dropItem(nativeChest.getLocation().add(0.5, 0.5, 0.5), expected.clone());
+                try {
+                    chests.onDrop(new BlockDropItemEvent(nativeChest, nativeChest.getState(), synthetic,
+                            new ArrayList<>(List.of(entity))));
+                    require(expected.equals(entity.getItemStack()), "Modified or multi-item drop was rewritten");
+                } finally {
+                    entity.remove();
+                }
+            }
+
+            Item vanillaDrop = world.dropItem(vanillaChest.getLocation().add(0.5, 0.5, 0.5),
+                    ItemStack.of(Material.CHEST));
+            try {
+                chests.onDrop(new BlockDropItemEvent(vanillaChest,
+                        vanillaChest.getState(), synthetic,
+                        new ArrayList<>(List.of(vanillaDrop))));
+                require(!RebarItem.isRebarItem(vanillaDrop.getItemStack()),
+                        "Vanilla chest drop must not be converted to Slimeworks Output Chest");
+            } finally {
+                vanillaDrop.remove();
+            }
+            require(chests.findNearby(dispenser) != null,
+                    "Four-side loaded-neighbor detection must find the native Output Chest");
+
+            fill(inputs, 2);
+            require(machine.craft(table) == CRAFTED, "First Gold Pan should enter Output Chest");
+            require(countGold(outputs, items) == 1, "Output Chest must contain exactly one native Gold Pan");
+            require(countGold(inputs, items) == 0, "Dispenser cannot duplicate external output");
+            require(vanilla.isEmpty(), "Unmarked vanilla chest must remain untouched");
+            for (int i = 0; i < 6; i++) {
+                require(inputs.getItem(i).getAmount() == 1,
+                        "First output craft must consume one unit of each input");
+            }
+
+            require(machine.craft(table) == CRAFTED,
+                    "Second craft must stack another Gold Pan in the Output Chest");
+            require(countGold(outputs, items) == 2, "Output Chest should contain exactly two Gold Pans");
+            require(machine.craft(table) == PATTERN_MISMATCH,
+                    "Third craft with zero inputs must not create a free Gold Pan");
+
+            // Full adjacent chest must block without silently falling back.
+            outputs.clear();
+            for (int i = 0; i < outputs.getSize(); i++) {
+                outputs.setItem(i, ItemStack.of(Material.DIRT, 64));
+            }
+            fill(inputs, 2);
+            ItemStack[] before = snapshot(inputs);
+            ItemStack[] chestBefore = snapshot(outputs);
+            require(machine.craft(table) == OUTPUT_BLOCKED, "Full Output Chest must block crafting");
+            require(Arrays.equals(before, snapshot(inputs)),
+                    "Blocked chest must not consume any ingredients");
+            require(Arrays.equals(chestBefore, snapshot(outputs)),
+                    "Blocked chest must not mutate destination contents");
+
+            // Removing the native marker restores normal Dispenser output,
+            // even when there is a vanilla chest next to the machine.
+            nativeChest.setType(Material.AIR, false);
+            fill(inputs, 1);
+            require(chests.findNearby(dispenser) == null, "No native chest remains");
+            require(machine.craft(table) == CRAFTED, "No Output Chest: use Dispenser normally");
+            require(countGold(inputs, items) == 1, "Gold Pan must now remain in Dispenser");
+            require(vanilla.isEmpty(), "Ordinary vanilla chest never routes output");
+        } finally {
+            inputs.clear();
+            outputs.clear();
+            vanilla.clear();
+            nativeChest.setType(Material.AIR, false);
+            vanillaChest.setType(Material.AIR, false);
+            dispenser.setType(Material.AIR, false);
+            table.setType(Material.AIR, false);
+        }
+
+        checkMergePlacement(world, items, chests, y);
+        checkPhysicalAlias(world, y, log);
+        log.info("SLIMEWORKS_PHYSICAL_INVENTORY_ALIAS_PASS");
+
+        // Stage PDC chest marker on a remote chunk, intentionally unmodified
+        // until after full Paper shutdown and restart in the test harness.
+        Block savedTable = world.getBlockAt(SAVED_X, y, SAVED_Z);
+        Block savedDispenser = savedTable.getRelative(BlockFace.DOWN);
+        Block savedChest = savedDispenser.getRelative(BlockFace.EAST);
+        savedTable.setType(Material.CRAFTING_TABLE, false);
+        savedDispenser.setType(Material.DISPENSER, false);
+        savedChest.setType(Material.CHEST, false);
+        require(chests.markPlacedBlock(savedChest, items.outputChest()),
+                "Failed to stage native Output Chest marker for restart");
+        require(chests.isNativeChest(savedChest.getState()), "Staged marker missing");
+    }
+
+    static void runSecondBoot(World world, SlimeworksItems items, JavaPlugin addon, Logger log) {
+        OutputChestSupport chests = new OutputChestSupport(addon, items);
+        EnhancedCraftingListener machine = new EnhancedCraftingListener(items, log, chests);
+        int y = world.getMinHeight() + 24;
+        Block table = world.getBlockAt(SAVED_X, y, SAVED_Z);
+        Block dispenser = table.getRelative(BlockFace.DOWN);
+        Block chestBlock = dispenser.getRelative(BlockFace.EAST);
+        require(table.getType() == Material.CRAFTING_TABLE &&
+                dispenser.getType() == Material.DISPENSER &&
+                chestBlock.getType() == Material.CHEST,
+                "Output Chest multiblock layout must survive restart");
+        require(chests.isNativeChest(chestBlock.getState()),
+                "Native Output Chest PDC marker must survive full server restart");
+        Inventory inputs = ((Dispenser) dispenser.getState()).getInventory();
+        Inventory outputs = ((Chest) chestBlock.getState()).getInventory();
+        try {
+            fill(inputs, 1);
+            require(machine.craft(table) == CRAFTED,
+                    "Output Chest must still receive machine items after restart");
+            require(countGold(outputs, items) == 1,
+                    "Exactly one native item in restored Output Chest");
+            require(countGold(inputs, items) == 0,
+                    "No duplicate in source after restored Output Chest craft");
+        } finally {
+            inputs.clear();
+            outputs.clear();
+            chestBlock.setType(Material.AIR, false);
+            dispenser.setType(Material.AIR, false);
+            table.setType(Material.AIR, false);
+        }
+    }
+
+    private static void checkMergePlacement(World world, SlimeworksItems items,
+                                            OutputChestSupport chests, int y) {
+        Block placed = world.getBlockAt(FIRST_X + 4, y, FIRST_Z + 4);
+        BlockFace[] facings = {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST};
+        Player player = proxyPlayer();
+        for (int i = 0; i < facings.length; i++) {
+            for (var type : List.of(org.bukkit.block.data.type.Chest.Type.LEFT,
+                    org.bukkit.block.data.type.Chest.Type.RIGHT)) {
+                Block partner = placed.getRelative(facings[(i +
+                        (type == org.bukkit.block.data.type.Chest.Type.LEFT ? 1 : 3)) % 4]);
+                try {
+                    placed.setType(Material.CHEST, false);
+                    partner.setType(Material.CHEST, false);
+                    var partnerData = (org.bukkit.block.data.type.Chest) partner.getBlockData();
+                    partnerData.setFacing(facings[i]);
+                    partnerData.setType(org.bukkit.block.data.type.Chest.Type.SINGLE);
+                    partner.setBlockData(partnerData, false);
+                    var data = (org.bukkit.block.data.type.Chest) placed.getBlockData();
+                    data.setFacing(facings[i]);
+                    data.setType(type);
+                    placed.setBlockData(data, false);
+                    BlockPlaceEvent ordinary = new BlockPlaceEvent(placed, placed.getState(), partner,
+                            ItemStack.of(Material.CHEST), player, true);
+                    chests.onPlace(ordinary);
+                    require(!ordinary.isCancelled(), "Ordinary double chest placement must remain allowed");
+                    require(chests.markPlacedBlock(partner, items.outputChest()),
+                            "Could not stage native single chest for merge protection");
+                    BlockPlaceEvent merge = new BlockPlaceEvent(placed, placed.getState(), partner,
+                            ItemStack.of(Material.CHEST), player, true);
+                    chests.onPlace(merge);
+                    require(merge.isCancelled(), "Vanilla chest must not merge with native chest: " + facings[i] + "/" + type);
+                    require(chests.hasNativeMarker(partner.getState()), "Native marker must survive rejection");
+                    BlockPlaceEvent nativeMerge = new BlockPlaceEvent(placed, placed.getState(), partner,
+                            items.outputChest(), player, true);
+                    chests.onPlace(nativeMerge);
+                    require(nativeMerge.isCancelled(), "Native item must still reject double placement");
+                    data.setType(org.bukkit.block.data.type.Chest.Type.SINGLE);
+                    placed.setBlockData(data, false);
+                    BlockPlaceEvent separate = new BlockPlaceEvent(placed, placed.getState(), partner,
+                            ItemStack.of(Material.CHEST), player, true);
+                    chests.onPlace(separate);
+                    require(!separate.isCancelled(), "Adjacent non-merging ordinary chest must remain allowed");
+                } finally {
+                    placed.setType(Material.AIR, false);
+                    partner.setType(Material.AIR, false);
+                }
+            }
+        }
+    }
+
+    private static void checkPhysicalAlias(World world, int y, Logger log) {
+        Block block = world.getBlockAt(FIRST_X + 7, y, FIRST_Z + 4);
+        Block other = block.getRelative(BlockFace.EAST);
+        block.setType(Material.CHEST, false);
+        other.setType(Material.DISPENSER, false);
+        Inventory source = ((Chest) block.getState()).getBlockInventory();
+        Inventory alias = ((Chest) block.getState()).getBlockInventory();
+        Inventory distinct = ((Dispenser) other.getState()).getInventory();
+        try {
+            source.clear();
+            distinct.clear();
+            source.setItem(0, ItemStack.of(Material.STONE, 2));
+            require(source != alias, "Fixture must use distinct inventory wrappers");
+            ItemStack[] before = snapshot(source);
+            ItemStack[] after = snapshot(source);
+            after[0].setAmount(1);
+            var overlap = OutputChestSupport.previewInsertion(alias, ItemStack.of(Material.BOWL));
+            require(overlap != null, "Alias fixture must have output capacity");
+            require(!ExternalInventoryCommit.commit(source, before, after, overlap, log,
+                    "same block, separate wrappers"), "Separate wrappers of same block accepted");
+            require(Arrays.equals(before, snapshot(source)) && Arrays.equals(before, snapshot(alias)),
+                    "Aliased block inventory was changed");
+            var valid = OutputChestSupport.previewInsertion(distinct, ItemStack.of(Material.BOWL));
+            require(valid != null && ExternalInventoryCommit.commit(source, before, after, valid, log,
+                    "distinct block inventories"), "Distinct physical containers rejected");
+            require(Arrays.equals(after, snapshot(source)) &&
+                    distinct.getItem(0) != null && distinct.getItem(0).equals(ItemStack.of(Material.BOWL)),
+                    "Distinct physical transfer quantities incorrect");
+
+            // Combined inventories are unsupported even if the second holder
+            // looks unrelated. No method on the combined wrapper may be called.
+            Inventory combined = (Inventory) Proxy.newProxyInstance(
+                    Inventory.class.getClassLoader(),
+                    new Class<?>[]{org.bukkit.inventory.DoubleChestInventory.class},
+                    (proxy, method, args) -> {
+                        throw new AssertionError("Combined inventory accessed: " + method.getName());
+                    });
+            var rejected = new OutputChestSupport.Delivery(combined, new ItemStack[54], new ItemStack[54]);
+            require(!ExternalInventoryCommit.commit(source, after, after, rejected, log,
+                    "combined destination"), "Combined chest destination accepted");
+            require(!ExternalInventoryCommit.commit(combined, new ItemStack[54], new ItemStack[54],
+                    valid, log, "combined source"), "Combined chest source accepted");
+            require(Arrays.equals(after, snapshot(source)), "Rejected combined inventory changed source");
+        } finally {
+            source.clear();
+            distinct.clear();
+            block.setType(Material.AIR, false);
+            other.setType(Material.AIR, false);
+        }
+    }
+
+    private static Player proxyPlayer() {
+        return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
+                new Class<?>[]{Player.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getName" -> "SlimeworksOutputChestCI";
+                    case "isOnline" -> true;
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    default -> null;
+                });
+    }
+
+    private static void fill(Inventory inventory, int amount) {
+        inventory.clear();
+        for (int i = 0; i < 6; i++) {
+            inventory.setItem(i, ItemStack.of(i == 1 ? Material.BOWL : Material.STONE, amount));
+        }
+    }
+
+    private static int countGold(Inventory inventory, SlimeworksItems items) {
+        int result = 0;
+        for (ItemStack stack : inventory) {
+            if (stack != null && !stack.getType().isAir() &&
+                    RebarItem.isRebarItem(stack, items.goldPanKey())) {
+                require(stack.isSimilar(items.goldPan()), "Item identity changed in Output Chest");
+                result += stack.getAmount();
+            }
+        }
+        return result;
+    }
+
+    private static ItemStack[] snapshot(Inventory inventory) {
+        ItemStack[] content = inventory.getContents();
+        for (int i = 0; i < content.length; i++) {
+            if (content[i] != null) content[i] = content[i].clone();
+        }
+        return content;
+    }
+
+    private static void require(boolean valid, String explanation) {
+        if (!valid) throw new AssertionError(explanation);
+    }
+}
