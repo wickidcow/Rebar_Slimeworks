@@ -216,7 +216,8 @@ public final class EnhancedCraftingListener implements Listener {
             Block dispenser = table.getRelative(direction);
             Block shelf = table.getRelative(direction.getOppositeFace());
             if (!loaded(dispenser) || !loaded(shelf)) continue;
-            if (dispenser.getType() != Material.DISPENSER || shelf.getType() != Material.BOOKSHELF) continue;
+            if (dispenser.getType() != Material.DISPENSER || shelf.getType() != Material.BOOKSHELF ||
+                    AncientAltarSupport.isPedestal(dispenser.getState())) continue;
             if (found != null) return null;
             found = dispenser;
         }
@@ -286,7 +287,8 @@ public final class EnhancedCraftingListener implements Listener {
     /** All three stations use the same transactional planner but disjoint catalogs. */
     private Outcome craftStation(Block bottom, List<Recipe> candidates, String station) {
         if (bottom.getType() != Material.DISPENSER ||
-                !(bottom.getState() instanceof Dispenser dispenser)) return Outcome.INVALID_STRUCTURE;
+                !(bottom.getState() instanceof Dispenser dispenser) ||
+                AncientAltarSupport.isPedestal(dispenser)) return Outcome.INVALID_STRUCTURE;
         Inventory inventory = dispenser.getInventory();
         // Bukkit implementations may return live stack references: copy before
         // planning so the recheck and rollback use an independent snapshot.

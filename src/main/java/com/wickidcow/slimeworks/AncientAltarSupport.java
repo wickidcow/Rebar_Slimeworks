@@ -1,0 +1,232 @@
+package com.wickidcow.slimeworks;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Dispenser;
+import org.bukkit.block.TileState;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockDispenseEvent;
+import org.bukkit.event.block.BlockDropItemEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.persistence.PersistentDataType;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.logging.Logger;
+
+/** Persistent native ritual tiles and bounded click-only eight-inventory processing. */
+public final class AncientAltarSupport implements Listener {
+    private static final NamespacedKey MARKER = new NamespacedKey("slimeworks", "ritual_tile_schema");
+    private static final int ALTAR = 1, PEDESTAL = 2;
+    // Row-major positions in the recipe grid, excluding the central catalyst.
+    private static final int[][] OFFSETS = {{-1,-1},{0,-2},{1,-1},{-2,0},{2,0},{-1,1},{0,2},{1,1}};
+    private static final int[] CELLS = {0,1,2,3,5,6,7,8};
+
+    private final ItemStack altarItem, pedestalItem, result;
+    private final ItemStack[] recipe;
+    private final Logger logger;
+
+    public enum Status { CRAFTED, INVALID_STRUCTURE, INVALID_INVENTORY, INPUT_MISSING, OUTPUT_BLOCKED, CHANGED, COMMIT_FAILED }
+    private record Debit(Block block, Inventory inventory, ItemStack[] before, ItemStack[] after) {}
+
+    public AncientAltarSupport(SlimeworksItems items, Logger logger) {
+        this.altarItem = items.ancientAltar();
+        this.pedestalItem = items.ancientPedestal();
+        this.recipe = AncientAltarRecipes.blankRuneGrid(items);
+        this.result = items.blankRune();
+        this.logger = Objects.requireNonNull(logger);
+    }
+
+    private static boolean marked(BlockState state, Material material, int role) {
+        if (!(state instanceof TileState tile) || state.getType() != material) return false;
+        return Integer.valueOf(role).equals(tile.getPersistentDataContainer().get(MARKER, PersistentDataType.INTEGER));
+    }
+    public static boolean isPedestal(BlockState state) { return marked(state, Material.DISPENSER, PEDESTAL); }
+    public static boolean isAltar(BlockState state) { return marked(state, Material.ENCHANTING_TABLE, ALTAR); }
+
+    public boolean markPlacedBlock(Block block, ItemStack item) {
+        if (block == null || item == null) return false;
+        int role;
+        if (altarItem.isSimilar(item) && block.getType() == Material.ENCHANTING_TABLE) role = ALTAR;
+        else if (pedestalItem.isSimilar(item) && block.getType() == Material.DISPENSER) role = PEDESTAL;
+        else return false;
+        if (!(block.getState() instanceof TileState tile)) return false;
+        tile.getPersistentDataContainer().set(MARKER, PersistentDataType.INTEGER, role);
+        return tile.update(true, false) && marked(block.getState(), block.getType(), role);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPlace(BlockPlaceEvent event) {
+        ItemStack item = event.getItemInHand();
+        if (!event.canBuild() || (!altarItem.isSimilar(item) && !pedestalItem.isSimilar(item))) return;
+        if (!markPlacedBlock(event.getBlockPlaced(), item)) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDrop(BlockDropItemEvent event) {
+        ItemStack replacement = isAltar(event.getBlockState()) ? altarItem :
+                isPedestal(event.getBlockState()) ? pedestalItem : null;
+        if (replacement == null) return;
+        for (var entity : event.getItems()) {
+            ItemStack stack = entity.getItemStack();
+            if (stack.getAmount() == 1 && stack.isSimilar(ItemStack.of(replacement.getType()))) {
+                entity.setItemStack(replacement.clone());
+                return; // replace a single actual drop; never spawn an extra one
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDispense(BlockDispenseEvent event) {
+        if (event.getBlock().getType() == Material.DISPENSER && isPedestal(event.getBlock().getState()))
+            event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onInteract(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
+        Block altar = event.getClickedBlock();
+        if (altar == null || altar.getType() != Material.ENCHANTING_TABLE || !isAltar(altar.getState())) return;
+        if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        if (!player.hasPermission("slimeworks.ancientaltar.use") ||
+                (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE)) return;
+        Status status = ritual(altar, player.getInventory(), event.getItem());
+        player.sendActionBar(Component.text(switch (status) {
+            case CRAFTED -> "Ancient Altar: Blank Rune created";
+            case INVALID_STRUCTURE -> "Ancient Altar needs all eight native pedestals";
+            case INVALID_INVENTORY -> "Ancient Altar: use only the first pedestal slot";
+            case INPUT_MISSING -> "Ancient Altar: check the Blank Rune ingredients and catalyst";
+            case OUTPUT_BLOCKED -> "Ancient Altar: your inventory is full";
+            case CHANGED -> "Ancient Altar: inventory or structure changed; retry";
+            case COMMIT_FAILED -> "Ancient Altar: commit failed; inspect ingredients";
+        }, status == Status.CRAFTED ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
+    }
+
+    private static boolean loaded(Block block) {
+        return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
+    }
+
+    /** Snapshot-only preflight; debit all eight pedestals, then credit the player. */
+    public Status ritual(Block altar, PlayerInventory player, ItemStack expectedHand) {
+        if (altar == null || !loaded(altar) || !isAltar(altar.getState())) return Status.INVALID_STRUCTURE;
+        if (expectedHand == null || !recipe[4].isSimilar(expectedHand)) return Status.INPUT_MISSING;
+        int held = player.getHeldItemSlot(), limit = player.getMaxStackSize();
+        ItemStack[] before = copy(player.getStorageContents());
+        if (before.length != 36 || held < 0 || held > 8 || !valid(before, limit)) return Status.INVALID_INVENTORY;
+        if (!Objects.equals(before[held], expectedHand)) return Status.CHANGED;
+        ItemStack[] after = copy(before);
+        consume(after, held);
+        if (!OutputChestSupport.insertResult(after, result, limit, true)) return Status.OUTPUT_BLOCKED;
+
+        var debits = new ArrayList<Debit>(8);
+        for (int i = 0; i < OFFSETS.length; i++) {
+            Block block = altar.getRelative(OFFSETS[i][0], 0, OFFSETS[i][1]);
+            if (!loaded(block) || block.getType() != Material.DISPENSER ||
+                    !(block.getState() instanceof Dispenser dispenser) || !isPedestal(dispenser))
+                return Status.INVALID_STRUCTURE;
+            Inventory inv = dispenser.getInventory();
+            ItemStack[] old = copy(inv.getContents());
+            if (old.length != 9 || !valid(old, inv.getMaxStackSize())) return Status.INVALID_INVENTORY;
+            for (int j = 1; j < old.length; j++) if (old[j] != null && !old[j].getType().isAir())
+                return Status.INVALID_INVENTORY;
+            if (old[0] == null || !recipe[CELLS[i]].isSimilar(old[0])) return Status.INPUT_MISSING;
+            ItemStack[] next = copy(old);
+            consume(next, 0);
+            debits.add(new Debit(block, inv, old, next));
+        }
+        if (!isAltar(altar.getState()) || player.getHeldItemSlot() != held ||
+                !Arrays.equals(before, player.getStorageContents())) return Status.CHANGED;
+        for (Debit debit : debits)
+            if (!loaded(debit.block()) || !isPedestal(debit.block().getState()) ||
+                    !Arrays.equals(debit.before(), debit.inventory().getContents())) return Status.CHANGED;
+
+        // Count an attempted write even when its setter throws after mutation.
+        int attempted = 0;
+        boolean playerWriteAttempted = false;
+        try {
+            for (Debit debit : debits) {
+                attempted++;
+                debit.inventory().setContents(copy(debit.after()));
+                if (!Arrays.equals(debit.after(), debit.inventory().getContents()))
+                    throw new IllegalStateException("Pedestal debit not confirmed");
+            }
+            if (!isAltar(altar.getState()) || player.getHeldItemSlot() != held ||
+                    !Arrays.equals(before, player.getStorageContents()))
+                throw new IllegalStateException("Altar or player changed during ritual");
+            for (Debit debit : debits)
+                if (!loaded(debit.block()) || !isPedestal(debit.block().getState()) ||
+                        !Arrays.equals(debit.after(), debit.inventory().getContents()))
+                    throw new IllegalStateException("Pedestal changed during ritual");
+            playerWriteAttempted = true;
+            player.setStorageContents(copy(after));
+            if (!Arrays.equals(after, player.getStorageContents()))
+                throw new IllegalStateException("Player result not confirmed");
+            return Status.CRAFTED;
+        } catch (RuntimeException failure) {
+            logger.severe("SLIMEWORKS altar ritual commit failed at " + altar.getLocation() + ": " + failure);
+            if (playerWriteAttempted && !restorePlayer(player, before)) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: altar output rollback unconfirmed; " +
+                        "pedestal refunds withheld to prevent duplication");
+                return Status.COMMIT_FAILED;
+            }
+            for (int i = attempted - 1; i >= 0; i--) {
+                Debit debit = debits.get(i);
+                if (!restore(debit)) logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: pedestal rollback at " + debit.block().getLocation());
+            }
+            return Status.COMMIT_FAILED;
+        }
+    }
+
+    private boolean restorePlayer(PlayerInventory player, ItemStack[] before) {
+        try {
+            if (Arrays.equals(before, player.getStorageContents())) return true;
+            player.setStorageContents(copy(before));
+        } catch (RuntimeException failure) { logger.severe("Altar player rollback write failed: " + failure); }
+        try { return Arrays.equals(before, player.getStorageContents()); }
+        catch (RuntimeException failure) { logger.severe("Altar player rollback verification failed: " + failure); return false; }
+    }
+
+    private boolean restore(Debit debit) {
+        try {
+            if (!loaded(debit.block()) || !isPedestal(debit.block().getState())) return false;
+            if (Arrays.equals(debit.before(), debit.inventory().getContents())) return true;
+            debit.inventory().setContents(copy(debit.before()));
+        } catch (RuntimeException failure) { logger.severe("Altar pedestal rollback write failed: " + failure); }
+        try {
+            return loaded(debit.block()) && isPedestal(debit.block().getState()) &&
+                    Arrays.equals(debit.before(), debit.inventory().getContents());
+        } catch (RuntimeException failure) { logger.severe("Altar pedestal rollback verification failed: " + failure); return false; }
+    }
+
+    private static void consume(ItemStack[] items, int i) {
+        if (items[i].getAmount() == 1) items[i] = null;
+        else items[i].setAmount(items[i].getAmount() - 1);
+    }
+    private static boolean valid(ItemStack[] contents, int limit) {
+        for (ItemStack item : contents)
+            if (item != null && !item.getType().isAir() &&
+                    (item.getAmount() < 1 || item.getAmount() > Math.min(limit, item.getMaxStackSize()))) return false;
+        return true;
+    }
+    private static ItemStack[] copy(ItemStack[] source) {
+        return Arrays.stream(source).map(stack -> stack == null ? null : stack.clone()).toArray(ItemStack[]::new);
+    }
+}

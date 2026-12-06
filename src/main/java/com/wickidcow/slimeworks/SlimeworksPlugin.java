@@ -41,6 +41,7 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         guide.install();
         OutputChestSupport outputChests = new OutputChestSupport(this, items);
         getServer().getPluginManager().registerEvents(outputChests, this);
+        getServer().getPluginManager().registerEvents(new AncientAltarSupport(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(
                 new EnhancedCraftingListener(items, getLogger(), outputChests), this);
         getServer().getPluginManager().registerEvents(new GoldPanListener(items), this);
@@ -58,7 +59,7 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         getLogger().info("Slimeworks v" + getPluginMeta().getVersion()
                 + " loaded | Rebar addon | report issues: "
                 + "https://github.com/wickidcow/Rebar_Slimeworks/issues");
-        getLogger().info("Core development: Enhanced Crafting Table, Gold Pan, Sifted Ore, Output Chest, 9 Dusts, Ore Washer, Smeltery, Compressor, Pressure Chamber, Ore Crusher, Grind Stone, Table Saw, Automated Panning Machine, Armor Forge and Magic Workbench");
+        getLogger().info("Core development: Enhanced Crafting Table, Gold Pan, Sifted Ore, Output Chest, 9 Dusts, Ore Washer, Smeltery, Compressor, Pressure Chamber, Ore Crusher, Grind Stone, Table Saw, Automated Panning Machine, Armor Forge, Magic Workbench and Ancient Altar");
     }
 
     @Override

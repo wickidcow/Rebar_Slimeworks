@@ -61,3 +61,7 @@ permissions:
   slimeworks.knowledgeflask.use:
     default: true
     description: Fill and redeem Slimeworks Flasks of Knowledge
+
+  slimeworks.ancientaltar.use:
+    default: true
+    description: Perform Slimeworks Ancient Altar rituals

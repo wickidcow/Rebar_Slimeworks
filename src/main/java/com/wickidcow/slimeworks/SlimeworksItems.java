@@ -77,6 +77,9 @@ public final class SlimeworksItems {
     private final ItemStack flaskOfKnowledge;
     private final ItemStack filledFlask;
     private final ItemStack magicalGlass;
+    private final ItemStack ancientPedestal;
+    private final ItemStack ancientAltar;
+    private final ItemStack blankRune;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -151,6 +154,9 @@ public final class SlimeworksItems {
         this.filledFlask = createTemplate(Material.EXPERIENCE_BOTTLE, new NamespacedKey(plugin, "filled_flask_of_knowledge"));
         this.filledFlask.setData(DataComponentTypes.ITEM_MODEL, Key.key("minecraft:experience_bottle"));
         this.magicalGlass = createTemplate(Material.GLASS_PANE, new NamespacedKey(plugin, "magical_glass"));
+        this.ancientPedestal = createTemplate(Material.DISPENSER, new NamespacedKey(plugin, "ancient_pedestal"));
+        this.ancientAltar = createTemplate(Material.ENCHANTING_TABLE, new NamespacedKey(plugin, "ancient_altar"));
+        this.blankRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "blank_rune"));
         for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
             for (ArmorForgeRecipes.Piece piece : ArmorForgeRecipes.Piece.values()) {
                 String id = family.itemId(piece);
@@ -248,6 +254,9 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, flaskOfKnowledge);
         RebarItem.register(RebarItem.class, filledFlask);
         RebarItem.register(RebarItem.class, magicalGlass);
+        RebarItem.register(RitualBlockItem.class, ancientPedestal);
+        RebarItem.register(RitualBlockItem.class, ancientAltar);
+        RebarItem.register(RebarItem.class, blankRune);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -410,6 +419,12 @@ public final class SlimeworksItems {
     public ItemStack filledFlask() { return filledFlask.clone(); }
 
     public ItemStack magicalGlass() { return magicalGlass.clone(); }
+
+    public ItemStack ancientPedestal() { return ancientPedestal.clone(); }
+
+    public ItemStack ancientAltar() { return ancientAltar.clone(); }
+
+    public ItemStack blankRune() { return blankRune.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();

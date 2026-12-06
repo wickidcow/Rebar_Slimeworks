@@ -120,7 +120,7 @@ public final class SingleInputMachine {
         Objects.requireNonNull(results, "results");
         Objects.requireNonNull(roll, "roll");
         Objects.requireNonNull(logger, "logger");
-        if (!(dispenserBlock.getState() instanceof Dispenser dispenser)) {
+        if (!(dispenserBlock.getState() instanceof Dispenser dispenser) || AncientAltarSupport.isPedestal(dispenser)) {
             return Status.INVALID_INVENTORY;
         }
         if (results.isEmpty() || results.size() > 9) return Status.INVALID_INVENTORY;

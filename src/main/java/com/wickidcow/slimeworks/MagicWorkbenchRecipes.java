@@ -42,7 +42,15 @@ public final class MagicWorkbenchRecipes {
                 recipe("magical_glass", "Magical Glass", items.magicalGlass(),
                         lump2, goldDust, lump2,
                         filled, pane, filled,
-                        lump2, filled, lump2));
+                        lump2, filled, lump2),
+                recipe("ancient_pedestal", "Ancient Pedestal", amount(items.ancientPedestal(), 4),
+                        vanilla(Material.OBSIDIAN), gold8, vanilla(Material.OBSIDIAN),
+                        null, vanilla(Material.STONE), null,
+                        vanilla(Material.OBSIDIAN), gold8, vanilla(Material.OBSIDIAN)),
+                recipe("ancient_altar", "Ancient Altar", items.ancientAltar(),
+                        null, vanilla(Material.ENCHANTING_TABLE), null,
+                        lump3, gold8, lump3,
+                        vanilla(Material.OBSIDIAN), gold8, vanilla(Material.OBSIDIAN)));
     }
 
     private static ItemStack amount(ItemStack stack, int count) {

@@ -389,3 +389,12 @@ item:
 
   magical_glass:
     name: "Magical Glass"
+
+  ancient_pedestal:
+    name: "Ancient Pedestal"
+
+  ancient_altar:
+    name: "Ancient Altar"
+
+  blank_rune:
+    name: "Blank Rune"

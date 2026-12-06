@@ -1,0 +1,222 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.AncientAltarSupport;
+import com.wickidcow.slimeworks.AncientAltarSupport.Status;
+import com.wickidcow.slimeworks.EnhancedCraftingListener;
+import com.wickidcow.slimeworks.MagicWorkbenchRecipes;
+import com.wickidcow.slimeworks.SingleInputMachine;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import io.github.pylonmc.rebar.item.RebarItem;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Dispenser;
+import org.bukkit.event.block.BlockDispenseEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.util.Vector;
+import org.bukkit.plugin.java.JavaPlugin;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.logging.Logger;
+
+final class AncientAltarNativeChecks {
+    private AncientAltarNativeChecks() {}
+    private static final int[][] OFFSETS = {{-1,-1},{0,-2},{1,-1},{-2,0},{2,0},{-1,1},{0,2},{1,1}};
+
+    static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
+        var permission = Bukkit.getPluginManager().getPermission("slimeworks.ancientaltar.use");
+        check(permission != null && permission.getDefault().getValue(false), "Altar permission missing");
+        var machine = new AncientAltarSupport(items, logger);
+        checkAcquisition(world, items, logger);
+        Block center = world.getBlockAt(58, world.getMinHeight() + 61, 58);
+        center.setType(Material.ENCHANTING_TABLE, false);
+        var blocks = new ArrayList<Block>();
+        var inventories = new ArrayList<Inventory>();
+        Inventory storage = Bukkit.createInventory(null, 36);
+        var proxy = new Storage(storage);
+        ItemStack obsidian = ItemStack.of(Material.OBSIDIAN);
+        try {
+            check(!machine.markPlacedBlock(center, ItemStack.of(Material.ENCHANTING_TABLE)), "Vanilla altar accepted");
+            check(machine.markPlacedBlock(center, items.ancientAltar()) && AncientAltarSupport.isAltar(center.getState()),
+                    "Native altar marker missing");
+            for (int[] offset : OFFSETS) {
+                Block block = center.getRelative(offset[0], 0, offset[1]);
+                blocks.add(block);
+                block.setType(Material.DISPENSER, false);
+                check(!machine.markPlacedBlock(block, ItemStack.of(Material.DISPENSER)), "Vanilla pedestal accepted");
+                check(machine.markPlacedBlock(block, items.ancientPedestal()) && AncientAltarSupport.isPedestal(block.getState()),
+                        "Native pedestal marker missing");
+                inventories.add(((Dispenser) block.getState()).getInventory());
+                var event = new BlockDispenseEvent(block, ItemStack.of(Material.STONE), new Vector());
+                machine.onDispense(event);
+                check(event.isCancelled(), "Pedestal redstone dispense not cancelled");
+            }
+            fill(inventories, items, 2);
+            storage.setItem(4, amount(obsidian, 2));
+            var before = snapshots(inventories);
+            // Ensure shared ordinary processing cannot consume marked pedestals.
+            check(SingleInputMachine.process(blocks.get(0), stack -> stack.isSimilar(ItemStack.of(Material.STONE)),
+                    ItemStack.of(Material.GRAVEL), null, logger) == SingleInputMachine.Status.INVALID_INVENTORY &&
+                    same(before, inventories), "Ordinary processor consumed a native pedestal");
+            Block table = blocks.get(0).getRelative(BlockFace.UP);
+            table.setType(Material.CRAFTING_TABLE, false);
+            try {
+                check(new EnhancedCraftingListener(items, logger).craft(table) == EnhancedCraftingListener.Outcome.INVALID_STRUCTURE,
+                        "Enhanced Crafting Table accepted pedestal");
+            } finally { table.setType(Material.AIR, false); }
+
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.CRAFTED &&
+                    storage.getItem(4).equals(obsidian) && storage.getItem(0).equals(items.blankRune()),
+                    "First altar ritual failed");
+            for (Inventory inventory : inventories) check(inventory.getItem(0).getAmount() == 1, "Wrong pedestal debit");
+            check(machine.ritual(center, proxy.player, obsidian) == Status.CRAFTED &&
+                    storage.getItem(4) == null && storage.getItem(0).equals(amount(items.blankRune(), 2)),
+                    "Second ritual failed");
+            for (Inventory inventory : inventories) check(inventory.isEmpty(), "Ritual left ingredients");
+            check(machine.ritual(center, proxy.player, obsidian) == Status.CHANGED, "Stale catalyst replay");
+
+            fill(inventories, items, 2);
+            storage.clear();
+            storage.setItem(4, amount(obsidian, 2));
+            inventories.get(1).setItem(0, ItemStack.of(Material.GOLD_NUGGET));
+            before = snapshots(inventories);
+            var playerBefore = snapshot(storage);
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.INPUT_MISSING &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)), "Vanilla lump accepted");
+            ItemStack fake = ItemStack.of(Material.GOLD_NUGGET, 2);
+            fake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:magic_lump_1"));
+            inventories.get(1).setItem(0, fake);
+            before = snapshots(inventories);
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.INPUT_MISSING &&
+                    same(before, inventories), "Model-only lump accepted");
+            fill(inventories, items, 2);
+            inventories.get(0).setItem(1, ItemStack.of(Material.STONE));
+            before = snapshots(inventories);
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.INVALID_INVENTORY &&
+                    same(before, inventories), "Additional pedestal cells accepted");
+            inventories.get(0).setItem(1, null);
+
+            // Same block material without native marker must not qualify.
+            Block removed = blocks.getLast();
+            inventories.getLast().clear();
+            removed.setType(Material.AIR, false);
+            removed.setType(Material.DISPENSER, false);
+            inventories.set(7, ((Dispenser) removed.getState()).getInventory());
+            fill(inventories, items, 2);
+            before = snapshots(inventories);
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.INVALID_STRUCTURE &&
+                    same(before, inventories), "Unmarked pedestal accepted");
+            check(machine.markPlacedBlock(removed, items.ancientPedestal()), "Could not restore marker");
+            inventories.set(7, ((Dispenser) removed.getState()).getInventory());
+            fill(inventories, items, 2);
+
+            for (int i = 0; i < 36; i++) storage.setItem(i, ItemStack.of(Material.DIRT, 64));
+            storage.setItem(4, amount(obsidian, 2));
+            before = snapshots(inventories);
+            playerBefore = snapshot(storage);
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.OUTPUT_BLOCKED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)), "Full destination debited ritual");
+            storage.clear();
+            storage.setItem(4, amount(obsidian, 2));
+            before = snapshots(inventories);
+            playerBefore = snapshot(storage);
+            for (String fault : List.of("BEFORE", "AFTER", "IGNORE")) {
+                proxy.fault = fault;
+                check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.COMMIT_FAILED &&
+                        same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                        "Altar credit rollback failed: " + fault);
+            }
+        } finally {
+            storage.clear();
+            inventories.forEach(Inventory::clear);
+            blocks.forEach(block -> block.setType(Material.AIR, false));
+            center.setType(Material.AIR, false);
+        }
+        logger.info("SLIMEWORKS_NATIVE_ANCIENT_ALTAR_PASS (native tiles, acquisition, exact ritual, capacity and rollback)");
+    }
+
+    private static void checkAcquisition(World world, SlimeworksItems items, Logger logger) {
+        var recipes = MagicWorkbenchRecipes.catalog(items);
+        var pedestal = recipes.stream().filter(r -> r.id().equals("craft_ancient_pedestal")).findFirst().orElseThrow();
+        var altar = recipes.stream().filter(r -> r.id().equals("craft_ancient_altar")).findFirst().orElseThrow();
+        ItemStack obsidian = ItemStack.of(Material.OBSIDIAN), gold = items.gold(8), lump = items.lump(false, 3);
+        check(Arrays.equals(pedestal.inputs(), new ItemStack[]{obsidian,gold,obsidian,null,ItemStack.of(Material.STONE),null,obsidian,gold,obsidian}) &&
+                pedestal.output().equals(amount(items.ancientPedestal(), 4)), "Pedestal recipe mismatch");
+        check(Arrays.equals(altar.inputs(), new ItemStack[]{null,ItemStack.of(Material.ENCHANTING_TABLE),null,lump,gold,lump,obsidian,gold,obsidian}) &&
+                altar.output().equals(items.ancientAltar()), "Altar recipe mismatch");
+        for (var entry : List.of(pedestal, altar))
+            check(RebarItem.isRebarItem(entry.output(), new NamespacedKey("slimeworks", entry.id().substring(6))),
+                    "Missing ritual block native identity");
+        Block table = world.getBlockAt(54, world.getMinHeight() + 61, 54);
+        Block input = table.getRelative(BlockFace.EAST), shelf = table.getRelative(BlockFace.WEST);
+        table.setType(Material.CRAFTING_TABLE, false);
+        input.setType(Material.DISPENSER, false);
+        shelf.setType(Material.BOOKSHELF, false);
+        Inventory inv = ((Dispenser) input.getState()).getInventory();
+        var crafting = new EnhancedCraftingListener(items, logger);
+        try {
+            for (var entry : List.of(pedestal, altar)) {
+                inv.setContents(entry.inputs());
+                check(crafting.craftMagic(table) == EnhancedCraftingListener.Outcome.CRAFTED &&
+                        inv.getItem(0).equals(entry.output()), "Native ritual block crafting failed");
+            }
+        } finally {
+            inv.clear();
+            for (Block block : List.of(table, input, shelf)) block.setType(Material.AIR, false);
+        }
+    }
+
+    private static final class Storage {
+        final Inventory inventory;
+        String fault = "";
+        final PlayerInventory player;
+        Storage(Inventory inventory) {
+            this.inventory = inventory;
+            player = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
+                    new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
+                        case "getHeldItemSlot" -> 4;
+                        case "getStorageContents" -> snapshot(inventory);
+                        case "getMaxStackSize" -> inventory.getMaxStackSize();
+                        case "setStorageContents" -> {
+                            String next = fault; fault = "";
+                            if (next.equals("BEFORE")) throw new IllegalStateException("test before");
+                            if (!next.equals("IGNORE")) inventory.setContents((ItemStack[]) args[0]);
+                            if (next.equals("AFTER")) throw new IllegalStateException("test after");
+                            yield null;
+                        }
+                        default -> throw new AssertionError("Unexpected player inventory call: " + method.getName());
+                    });
+        }
+    }
+    private static void fill(List<Inventory> inventories, SlimeworksItems items, int count) {
+        for (int i = 0; i < inventories.size(); i++) {
+            Inventory inventory = inventories.get(i);
+            inventory.clear();
+            boolean cardinal = OFFSETS[i][0] == 0 || OFFSETS[i][1] == 0;
+            inventory.setItem(0, amount(cardinal ? items.lump(false, 1) : ItemStack.of(Material.STONE), count));
+        }
+    }
+    private static List<ItemStack[]> snapshots(List<Inventory> inventories) {
+        return inventories.stream().map(AncientAltarNativeChecks::snapshot).toList();
+    }
+    private static boolean same(List<ItemStack[]> expected, List<Inventory> inventories) {
+        for (int i = 0; i < inventories.size(); i++) if (!Arrays.equals(expected.get(i), snapshot(inventories.get(i)))) return false;
+        return true;
+    }
+    private static ItemStack amount(ItemStack stack, int count) {
+        ItemStack copy = stack.clone(); copy.setAmount(count); return copy;
+    }
+    private static ItemStack[] snapshot(Inventory inventory) {
+        return Arrays.stream(inventory.getContents()).map(stack -> stack == null ? null : stack.clone()).toArray(ItemStack[]::new);
+    }
+    private static void check(boolean valid, String reason) { if (!valid) throw new AssertionError(reason); }
+}

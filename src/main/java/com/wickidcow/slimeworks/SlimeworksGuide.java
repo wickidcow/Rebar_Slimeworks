@@ -686,6 +686,20 @@ public final class SlimeworksGuide {
                         "The filled flask uses a vanilla bottle appearance but has its own native ID",
                         "Three filled flasks are consumed by the Magical Glass recipe")));
 
+        GuidePage altarInfo = new AncientAltarGuidePage();
+        SlimeworksRecipePage blankRunePage = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "ritual_blank_rune"), "Blank Rune — Ancient Altar",
+                RecipeViewLayout.Style.SPECIAL, Material.ENCHANTING_TABLE, "Ancient Altar",
+                AncientAltarRecipes.blankRuneGrid(items), new org.bukkit.inventory.ItemStack[]{items.blankRune()},
+                java.util.List.of("Build a native Ancient Altar with eight native Pedestals",
+                        "Cardinal pedestals: two blocks from the center; diagonals: one block each axis",
+                        "Use slot 1 of every pedestal inventory, leave its other eight slots empty",
+                        "Place Magical Lump I at each cardinal pedestal and Stone at each diagonal",
+                        "Hold plain Obsidian in the main hand and right-click the altar",
+                        "One Blank Rune goes into your inventory; full storage blocks without debit")));
+        blankRunePage.setStationPage(altarInfo);
+        ((AncientAltarGuidePage) altarInfo).setRecipes(blankRunePage);
+
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
             if (cat.id().equals("basic_machines")) {
@@ -701,6 +715,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.OAK_TRAPDOOR, panningInfo);
                 group.addPage(Material.ANVIL, armorForgeInfo);
                 group.addPage(Material.BOOKSHELF, magicWorkbenchInfo);
+                group.addPage(items.ancientAltar(), altarInfo);
             }
             if (cat.id().equals("tools")) {
                 group.addPage(items.goldPan(), goldPanPage);
@@ -731,10 +746,13 @@ public final class SlimeworksGuide {
                 group.addPage(items.commonTalisman(), magicWorkbenchPages.get("craft_common_talisman"));
                 group.addPage(items.necroticSkull(), magicWorkbenchPages.get("craft_necrotic_skull"));
                 group.addPage(items.magicalGlass(), magicWorkbenchPages.get("craft_magical_glass"));
+                group.addPage(items.blankRune(), blankRunePage);
             }
             if (cat.id().equals("magical_gadgets")) {
                 group.addPage(items.flaskOfKnowledge(), magicWorkbenchPages.get("craft_flask_of_knowledge"));
                 group.addPage(items.filledFlask(), filledFlaskPage);
+                group.addPage(items.ancientPedestal(), magicWorkbenchPages.get("craft_ancient_pedestal"));
+                group.addPage(items.ancientAltar(), magicWorkbenchPages.get("craft_ancient_altar"));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);
@@ -1097,6 +1115,36 @@ public final class SlimeworksGuide {
                             "Do not put a second Dispenser below the table",
                             "Manual crafting; no animations, ticking or electricity",
                             "Native Output Chest adjacent to the Dispenser collects results"))
+                    .build();
+        }
+    }
+
+    private final class AncientAltarGuidePage implements GuidePage {
+        private GuidePage recipes;
+        private void setRecipes(GuidePage recipes) { this.recipes = recipes; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "ancient_altar"); }
+        @Override public Component getTitle() {
+            return Component.text("Ancient Altar — Eight Pedestals", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder().setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . . P . . . .",
+                            ". . . P . P . . .",
+                            ". . P . A . P . .",
+                            ". . . P . P . . .",
+                            ". . . . P . R I .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('A', Item.simple(ItemStackBuilder.of(items.ancientAltar())))
+                    .addIngredient('P', Item.simple(ItemStackBuilder.of(items.ancientPedestal())))
+                    .addIngredient('R', new PageButton(items.blankRune(), recipes))
+                    .addIngredient('I', icon(Material.PAPER, "Ritual instructions",
+                            "The eight native Pedestals must share the altar's height",
+                            "Four cardinal positions at distance 2, four diagonals at distance 1",
+                            "Open each pedestal and use its first inventory slot",
+                            "Hold the catalyst and right-click the center",
+                            "Immediate result in player storage; no display entities or timers"))
                     .build();
         }
     }

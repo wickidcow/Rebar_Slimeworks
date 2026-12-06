@@ -240,3 +240,9 @@ In the Enhanced Crafting Table load three ordinary Ice across the top and bottom
 - [ ] Craft eight empty flasks in Magic Workbench. Hold an authentic empty flask and right-click at level 1 or higher; consumes one level while retaining bar progress. Full storage with stacked flasks must not consume XP.
 - [ ] Right-click an authentic filled flask; grants exactly seven points and consumes one, with no orb entities. Test at high levels, level zero, creative mode, offhand, denied interaction, repeated clicks and stale held item. Ordinary bottles retain vanilla behavior.
 - [ ] Craft Magical Glass with three genuine filled flasks; normal bottles and model-only fakes must fail. Confirm exact grid, full destinations and guide/renderer. Filled flask intentionally uses vanilla experience bottle appearance.
+
+## Ancient Altar
+- [ ] Craft the native Altar and eight Pedestals at Magic Workbench. Place the altar centrally, four pedestals two blocks away in cardinal directions and four one-block diagonal pedestals at the same height.
+- [ ] In the first slot of each cardinal pedestal put Magical Lump I; in the first slot of each diagonal put Stone. Other slots must be empty. Right-click the altar with ordinary Obsidian to create one Blank Rune.
+- [ ] Repeat with stacked ingredients; check full player storage, counterfeit items, missing pedestal and blocked claim interactions. Pedestal redstone must not eject items; no other Slimeworks station may process a marked pedestal.
+- [ ] Verify client placement, correct drops, vanilla inventory content recovery, hopper interaction, restart persistence and connected player permissions. No animations or dropped ritual output entities in this design.
