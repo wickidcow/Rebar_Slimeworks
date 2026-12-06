@@ -110,7 +110,67 @@ final class ElectricityNativeChecks {
         require(ElectricityManager.getNodeById(storageSource.getId()) == null
                 && ElectricityManager.getNodeById(acceptor.getId()) == null,
                 "Storage fixture nodes must not remain registered");
-        logger.info("SLIMEWORKS_NATIVE_ELECTRICITY_PROBE_PASS (consumer delivery and storage diagnostic)");
+        characterizeCompetingConsumers(origin, seconds, logger);
+        logger.info("SLIMEWORKS_NATIVE_ELECTRICITY_PROBE_PASS (consumer delivery, storage and competing-load diagnostics)");
+    }
+
+    /**
+     * A smaller fully funded load and a larger partially funded load share a
+     * source. A rejected allocation must not silently become recipe energy.
+     * The diagnostic records upstream behavior without asserting a known bug
+     * as the desired behavior; a later fixed Rebar can conserve energy here.
+     */
+    private static void characterizeCompetingConsumers(BlockPosition origin, double seconds, Logger logger) {
+        var source = new ElectricProducerNode("slimeworks_native_competing_source", origin, 20.0);
+        var small = new ElectricConsumerNode("slimeworks_native_competing_small",
+                origin.addScalar(1, 0, 0), 10.0);
+        var large = new ElectricConsumerNode("slimeworks_native_competing_large",
+                origin.addScalar(2, 0, 0), 15.0);
+        double[] debit = {0.0};
+        source.onPowerTake(amount -> debit[0] += amount);
+        try {
+            ElectricityManager.addNode(source);
+            ElectricityManager.addNode(small);
+            ElectricityManager.addNode(large);
+            source.connect(small);
+            source.connect(large);
+            for (int tick = 1; tick <= 2; tick++) {
+                debit[0] = 0.0;
+                source.getNetwork().tick();
+                require(small.isPowered() && !large.isPowered(),
+                        "20 W cannot fully fund both 10 W and 15 W loads");
+                double expected = 10.0 * seconds;
+                require(Double.isFinite(debit[0]) && debit[0] >= 0.0
+                        && debit[0] <= 20.0 * seconds + 1e-6,
+                        "Producer debit outside available supply");
+                boolean conserved = Math.abs(debit[0] - expected) < 1e-6;
+                logger.info("SLIMEWORKS_REBAR_COMPETING_LOAD_PROBE tick=" + tick
+                        + " expected=" + expected + " producerDebit=" + debit[0]
+                        + " conserved=" + conserved);
+                if (!conserved) logger.warning("Slimeworks competing-load integration blocked: rejected allocation accounting mismatch");
+            }
+
+            debit[0] = 0.0;
+            source.setPower(25.0);
+            source.getNetwork().tick();
+            require(small.isPowered() && large.isPowered(), "25 W must fund both loads");
+            near(25.0 * seconds, debit[0], "Fully funded competing loads");
+
+            debit[0] = 0.0;
+            source.setPower(0.0);
+            source.getNetwork().tick();
+            require(!small.isPowered() && !large.isPowered(), "Neither load may remain powered without supply");
+            near(0.0, debit[0], "No-supply competing loads");
+        } finally {
+            remove(large);
+            remove(small);
+            remove(source);
+        }
+        require(ElectricityManager.getNodeById(source.getId()) == null
+                && ElectricityManager.getNodeById(small.getId()) == null
+                && ElectricityManager.getNodeById(large.getId()) == null,
+                "Competing-load fixture nodes must not remain registered");
+        logger.info("SLIMEWORKS_REBAR_COMPETING_LOAD_PROBE_PASS (diagnostic, funded and no-supply transitions)");
     }
 
     private static void remove(ElectricNode node) {
