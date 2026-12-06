@@ -151,6 +151,7 @@ public final class RainbowShapeBlock extends RebarBlock {
         private final ItemStack original;
         private final BlockFace face;
         private final boolean creative;
+        private boolean attempted;
 
         private DryMergePlan(RainbowShapeBlock owner, Slab before, Slab after,
                              ItemStack original, BlockFace face, boolean creative) {
@@ -170,6 +171,84 @@ public final class RainbowShapeBlock extends RebarBlock {
             ItemStack result = original.clone();
             if (!creative) result.setAmount(result.getAmount() - 1);
             return result;
+        }
+
+        /**
+         * Prototype transaction primitive, not a placement event handler.
+         * The caller must already have authorized protection and selected a
+         * stable hand slot. No physics or callbacks are deliberately dispatched.
+         * Never call on an unsupported region thread or with a deferred plan.
+         */
+        public boolean commitAuthorized(org.bukkit.inventory.Inventory inventory, int slot,
+                                        java.util.function.BooleanSupplier creativeNow,
+                                        java.util.logging.Logger logger) {
+            if (!Bukkit.isPrimaryThread() || attempted || inventory == null ||
+                    creativeNow == null || logger == null || slot < 0) return false;
+            ItemStack debit = remainder();
+            boolean debitAttempted = false;
+            boolean blockAttempted = false;
+            try {
+                if (slot >= inventory.getSize() ||
+                        !isCurrent(inventory.getItem(slot), creativeNow.getAsBoolean())) return false;
+                attempted = true;
+                if (!creative) {
+                    debitAttempted = true;
+                    inventory.setItem(slot, debit == null ? null : debit.clone());
+                }
+                // Revalidate the world with the original authentic item, since
+                // the actual slot now contains the planned remainder.
+                if (!slotMatches(inventory, slot, debit) ||
+                        !isCurrent(original, creativeNow.getAsBoolean()))
+                    throw new IllegalStateException("Slab merge state changed during debit");
+                blockAttempted = true;
+                owner.getBlock().setBlockData(after(), false);
+                if (!geometryMatches(after) || !slotMatches(inventory, slot, debit) ||
+                        creativeNow.getAsBoolean() != creative)
+                    throw new IllegalStateException("Slab merge postcondition failed");
+                return true;
+            } catch (RuntimeException failure) {
+                logger.warning("SLIMEWORKS dry slab merge failed: " + failure);
+                if (!attempted) return false;
+                // Never refund while a paid-for double may still exist.
+                // Only restore a geometry we can attribute to our own write.
+                try {
+                    if (blockAttempted && geometryMatches(after))
+                        owner.getBlock().setBlockData(before(), false);
+                } catch (RuntimeException rollback) {
+                    logger.severe("SLIMEWORKS slab geometry rollback failed: " + rollback);
+                }
+                try {
+                    if (!geometryMatches(before)) {
+                        logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: slab state unknown; refund withheld");
+                        return false;
+                    }
+                    if (debitAttempted && !slotMatches(inventory, slot, original)) {
+                        if (!slotMatches(inventory, slot, debit)) {
+                            logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: slab slot changed; refund withheld");
+                            return false;
+                        }
+                        inventory.setItem(slot, original());
+                    }
+                    if (!slotMatches(inventory, slot, original) || !geometryMatches(before))
+                        logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: slab rollback unconfirmed");
+                } catch (RuntimeException rollback) {
+                    logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: slab refund failed: " + rollback);
+                }
+                return false;
+            }
+        }
+
+        private boolean geometryMatches(Slab expected) {
+            Block block = owner.getBlock();
+            return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) &&
+                    BlockStorage.get(block) == owner && expected.equals(block.getBlockData());
+        }
+
+        private static boolean slotMatches(org.bukkit.inventory.Inventory inventory, int slot,
+                                           ItemStack expected) {
+            ItemStack actual = inventory.getItem(slot);
+            return expected == null ? actual == null || actual.getType().isAir() :
+                    expected.equals(actual);
         }
 
         /** Recheck identity, exact hand quantity, game mode, geometry and collision. */

@@ -78,6 +78,7 @@ final class RainbowShapeTextureNativeChecks {
                         verifyDrop(shape, type == Slab.Type.DOUBLE ? 2 : 1);
                         verifyMergePreview(shape, type);
                         verifyDryMergePlan(shape, type);
+                        verifyDryMergeCommit(shape, type, logger);
                     }
                 } else {
                     for (var half : Bisected.Half.values())
@@ -118,6 +119,7 @@ final class RainbowShapeTextureNativeChecks {
             for (var family : registered) RebarRegistry.BLOCKS.unregister(family.key());
             for (var family : registeredItems) RebarRegistry.ITEMS.unregister(family.key());
         }
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_DRY_MERGE_COMMIT_PASS (exact debit, creative, stale plan, injected debit faults)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_DRY_MERGE_PLAN_PASS (collision, exact hand debit, stale plan and water rejection)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SLAB_PREVIEW_PASS (matching family, exposed face, detached geometry, no debit)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_DROPS_PASS (native item identity, one/two units, no-drop and foreign carrier)");
@@ -293,6 +295,89 @@ final class RainbowShapeTextureNativeChecks {
                     "Water state changed but plan remained current");
         } finally {
             position.setBlockData(originalData, false);
+        }
+    }
+
+    private static void verifyDryMergeCommit(RainbowShapeBlock shape, Slab.Type type, Logger logger) {
+        if (type == Slab.Type.DOUBLE) return;
+        var position = shape.getBlock();
+        var saved = position.getBlockData();
+        var dry = (Slab) saved.clone();
+        dry.setWaterlogged(false);
+        var face = type == Slab.Type.TOP ? BlockFace.DOWN : BlockFace.UP;
+        var held = RebarRegistry.ITEMS.getOrThrow(shape.family().key()).createNewItemStack();
+        held.setAmount(3);
+        var inventory = Bukkit.createInventory(null, 9);
+        var sentinel = new org.bukkit.inventory.ItemStack(Material.DIRT, 7);
+        inventory.setItem(4, sentinel.clone());
+        try {
+            for (boolean creative : new boolean[]{false, true}) {
+                for (int count : new int[]{1, 3}) {
+                    position.setBlockData(dry, false);
+                    var stack = held.clone();
+                    stack.setAmount(count);
+                    inventory.setItem(0, stack);
+                    var plan = shape.prepareDryDirectMerge(stack, face, creative);
+                    check(plan != null && plan.commitAuthorized(inventory, 0, () -> creative, logger),
+                            "Authorized fixture merge failed");
+                    var remaining = inventory.getItem(0);
+                    int expected = creative ? count : count - 1;
+                    check(expected == 0 ? remaining == null || remaining.getType().isAir() :
+                            remaining != null && remaining.isSimilar(stack) && remaining.getAmount() == expected,
+                            "Incorrect actual slot debit");
+                    check(((Slab) position.getBlockData()).getType() == Slab.Type.DOUBLE &&
+                            BlockStorage.get(position) == shape && sentinel.equals(inventory.getItem(4)),
+                            "Merge changed native identity or unrelated slot");
+                    verifyDrop(shape, 2);
+                    check(!plan.commitAuthorized(inventory, 0, () -> creative, logger),
+                            "Committed plan replayed");
+                }
+            }
+            position.setBlockData(dry, false);
+            inventory.setItem(0, held.clone());
+            var stale = shape.prepareDryDirectMerge(held, face, false);
+            check(stale != null, "Missing stale fixture plan");
+            var changed = held.clone();
+            changed.setAmount(2);
+            inventory.setItem(0, changed);
+            check(!stale.commitAuthorized(inventory, 0, () -> false, logger) &&
+                    changed.equals(inventory.getItem(0)) && dry.equals(position.getBlockData()),
+                    "Stale commit overwrote inventory or block");
+
+            // A real Bukkit inventory backs a proxy whose first setter can
+            // apply the debit and then throw, ignore it, or replace the slot.
+            for (int fault = 0; fault < 3; fault++) {
+                inventory.setItem(0, held.clone());
+                final int mode = fault;
+                var writes = new int[1];
+                var proxy = (org.bukkit.inventory.Inventory) java.lang.reflect.Proxy.newProxyInstance(
+                        org.bukkit.inventory.Inventory.class.getClassLoader(),
+                        new Class<?>[]{org.bukkit.inventory.Inventory.class}, (object, method, args) -> {
+                            if (method.getName().equals("setItem") && ++writes[0] == 1) {
+                                if (mode == 0) {
+                                    inventory.setItem((int) args[0], (org.bukkit.inventory.ItemStack) args[1]);
+                                    throw new IllegalStateException("intentional throw after debit");
+                                }
+                                if (mode == 2)
+                                    inventory.setItem((int) args[0], sentinel.clone());
+                                return null;
+                            }
+                            try {
+                                return method.invoke(inventory, args);
+                            } catch (java.lang.reflect.InvocationTargetException exception) {
+                                throw exception.getCause();
+                            }
+                        });
+                var plan = shape.prepareDryDirectMerge(held, face, false);
+                check(plan != null && !plan.commitAuthorized(proxy, 0, () -> false, logger),
+                        "Faulty debit reported success");
+                check(dry.equals(position.getBlockData()) && BlockStorage.get(position) == shape &&
+                        (mode == 2 ? sentinel : held).equals(inventory.getItem(0)) &&
+                        sentinel.equals(inventory.getItem(4)), "Faulty debit corrupted fixture state");
+                check(writes[0] == (mode == 0 ? 2 : 1), "Unexpected refund write");
+            }
+        } finally {
+            position.setBlockData(saved, false);
         }
     }
 

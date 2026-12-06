@@ -165,3 +165,25 @@ real overlapping armor stand. This is still preparation only: no player event,
 protection approval, actual inventory/world writes, physics, rollback or real
 player collision has been verified. Exact-head CI pending. Production remains
 disabled. Paper API: https://javadocs.papermc.io/paper/26.3/org/bukkit/RegionAccessor.html#hasCollisionsIn(org.bukkit.util.BoundingBox)
+
+
+## Dry direct merge commit candidate
+
+The CI-only candidate now has a synchronous authorized commit primitive. Its
+caller must already have selected a stable hand slot and obtained protection
+approval; it does not implement either. It performs an exact one-slot debit
+(no write in creative), verifies that debit and rechecks geometry, native
+identity, mode and collision before setting the dry double slab without
+physics. It verifies the final block and slot and rejects replay of an attempted
+plan. On failure it restores only the known double geometry of the same loaded
+native block, and refunds only after the original geometry is confirmed and
+the slot still contains the exact debit remainder. Unexpected state is left
+for explicit reconciliation rather than overwritten. No production listener,
+registration, or timer was added. This is not crash-atomic or Folia-ready.
+
+The native fixture uses a real Bukkit inventory, all four palettes and both
+halves, survival/creative one- and three-item stacks, unrelated slot preservation,
+repeat attempts, stale slots and a proxy injecting ignored/throw-after/foreign
+slot writes. Exact-head CI pending. Block-setter failure injection, player hand
+routing, protection hooks, physics/client synchronization, restart and actual
+survival event delivery are still gated. No pack or platform change.

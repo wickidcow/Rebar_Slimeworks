@@ -616,3 +616,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Add dry-only detached merge plan with exact hand snapshot, one-item survival debit, creative no-debit, defensive geometry/item copies, stale-plan revalidation and conservative newly occupied half collision checks. Waterlogged slabs are deferred. No mutation, new registry entry or scheduler.
 - [x] Native fixtures cover all four palettes, both single-slab halves, quantity/mode/water changes, single-item remainder, copy isolation and real armor stand obstruction; require smoke marker.
 - [ ] Exact-head CI pending. Entity query is spatially local but density-dependent. Protection authorization, event routing, hand selection, actual debit/world write, rollback, fluid/adjacent merge handling, restart, client and load tests remain gated. No release or pack changes.
+
+
+## Dry rainbow slab merge commit candidate — December 6, 2026
+
+- [x] Dry merge preparation passed exact-head [CI 47698148957](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47698148957) at `73053b9f` (unit tests, native smoke, pack and separate artifact uploads).
+- [x] Implement authorized synchronous single-slot debit and dry double geometry write with stale-plan/collision recheck, exact postconditions, replay rejection and conservative rollback/refund. No production event route or registration.
+- [x] Add native fixtures for both halves and four palettes, survival/creative one/three-item stacks, unrelated slot and identity preservation, drop accounting, stale/replayed plans and injected debit failures. Require smoke marker.
+- [ ] Exact-head CI pending. Actual protection authorization, player hand/event routing, block-write fault injection, physics, fluid/side merges, restart/client/load verification and asset rights remain gated. No release.
