@@ -184,31 +184,38 @@ public final class RainbowShapeBlock extends RebarBlock {
                                         java.util.logging.Logger logger) {
             if (!Bukkit.isPrimaryThread() || attempted || inventory == null ||
                     creativeNow == null || logger == null || slot < 0) return false;
+            // Claim the plan before calling any external inventory or mode
+            // callback. A nested call must not be able to execute it twice.
+            attempted = true;
             ItemStack debit = remainder();
             boolean debitAttempted = false;
             boolean blockAttempted = false;
             try {
-                if (slot >= inventory.getSize() ||
-                        !isCurrent(inventory.getItem(slot), creativeNow.getAsBoolean())) return false;
-                attempted = true;
+                if (slot >= inventory.getSize()) return false;
+                boolean initialMode = creativeNow.getAsBoolean();
+                if (!isCurrent(inventory.getItem(slot), initialMode)) return false;
                 if (!creative) {
                     debitAttempted = true;
                     inventory.setItem(slot, debit == null ? null : debit.clone());
                 }
                 // Revalidate the world with the original authentic item, since
                 // the actual slot now contains the planned remainder.
-                if (!slotMatches(inventory, slot, debit) ||
-                        !isCurrent(original, creativeNow.getAsBoolean()))
+                boolean debitMode = creativeNow.getAsBoolean();
+                if (!isCurrent(original, debitMode) ||
+                        !slotMatches(inventory, slot, debit))
                     throw new IllegalStateException("Slab merge state changed during debit");
                 blockAttempted = true;
                 owner.getBlock().setBlockData(after(), false);
-                if (!geometryMatches(after) || !slotMatches(inventory, slot, debit) ||
-                        creativeNow.getAsBoolean() != creative)
+                // Read external mode before checking the final world and
+                // slot; a callback may itself have changed either state.
+                boolean finalMode = creativeNow.getAsBoolean();
+                if (finalMode != creative || !slotMatches(inventory, slot, debit) ||
+                        !geometryMatches(after))
                     throw new IllegalStateException("Slab merge postcondition failed");
                 return true;
             } catch (RuntimeException failure) {
                 logger.warning("SLIMEWORKS dry slab merge failed: " + failure);
-                if (!attempted) return false;
+                if (!debitAttempted && !blockAttempted) return false;
                 // Never refund while a paid-for double may still exist.
                 // Only restore a geometry we can attribute to our own write.
                 try {

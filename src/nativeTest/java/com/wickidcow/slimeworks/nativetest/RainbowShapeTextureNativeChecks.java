@@ -119,6 +119,7 @@ final class RainbowShapeTextureNativeChecks {
             for (var family : registered) RebarRegistry.BLOCKS.unregister(family.key());
             for (var family : registeredItems) RebarRegistry.ITEMS.unregister(family.key());
         }
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_DRY_MERGE_POSTWRITE_PASS (reentry, mode change, foreign slot and carrier)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_DRY_MERGE_COMMIT_PASS (exact debit, creative, stale plan, injected debit faults)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_DRY_MERGE_PLAN_PASS (collision, exact hand debit, stale plan and water rejection)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SLAB_PREVIEW_PASS (matching family, exposed face, detached geometry, no debit)");
@@ -375,6 +376,57 @@ final class RainbowShapeTextureNativeChecks {
                         (mode == 2 ? sentinel : held).equals(inventory.getItem(0)) &&
                         sentinel.equals(inventory.getItem(4)), "Faulty debit corrupted fixture state");
                 check(writes[0] == (mode == 0 ? 2 : 1), "Unexpected refund write");
+            }
+
+            // Exercise a nested call before the first debit. The same plan
+            // must already be claimed, even while reading the initial mode.
+            position.setBlockData(dry, false);
+            inventory.setItem(0, held.clone());
+            var reentrant = shape.prepareDryDirectMerge(held, face, false);
+            check(reentrant != null, "Missing reentry fixture plan");
+            var nested = new boolean[1];
+            check(reentrant.commitAuthorized(inventory, 0, () -> {
+                if (!nested[0]) {
+                    nested[0] = true;
+                    check(!reentrant.commitAuthorized(inventory, 0, () -> false, logger),
+                            "Reentrant plan committed");
+                }
+                return false;
+            }, logger), "Outer reentry fixture failed");
+            check(nested[0] && inventory.getItem(0).getAmount() == 2 &&
+                    ((Slab) position.getBlockData()).getType() == Slab.Type.DOUBLE,
+                    "Reentrant attempt charged or placed twice");
+
+            // Inject changes after the actual Bukkit block write, at the
+            // final mode read. No fake block setter or player event is used.
+            for (int fault = 0; fault < 3; fault++) {
+                position.setBlockData(dry, false);
+                inventory.setItem(0, held.clone());
+                var plan = shape.prepareDryDirectMerge(held, face, false);
+                check(plan != null, "Missing post-write fixture plan");
+                final int mode = fault;
+                var injected = new boolean[1];
+                check(!plan.commitAuthorized(inventory, 0, () -> {
+                    if (position.getBlockData() instanceof Slab slab &&
+                            slab.getType() == Slab.Type.DOUBLE) {
+                        injected[0] = true;
+                        if (mode == 1) inventory.setItem(0, sentinel.clone());
+                        if (mode == 2) position.setType(Material.DIRT, false);
+                        return mode == 0;
+                    }
+                    return false;
+                }, logger), "Post-write change incorrectly reported success");
+                check(injected[0] && sentinel.equals(inventory.getItem(4)),
+                        "Post-write injection did not execute or touched unrelated slot");
+                var paid = held.clone();
+                paid.setAmount(2);
+                check((mode == 2 ? position.getType() == Material.DIRT :
+                        dry.equals(position.getBlockData())) &&
+                        (mode == 0 ? held : mode == 1 ? sentinel : paid).equals(inventory.getItem(0)) &&
+                        BlockStorage.get(position) == shape,
+                        "Post-write rollback overwrote foreign state or issued unsafe refund");
+                check(!plan.commitAuthorized(inventory, 0, () -> false, logger),
+                        "Failed post-write plan replayed");
             }
         } finally {
             position.setBlockData(saved, false);

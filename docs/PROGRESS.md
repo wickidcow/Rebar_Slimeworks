@@ -624,3 +624,9 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Implement authorized synchronous single-slot debit and dry double geometry write with stale-plan/collision recheck, exact postconditions, replay rejection and conservative rollback/refund. No production event route or registration.
 - [x] Add native fixtures for both halves and four palettes, survival/creative one/three-item stacks, unrelated slot and identity preservation, drop accounting, stale/replayed plans and injected debit failures. Require smoke marker.
 - [ ] Exact-head CI pending. Actual protection authorization, player hand/event routing, block-write fault injection, physics, fluid/side merges, restart/client/load verification and asset rights remain gated. No release.
+
+## Dry rainbow slab post-write rollback — December 6, 2026
+
+- [x] Previous dry merge commit passed exact-head [CI 47704457775](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47704457775) at `a2b945f6`; job steps confirm unit tests, native Paper/Rebar suite, pack validation and separate artifact staging.
+- [x] Claim plans before external callbacks, validate mode before final slot/geometry checks, and avoid rollback on exceptions before any write. Add native regression cases for reentry and post-write mode/slot/carrier changes across both halves and all four palettes. Require a new smoke marker.
+- [ ] Exact-head CI pending. Block-setter failure injection, actual hand routing, protection, event delivery, physics, restart durability, client appearance, artwork licensing and measured TPS remain gated. No new registry entries, platform changes or release.

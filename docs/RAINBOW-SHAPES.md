@@ -187,3 +187,18 @@ repeat attempts, stale slots and a proxy injecting ignored/throw-after/foreign
 slot writes. Exact-head CI pending. Block-setter failure injection, player hand
 routing, protection hooks, physics/client synchronization, restart and actual
 survival event delivery are still gated. No pack or platform change.
+
+## Post-write rollback and reentry checks
+
+The authorized dry merge plan is now claimed before invoking any inventory or
+mode callback, including failed preflight attempts. Mode is read before the
+final slot and geometry checks so a synchronous callback cannot hide a changed
+slot or carrier behind a successful return. Preflight exceptions before any
+write no longer attempt reconciliation. A native fixture attempts reentry and
+injects a changed mode, unrelated slot stack, or foreign carrier immediately
+after the real double-slab write. Expected behavior is one debit for the outer
+merge, full refund only for confirmed original geometry and matching debit,
+no overwrite of foreign state, and no replay. This is post-write fault
+injection, not injection into the block setter itself. Exact-head CI pending.
+No actual player event adapter, protection approval, fluid or crash-atomic
+transaction is certified. Production shape registration remains disabled.
