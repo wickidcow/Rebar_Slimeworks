@@ -8,7 +8,10 @@ import org.bukkit.block.data.type.Slab;
 import io.github.pylonmc.rebar.entity.packet.BlockTextureEntity;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.key.Key;
+import org.bukkit.Bukkit;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import io.github.pylonmc.rebar.block.BlockStorage;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -85,6 +88,33 @@ public final class RainbowShapeBlock extends RebarBlock {
         if (data.getMaterial() != family.carrier()) return null;
         ItemStack result = RebarRegistry.ITEMS.getOrThrow(getKey()).createNewItemStack();
         result.setAmount(data instanceof Slab slab && slab.getType() == Slab.Type.DOUBLE ? 2 : 1);
+        return result;
+    }
+
+    /**
+     * Preview a direct click on the exposed half of a native single slab.
+     * No inventory, world or registry mutation. A later event adapter must
+     * revalidate this proposal, check protection and entity collisions, and
+     * commit exactly one authentic item debit (except in creative mode).
+     * Side-click/adjacent merges are deliberately not authorized by this path.
+     */
+    public Slab previewDirectMerge(ItemStack held, BlockFace clickedFace) {
+        if (!Bukkit.isPrimaryThread() || family.carrier() != org.bukkit.Material.STONE_SLAB ||
+                held == null || held.getAmount() < 1 || held.getAmount() > held.getMaxStackSize())
+            return null;
+        Block block = getBlock();
+        if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) ||
+                BlockStorage.get(block) != this) return null;
+        if (!(block.getBlockData() instanceof Slab slab) || slab.getMaterial() != family.carrier())
+            return null;
+        if (!((slab.getType() == Slab.Type.BOTTOM && clickedFace == BlockFace.UP) ||
+                (slab.getType() == Slab.Type.TOP && clickedFace == BlockFace.DOWN))) return null;
+        if (!held.isSimilar(RebarRegistry.ITEMS.getOrThrow(getKey()).getOriginalTemplate()))
+            return null;
+        // A double slab has no waterlogged state; only the detached proposal changes.
+        Slab result = (Slab) slab.clone();
+        result.setWaterlogged(false);
+        result.setType(Slab.Type.DOUBLE);
         return result;
     }
 

@@ -76,6 +76,7 @@ final class RainbowShapeTextureNativeChecks {
                         position.setBlockData(slab, false);
                         verify(shape, "slab", lower(type));
                         verifyDrop(shape, type == Slab.Type.DOUBLE ? 2 : 1);
+                        verifyMergePreview(shape, type);
                     }
                 } else {
                     for (var half : Bisected.Half.values())
@@ -87,6 +88,8 @@ final class RainbowShapeTextureNativeChecks {
                                 position.setBlockData(stairs, false);
                                 verify(shape, "stairs", lower(half) + "/" + lower(facing) + "/" + lower(corner));
                                 verifyDrop(shape, 1);
+                                check(shape.previewDirectMerge(template, BlockFace.UP) == null,
+                                        "Stair accepted a slab merge");
                             }
                 }
                 position.setType(Material.DIRT, false);
@@ -114,6 +117,7 @@ final class RainbowShapeTextureNativeChecks {
             for (var family : registered) RebarRegistry.BLOCKS.unregister(family.key());
             for (var family : registeredItems) RebarRegistry.ITEMS.unregister(family.key());
         }
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_SLAB_PREVIEW_PASS (matching family, exposed face, detached geometry, no debit)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_DROPS_PASS (native item identity, one/two units, no-drop and foreign carrier)");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_TEXTURE_PASS (eight schemas, cached state models, same-phase geometry refresh, foreign overlay cleanup)");
     }
@@ -205,6 +209,41 @@ final class RainbowShapeTextureNativeChecks {
             }
         }
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_MIXED_QUEUE_PASS (shared budget, cap, real place/break callbacks, lazy overlays)");
+    }
+
+    private static void verifyMergePreview(RainbowShapeBlock shape, Slab.Type type) {
+        var position = shape.getBlock();
+        var before = position.getBlockData().getAsString();
+        var held = RebarRegistry.ITEMS.getOrThrow(shape.family().key()).createNewItemStack();
+        held.setAmount(3);
+        var snapshot = held.clone();
+        var other = shape.family() == RainbowShapeFamily.SLAB ?
+                RainbowShapeFamily.SLAB_XMAS : RainbowShapeFamily.SLAB;
+        var foreign = ItemStackBuilder.rebar(Material.STONE_SLAB, other.key()).build();
+        var exposed = type == Slab.Type.TOP ? BlockFace.DOWN : BlockFace.UP;
+        for (var face : BlockFace.values()) {
+            var proposal = shape.previewDirectMerge(held, face);
+            boolean valid = type != Slab.Type.DOUBLE && face == exposed;
+            check((proposal != null) == valid, "Wrong direct merge face or double-slab admission");
+            if (valid) {
+                check(proposal.getType() == Slab.Type.DOUBLE && !proposal.isWaterlogged() &&
+                        proposal.getMaterial() == Material.STONE_SLAB, "Invalid proposed double slab");
+                proposal.setType(Slab.Type.BOTTOM);
+                check(shape.previewDirectMerge(held, face).getType() == Slab.Type.DOUBLE,
+                        "A caller modified a later merge proposal");
+            }
+        }
+        check(shape.previewDirectMerge(foreign, exposed) == null &&
+                shape.previewDirectMerge(new org.bukkit.inventory.ItemStack(Material.STONE_SLAB), exposed) == null &&
+                shape.previewDirectMerge(null, exposed) == null &&
+                shape.previewDirectMerge(held, null) == null,
+                "Foreign item, empty hand or absent face admitted");
+        var oversized = held.clone();
+        oversized.setAmount(held.getMaxStackSize() + 1);
+        check(shape.previewDirectMerge(oversized, exposed) == null,
+                "Oversized stack admitted");
+        check(before.equals(position.getBlockData().getAsString()) && held.equals(snapshot),
+                "Preview modified world state or item count");
     }
 
     private static void verifyDrop(RainbowShapeBlock shape, int count) {

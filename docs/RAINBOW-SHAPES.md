@@ -126,3 +126,21 @@ and no-drop behavior. These are direct drop-hook assertions, not a simulated
 survival inventory or proof that real block-break events deliver the items.
 Production registration stays disabled until matching-family slab merge and
 placement accounting, actual event delivery, restart and pack gates pass.
+
+## Direct slab merge admission preview
+
+The gated shape candidate can now preview a direct merge only on the exposed
+face (top of a bottom slab, bottom of a top slab). It requires the current
+loaded native block instance and an exact same-family registry item template
+with a legal positive stack count. Vanilla items, other palettes, stairs,
+double slabs and other clicked faces are rejected. The returned double-slab
+geometry is detached and dry; neither inventory nor block data is changed.
+The native fixture exercises this decision across every palette and face,
+including waterlogged single slabs, and checks that mutating a proposal does
+not affect the next preview. Exact-head CI pending.
+
+This is not a player event adapter or a complete placement transaction.
+Side/adjacent merges, protection, collision, actual water updates, creative
+handling, hand selection and one-item debit/rollback remain unimplemented.
+The caller must revalidate against current block and hand before commit.
+No production registration or pack changes.
