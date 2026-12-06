@@ -35,8 +35,10 @@ final class MagicWorkbenchNativeChecks {
         table.setType(Material.CRAFTING_TABLE, false);
         var local = new EnhancedCraftingListener(items, logger);
         var chests = new OutputChestSupport(addon, items);
-        var recipes = MagicWorkbenchRecipes.catalog(items);
-        check(recipes.size() == 2, "Expected two Magic Workbench recipes");
+        var recipes = MagicWorkbenchRecipes.catalog(items).stream()
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull"))
+                .toList();
+        check(recipes.size() == 2, "Expected original two Magic Workbench recipes");
         var cover = MagicWorkbenchRecipes.enhanced(items).getFirst();
 
         ItemStack m2 = items.lump(false, 2), m3 = items.lump(false, 3), g8 = items.gold(8);

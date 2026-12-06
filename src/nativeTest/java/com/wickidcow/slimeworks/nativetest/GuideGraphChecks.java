@@ -69,7 +69,7 @@ final class GuideGraphChecks {
                 .filter(id -> "slimeworks".equals(id.getNamespace()))
                 .collect(Collectors.toUnmodifiableSet());
         var expectedItemIds = new java.util.HashSet<>(Set.of(
-                key("gold_pan"), key("nether_gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3"), key("battery"), key("copper_wire"), key("electro_magnet"), key("electric_motor"), key("heating_coil"), key("cooling_unit"), key("chain"), key("magical_book_cover"), key("common_talisman"), key("necrotic_skull")));
+                key("gold_pan"), key("nether_gold_pan"), key("sifted_ore"), key("output_chest"), key("salt"), key("solder_ingot"), key("bronze_ingot"), key("brass_ingot"), key("duralumin_ingot"), key("billon_ingot"), key("aluminum_brass_ingot"), key("aluminum_bronze_ingot"), key("corinthian_bronze_ingot"), key("carbon"), key("compressed_carbon"), key("steel_ingot"), key("damascus_steel_ingot"), key("steel_plate"), key("carbon_chunk"), key("synthetic_diamond"), key("raw_carbonado"), key("carbonado"), key("hardened_metal_ingot"), key("reinforced_alloy_ingot"), key("reinforced_plate"), key("crushed_ore"), key("pulverized_ore"), key("pure_ore_cluster"), key("tiny_uranium"), key("sulfate"), key("stone_chunk"), key("wheat_flour"), key("silicon"), key("ferrosilicon"), key("nickel_ingot"), key("cobalt_ingot"), key("gilded_iron"), key("redstone_alloy"), key("synthetic_sapphire"), key("synthetic_emerald"), key("basic_circuit_board"), key("advanced_circuit_board"), key("magnet"), key("power_crystal"), key("solar_panel"), key("magic_lump_1"), key("magic_lump_2"), key("magic_lump_3"), key("ender_lump_1"), key("ender_lump_2"), key("ender_lump_3"), key("battery"), key("copper_wire"), key("electro_magnet"), key("electric_motor"), key("heating_coil"), key("cooling_unit"), key("chain"), key("magical_book_cover"), key("common_talisman"), key("necrotic_skull"), key("flask_of_knowledge"), key("filled_flask_of_knowledge"), key("magical_glass")));
         for (com.wickidcow.slimeworks.MetalResource metal : com.wickidcow.slimeworks.MetalResource.values()) {
             expectedItemIds.add(key(metal.dustId()));
             if (metal.usesNativeIngot()) expectedItemIds.add(key(metal.ingotId()));
@@ -316,13 +316,13 @@ final class GuideGraphChecks {
         }
         check(grindingPages.size() == 65, "All grinding pages must be reachable");
         GuidePage magical = ((PageButton) categories.get(9)).getPage();
-        check(buttons(magical).size() == 9, "Expected six core lumps and three magical components");
+        check(buttons(magical).size() == 10, "Expected six core lumps and four magical components");
         GuidePage magicWorkbench = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(11)).getPage();
         check(magicWorkbench.getKey().equals(key("magic_workbench")), "Magic Workbench missing");
         check(magicWorkbench.getGui(null).getItem(4, 4) instanceof PageButton, "Missing Magic Workbench catalog");
         GuidePage magicWorkbenchCatalog = ((PageButton) magicWorkbench.getGui(null).getItem(4, 4)).getPage();
         check(magicWorkbenchCatalog.getKey().equals(key("magic_workbench_recipes")) &&
-                buttons(magicWorkbenchCatalog).size() == 2, "Expected both Magic Workbench recipes");
+                buttons(magicWorkbenchCatalog).size() == 4, "Expected four Magic Workbench recipes");
         GuidePage cover = ((PageButton) buttons(magical).get(6)).getPage();
         check(cover == ((PageButton) buttons(utilityCrafting).get(2)).getPage() &&
                 cover.getKey().equals(key("craft_magical_book_cover")) &&
@@ -340,6 +340,19 @@ final class GuideGraphChecks {
         GuidePage lumpCrafting = ((PageButton) machine.getGui(null).getItem(7, 4)).getPage();
         check(lumpCrafting.getKey().equals(key("lump_crafting")) &&
                 buttons(lumpCrafting).size() == 4, "All four upgrades must be reachable");
+        GuidePage gadgets = ((PageButton) categories.get(12)).getPage();
+        check(buttons(gadgets).size() == 2, "Flask acquisition and filling guide entries missing");
+        GuidePage flaskRecipe = ((PageButton) buttons(gadgets).get(0)).getPage();
+        GuidePage glassRecipe = ((PageButton) buttons(magical).get(9)).getPage();
+        check(flaskRecipe == ((PageButton) buttons(magicWorkbenchCatalog).get(2)).getPage() &&
+                flaskRecipe.getKey().equals(key("craft_flask_of_knowledge")), "Flask recipe not shared");
+        check(glassRecipe == ((PageButton) buttons(magicWorkbenchCatalog).get(3)).getPage() &&
+                glassRecipe.getKey().equals(key("craft_magical_glass")), "Magical Glass recipe not shared");
+        check(((PageButton) buttons(gadgets).get(1)).getPage().getKey().equals(key("fill_flask_of_knowledge")),
+                "Filled Flask guide missing");
+        for (GuidePage entry : List.of(flaskRecipe, glassRecipe))
+            check(entry.getGui(null).getItem(7, 5) instanceof PageButton station &&
+                    station.getPage() == magicWorkbench, "Flask/Glass guide station mismatch");
         int magicIndex = 0, upgradeIndex = 0;
         for (var family : com.wickidcow.slimeworks.LumpRecipes.Family.values()) {
             check(((PageButton) buttons(magical).get(magicIndex++)).getPage() ==
@@ -424,7 +437,8 @@ final class GuideGraphChecks {
                 case "tools" -> 2;
                 case "miscellaneous_items" -> 4;
                 case "technical_components" -> 11;
-                case "magic_items" -> 9;
+                case "magic_items" -> 10;
+                case "magical_gadgets" -> 2;
                 case "resources" -> 7;
                 default -> 0;
             };

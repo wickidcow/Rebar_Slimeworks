@@ -74,6 +74,9 @@ public final class SlimeworksItems {
     private final ItemStack magicalBookCover;
     private final ItemStack commonTalisman;
     private final ItemStack necroticSkull;
+    private final ItemStack flaskOfKnowledge;
+    private final ItemStack filledFlask;
+    private final ItemStack magicalGlass;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -141,6 +144,13 @@ public final class SlimeworksItems {
         this.magicalBookCover = createTemplate(Material.PAPER, new NamespacedKey(plugin, "magical_book_cover"));
         this.commonTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "common_talisman"));
         this.necroticSkull = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "necrotic_skull"));
+        this.flaskOfKnowledge = createTemplate(Material.GLASS_BOTTLE, new NamespacedKey(plugin, "flask_of_knowledge"));
+        // The owner pack maps the empty flask but has no filled-flask definition.
+        // Preserve a separate authoritative native ID while explicitly using the
+        // existing vanilla experience bottle model rather than a missing asset.
+        this.filledFlask = createTemplate(Material.EXPERIENCE_BOTTLE, new NamespacedKey(plugin, "filled_flask_of_knowledge"));
+        this.filledFlask.setData(DataComponentTypes.ITEM_MODEL, Key.key("minecraft:experience_bottle"));
+        this.magicalGlass = createTemplate(Material.GLASS_PANE, new NamespacedKey(plugin, "magical_glass"));
         for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
             for (ArmorForgeRecipes.Piece piece : ArmorForgeRecipes.Piece.values()) {
                 String id = family.itemId(piece);
@@ -235,6 +245,9 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, magicalBookCover);
         RebarItem.register(RebarItem.class, commonTalisman);
         RebarItem.register(RebarItem.class, necroticSkull);
+        RebarItem.register(RebarItem.class, flaskOfKnowledge);
+        RebarItem.register(RebarItem.class, filledFlask);
+        RebarItem.register(RebarItem.class, magicalGlass);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -391,6 +404,12 @@ public final class SlimeworksItems {
     public ItemStack commonTalisman() { return commonTalisman.clone(); }
 
     public ItemStack necroticSkull() { return necroticSkull.clone(); }
+
+    public ItemStack flaskOfKnowledge() { return flaskOfKnowledge.clone(); }
+
+    public ItemStack filledFlask() { return filledFlask.clone(); }
+
+    public ItemStack magicalGlass() { return magicalGlass.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();

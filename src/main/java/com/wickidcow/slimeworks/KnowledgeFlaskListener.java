@@ -1,0 +1,179 @@
+package com.wickidcow.slimeworks;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.GameMode;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.logging.Logger;
+
+/** Manual XP/item exchange; no dropped orbs, background tasks or player scans. */
+public final class KnowledgeFlaskListener implements Listener {
+    public static final int REDEEM_POINTS = 7;
+    public enum Status { SUCCESS, INPUT_MISSING, INSUFFICIENT_XP, OUTPUT_BLOCKED, INVALID_STATE, CHANGED, COMMIT_FAILED }
+    private final ItemStack empty;
+    private final ItemStack filled;
+    private final Logger logger;
+
+    public KnowledgeFlaskListener(SlimeworksItems items, Logger logger) {
+        this.empty = Objects.requireNonNull(items).flaskOfKnowledge();
+        this.filled = items.filledFlask();
+        this.logger = Objects.requireNonNull(logger);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onInteract(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND ||
+                (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
+        ItemStack hand = event.getItem();
+        if (hand == null || (!empty.isSimilar(hand) && !filled.isSimilar(hand))) return;
+        // Paper can deny interacted-block use on a right-click-air event where
+        // there is no block. Respect item use denial on both event types.
+        if (event.useItemInHand() == Event.Result.DENY ||
+                (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.useInteractedBlock() == Event.Result.DENY)) return;
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        if (!player.hasPermission("slimeworks.knowledgeflask.use") ||
+                (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE)) {
+            player.sendActionBar(Component.text("Slimeworks: Flask requires survival/adventure and permission", NamedTextColor.RED));
+            return;
+        }
+        boolean filling = empty.isSimilar(hand);
+        Status status = exchange(player, hand);
+        player.sendActionBar(Component.text(switch (status) {
+            case SUCCESS -> filling ? "Flask filled: one experience level spent" : "Flask redeemed: seven experience points";
+            case INPUT_MISSING -> "Hold an authentic Slimeworks flask";
+            case INSUFFICIENT_XP -> "At least one experience level required";
+            case OUTPUT_BLOCKED -> "No room for filled flask; experience unchanged";
+            case INVALID_STATE -> "Invalid inventory or experience state";
+            case CHANGED -> "Held item or experience changed; retry";
+            case COMMIT_FAILED -> "Flask exchange failed; inspect inventory and XP";
+        }, status == Status.SUCCESS ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
+    }
+
+    private record Experience(int level, float progress, int points) {
+        static Experience read(Player player) {
+            return new Experience(player.getLevel(), player.getExp(), player.calculateTotalExperiencePoints());
+        }
+        boolean valid() {
+            return level >= 0 && Float.isFinite(progress) && progress >= 0 && progress < 1 && points >= 0;
+        }
+    }
+
+    public Status exchange(Player player, ItemStack expectedHand) {
+        if (expectedHand == null) return Status.INPUT_MISSING;
+        boolean filling = empty.isSimilar(expectedHand);
+        if (!filling && !filled.isSimilar(expectedHand)) return Status.INPUT_MISSING;
+        if (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE)
+            return Status.INVALID_STATE;
+        PlayerInventory inventory = player.getInventory();
+        int held = inventory.getHeldItemSlot();
+        ItemStack[] before = copy(inventory.getStorageContents());
+        if (before.length != 36 || held < 0 || held > 8) return Status.INVALID_STATE;
+        if (!Objects.equals(before[held], expectedHand)) return Status.CHANGED;
+        int limit = inventory.getMaxStackSize();
+        for (ItemStack stack : before) {
+            if (stack != null && !stack.getType().isAir() &&
+                    (stack.getAmount() < 1 || stack.getAmount() > Math.min(limit, stack.getMaxStackSize())))
+                return Status.INVALID_STATE;
+        }
+        Experience xpBefore = Experience.read(player);
+        if (!xpBefore.valid()) return Status.INVALID_STATE;
+        if (filling && xpBefore.level() < 1) return Status.INSUFFICIENT_XP;
+        if (!filling && xpBefore.points() > Integer.MAX_VALUE - REDEEM_POINTS) return Status.INVALID_STATE;
+        ItemStack[] after = copy(before);
+        if (after[held].getAmount() == 1) after[held] = null;
+        else after[held].setAmount(after[held].getAmount() - 1);
+        if (filling && !OutputChestSupport.insertResult(after, filled, limit, true))
+            return Status.OUTPUT_BLOCKED;
+
+        if (inventory.getHeldItemSlot() != held || !Arrays.equals(before, inventory.getStorageContents()) ||
+                !xpBefore.equals(Experience.read(player))) return Status.CHANGED;
+
+        // Charge XP before crediting a filled flask; debit the flask before
+        // crediting XP. On failure, undo the credit before refunding the debit.
+        boolean creditAttempted = false;
+        try {
+            if (filling) {
+                player.setLevel(xpBefore.level() - 1);
+                player.setExp(xpBefore.progress());
+                Experience xpAfter = Experience.read(player);
+                if (xpAfter.level() != xpBefore.level() - 1 ||
+                        Float.compare(xpAfter.progress(), xpBefore.progress()) != 0 ||
+                        xpBefore.points() - (long) xpAfter.points() < REDEEM_POINTS)
+                    throw new IllegalStateException("Experience debit not confirmed");
+                if (inventory.getHeldItemSlot() != held || !Arrays.equals(before, inventory.getStorageContents()))
+                    throw new IllegalStateException("Storage changed during experience debit");
+                creditAttempted = true;
+                inventory.setStorageContents(copy(after));
+                if (!Arrays.equals(after, inventory.getStorageContents()))
+                    throw new IllegalStateException("Filled flask credit not confirmed");
+                if (!xpAfter.equals(Experience.read(player)))
+                    throw new IllegalStateException("Experience changed during filled flask credit");
+            } else {
+                inventory.setStorageContents(copy(after));
+                if (!Arrays.equals(after, inventory.getStorageContents()))
+                    throw new IllegalStateException("Flask debit not confirmed");
+                if (!xpBefore.equals(Experience.read(player)))
+                    throw new IllegalStateException("Experience changed during flask debit");
+                creditAttempted = true;
+                int wanted = xpBefore.points() + REDEEM_POINTS;
+                player.setExperienceLevelAndProgress(wanted);
+                if (player.calculateTotalExperiencePoints() != wanted)
+                    throw new IllegalStateException("Experience credit not confirmed");
+                if (!Arrays.equals(after, inventory.getStorageContents()))
+                    throw new IllegalStateException("Inventory changed during XP credit");
+            }
+            return Status.SUCCESS;
+        } catch (RuntimeException failure) {
+            logger.severe("SLIMEWORKS flask exchange failed: " + failure);
+            boolean safe;
+            if (filling) {
+                safe = !creditAttempted || restoreStorage(inventory, before);
+                if (safe) safe = restoreXP(player, xpBefore);
+            } else {
+                safe = !creditAttempted || restoreXP(player, xpBefore);
+                if (safe) safe = restoreStorage(inventory, before);
+            }
+            if (!safe) logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (Flask of Knowledge): " +
+                    "credit rollback unconfirmed or debit restoration failed; inspect player XP and storage before refunding.");
+            return Status.COMMIT_FAILED;
+        }
+    }
+
+    private boolean restoreStorage(PlayerInventory inventory, ItemStack[] expected) {
+        try {
+            if (Arrays.equals(expected, inventory.getStorageContents())) return true;
+        } catch (RuntimeException failure) { logger.severe("Flask storage read failed: " + failure); }
+        try { inventory.setStorageContents(copy(expected)); }
+        catch (RuntimeException failure) { logger.severe("Flask storage rollback write failed: " + failure); }
+        try { return Arrays.equals(expected, inventory.getStorageContents()); }
+        catch (RuntimeException failure) { logger.severe("Flask storage rollback check failed: " + failure); return false; }
+    }
+
+    private boolean restoreXP(Player player, Experience expected) {
+        try {
+            if (expected.equals(Experience.read(player))) return true;
+        } catch (RuntimeException failure) { logger.severe("Flask XP read failed: " + failure); }
+        try {
+            player.setLevel(expected.level());
+            player.setExp(expected.progress());
+        } catch (RuntimeException failure) { logger.severe("Flask XP rollback write failed: " + failure); }
+        try { return expected.equals(Experience.read(player)); }
+        catch (RuntimeException failure) { logger.severe("Flask XP rollback check failed: " + failure); return false; }
+    }
+
+    private static ItemStack[] copy(ItemStack[] stacks) {
+        return Arrays.stream(stacks).map(stack -> stack == null ? null : stack.clone()).toArray(ItemStack[]::new);
+    }
+}

@@ -380,3 +380,12 @@ item:
 
   necrotic_skull:
     name: "Necrotic Skull"
+
+  flask_of_knowledge:
+    name: "Flask of Knowledge"
+
+  filled_flask_of_knowledge:
+    name: "Filled Flask of Knowledge"
+
+  magical_glass:
+    name: "Magical Glass"

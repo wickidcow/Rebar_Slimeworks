@@ -23,6 +23,9 @@ public final class MagicWorkbenchRecipes {
         Ingredient lump2 = nativeItem("magic_lump_2", items.lump(false, 2));
         Ingredient lump3 = nativeItem("magic_lump_3", items.lump(false, 3));
         Ingredient gold8 = nativeItem("gold_8k", items.gold(8));
+        Ingredient filled = nativeItem("filled_flask_of_knowledge", items.filledFlask());
+        Ingredient pane = vanilla(Material.GLASS_PANE);
+        Ingredient goldDust = nativeItem("gold_dust", items.dust(MetalResource.GOLD));
         return List.of(
                 recipe("common_talisman", "Common Talisman", items.commonTalisman(),
                         lump2, gold8, lump2,
@@ -31,7 +34,21 @@ public final class MagicWorkbenchRecipes {
                 recipe("necrotic_skull", "Necrotic Skull", items.necroticSkull(),
                         lump3, null, lump3,
                         null, vanilla(Material.WITHER_SKELETON_SKULL), null,
-                        lump3, null, lump3));
+                        lump3, null, lump3),
+                recipe("flask_of_knowledge", "Flask of Knowledge", amount(items.flaskOfKnowledge(), 8),
+                        null, null, null,
+                        lump2, pane, lump2,
+                        null, lump2, null),
+                recipe("magical_glass", "Magical Glass", items.magicalGlass(),
+                        lump2, goldDust, lump2,
+                        filled, pane, filled,
+                        lump2, filled, lump2));
+    }
+
+    private static ItemStack amount(ItemStack stack, int count) {
+        ItemStack copy = stack.clone();
+        copy.setAmount(count);
+        return copy;
     }
 
     private static Recipe recipe(String id, String title, ItemStack output, Ingredient... grid) {

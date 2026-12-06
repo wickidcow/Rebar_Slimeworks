@@ -665,12 +665,26 @@ public final class SlimeworksGuide {
                     java.util.List.of("Load the exact 3x3 grid into the adjacent Dispenser",
                             "Bookshelf, Crafting Table and Dispenser in one horizontal line",
                             "Right-click the central Crafting Table",
+                            "Produces " + recipe.output().getAmount() + " per click",
                             "A vertical Enhanced Crafting Table takes priority; keep only one valid horizontal orientation",
                             "A native Output Chest next to the Dispenser collects results; blocked output consumes nothing")));
             preview.setStationPage(magicWorkbenchInfo);
             magicWorkbenchCatalog.addPage(recipe.output(), preview);
             magicWorkbenchPages.put(recipe.id(), preview);
         }
+
+        org.bukkit.inventory.ItemStack[] flaskInputs = new org.bukkit.inventory.ItemStack[9];
+        flaskInputs[4] = items.flaskOfKnowledge();
+        SlimeworksRecipePage filledFlaskPage = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "fill_flask_of_knowledge"), "Filled Flask of Knowledge",
+                RecipeViewLayout.Style.SPECIAL, Material.EXPERIENCE_BOTTLE, "Player interaction",
+                flaskInputs, new org.bukkit.inventory.ItemStack[]{items.filledFlask()},
+                java.util.List.of("Hold one native Flask of Knowledge and right-click",
+                        "Costs one full experience level; preserves existing fractional bar progress",
+                        "You need at least level 1 and room for the filled flask",
+                        "Right-click the filled flask to redeem seven experience points",
+                        "The filled flask uses a vanilla bottle appearance but has its own native ID",
+                        "Three filled flasks are consumed by the Magical Glass recipe")));
 
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
@@ -716,6 +730,11 @@ public final class SlimeworksGuide {
                 group.addPage(items.magicalBookCover(), utilityPages.get("craft_magical_book_cover"));
                 group.addPage(items.commonTalisman(), magicWorkbenchPages.get("craft_common_talisman"));
                 group.addPage(items.necroticSkull(), magicWorkbenchPages.get("craft_necrotic_skull"));
+                group.addPage(items.magicalGlass(), magicWorkbenchPages.get("craft_magical_glass"));
+            }
+            if (cat.id().equals("magical_gadgets")) {
+                group.addPage(items.flaskOfKnowledge(), magicWorkbenchPages.get("craft_flask_of_knowledge"));
+                group.addPage(items.filledFlask(), filledFlaskPage);
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);

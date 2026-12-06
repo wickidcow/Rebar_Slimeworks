@@ -235,3 +235,8 @@ Use five plain Nether Brick items, not blocks, around the native Gold Pan: brick
 ## Cooling Unit
 
 In the Enhanced Crafting Table load three ordinary Ice across the top and bottom rows; native Aluminum Ingot, Electric Motor, Aluminum Ingot across the middle. One Cooling Unit should appear per craft. Packed/blue ice, model-only aluminum, misplaced or missing ingredients must fail. With double quantities in all nine slots and no Output Chest, processing must block without debit; attach a native Output Chest and confirm two clicks produce exactly two units, no remaining inputs, no third result. Verify the same recipe is reachable from Technical Components and the station's recipe catalog. This does not implement refrigeration or energy networks.
+
+## Knowledge Flasks and Magical Glass
+- [ ] Craft eight empty flasks in Magic Workbench. Hold an authentic empty flask and right-click at level 1 or higher; consumes one level while retaining bar progress. Full storage with stacked flasks must not consume XP.
+- [ ] Right-click an authentic filled flask; grants exactly seven points and consumes one, with no orb entities. Test at high levels, level zero, creative mode, offhand, denied interaction, repeated clicks and stale held item. Ordinary bottles retain vanilla behavior.
+- [ ] Craft Magical Glass with three genuine filled flasks; normal bottles and model-only fakes must fail. Confirm exact grid, full destinations and guide/renderer. Filled flask intentionally uses vanilla experience bottle appearance.

@@ -57,3 +57,7 @@ permissions:
   slimeworks.magicworkbench.use:
     default: true
     description: Use the Slimeworks Magic Workbench
+
+  slimeworks.knowledgeflask.use:
+    default: true
+    description: Fill and redeem Slimeworks Flasks of Knowledge
