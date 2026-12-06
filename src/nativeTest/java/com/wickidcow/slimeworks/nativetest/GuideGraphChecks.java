@@ -481,13 +481,15 @@ final class GuideGraphChecks {
                 case "miscellaneous_items" -> 4;
                 case "technical_components" -> 11;
                 case "magic_items" -> 23;
-                case "magical_gadgets" -> 12;
+                case "magical_gadgets" -> 18; // Six utilities, six ordinary and six Christmas rainbow blocks.
                 case "food" -> 2;
                 case "resources" -> 7;
                 default -> 0;
             };
-            check(buttons(category.getPage()).size() == expectedCount,
-                    "Unexpected planned or missing content in category " + CORE_ORDER.get(index));
+            int actualCount = buttons(category.getPage()).size();
+            check(actualCount == expectedCount,
+                    "Unexpected planned or missing content in category " + CORE_ORDER.get(index)
+                            + ": expected " + expectedCount + ", got " + actualCount);
         }
     }
 
