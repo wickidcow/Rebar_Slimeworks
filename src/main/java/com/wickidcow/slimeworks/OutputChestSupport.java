@@ -129,8 +129,11 @@ public final class OutputChestSupport implements Listener {
     /** Identity is stored on the tile, independently of the Chest block shape. */
     public boolean hasNativeMarker(BlockState state) {
         if (!(state instanceof Chest chest) || state.getType() != Material.CHEST) return false;
-        Integer version = chest.getPersistentDataContainer()
-                .get(marker, PersistentDataType.INTEGER);
+        var pdc = chest.getPersistentDataContainer();
+        // A persisted key may exist with a different primitive type. Paper's
+        // typed get can throw in that case; do not interpret or rewrite it.
+        if (!pdc.has(marker, PersistentDataType.INTEGER)) return false;
+        Integer version = pdc.get(marker, PersistentDataType.INTEGER);
         return version != null && version == 1;
     }
 

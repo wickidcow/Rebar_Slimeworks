@@ -63,7 +63,10 @@ public final class AncientAltarSupport implements Listener {
 
     private static boolean marked(BlockState state, Material material, int role) {
         if (!(state instanceof TileState tile) || state.getType() != material) return false;
-        return Integer.valueOf(role).equals(tile.getPersistentDataContainer().get(MARKER, PersistentDataType.INTEGER));
+        var pdc = tile.getPersistentDataContainer();
+        // Unknown primitive types are not valid ritual roles.
+        return pdc.has(MARKER, PersistentDataType.INTEGER)
+                && Integer.valueOf(role).equals(pdc.get(MARKER, PersistentDataType.INTEGER));
     }
     public static boolean isPedestal(BlockState state) { return marked(state, Material.DISPENSER, PEDESTAL); }
     public static boolean isAltar(BlockState state) { return marked(state, Material.ENCHANTING_TABLE, ALTAR); }

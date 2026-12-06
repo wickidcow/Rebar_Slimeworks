@@ -92,6 +92,21 @@ final class OutputChestNativeChecks {
             unknown = (Chest) nativeChest.getState();
             require(Integer.valueOf(2).equals(unknown.getPersistentDataContainer().get(tileSchema,
                     org.bukkit.persistence.PersistentDataType.INTEGER)), "Unsupported marker changed");
+            unknown.getPersistentDataContainer().set(tileSchema,
+                    org.bukkit.persistence.PersistentDataType.STRING, "future-schema");
+            require(unknown.update(false, false), "Stage wrong-type chest marker");
+            require(!chests.hasNativeMarker(nativeChest.getState()) &&
+                    !chests.isNativeChest(nativeChest.getState()) &&
+                    chests.findNearby(dispenser) == null, "Wrong-type marker must not route");
+            require(!chests.markPlacedBlock(nativeChest, items.outputChest()),
+                    "Wrong-type chest marker must not be overwritten");
+            BlockPlaceEvent wrongType = new BlockPlaceEvent(nativeChest, nativeChest.getState(),
+                    dispenser, items.outputChest(), synthetic, true);
+            chests.onPlace(wrongType);
+            require(wrongType.isCancelled(), "Wrong-type chest marker must cancel native placement");
+            unknown = (Chest) nativeChest.getState();
+            require("future-schema".equals(unknown.getPersistentDataContainer().get(tileSchema,
+                    org.bukkit.persistence.PersistentDataType.STRING)), "Wrong-type marker changed");
             unknown.getPersistentDataContainer().remove(tileSchema);
             require(unknown.update(false, false), "Restore clean fixture");
             BlockPlaceEvent placed = new BlockPlaceEvent(nativeChest,

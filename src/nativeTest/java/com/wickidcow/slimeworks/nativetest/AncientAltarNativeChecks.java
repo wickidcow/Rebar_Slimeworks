@@ -168,6 +168,19 @@ final class AncientAltarNativeChecks {
         tile = (org.bukkit.block.TileState) block.getState();
         check(Integer.valueOf(99).equals(tile.getPersistentDataContainer().get(tileSchema, integer)),
                 "Unknown ritual tile marker changed");
+        var string = org.bukkit.persistence.PersistentDataType.STRING;
+        tile.getPersistentDataContainer().set(tileSchema, string, "future-role");
+        check(tile.update(false, false), "Stage wrong-type ritual marker");
+        check(!AncientAltarSupport.isAltar(block.getState()) &&
+                !AncientAltarSupport.isPedestal(block.getState()), "Wrong-type ritual marker accepted");
+        check(!machine.markPlacedBlock(block, authentic), "Wrong-type ritual marker overwritten");
+        var wrongType = new org.bukkit.event.block.BlockPlaceEvent(block, block.getState(),
+                block.getRelative(BlockFace.DOWN), authentic, player, true);
+        machine.onPlace(wrongType);
+        check(wrongType.isCancelled(), "Wrong-type ritual marker must cancel native placement");
+        tile = (org.bukkit.block.TileState) block.getState();
+        check("future-role".equals(tile.getPersistentDataContainer().get(tileSchema, string)),
+                "Wrong-type ritual marker changed");
         tile.getPersistentDataContainer().remove(tileSchema);
         check(tile.update(false, false), "Restore unmarked ritual fixture");
     }
