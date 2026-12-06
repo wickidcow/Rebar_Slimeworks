@@ -125,12 +125,94 @@ final class TableSawNativeChecks {
             storage.setItem(4, ItemStack.of(Material.BAMBOO_PLANKS));
             check(machine.cut(saw, player, storage.getItem(4).clone()) == Status.CRAFTED &&
                     storage.getItem(0).equals(ItemStack.of(Material.STICK, 4)), "Bamboo planks did not yield four sticks");
+            assertInteractionPath(saw, machine, storage, player);
         } finally {
             storage.clear();
             for (Block b : List.of(saw, base, east, west, north, south)) b.setType(Material.AIR, false);
         }
+        assertUnloadedAnchorRejected();
         logger.info("SLIMEWORKS_NATIVE_TABLE_SAW_PASS (" + TableSawRecipes.catalog().size() +
-                " recipes, storage-only debit and routing)");
+                " recipes, storage-only debit, routing, interaction denials and unloaded-anchor guard)");
+    }
+
+
+    /** Public listener coverage with a proxy Player and real Paper storage; no connected client. */
+    private static void assertInteractionPath(Block saw, TableSawListener machine, Inventory storage,
+                                              PlayerInventory inventory) {
+        var allowed = interactionPlayer(inventory, true);
+        var denied = interactionPlayer(inventory, false);
+        storage.clear();
+        storage.setItem(4, ItemStack.of(Material.OAK_LOG, 2));
+        var before = snapshot(storage);
+        var blockDenied = click(allowed, saw, storage.getItem(4).clone(), org.bukkit.inventory.EquipmentSlot.HAND);
+        blockDenied.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+        machine.onInteract(blockDenied);
+        var itemDenied = click(allowed, saw, storage.getItem(4).clone(), org.bukkit.inventory.EquipmentSlot.HAND);
+        itemDenied.setUseInteractedBlock(org.bukkit.event.Event.Result.ALLOW);
+        itemDenied.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+        machine.onInteract(itemDenied);
+        machine.onInteract(click(denied, saw, storage.getItem(4).clone(), org.bukkit.inventory.EquipmentSlot.HAND));
+        machine.onInteract(click(allowed, saw, storage.getItem(4).clone(), org.bukkit.inventory.EquipmentSlot.OFF_HAND));
+        machine.onInteract(new org.bukkit.event.player.PlayerInteractEvent(allowed,
+                org.bukkit.event.block.Action.LEFT_CLICK_BLOCK, storage.getItem(4).clone(), saw,
+                BlockFace.UP, org.bukkit.inventory.EquipmentSlot.HAND));
+        machine.onInteract(click(allowed, saw, ItemStack.of(Material.OAK_LOG), org.bukkit.inventory.EquipmentSlot.HAND));
+        check(Arrays.equals(before, snapshot(storage)), "Denied/offhand/left-click/stale saw event changed storage");
+
+        var valid = click(allowed, saw, storage.getItem(4).clone(), org.bukkit.inventory.EquipmentSlot.HAND);
+        machine.onInteract(valid);
+        check(valid.useInteractedBlock() == org.bukkit.event.Event.Result.DENY &&
+                storage.getItem(4).equals(ItemStack.of(Material.OAK_LOG)) &&
+                storage.getItem(0).equals(ItemStack.of(Material.OAK_PLANKS, 8)),
+                "Authorized saw interaction failed or opened the vanilla stonecutter");
+        var after = snapshot(storage);
+        machine.onInteract(click(allowed, saw, ItemStack.of(Material.OAK_LOG, 2), org.bukkit.inventory.EquipmentSlot.HAND));
+        check(Arrays.equals(after, snapshot(storage)), "Stale repeated saw click duplicated output");
+        machine.onInteract(click(allowed, saw, storage.getItem(4).clone(), org.bukkit.inventory.EquipmentSlot.HAND));
+        check(storage.getItem(4) == null && storage.getItem(0).equals(ItemStack.of(Material.OAK_PLANKS, 16)),
+                "Second authorized saw interaction failed exact conservation");
+
+        // Full inventory through the actual event path, not just direct cut().
+        for (int i = 0; i < 36; i++) storage.setItem(i, ItemStack.of(Material.DIRT, 64));
+        storage.setItem(4, ItemStack.of(Material.OAK_LOG, 2));
+        before = snapshot(storage);
+        machine.onInteract(click(allowed, saw, storage.getItem(4).clone(), org.bukkit.inventory.EquipmentSlot.HAND));
+        check(Arrays.equals(before, snapshot(storage)), "Blocked saw interaction consumed input");
+    }
+
+    private static org.bukkit.entity.Player interactionPlayer(PlayerInventory inventory, boolean permitted) {
+        return (org.bukkit.entity.Player) Proxy.newProxyInstance(org.bukkit.entity.Player.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.entity.Player.class}, (self, method, args) -> switch (method.getName()) {
+                    case "getInventory" -> inventory;
+                    case "hasPermission" -> permitted;
+                    case "sendActionBar" -> null;
+                    case "toString" -> "TableSawInteractionProxy";
+                    case "hashCode" -> System.identityHashCode(self);
+                    case "equals" -> self == args[0];
+                    default -> throw new AssertionError("Unexpected saw player access: " + method.getName());
+                });
+    }
+
+    private static org.bukkit.event.player.PlayerInteractEvent click(org.bukkit.entity.Player player, Block saw,
+            ItemStack item, org.bukkit.inventory.EquipmentSlot hand) {
+        return new org.bukkit.event.player.PlayerInteractEvent(player, org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK,
+                item, saw, BlockFace.UP, hand);
+    }
+
+    /** A proxy sentinel fails if hasStructure reads an unloaded anchor's block data. */
+    private static void assertUnloadedAnchorRejected() {
+        World unloaded = (World) Proxy.newProxyInstance(World.class.getClassLoader(),
+                new Class<?>[]{World.class}, (self, method, args) -> {
+                    if (method.getName().equals("isChunkLoaded")) return false;
+                    throw new AssertionError("Unexpected unloaded world access: " + method.getName());
+                });
+        Block anchor = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (self, method, args) -> switch (method.getName()) {
+                    case "getWorld" -> unloaded;
+                    case "getX", "getZ" -> 16;
+                    default -> throw new AssertionError("Read unloaded saw block: " + method.getName());
+                });
+        check(!TableSawListener.hasStructure(anchor), "Unloaded saw anchor was accepted");
     }
 
     private static void assertRegistryCoverage(List<TableSawRecipes.Recipe> catalog) {

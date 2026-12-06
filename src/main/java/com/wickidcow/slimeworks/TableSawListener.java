@@ -46,8 +46,10 @@ public final class TableSawListener implements Listener {
     public void onInteract(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
         Block saw = event.getClickedBlock();
-        if (!hasStructure(saw) || match(event.getItem()) == null) return;
-        if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
+        // Ignore unrelated or denied interactions before reading any world blocks.
+        if (match(event.getItem()) == null ||
+                event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
+        if (!hasStructure(saw)) return;
         event.setCancelled(true);
         var player = event.getPlayer();
         if (!player.hasPermission("slimeworks.tablesaw.use")) {
@@ -77,7 +79,8 @@ public final class TableSawListener implements Listener {
     }
 
     public static boolean hasStructure(Block saw) {
-        if (saw == null || saw.getType() != Material.STONECUTTER ||
+        if (saw == null || !saw.getWorld().isChunkLoaded(saw.getX() >> 4, saw.getZ() >> 4) ||
+                saw.getType() != Material.STONECUTTER ||
                 saw.getRelative(BlockFace.DOWN).getType() != Material.IRON_BLOCK) return false;
         return (slab(saw.getRelative(BlockFace.EAST)) && slab(saw.getRelative(BlockFace.WEST))) ||
                 (slab(saw.getRelative(BlockFace.NORTH)) && slab(saw.getRelative(BlockFace.SOUTH)));

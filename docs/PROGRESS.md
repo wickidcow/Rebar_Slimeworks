@@ -561,3 +561,9 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Owner requests eight additional Slimeworks-exclusive slab/stair types across four palettes. Add original collision-state manifest (3 slab, 40 stair states), deterministic generator (688 models + 688 render definitions + 8 planned inventory definitions), offline tests and native Paper collision-mask fixture; require its smoke marker. Preserve the current release ZIP and gameplay registry.
 - [x] Document native shape carrier, Rebar packet-overlay rendering candidate, proposed shaped recipes, safe double-slab placement/drop requirements and client/performance gates in [RAINBOW-SHAPES.md](RAINBOW-SHAPES.md).
 - [ ] Exact-head CI pending. No playable slab/stair items, actual packet animation, new resource pack release or registration claimed. Live client rendering, slab merging, neighbor changes, protection, and load remain open.
+
+## Table Saw interaction and chunk admission — December 6, 2026
+
+- [x] Skip unsupported held items and denied click events before inspecting the world; reject unloaded Table Saw anchors before material or support-block reads. Existing loaded-neighbor checks remain. No per-tick work, new recipe, registry, asset or dependency changes.
+- [x] Extend the existing mandatory native Table Saw fixture with direct listener invocation using a proxy Player and real Paper storage: denied block/item use, missing permission, offhand/left click, stale held stack, two exact successful cuts, vanilla GUI suppression and blocked storage. Add an unloaded-anchor sentinel which throws on any material or support access. Exact-head CI pending; sentinel does not demonstrate actual live chunk unload/reload or protection-plugin compatibility.
+- [ ] Connected client, real protection integrations and live TPS measurements remain required. No production release.
