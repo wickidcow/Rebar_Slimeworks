@@ -64,6 +64,12 @@ public final class SlimeworksItems {
     private final ItemStack magnet;
     private final ItemStack powerCrystal;
     private final ItemStack photovoltaicCell;
+    private final ItemStack battery;
+    private final ItemStack copperWire;
+    private final ItemStack electromagnet;
+    private final ItemStack electricMotor;
+    private final ItemStack heatingCoil;
+    private final ItemStack chain;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -121,6 +127,12 @@ public final class SlimeworksItems {
         this.magnet = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "magnet"));
         this.powerCrystal = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "power_crystal"));
         this.photovoltaicCell = createTemplate(Material.DAYLIGHT_DETECTOR, new NamespacedKey(plugin, "solar_panel"));
+        this.battery = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "battery"));
+        this.copperWire = createTemplate(Material.STRING, new NamespacedKey(plugin, "copper_wire"));
+        this.electromagnet = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "electro_magnet"));
+        this.electricMotor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "electric_motor"));
+        this.heatingCoil = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "heating_coil"));
+        this.chain = createTemplate(Material.STRING, new NamespacedKey(plugin, "chain"));
         for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
             for (ArmorForgeRecipes.Piece piece : ArmorForgeRecipes.Piece.values()) {
                 String id = family.itemId(piece);
@@ -205,6 +217,12 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, powerCrystal);
         // Crafting component, not a placeable daylight detector or generator.
         RebarItem.register(RebarItem.class, photovoltaicCell);
+        RebarItem.register(RebarItem.class, battery);
+        RebarItem.register(RebarItem.class, copperWire);
+        RebarItem.register(RebarItem.class, electromagnet);
+        RebarItem.register(RebarItem.class, electricMotor);
+        RebarItem.register(RebarItem.class, heatingCoil);
+        RebarItem.register(RebarItem.class, chain);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -341,6 +359,18 @@ public final class SlimeworksItems {
     public ItemStack powerCrystal() { return powerCrystal.clone(); }
 
     public ItemStack photovoltaicCell() { return photovoltaicCell.clone(); }
+
+    public ItemStack battery() { return battery.clone(); }
+
+    public ItemStack copperWire() { return copperWire.clone(); }
+
+    public ItemStack electromagnet() { return electromagnet.clone(); }
+
+    public ItemStack electricMotor() { return electricMotor.clone(); }
+
+    public ItemStack heatingCoil() { return heatingCoil.clone(); }
+
+    public ItemStack chain() { return chain.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();

@@ -338,3 +338,33 @@ item:
 
   gold_12k_boots:
     name: "Golden Boots (12-Carat)"
+
+  battery:
+    name: "Battery"
+
+  copper_wire:
+    name: "Copper Wire"
+
+  electro_magnet:
+    name: "Electromagnet"
+
+  electric_motor:
+    name: "Electric Motor"
+
+  heating_coil:
+    name: "Heating Coil"
+
+  chain:
+    name: "Chain"
+
+  chain_helmet:
+    name: "Chainmail Helmet"
+
+  chain_chestplate:
+    name: "Chainmail Chestplate"
+
+  chain_leggings:
+    name: "Chainmail Leggings"
+
+  chain_boots:
+    name: "Chainmail Boots"

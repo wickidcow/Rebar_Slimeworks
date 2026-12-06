@@ -76,6 +76,8 @@ public final class EnhancedCraftingListener implements Listener {
         catalog.add(new Recipe(CARBON_CHUNK, items.carbonChunk()));
         var nativeInputs = new java.util.LinkedHashMap<String, ItemStack>();
         var shaped = new java.util.ArrayList<>(TechnicalCraftingRecipes.catalog(items));
+        shaped.addAll(CoreComponentRecipes.electrical(items));
+        shaped.addAll(CoreComponentRecipes.utility(items));
         shaped.addAll(LumpRecipes.upgrades(items));
         shaped.add(PanningRecipes.netherUpgrade(items));
         for (var recipe : shaped) {
@@ -150,7 +152,7 @@ public final class EnhancedCraftingListener implements Listener {
 
         Outcome outcome = craft(top);
         switch (outcome) {
-            case CRAFTED -> notice(player, "Crafted Slimeworks item x1. Check the Output Chest, if attached, or the Dispenser.", NamedTextColor.GREEN);
+            case CRAFTED -> notice(player, "Slimeworks recipe crafted. Check the Output Chest, if attached, or the Dispenser.", NamedTextColor.GREEN);
             case PATTERN_MISMATCH -> notice(player, recipeMismatch(top), NamedTextColor.YELLOW);
             case OUTPUT_BLOCKED -> notice(player, "Output destination full or unavailable; no ingredients were consumed.", NamedTextColor.RED);
             case INSUFFICIENT_INGREDIENTS -> notice(player, "Not enough ingredients; no items were consumed.", NamedTextColor.GRAY);
@@ -344,6 +346,9 @@ public final class EnhancedCraftingListener implements Listener {
         }
         if (Arrays.stream(inventory).anyMatch(stack -> stack != null && stack.getType() == Material.NETHER_BRICK)) {
             return "Nether Gold Pan needs five Nether Brick items and one native Gold Pan. Check Slimeworks > Tools.";
+        }
+        if (Arrays.stream(inventory).map(this::ingredientId).anyMatch("slimeworks:lead_ingot"::equals)) {
+            return "Check the Output Chest recipe in Basic Machines, including both empty corner slots.";
         }
         if (Arrays.stream(inventory).map(this::ingredientId).anyMatch(id ->
                 id != null && !id.equals("slimeworks:gold_pan") &&

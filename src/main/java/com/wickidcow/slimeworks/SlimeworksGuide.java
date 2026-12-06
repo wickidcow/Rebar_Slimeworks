@@ -108,9 +108,13 @@ public final class SlimeworksGuide {
                         "One complete recipe consumes eight Compressed Carbon and one Flint")));
         NamedPage technicalCrafting = page("technical_crafting", "Technical Component Recipes");
         NamedPage lumpCrafting = page("lump_crafting", "Lump Upgrade Recipes");
-        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, netherPanPage, chunkRecipe, technicalCrafting, lumpCrafting);
+        NamedPage utilityCrafting = page("utility_crafting", "Utility and Component Recipes");
+        GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, netherPanPage, chunkRecipe,
+                technicalCrafting, lumpCrafting, utilityCrafting);
         java.util.Map<String, SlimeworksRecipePage> technicalPages = new java.util.LinkedHashMap<>();
-        for (TechnicalCraftingRecipes.Recipe recipe : TechnicalCraftingRecipes.catalog(items)) {
+        var technicalRecipes = new java.util.ArrayList<>(TechnicalCraftingRecipes.catalog(items));
+        technicalRecipes.addAll(CoreComponentRecipes.electrical(items));
+        for (TechnicalCraftingRecipes.Recipe recipe : technicalRecipes) {
             SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
                     new NamespacedKey(plugin, recipe.id()), recipe.title(),
                     RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
@@ -124,6 +128,20 @@ public final class SlimeworksGuide {
             entry.setStationPage(workbenchPage);
             technicalCrafting.addPage(recipe.output(), entry);
             technicalPages.put(recipe.id(), entry);
+        }
+        java.util.Map<String, SlimeworksRecipePage> utilityPages = new java.util.LinkedHashMap<>();
+        for (var recipe : CoreComponentRecipes.utility(items)) {
+            SlimeworksRecipePage preview = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
+                    RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
+                    recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    java.util.List.of("Load the displayed exact grid, including its empty slots",
+                            "Right-click the Crafting Table above the Dispenser",
+                            "Produces " + recipe.output().getAmount() + " per click",
+                            "Blocked output consumes nothing")));
+            preview.setStationPage(workbenchPage);
+            utilityCrafting.addPage(recipe.output(), preview);
+            utilityPages.put(recipe.id(), preview);
         }
         java.util.Map<String, SlimeworksRecipePage> lumpPages = new java.util.LinkedHashMap<>();
         for (var recipe : LumpRecipes.upgrades(items)) {
@@ -152,7 +170,7 @@ public final class SlimeworksGuide {
                         "At most one native Basic Circuit Board is added per eligible death",
                         "Non-player deaths do not roll for this drop")));
         chunkRecipe.setStationPage(workbenchPage);
-        GuidePage outputChestPage = new OutputChestGuidePage();
+        GuidePage outputChestPage = new OutputChestGuidePage(utilityPages.get("craft_output_chest"));
         goldPanPage.setStationPage(workbenchPage);
         netherPanPage.setStationPage(workbenchPage);
 
@@ -681,11 +699,17 @@ public final class SlimeworksGuide {
                 group.addPage(items.magnet(), supplementalPages.get("smelt_magnet"));
                 group.addPage(items.powerCrystal(), technicalPages.get("craft_power_crystal"));
                 group.addPage(items.photovoltaicCell(), technicalPages.get("craft_solar_panel"));
+                group.addPage(items.battery(), technicalPages.get("craft_battery"));
+                group.addPage(items.copperWire(), technicalPages.get("craft_copper_wire"));
+                group.addPage(items.electromagnet(), technicalPages.get("craft_electro_magnet"));
+                group.addPage(items.electricMotor(), technicalPages.get("craft_electric_motor"));
+                group.addPage(items.heatingCoil(), technicalPages.get("craft_heating_coil"));
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);
                 group.addPage(items.stoneChunk(), grindingPages.get("grind_dirt"));
                 group.addPage(items.wheatFlour(), grindingPages.get("grind_wheat"));
+                group.addPage(items.chain(), utilityPages.get("craft_chain"));
             }
             core.addPage(cat.material(), group);
         }
@@ -1036,14 +1060,16 @@ public final class SlimeworksGuide {
         private final GuidePage chunkRecipe;
         private final GuidePage technicalCrafting;
         private final GuidePage lumpCrafting;
+        private final GuidePage utilityCrafting;
 
         private EnhancedTablePage(GuidePage goldPanPage, GuidePage netherPanPage, GuidePage chunkRecipe,
-                                  GuidePage technicalCrafting, GuidePage lumpCrafting) {
+                                  GuidePage technicalCrafting, GuidePage lumpCrafting, GuidePage utilityCrafting) {
             this.goldPanPage = goldPanPage;
             this.netherPanPage = netherPanPage;
             this.chunkRecipe = chunkRecipe;
             this.technicalCrafting = technicalCrafting;
             this.lumpCrafting = lumpCrafting;
+            this.utilityCrafting = utilityCrafting;
         }
 
         @Override
@@ -1066,7 +1092,7 @@ public final class SlimeworksGuide {
                             ". . . . D . . . .",
                             ". . . . U . . . .",
                             ". V . R . K . M .",
-                            ". . . N . . . . ."
+                            ". . . N . C . . ."
                     )
                     .addIngredient('F', GuiItems.background())
                     .addIngredient('B', RebarGuide.getBackButton())
@@ -1083,23 +1109,23 @@ public final class SlimeworksGuide {
                             "Close the Dispenser and right-click the upper table",
                             "Crafted item appears in the Dispenser",
                             "An authentic Output Chest BESIDE Dispenser routes results",
-                            "Output Chest survival recipe awaits confirmed shape"))
+                            "Craft your own Output Chest via Utility and Component Recipes"))
                     .addIngredient('R', new PageButton(items.goldPan(), goldPanPage))
                     .addIngredient('N', new PageButton(items.netherGoldPan(), netherPanPage))
                     .addIngredient('K', new PageButton(items.carbonChunk(), chunkRecipe))
                     .addIngredient('V', new PageButton(items.advancedCircuitBoard(), technicalCrafting))
                     .addIngredient('M', new PageButton(items.lump(false, 2), lumpCrafting))
+                    .addIngredient('C', new PageButton(items.outputChest(), utilityCrafting))
                     .build();
         }
     }
 
 
-    /**
-     * Output Chest info, not a claimed survival crafting recipe.
-     * First deployment is testable using the native registered Rebar item.
-     * The canonical 5-lead-ingot recipe awaits confirmation of its exact shape.
-     */
+    /** Native Output Chest usage, with the same survival recipe linked from the workbench. */
     private final class OutputChestGuidePage implements GuidePage {
+        private final GuidePage recipe;
+        private OutputChestGuidePage(GuidePage recipe) { this.recipe = recipe; }
+
         @Override
         public NamespacedKey getKey() {
             return new NamespacedKey(plugin, "output_chest_info");
@@ -1140,11 +1166,7 @@ public final class SlimeworksGuide {
                             "A full Output Chest BLOCKS crafting safely",
                             "No ingredient loss, world scans or chunk loading",
                             "Double Chests are not supported in this milestone"))
-                    .addIngredient('L', icon(Material.BARRIER, "Survival recipe not yet available",
-                            "Traditional recipe: 5 Lead Ingots + Chest + Hopper",
-                            "Lead Ingots are available from the Smeltery",
-                            "Use a native test item via Rebar admin tools only",
-                            "Do not substitute Iron Ingots or fake Lead Ingots"))
+                    .addIngredient('L', new PageButton(items.outputChest(), recipe))
                     .build();
         }
     }

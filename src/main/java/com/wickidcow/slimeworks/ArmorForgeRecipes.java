@@ -31,7 +31,8 @@ public final class ArmorForgeRecipes {
         REINFORCED("reinforced_alloy", "Reinforced", "IRON", 9, 9, 0),
         CACTUS("cactus", "Cactus", "LEATHER", 0, 6, 3),
         GILDED("gilded_iron", "Gilded Iron", "GOLDEN", 8, 6, 0),
-        GOLD("gold_12k", "12-Carat Gold", "GOLDEN", 0, 10, 0);
+        GOLD("gold_12k", "12-Carat Gold", "GOLDEN", 0, 10, 0),
+        CHAIN("chain", "Chainmail", "CHAINMAIL", 0, 0, 0);
 
         private final String id, title, base;
         private final int protection, unbreaking, thorns;
@@ -50,13 +51,14 @@ public final class ArmorForgeRecipes {
         public int unbreaking() { return unbreaking; }
         public int thorns() { return thorns; }
         public String enchantmentDescription() {
+            if (this == CHAIN) return "Ordinary chainmail protection; no built-in enchantments";
             return (protection > 0 ? "Protection " + protection + "; " : "") +
                     (thorns > 0 ? "Thorns " + thorns + "; " : "") + "Unbreaking " + unbreaking;
         }
         void applyEnchantments(ItemStack template) {
             template.editMeta(meta -> {
                 if (protection > 0) meta.addEnchant(Enchantment.PROTECTION, protection, true);
-                meta.addEnchant(Enchantment.UNBREAKING, unbreaking, true);
+                if (unbreaking > 0) meta.addEnchant(Enchantment.UNBREAKING, unbreaking, true);
                 if (thorns > 0) meta.addEnchant(Enchantment.THORNS, thorns, true);
                 if (this == CACTUS && meta instanceof LeatherArmorMeta leather) {
                     leather.setColor(Color.fromRGB(0x5E7C16));
@@ -71,6 +73,7 @@ public final class ArmorForgeRecipes {
                 case CACTUS -> new TechnicalCraftingRecipes.Ingredient("minecraft:cactus", ItemStack.of(Material.CACTUS));
                 case GILDED -> new TechnicalCraftingRecipes.Ingredient("slimeworks:gilded_iron", items.gildedIron());
                 case GOLD -> new TechnicalCraftingRecipes.Ingredient("slimeworks:gold_12k", items.gold(12));
+                case CHAIN -> new TechnicalCraftingRecipes.Ingredient("slimeworks:chain", items.chain());
             };
         }
     }

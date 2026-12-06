@@ -53,7 +53,7 @@ final class ArmorForgeNativeChecks {
             top.setType(Material.ANVIL, false);
 
             var catalog = ArmorForgeRecipes.catalog(items);
-            check(catalog.size() == 20, "Expected 20 armor recipes");
+            check(catalog.size() == 24, "Expected 24 armor recipes");
             var ids = new HashSet<String>();
             for (var entry : catalog) {
                 var recipe = entry.recipe();
@@ -86,6 +86,7 @@ final class ArmorForgeNativeChecks {
                     case CACTUS -> ItemStack.of(Material.CACTUS);
                     case GILDED -> items.gildedIron();
                     case GOLD -> items.gold(12);
+                    case CHAIN -> items.chain();
                 };
                 ItemStack[] exact = new ItemStack[9];
                 for (int slot : expected) exact[slot] = ingredient.clone();
@@ -171,7 +172,7 @@ final class ArmorForgeNativeChecks {
             top.setType(Material.AIR, false);
             bottom.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_ARMOR_FORGE_PASS (20 recipes, native enchantments, exact grids and routing)");
+        logger.info("SLIMEWORKS_NATIVE_ARMOR_FORGE_PASS (24 recipes, native enchantments, exact grids and routing)");
     }
 
     private static void setFacing(Block block, BlockFace direction) {

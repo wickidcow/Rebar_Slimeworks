@@ -220,3 +220,8 @@ Use five plain Nether Brick items, not blocks, around the native Gold Pan: brick
 - [ ] Craft all four pieces for Damascus Steel, Reinforced Alloy, Cactus, Gilded Iron and 12-Carat Gold using the shown standard armor patterns. Confirm exact consumption and the documented enchantments; Cactus should be green leather.
 - [ ] Test ordinary ingots and counterfeit native alloy items, wrong pattern, wrong station, permission denial, offhand, output collection between crafts and adjacent native Output Chest capacity.
 - [ ] Equip each set with a real client; confirm texture, armor protection, durability, trims and repair behavior. These live tests are separate from isolated CI.
+
+## Output Chest and electrical progression
+- [ ] Craft a native Output Chest using five Lead Ingots, a Hopper and a Chest; use the exact guide pattern (bottom-left/right empty). Place it beside a machine and verify routing, break/drop, restart persistence and protection against vanilla double-chest merging.
+- [ ] Craft Battery, eight Copper Wire, Electromagnet, Electric Motor and Heating Coil. Verify native quantities and exact 3x3 patterns, reject ordinary Copper and counterfeit components. Test full destination and repeated crafting.
+- [ ] Craft eight Chain items from three native Steel Ingots in the anti-diagonal. Craft all four Chainmail pieces using these native chains; check unenchanted armor, correct mapping and client rendering.
