@@ -450,3 +450,9 @@ item:
     lore: |-
       <arrow> Speed V for 30 seconds
       <arrow> Can be eaten even at full hunger
+
+  infernal_bonemeal:
+    name: "Infernal Bonemeal"
+    lore: |-
+      <arrow> Advances immature Nether Wart by one growth stage
+      <arrow> Right-click a Nether Wart crop

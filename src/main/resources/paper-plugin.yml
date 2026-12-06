@@ -73,3 +73,7 @@ permissions:
   slimeworks.enderbackpack.use:
     default: true
     description: Access your own Ender Chest through the Slimeworks Ender Backpack
+
+  slimeworks.infernalbonemeal.use:
+    default: true
+    description: Grow Nether Wart using Slimeworks Infernal Bonemeal

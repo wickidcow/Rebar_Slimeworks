@@ -771,6 +771,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.ancientPedestal(), magicWorkbenchPages.get("craft_ancient_pedestal"));
                 group.addPage(items.ancientAltar(), magicWorkbenchPages.get("craft_ancient_altar"));
                 group.addPage(items.enderBackpack(), magicWorkbenchPages.get("craft_ender_backpack"));
+                group.addPage(items.infernalBonemeal(), altarPages.get("ritual_infernal_bonemeal"));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);

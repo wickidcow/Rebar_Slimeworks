@@ -277,3 +277,7 @@ In the Enhanced Crafting Table load three ordinary Ice across the top and bottom
 ## Native tile identity guards
 
 On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedestal items for placement and ordinary break recovery. A copy retaining the Rebar ID but carrying a noncurrent slimeworks:item_schema_version must refuse placement; no ordinary block should consume it. In the native fixture, stage an unknown tile marker version and verify it is not downgraded by marker writers. Only an unmodified single vanilla chest drop is eligible for native recovery; modified or multi-item drops must be left untouched. Unknown tile markers require explicit administrative investigation rather than automatic conversion.
+
+## Infernal Bonemeal
+- [ ] Craft eight at the Ancient Altar using the guide. Right-click immature Nether Wart in survival: one meal, one growth stage; no meal spent on mature crops.
+- [ ] Test other plants, offhand, counterfeit, creative and permission denial; native meal must not behave as vanilla bone meal. Test protected claims and actual cancellation of growth and fertilization, inventory debit, and repeated clicks.

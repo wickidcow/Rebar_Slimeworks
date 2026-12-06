@@ -111,7 +111,11 @@ public final class AncientAltarRecipes {
                         items.magicalGlass(), m3),
                 ritual("synthetic_shulker_shell", "Synthetic Shulker Shell", items.syntheticShulkerShell(), 1,
                         e3, items.enderRune(), e3, items.reinforcedPlate(), vanilla(Material.TURTLE_HELMET),
-                        items.reinforcedPlate(), e3, items.enderRune(), e3));
+                        items.reinforcedPlate(), e3, items.enderRune(), e3),
+                ritual("infernal_bonemeal", "Infernal Bonemeal", items.infernalBonemeal(), 8,
+                        vanilla(Material.NETHER_WART), items.earthRune(), vanilla(Material.NETHER_WART),
+                        m2, vanilla(Material.BONE_MEAL), m2,
+                        vanilla(Material.NETHER_WART), vanilla(Material.BLAZE_POWDER), vanilla(Material.NETHER_WART)));
     }
 
     private static Ritual ritual(String id, String title, ItemStack result, int count, ItemStack... grid) {

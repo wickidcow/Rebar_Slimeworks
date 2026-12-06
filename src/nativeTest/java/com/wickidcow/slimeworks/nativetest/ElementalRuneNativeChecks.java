@@ -33,7 +33,7 @@ final class ElementalRuneNativeChecks {
     static void run(World world, SlimeworksItems items, Logger logger) {
         var machine = new AncientAltarSupport(items, logger);
         var catalog = AncientAltarRecipes.catalog(items);
-        check(catalog.size() == 12, "Expected twelve altar rituals");
+        check(catalog.size() == 13, "Expected thirteen altar rituals");
         var byId = new LinkedHashMap<String, AncientAltarRecipes.Ritual>();
         for (var recipe : catalog) check(byId.put(recipe.id(), recipe) == null, "Duplicate altar recipe");
 
@@ -60,7 +60,8 @@ final class ElementalRuneNativeChecks {
                 {"essence_of_afterlife","1","e3 air e3 earth skull fire e3 water e3"},
                 {"ancient_rune_soulbound","1","m3 essence m3 e3 ender e3 m3 essence m3"},
                 {"ancient_rune_enchantment","1","m3 glass m3 glass lightning glass m3 glass m3"},
-                {"synthetic_shulker_shell","1","e3 ender e3 plate TURTLE_HELMET plate e3 ender e3"}
+                {"synthetic_shulker_shell","1","e3 ender e3 plate TURTLE_HELMET plate e3 ender e3"},
+                {"infernal_bonemeal","8","NETHER_WART earth NETHER_WART m2 BONE_MEAL m2 NETHER_WART BLAZE_POWDER NETHER_WART"}
         };
         for (String[] fixture : fixtures) {
             var recipe = byId.get("ritual_" + fixture[0]);
@@ -168,6 +169,7 @@ final class ElementalRuneNativeChecks {
             check(bank.get("synthetic_shulker_shell").equals(items.syntheticShulkerShell()) &&
                     bank.get("ancient_rune_ender").getAmount() == 2, "Synthetic shell did not spend two real Ender Runes");
             checkShellCrafting(world, bank.get("synthetic_shulker_shell"), items);
+            check(bank.get("infernal_bonemeal").equals(amount(items.infernalBonemeal(), 8)), "Infernal Bonemeal ritual yield");
             check(!bank.containsKey("essence_of_afterlife") &&
                     bank.get("ancient_rune_soulbound").equals(items.soulboundRune()) &&
                     bank.get("ancient_rune_enchantment").equals(items.enchantmentRune()),
@@ -199,7 +201,7 @@ final class ElementalRuneNativeChecks {
             pedestals.forEach(block -> block.setType(Material.AIR, false));
             altar.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (twelve rituals, eight rotations, native yields, dependency chain and synthetic shell crafting)");
+        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (thirteen rituals, eight rotations, native yields, dependency chain and synthetic shell crafting)");
     }
 
     private static void checkShellCrafting(World world, ItemStack shell, SlimeworksItems items) {
