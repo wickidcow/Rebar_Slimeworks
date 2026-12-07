@@ -16,13 +16,13 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 from generate_rainbow_shape_models import ROOT, build_assets, SEASONS
 from stage_resource_pack import OWNER_SHA
-from stage_ie2_pack import IE2_SHA
+from stage_ie2_pack import EXPANSION_COUNTS
 from verify_resource_pack import verify
 
 MAPPING = "docs/Slimeworks-Item-ID-Mapping.csv"
 REPORT = "docs/rainbow-shape-extension.json"
 BASE_ROWS = 565
-BASE_COUNTS = {OWNER_SHA: BASE_ROWS, IE2_SHA: 690}
+BASE_COUNTS = {OWNER_SHA: BASE_ROWS, **EXPANSION_COUNTS}
 FIRST_MODEL_NUMBER = 2200566
 
 
@@ -95,7 +95,7 @@ def build(source, target):
     source_sha = digest(source)
     base_rows = BASE_COUNTS.get(source_sha)
     if base_rows is None:
-        raise ValueError("Source is not an exact reviewed core or IE2 pack")
+        raise ValueError("Source is not an exact reviewed Slimeworks installation pack")
     assets = build_assets()
     if len(assets) != 1385:
         raise ValueError("Unexpected generated shape asset count")

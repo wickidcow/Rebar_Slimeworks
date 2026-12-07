@@ -56,3 +56,28 @@ hashes. Test both the ordinary and expanded paths before distribution.
 The original artwork is third-party; confirm redistribution permission before
 committing it to a public repository or publishing releases. No IE2 item
 registration or production gameplay is enabled by this artwork extension.
+
+## December 7: broader Legacy addon artwork
+
+The owner-supplied `SlimefunLegacyRP-v84-Addon-Expansion-TEST(1).zip`
+(SHA-256 `225b62a8ee1c02386a02b50435719a2ce5eeb069a9633909dbe87401d13a131d`)
+was imported into the exact approved ordinary IE2 pack without replacing
+any existing model, dispatcher, pack metadata or existing mapping row.
+The matching Legacy item-models mapping was used to identify direct items.
+The expanded ZIP has SHA-256 `beb721d5b8072c9bdf69a67ec1b33cdf26183ca437c2c4f6b23583bba0b317ec`, 11,195 entries,
+2,515 mappings (1,825 new), 1,846 new unique PNG files, 60 animation
+metadata files and 4,252 imported models. Source paths, skipped broken
+models (16) and multiple-carrier candidates (153) are documented in
+`docs/legacy-addon-import-report.json` inside the ZIP.
+All additions use the Slimeworks namespace; numeric reservations are
+documentation only. New item carrier proposals require gameplay verification.
+Unrelated merged plugin namespaces were excluded; no gameplay is imported.
+
+Place the exact ZIP at `release-assets/SlimeworksResourcepack-Addon-Expansion.zip`
+for normal builds, or supply its path using `-Pslimeworks.ie2Pack=/path/to/pack.zip`.
+The normal selection prefers the expanded pack if present; otherwise the
+previous IE2/core fallback remains explicit. Unknown or invalid input is
+rejected. Preview generation retains separate digest pairing and eight
+reserved shape mappings (2,523 total for this source).
+The binary is available as a local artifact, not yet repository-tracked.
+Public redistribution clearance and actual client rendering remain open.

@@ -55,7 +55,8 @@ val stageResourcePack by tasks.registering(Exec::class) {
     val ie2Pack = project.file(explicitIe2.orElse("release-assets/SlimeworksResourcepack-IE2.zip").get())
     val stagedPack = layout.buildDirectory.file("libs/SlimeworksResourcepack.zip")
     inputs.files(sourcePack, "scripts/stage_resource_pack.py", "scripts/stage_ie2_pack.py",
-        "scripts/stage_installation_pack.py", "scripts/verify_resource_pack.py", ie2Pack)
+        "scripts/stage_installation_pack.py", "scripts/verify_resource_pack.py", ie2Pack,
+        layout.projectDirectory.file("release-assets/SlimeworksResourcepack-Addon-Expansion.zip"))
     inputs.property("ie2Path", ie2Pack.absolutePath)
     inputs.property("requireIe2", explicitIe2.isPresent)
     inputs.property("python", providers.gradleProperty("slimeworks.python").orElse("python"))
@@ -164,7 +165,8 @@ tasks.register("ie2AssetDistribution") {
         val pack = layout.buildDirectory.file("libs/SlimeworksResourcepack.zip").get().asFile
         val digest = MessageDigest.getInstance("SHA-256").digest(pack.readBytes())
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        check(digest == "1e24de8194bb3f4c06678e08fa1c415dbcb65c6b24f716910c3490beb5645be7") {
+        check(digest in setOf("1e24de8194bb3f4c06678e08fa1c415dbcb65c6b24f716910c3490beb5645be7",
+            "beb721d5b8072c9bdf69a67ec1b33cdf26183ca437c2c4f6b23583bba0b317ec")) {
             "IE2 input missing; supply -Pslimeworks.ie2Pack or place the reviewed ZIP in release-assets"
         }
     }
