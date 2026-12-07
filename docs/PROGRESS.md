@@ -786,3 +786,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Share the primary-thread treatment guard across listener instances and acquire it before permission/research callbacks. Snapshot the authentic expected stack before authorization. Reassert cancellation in `finally` for claimed treatment clicks and completed medicine consumes, including callback mutation or exceptions.
 - [x] Extend the mandatory native medical fixture with cross-instance recursive direct calls, nested interactions and nested drinking, callbacks that clear the outer cancellation, exact one-item debit and a single glass bottle. No changes to resource-pack assets, registry or scheduled work.
 - [ ] Exact-head ordinary/preview CI pending. Connected-client drinking and later unrelated plugin listeners remain unverified; no Folia or measured TPS claim, no release.
+
+
+## Shared native menu dispatch — December 6, 2026
+
+- [x] Previous medical reentrancy and cancellation changes passed exact-head [ordinary CI 47748573946](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47748573946) and [preview CI 47748573966](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47748573966) at `a2ebf195`.
+- [x] Share the scoped Paper primary-thread menu dispatch guard between Portable Crafter and Ender Backpack. Claim authentic air interactions before permission/research callbacks; Ender Backpack now checks native Rebar research authorization, player availability, exact current hand and spectator state before opening the existing server-owned Ender Chest. No copied inventories, tasks or writes to player storage.
+- [x] Extend the native magical utility fixture with offline and post-authorization stale-hand checks, same- and cross-menu recursion in both directions, cancellation reset, injected open failure, subsequent successful open and unchanged Ender Chest contents. Preserve the existing mandatory smoke marker.
+- [ ] Exact-head ordinary and preview CI pending. Synthetic player callbacks do not verify connected-client menu lifecycle, actual third-party InventoryOpenEvent ordering, later event listeners, Folia or live TPS. No registry, resource-pack, platform or release change.

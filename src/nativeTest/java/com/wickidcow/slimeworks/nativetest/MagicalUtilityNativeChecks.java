@@ -1,6 +1,7 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.EnderBackpackListener;
+import com.wickidcow.slimeworks.PortableCrafterListener;
 import com.wickidcow.slimeworks.EnhancedCraftingListener;
 import com.wickidcow.slimeworks.MagicWorkbenchRecipes;
 import com.wickidcow.slimeworks.SlimeworksItems;
@@ -158,13 +159,79 @@ final class MagicalUtilityNativeChecks {
         use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,fake));
         use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,backpack));
         check(fixture.opens == 1,"Denied, stale, counterfeit, spectator or offhand backpack opened");
-        logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, three recipes and Ender Chest access)");
+        fixture.hand = backpack.clone();
+        fixture.ender.setItem(0, ItemStack.of(Material.DIAMOND, 7));
+        var storageBefore = fixture.ender.getContents();
+        fixture.online = false;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,backpack));
+        fixture.online = true;
+        var stale = fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,backpack);
+        fixture.onPermission = () -> {
+            fixture.hand = fake;
+            stale.setCancelled(false);
+        };
+        use.onInteract(stale);
+        fixture.onPermission = () -> {};
+        check(fixture.opens == 1 && stale.useItemInHand() == Event.Result.DENY,
+                "Offline or stale post-authorization backpack opened");
+        fixture.hand = backpack.clone();
+
+        var nested = fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,backpack);
+        var cross = fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,items.portableCrafter());
+        var outer = fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,backpack);
+        var nestedListener = new EnderBackpackListener(items);
+        var portable = PortableCrafterListener.forValidation(items,p -> {
+            throw new AssertionError("Cross-menu recursive open was not refused");
+        });
+        fixture.onOpen = () -> {
+            nestedListener.onInteract(nested);
+            fixture.hand = items.portableCrafter();
+            try { portable.onInteract(cross); }
+            finally { fixture.hand = backpack.clone(); }
+            outer.setCancelled(false);
+        };
+        use.onInteract(outer);
+        check(fixture.opens == 2 && nested.useItemInHand() == Event.Result.DENY &&
+                cross.useItemInHand() == Event.Result.DENY && outer.useItemInHand() == Event.Result.DENY,
+                "Recursive native menu dispatch or cancellation lost");
+
+        var reverse = fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,backpack);
+        var portableOuter = fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,items.portableCrafter());
+        fixture.hand = items.portableCrafter();
+        fixture.onOpen = () -> {};
+        PortableCrafterListener.forValidation(items,p -> {
+            fixture.hand = backpack.clone();
+            use.onInteract(reverse);
+        }).onInteract(portableOuter);
+        check(fixture.opens == 2 && reverse.useItemInHand() == Event.Result.DENY &&
+                portableOuter.useItemInHand() == Event.Result.DENY,
+                "Portable Crafter permitted nested Ender Chest open");
+
+        var fault = fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,backpack);
+        fixture.onOpen = () -> {
+            fault.setCancelled(false);
+            throw new IllegalStateException("Injected Ender Chest open failure");
+        };
+        boolean threw = false;
+        try { use.onInteract(fault); }
+        catch (IllegalStateException expected) { threw = true; }
+        check(threw && fault.useItemInHand() == Event.Result.DENY,
+                "Failed menu dispatch must preserve cancellation");
+        fixture.onOpen = () -> {};
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,backpack));
+        check(fixture.opens == 4 && fixture.hand.equals(backpack) &&
+                Arrays.equals(storageBefore, fixture.ender.getContents()) &&
+                fixture.lastOpened == fixture.ender,
+                "Guard not released or native Ender Chest contents changed");
+        logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, three recipes and guarded Ender Chest access)");
     }
 
     private static final class ChestAccess {
         ItemStack hand;
         int opens;
-        boolean permission = true;
+        boolean permission = true, online = true;
+        Runnable onPermission = () -> {};
+        Runnable onOpen = () -> {};
         GameMode mode = GameMode.SURVIVAL;
         final Inventory ender = Bukkit.createInventory(null,27);
         Inventory lastOpened;
@@ -180,9 +247,12 @@ final class MagicalUtilityNativeChecks {
                     (self,method,args)->switch(method.getName()){
                         case "getInventory" -> inventory;
                         case "getGameMode" -> mode;
-                        case "hasPermission" -> permission;
+                        case "isOnline" -> online;
+                        case "hasPermission" -> { onPermission.run(); yield permission; }
                         case "getEnderChest" -> ender;
-                        case "openInventory" -> { opens++; lastOpened=(Inventory)args[0]; yield null; }
+                        case "openInventory" -> {
+                            opens++; lastOpened=(Inventory)args[0]; onOpen.run(); yield null;
+                        }
                         default -> throw new AssertionError("Unexpected player access: "+method.getName());
                     });
         }

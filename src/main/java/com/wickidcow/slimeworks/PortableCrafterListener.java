@@ -19,9 +19,6 @@ import java.util.function.Consumer;
 
 /** A native menu, not a copied inventory or a simulated crafting transaction. */
 public final class PortableCrafterListener implements Listener {
-    // Paper primary-thread only; shared across listener instances to prevent
-    // nested menu opens from synchronous InventoryOpenEvent or research hooks.
-    private static boolean opening;
     private final ItemStack template;
     private final Consumer<Player> opener;
 
@@ -53,8 +50,7 @@ public final class PortableCrafterListener implements Listener {
         // Claim only authentic air interactions. Refuse nested opens before
         // invoking any more external player/research/menu callbacks.
         event.setCancelled(true);
-        if (opening) return;
-        opening = true;
+        if (!NativeMenuGuard.tryEnter()) return;
         try {
             ItemStack expected = held.clone();
             Player player = event.getPlayer();
@@ -67,7 +63,7 @@ public final class PortableCrafterListener implements Listener {
             // No copied slots, tick task or location-bound menu.
             opener.accept(player);
         } finally {
-            opening = false;
+            NativeMenuGuard.leave();
             event.setCancelled(true);
         }
     }
