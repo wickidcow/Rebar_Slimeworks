@@ -198,6 +198,10 @@ public final class SlimeworksGuide {
                 notes.add("Normal cooked-meat hunger points; fills saturation up to current hunger");
                 if (recipe.id().equals("craft_fish_jerky")) notes.add("Uses cooked cod");
             }
+            if (recipe.id().equals("craft_fortune_cookie")) {
+                notes.add("Eat normally to receive one random fortune message");
+                notes.add("Normal cookie nutrition; no material or XP reward");
+            }
             if (recipe.id().equals("craft_kelp_cookie")) {
                 notes.add("Normal vanilla cookie nutrition and consumption");
             }
@@ -829,6 +833,7 @@ public final class SlimeworksGuide {
                     group.addPage(items.jerky(kind), utilityPages.get("craft_" + kind.id()));
                 group.addPage(items.kelpCookie(), utilityPages.get("craft_kelp_cookie"));
                 group.addPage(items.monsterJerky(), utilityPages.get("craft_monster_jerky"));
+                group.addPage(items.fortuneCookie(), utilityPages.get("craft_fortune_cookie"));
             }
             if (cat.id().equals("magic_items")) {
                 for (LumpRecipes.Family family : LumpRecipes.Family.values()) {

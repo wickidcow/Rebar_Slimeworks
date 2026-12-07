@@ -24,6 +24,9 @@ public final class SpecialFoodRecipes {
                         items.kelpCookie().asQuantity(2)),
                 new Recipe("craft_monster_jerky", "Monster Jerky",
                         new Ingredient[]{salt,plain(Material.ROTTEN_FLESH),null,null,null,null,null,null,null},
-                        items.monsterJerky()));
+                        items.monsterJerky()),
+                new Recipe("craft_fortune_cookie", "Fortune Cookie",
+                        new Ingredient[]{plain(Material.PAPER),plain(Material.COOKIE),null,null,null,null,null,null,null},
+                        items.fortuneCookie()));
     }
 }

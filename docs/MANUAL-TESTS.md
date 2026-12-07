@@ -342,3 +342,8 @@ Craft each of the six food entries with native Salt in the top-left slot, matchi
 
 - [ ] Craft Kelp Cookie from the four corners of dried kelp and center sugar: exactly two cookies. Craft Monster Jerky from native Salt and plain rotten flesh in the first two cells: exactly one. Verify output chest capacity, repeated crafts and custom substitutes refusing to craft.
 - [ ] Consume Kelp Cookie at partial hunger: normal cookie nutrition, normal debit. Consume Monster Jerky with active Hunger, another unrelated effect and partially depleted hunger/saturation: remove only Hunger, grant Saturation I, debit exactly one and never introduce the default flesh Hunger effect. Repeat at full hunger, with cancelled consumption and with ordinary rotten flesh as control. Record actual connected-player effect and client visuals independently of native component checks.
+
+## Fortune Cookie
+
+- [ ] Craft one from plain paper and plain cookie at the Enhanced Crafting Table; verify both recipe links, native model and exact debit. Full Output Chest and custom-cookie substitution must leave inputs untouched.
+- [ ] Eat from either hand while hungry; expect ordinary cookie hunger restoration/debit and one private fortune. Cancel consumption through a protection plugin and confirm no fortune; ordinary cookies, other native cookies and model-only/stale-schema lookalikes must not receive it. Native fixture tests synthetic event notification, not final connected-player debit or later listener ordering.

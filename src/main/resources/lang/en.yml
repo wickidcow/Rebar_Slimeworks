@@ -469,6 +469,10 @@ item:
     name: "Fish Jerky"
     lore: "<arrow> Replenishes saturation"
 
+  fortune_cookie:
+    name: "Fortune Cookie"
+    lore: "<arrow> Eat to discover a random fortune"
+
   kelp_cookie:
     name: "Kelp Cookie"
     lore: "<arrow> A baked kelp snack"

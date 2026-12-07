@@ -37,8 +37,13 @@ final class RainbowShapeGuideNativeChecks {
         var machine = page(page(core, 2), 0);
         check(machine.getKey().equals(key("enhanced_crafting_table")), "Wrong crafting station");
         var utility = ((PageButton) machine.getGui(null).getItem(5,5)).getPage();
-        check(utility.getKey().equals(key("utility_crafting")) && buttons(utility).size() == 27 &&
-                page(utility, 26) == shapes, "Utility route must reuse the same shape catalog");
+        check(utility.getKey().equals(key("utility_crafting")) && buttons(utility).size() == 28 &&
+                page(utility, 27) == shapes, "Utility route must reuse the same shape catalog");
+
+        var food = page(core,8);
+        check(buttons(food).size() == 11 && page(food,10) == page(utility,26) &&
+                page(food,10).getKey().equals(key("craft_fortune_cookie")),
+                "Preview Fortune Cookie must reuse the station recipe page");
 
         var actualRecipes = RainbowShapeRecipes.catalog(items);
         var seen = new HashSet<NamespacedKey>();

@@ -108,7 +108,7 @@ public final class SlimeworksItems {
     private final ItemStack medicine;
     private final ItemStack magicSugar;
     private final ItemStack christmasCookie;
-    private final ItemStack kelpCookie, monsterJerky;
+    private final ItemStack kelpCookie, monsterJerky, fortuneCookie;
     private final Map<JerkyRecipes.Kind, ItemStack> jerky = new EnumMap<>(JerkyRecipes.Kind.class);
     private final ItemStack infernalBonemeal;
     private final java.util.List<ItemStack> magicLumps;
@@ -218,6 +218,7 @@ public final class SlimeworksItems {
         this.magicSugar = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "magic_sugar"));
         this.christmasCookie = createTemplate(Material.COOKIE, new NamespacedKey(plugin, "christmas_cookie"));
         this.kelpCookie = createTemplate(Material.COOKIE, new NamespacedKey(plugin, "kelp_cookie"));
+        this.fortuneCookie = createTemplate(Material.COOKIE, new NamespacedKey(plugin, "fortune_cookie"));
         this.monsterJerky = createTemplate(Material.ROTTEN_FLESH, new NamespacedKey(plugin, "monster_jerky"));
         var flesh = ItemStack.of(Material.ROTTEN_FLESH);
         var fleshFood = java.util.Objects.requireNonNull(flesh.getData(DataComponentTypes.FOOD));
@@ -391,6 +392,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, magicSugar);
         RebarItem.register(RebarItem.class, christmasCookie);
         RebarItem.register(RebarItem.class, kelpCookie);
+        RebarItem.register(RebarItem.class, fortuneCookie);
         RebarItem.register(RebarItem.class, monsterJerky);
         jerky.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         RebarItem.register(RebarItem.class, infernalBonemeal);
@@ -617,6 +619,7 @@ public final class SlimeworksItems {
     public ItemStack magicSugar() { return magicSugar.clone(); }
     public ItemStack christmasCookie() { return christmasCookie.clone(); }
     public ItemStack kelpCookie() { return kelpCookie.clone(); }
+    public ItemStack fortuneCookie() { return fortuneCookie.clone(); }
     public ItemStack monsterJerky() { return monsterJerky.clone(); }
     public ItemStack jerky(JerkyRecipes.Kind kind) { return jerky.get(kind).clone(); }
     public ItemStack infernalBonemeal() { return infernalBonemeal.clone(); }

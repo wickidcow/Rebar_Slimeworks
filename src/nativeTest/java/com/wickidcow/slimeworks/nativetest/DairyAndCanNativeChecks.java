@@ -185,11 +185,12 @@ final class DairyAndCanNativeChecks {
             var flesh = ItemStack.of(Material.ROTTEN_FLESH);
             var sugar = ItemStack.of(Material.SUGAR);
             var special = SpecialFoodRecipes.catalog(items);
-            var specialOutputs = new ItemStack[]{items.kelpCookie().asQuantity(2),items.monsterJerky()};
+            var specialOutputs = new ItemStack[]{items.kelpCookie().asQuantity(2),items.monsterJerky(),items.fortuneCookie()};
             var specialGrids = new ItemStack[][]{
                     {kelp,null,kelp,null,sugar,null,kelp,null,kelp},
-                    {salt,flesh,null,null,null,null,null,null,null}};
-            check(special.size()==2,"Wrong specialty food recipe count");
+                    {salt,flesh,null,null,null,null,null,null,null},
+                    {ItemStack.of(Material.PAPER),ItemStack.of(Material.COOKIE),null,null,null,null,null,null,null}};
+            check(special.size()==3,"Wrong specialty food recipe count");
             var cookie = ItemStack.of(Material.COOKIE);
             check(cookie.getData(DataComponentTypes.FOOD).equals(items.kelpCookie().getData(DataComponentTypes.FOOD)) &&
                     cookie.getData(DataComponentTypes.CONSUMABLE).equals(
@@ -215,10 +216,14 @@ final class DairyAndCanNativeChecks {
                     grant.effects().getFirst().getType().equals(org.bukkit.potion.PotionEffectType.SATURATION) &&
                     grant.effects().getFirst().getDuration()==5 && grant.effects().getFirst().getAmplifier()==0,
                     "Monster Jerky must replace vanilla Hunger chance with Saturation I");
+            check(cookie.getData(DataComponentTypes.FOOD).equals(items.fortuneCookie().getData(DataComponentTypes.FOOD)) &&
+                    cookie.getData(DataComponentTypes.CONSUMABLE).equals(items.fortuneCookie().getData(DataComponentTypes.CONSUMABLE)),
+                    "Fortune Cookie changed native cookie nutrition or consumption");
+            String[] specialIds = {"kelp_cookie","monster_jerky","fortune_cookie"};
             try {
-                for (int i=0;i<2;i++) {
+                for (int i=0;i<specialIds.length;i++) {
                     var result=specialOutputs[i];
-                    var id=new NamespacedKey("slimeworks",i==0?"kelp_cookie":"monster_jerky");
+                    var id=new NamespacedKey("slimeworks",specialIds[i]);
                     var recipe=special.get(i);
                     var grid=specialGrids[i];
                     check(RebarItem.isRebarItem(result,id) &&
@@ -232,7 +237,7 @@ final class DairyAndCanNativeChecks {
                             "Specialty food local yield/debit incorrect");
                     check(local.craft(top)==PATTERN_MISMATCH,"Specialty food replay crafted");
                     inv.setContents(copy(grid));
-                    inv.setItem(i==0?4:1,i==0?items.salt():monster);
+                    inv.setItem(i==0?4:1,i==0?items.salt():i==1?monster:items.fortuneCookie());
                     var invalid=copy(inv.getContents());
                     check(local.craft(top)==PATTERN_MISMATCH && Arrays.equals(invalid,inv.getContents()),
                             "Custom ingredient accepted for plain specialty food ingredient");
@@ -253,6 +258,7 @@ final class DairyAndCanNativeChecks {
                 }
             } finally {jerkyOutput.clear();}
 
+            checkFortuneConsumption(items);
             var guard = new HeavyCreamGuard();
             Player player = (Player)Proxy.newProxyInstance(Player.class.getClassLoader(),new Class<?>[]{Player.class},
                     (self,method,args)-> { throw new AssertionError("Unexpected player access "+method.getName()); });
@@ -282,8 +288,45 @@ final class DairyAndCanNativeChecks {
             if(dispenser.getType()==Material.DISPENSER) inv.clear();
             chest.setType(Material.AIR,false);dispenser.setType(Material.AIR,false);top.setType(Material.AIR,false);
         }
-        logger.info("SLIMEWORKS_NATIVE_DAIRY_CAN_PASS (4 dairy/can, 6 jerky and 2 specialty food recipes, food components, exact buckets, local/routed capacity, dependency and projectile guards)");
+        logger.info("SLIMEWORKS_NATIVE_DAIRY_CAN_PASS (4 dairy/can, 6 jerky and 3 specialty food recipes, food components, exact buckets, local/routed capacity, dependency and projectile guards)");
     }
+    private static void checkFortuneConsumption(SlimeworksItems items) {
+        var messages = new java.util.ArrayList<net.kyori.adventure.text.Component>();
+        Player player = (Player)Proxy.newProxyInstance(Player.class.getClassLoader(),new Class<?>[]{Player.class},
+                (self,method,args)-> {
+                    if(method.getName().equals("sendMessage") && args.length == 1 &&
+                            args[0] instanceof net.kyori.adventure.text.Component message) {
+                        messages.add(message); return null;
+                    }
+                    throw new AssertionError("Unexpected fortune player access "+method.getName());
+                });
+        var listener = new FortuneCookieListener(items);
+        ItemStack authentic = items.fortuneCookie().asQuantity(2);
+        var before = authentic.clone();
+        for (var hand : List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+            var event = new org.bukkit.event.player.PlayerItemConsumeEvent(player,authentic.clone(),hand);
+            listener.onConsume(event);
+            check(!event.isCancelled() && event.getItem().equals(before) && authentic.equals(before),
+                    "Fortune notification changed native consumption");
+        }
+        check(messages.size()==2 && messages.stream().allMatch(m -> !m.equals(net.kyori.adventure.text.Component.empty())),
+                "Expected one nonempty fortune per authentic consume");
+        var cancelled = new org.bukkit.event.player.PlayerItemConsumeEvent(player,authentic.clone(),EquipmentSlot.HAND);
+        cancelled.setCancelled(true);
+        listener.onConsume(cancelled);
+        var fake = ItemStack.of(Material.COOKIE);
+        fake.setData(DataComponentTypes.ITEM_MODEL,Key.key("slimeworks:fortune_cookie"));
+        var stale = authentic.clone();
+        stale.editMeta(meta -> meta.getPersistentDataContainer().set(new NamespacedKey("slimeworks","item_schema_version"),
+                org.bukkit.persistence.PersistentDataType.INTEGER,2));
+        for (var invalid : List.of(ItemStack.of(Material.COOKIE),fake,stale,items.kelpCookie(),items.christmasCookie())) {
+            var event = new org.bukkit.event.player.PlayerItemConsumeEvent(player,invalid.clone(),EquipmentSlot.HAND);
+            listener.onConsume(event);
+            check(!event.isCancelled() && event.getItem().equals(invalid),"Unrelated cookie consumption intercepted");
+        }
+        check(cancelled.isCancelled() && messages.size()==2,"Cancelled, stale or spoofed fortune issued a message");
+    }
+
     private static ItemStack[] copy(ItemStack[] stacks) {
         return Arrays.stream(stacks).map(s->s==null?null:s.clone()).toArray(ItemStack[]::new);
     }

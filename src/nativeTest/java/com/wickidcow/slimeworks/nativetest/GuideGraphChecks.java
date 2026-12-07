@@ -81,6 +81,7 @@ final class GuideGraphChecks {
         for (var kind : com.wickidcow.slimeworks.JerkyRecipes.Kind.values()) expectedItemIds.add(key(kind.id()));
         expectedItemIds.add(key("kelp_cookie"));
         expectedItemIds.add(key("monster_jerky"));
+        expectedItemIds.add(key("fortune_cookie"));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
 
@@ -253,8 +254,8 @@ final class GuideGraphChecks {
         }
         check(machine.getGui(null).getItem(5, 5) instanceof PageButton, "Utility recipe catalog missing");
         GuidePage utilityCrafting = ((PageButton) machine.getGui(null).getItem(5, 5)).getPage();
-        check(utilityCrafting.getKey().equals(key("utility_crafting")) && buttons(utilityCrafting).size() == 26,
-                "Expected twenty-four utility recipes");
+        check(utilityCrafting.getKey().equals(key("utility_crafting")) && buttons(utilityCrafting).size() == 27,
+                "Expected twenty-seven utility recipes");
         GuidePage chestRecipe = ((PageButton) buttons(utilityCrafting).getFirst()).getPage();
         check(chestRecipe.getKey().equals(key("craft_output_chest")) &&
                 outputChestInfo.getGui(null).getItem(4, 4) instanceof PageButton chestLink &&
@@ -383,7 +384,7 @@ final class GuideGraphChecks {
         check(backpack == ((PageButton) buttons(magicWorkbenchCatalog).get(6)).getPage() &&
                 backpack.getKey().equals(key("craft_ender_backpack")), "Ender Backpack recipe link mismatch");
         GuidePage food = ((PageButton) categories.get(8)).getPage();
-        check(buttons(food).size() == 10, "Food recipes missing");
+        check(buttons(food).size() == 11, "Food recipes missing");
         GuidePage sugar = ((PageButton) buttons(food).getFirst()).getPage();
         check(sugar == ((PageButton) buttons(utilityCrafting).get(3)).getPage() &&
                 sugar.getKey().equals(key("craft_magic_sugar")), "Magic Sugar recipe link mismatch");
@@ -397,10 +398,11 @@ final class GuideGraphChecks {
                     page.getKey().equals(key("craft_" + jerkyKinds[i].id())),
                     "Jerky must share the station recipe page");
         }
-        for (int i = 0; i < 2; i++) {
+        String[] specialtyKeys = {"craft_kelp_cookie","craft_monster_jerky","craft_fortune_cookie"};
+        for (int i = 0; i < specialtyKeys.length; i++) {
             GuidePage page = ((PageButton) buttons(food).get(8 + i)).getPage();
             check(page == ((PageButton) buttons(utilityCrafting).get(24 + i)).getPage() &&
-                    page.getKey().equals(key(i == 0 ? "craft_kelp_cookie" : "craft_monster_jerky")),
+                    page.getKey().equals(key(specialtyKeys[i])),
                     "Specialty food must share the station recipe page");
         }
         GuidePage flaskRecipe = ((PageButton) buttons(gadgets).get(0)).getPage();
@@ -533,7 +535,7 @@ final class GuideGraphChecks {
                 case "technical_components" -> 12;
                 case "magic_items" -> 23;
                 case "magical_gadgets" -> 30; // Six utilities and twenty-four rainbow blocks.
-                case "food" -> 10; // Two original foods, six salted jerkies, two specialty foods.
+                case "food" -> 11; // Two original foods, six salted jerkies, three specialty foods.
                 case "resources" -> 7;
                 default -> 0;
             };
