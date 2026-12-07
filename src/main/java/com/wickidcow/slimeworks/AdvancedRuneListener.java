@@ -10,6 +10,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.block.Crafter;
+import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.inventory.CraftingInventory;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -134,6 +138,46 @@ public final class AdvancedRuneListener implements Listener {
         if (event.isCancelled() || event.getRawSlot() != 2 ||
                 !(event.getView().getTopInventory() instanceof GrindstoneInventory inventory)) return;
         if (!allowsGrindstoneResult(inventory.getItem(0), inventory.getItem(1), event.getCurrentItem()))
+            event.setCancelled(true);
+    }
+
+    /**
+     * Vanilla grid repairs consume equipment and can discard custom metadata.
+     * A crafting grid is not a binding-preserving station: refuse any recipe
+     * involving a marked input or a fabricated marked output. This also covers
+     * foreign recipes which consume equipment without declaring a repair.
+     */
+    public static boolean allowsCraftingResult(ItemStack[] inputs, ItemStack result) {
+        if (hasBindingMarker(result)) return false;
+        for (ItemStack input : inputs)
+            if (hasBindingMarker(input)) return false;
+        return true;
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onCraftPrepare(PrepareItemCraftEvent event) {
+        var inventory = event.getInventory();
+        if (!allowsCraftingResult(inventory.getMatrix(), inventory.getResult()))
+            inventory.setResult(null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCraftTake(InventoryClickEvent event) {
+        // Raw slot zero is the result in the native 2x2 and 3x3 grids,
+        // including the Portable Crafter's server-owned workbench menu.
+        if (event.isCancelled() || event.getRawSlot() != 0 ||
+                !(event.getView().getTopInventory() instanceof CraftingInventory inventory)) return;
+        if (!allowsCraftingResult(inventory.getMatrix(), event.getCurrentItem()))
+            event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCrafterCraft(CrafterCraftEvent event) {
+        if (event.isCancelled()) return;
+        // The native redstone Crafter has no player result-slot click.
+        // Inspect only its own nine slots; never change them or its output.
+        if (!(event.getBlock().getState() instanceof Crafter crafter) ||
+                !allowsCraftingResult(crafter.getInventory().getContents(), event.getResult()))
             event.setCancelled(true);
     }
 

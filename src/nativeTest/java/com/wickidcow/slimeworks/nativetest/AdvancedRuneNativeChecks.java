@@ -22,6 +22,12 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
 import org.bukkit.inventory.GrindstoneInventory;
+import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.block.Crafter;
+import org.bukkit.block.Block;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.view.AnvilView;
@@ -135,6 +141,7 @@ final class AdvancedRuneNativeChecks {
                 "Malformed binding interrupted death processing or discarded a drop");
         checkAnvil(listener, sword, bound.target(), futureSchema, malformed);
         checkGrindstone(listener, sword, bound.target(), futureSchema, malformed);
+        checkCrafting(listener, sword, bound.target(), futureSchema, malformed);
         var sameList = new ArrayList<>(List.of(shared));
         AdvancedRuneListener.retainBoundDrops(sameList, sameList);
         check(sameList.size() == 1 && sameList.getFirst() == shared,
@@ -418,6 +425,123 @@ final class AdvancedRuneNativeChecks {
                 ClickType.LEFT, InventoryAction.PICKUP_ALL);
         listener.onGrindstoneTake(recover);
         check(!recover.isCancelled(), "Malformed grindstone input recovery blocked");
+    }
+
+    private static void checkCrafting(AdvancedRuneListener listener, ItemStack plain,
+                                      ItemStack bound, ItemStack future, ItemStack malformed) {
+        // Native ItemStacks and actual Paper event objects; proxy only the
+        // inventory/view boundary so accidental input writes fail the fixture.
+        for (int size : new int[]{4, 9}) {
+            ItemStack[] matrix = new ItemStack[size];
+            ItemStack[] result = {plain.clone()};
+            InventoryType type = size == 4 ? InventoryType.CRAFTING : InventoryType.WORKBENCH;
+            CraftingInventory inventory = (CraftingInventory) Proxy.newProxyInstance(
+                    CraftingInventory.class.getClassLoader(), new Class<?>[]{CraftingInventory.class},
+                    (self, method, args) -> switch (method.getName()) {
+                        case "getMatrix" -> matrix.clone();
+                        case "getResult" -> result[0];
+                        case "setResult" -> { result[0] = (ItemStack) args[0]; yield null; }
+                        case "getSize" -> size + 1;
+                        case "getType" -> type;
+                        default -> throw new AssertionError("Unexpected crafting inventory call: " + method.getName());
+                    });
+            InventoryView view = (InventoryView) Proxy.newProxyInstance(
+                    InventoryView.class.getClassLoader(), new Class<?>[]{InventoryView.class},
+                    (self, method, args) -> switch (method.getName()) {
+                        case "getTopInventory", "getInventory" -> inventory;
+                        case "getItem" -> (Integer) args[0] == 0 ? result[0] : matrix[(Integer) args[0] - 1];
+                        case "convertSlot" -> args[0];
+                        case "getType" -> type;
+                        case "getSlotType" -> InventoryType.SlotType.RESULT;
+                        default -> throw new AssertionError("Unexpected crafting view call: " + method.getName());
+                    });
+            matrix[0] = plain.clone();
+            matrix[size - 1] = plain.clone();
+            listener.onCraftPrepare(new PrepareItemCraftEvent(inventory, view, true));
+            check(plain.equals(result[0]), "Ordinary repair preview blocked");
+            for (ItemStack marked : List.of(bound, future, malformed)) {
+                matrix[size - 1] = marked.clone();
+                ItemStack before = matrix[size - 1].clone();
+                result[0] = plain.clone();
+                listener.onCraftPrepare(new PrepareItemCraftEvent(inventory, view, true));
+                check(result[0] == null && matrix[size - 1].equals(before),
+                        "Marked repair preview retained or input changed");
+                for (ClickType click : List.of(ClickType.LEFT, ClickType.SHIFT_LEFT,
+                        ClickType.NUMBER_KEY, ClickType.SWAP_OFFHAND, ClickType.DROP)) {
+                    result[0] = plain.clone(); // simulate stale/foreign preview
+                    var take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 0,
+                            click, InventoryAction.PICKUP_ALL, 0);
+                    listener.onCraftTake(take);
+                    check(take.isCancelled() && matrix[0].equals(plain) &&
+                            matrix[size - 1].equals(before) && result[0].equals(plain),
+                            "Marked crafting extraction accepted or inventory modified");
+                }
+                var recovery = new InventoryClickEvent(view, InventoryType.SlotType.CRAFTING, size,
+                        ClickType.LEFT, InventoryAction.PICKUP_ALL);
+                listener.onCraftTake(recovery);
+                check(!recovery.isCancelled(), "Marked crafting ingredient recovery blocked");
+            }
+            matrix[size - 1] = plain.clone();
+            result[0] = bound.clone();
+            listener.onCraftPrepare(new PrepareItemCraftEvent(inventory, view, false));
+            check(result[0] == null, "Fabricated marked crafting preview retained");
+            result[0] = bound.clone();
+            var fabricated = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 0,
+                    ClickType.LEFT, InventoryAction.PICKUP_ALL);
+            listener.onCraftTake(fabricated);
+            check(fabricated.isCancelled(), "Fabricated marked crafting extraction accepted");
+            result[0] = plain.clone();
+            var normal = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 0,
+                    ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY);
+            listener.onCraftTake(normal);
+            check(!normal.isCancelled(), "Ordinary crafting extraction blocked");
+            normal.setCancelled(true);
+            listener.onCraftTake(normal);
+            check(normal.isCancelled(), "Previous crafting cancellation overridden");
+        }
+
+        // The automated route reads its live local matrix at the craft event;
+        // synthetic event delivery, not a claim about actual redstone timing.
+        ItemStack[] grid = new ItemStack[9];
+        var inventory = (org.bukkit.inventory.Inventory) Proxy.newProxyInstance(
+                org.bukkit.inventory.Inventory.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.inventory.Inventory.class},
+                (self, method, args) -> switch (method.getName()) {
+                    case "getContents" -> grid.clone();
+                    default -> throw new AssertionError("Unexpected automated crafter call: " + method.getName());
+                });
+        var state = (Crafter) Proxy.newProxyInstance(Crafter.class.getClassLoader(),
+                new Class<?>[]{Crafter.class}, (self, method, args) -> switch (method.getName()) {
+                    case "getInventory" -> inventory;
+                    default -> throw new AssertionError("Unexpected crafter state call: " + method.getName());
+                });
+        var block = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (self, method, args) -> switch (method.getName()) {
+                    case "getState" -> state;
+                    default -> throw new AssertionError("Unexpected crafter block call: " + method.getName());
+                });
+        var recipe = new ShapelessRecipe(new NamespacedKey("slimeworks", "test_crafter_repair"), plain.clone())
+                .addIngredient(Material.DIAMOND_SWORD, 2);
+        grid[0] = plain.clone();
+        grid[8] = plain.clone();
+        var craft = new CrafterCraftEvent(block, recipe, plain.clone());
+        listener.onCrafterCraft(craft);
+        check(!craft.isCancelled(), "Ordinary automated crafting blocked");
+        for (ItemStack marked : List.of(bound, future, malformed)) {
+            grid[8] = marked.clone();
+            craft = new CrafterCraftEvent(block, recipe, plain.clone());
+            listener.onCrafterCraft(craft);
+            check(craft.isCancelled() && grid[8].equals(marked) && grid[0].equals(plain),
+                    "Automated crafting consumed a marked input or wrote the matrix");
+        }
+        grid[8] = plain.clone();
+        craft = new CrafterCraftEvent(block, recipe, bound.clone());
+        listener.onCrafterCraft(craft);
+        check(craft.isCancelled(), "Automated crafting accepted fabricated binding");
+        craft = new CrafterCraftEvent(block, recipe, plain.clone());
+        craft.setCancelled(true);
+        listener.onCrafterCraft(craft);
+        check(craft.isCancelled(), "Previous automated cancellation overridden");
     }
 
     private static final class Hands {
