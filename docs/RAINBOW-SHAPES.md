@@ -250,3 +250,23 @@ not a real-client BlockPlaceEvent dispatch, a guarantee of protection-plugin
 compatibility, or an adapter for authorized same-family dry merges. Actual
 survival debit/rollback, adjacent/side merges, saved-world and visual/pack
 gates remain outstanding.
+
+## Gated direct-face interaction adapter
+
+The candidate now routes a main-hand right-click on a loaded native slab to
+its existing dry merge transaction. It snapshots the selected hotbar slot,
+checks the exact event item, survival/creative mode and world, suppresses
+vanilla behavior for a prepared candidate, and requires an explicit external
+authorization callback before any inventory or geometry write. It rechecks
+the selected slot, mode and world after authorization and during commit.
+No default-allow authorizer or production listener is installed. Offhand,
+waterlogged and adjacent/side merging remain unsupported. Authorization must
+be implemented against real protection semantics before registration; a
+synthetic callback is not equivalent to protection-plugin compatibility.
+
+The native fixture exercises actual Bukkit storage and registered shape
+blocks across all four slab palettes and both halves, with proxy players and
+synthetic interaction snapshots. It checks denial, stale selected slot and
+mode, defensive authorization geometry, survival debit, creative no-debit,
+and replay suppression. CI pending. Real event ordering, client sync, fluid
+handling, crash/restart and measured load remain unverified.

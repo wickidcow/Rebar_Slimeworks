@@ -129,6 +129,7 @@ final class RainbowShapeTextureNativeChecks {
             }
             RainbowShapeCraftingNativeChecks.run(world, addon, logger);
             RainbowShapePlacementNativeChecks.run(world, addon, logger);
+            RainbowSlabMergeInteractionNativeChecks.run(world, logger);
             logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_REGISTRY_PASS (missing and incompatible shape schemas rejected)");
         } finally {
             if (BlockStorage.get(position) != null)

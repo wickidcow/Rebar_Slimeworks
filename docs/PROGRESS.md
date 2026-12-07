@@ -650,3 +650,9 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Add dedicated gated RainbowShapeItem placement hooks with exact template, carrier/schema, existing-native, cancellation/canBuild checks at prePlace and place; disallow vanilla-to-native slab conversion (replaced slab or double carrier). Candidate recipes require the dedicated item class. No new tasks or production registrations.
 - [x] Add native fixture using synthetic player placement contexts, actual pre-place protection event, native shape creation and real Rebar break/drop delivery. Verify all eight families, late cancellation, modified item rejection, unchanged geometry and one-item drops, and reject both halves of a vanilla slab as a merge source. Require new smoke marker.
 - [ ] Exact-head CI pending. Full player event delivery, authorized merge adapter, survival debit, fluid/neighbor handling, connected-client rendering, restart and new pack/guide integration remain gated. No change to the owner v0.0.2 pack or release.
+
+## Gated rainbow slab interaction adapter — December 6, 2026
+
+- [x] Route dry direct-face main-hand interaction snapshots through an explicit authorization callback and stable selected hotbar slot into the existing merge commit. Reject denied clicks, unsupported modes and stale selection; suppress vanilla placement for prepared candidates. No production event registration or default-allow protection policy.
+- [x] Add native fixture with real Bukkit storage and native slab geometry, synthetic player/authorization, both halves and all four palettes. Require new CI marker for refusal, slot/mode changes, survival debit, creative and replay checks.
+- [ ] Exact-head CI pending. Real protection integration and event dispatch, client synchronization, water/adjacent handling, restart durability, pack/guide integration, rights and live TPS remain gated. No release or platform change.
