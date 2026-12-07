@@ -34,7 +34,8 @@ final class CoreComponentNativeChecks {
         var recipes = new ArrayList<>(CoreComponentRecipes.electrical(items));
         recipes.addAll(CoreComponentRecipes.utility(items));
         recipes.addAll(com.wickidcow.slimeworks.TextileRecipes.catalog(items));
-        check(recipes.size() == 11, "Expected eleven component shaped recipes");
+        recipes.addAll(com.wickidcow.slimeworks.MedicalRecipes.catalog(items));
+        check(recipes.size() == 14, "Expected fourteen component shaped recipes");
         Map<String, TechnicalCraftingRecipes.Recipe> byId = new HashMap<>();
         for (var recipe : recipes) check(byId.put(recipe.id(), recipe) == null, "Duplicate component recipe");
 
@@ -72,6 +73,16 @@ final class CoreComponentNativeChecks {
                 null, cloth, null, cloth, lead, cloth, null, cloth, null);
         assertRecipe(byId, "duct_tape", amount(items.ductTape(), 2),
                 dust, dust, dust, slime, wool, slime, paper, paper, paper);
+        var rag = items.rag();
+        var string = ItemStack.of(Material.STRING);
+        var iron = ItemStack.of(Material.IRON_INGOT);
+        var stick = ItemStack.of(Material.STICK);
+        assertRecipe(byId, "rag", amount(rag, 2),
+                cloth, cloth, cloth, string, null, string, cloth, cloth, cloth);
+        assertRecipe(byId, "bandage", amount(items.bandage(), 4),
+                rag, string, rag, null, null, null, null, null, null);
+        assertRecipe(byId, "splint", amount(items.splint(), 4),
+                null, iron, null, stick, stick, stick, null, iron, null);
 
         Block table = world.getBlockAt(54, world.getMinHeight() + 55, 54);
         Block dispenser = table.getRelative(BlockFace.DOWN);
@@ -180,6 +191,15 @@ final class CoreComponentNativeChecks {
                 for (int cell : new int[]{1,3,5,7}) reinforcement[cell] = amount(woven, 1);
                 craftGrid(reinforcement, inv, output, table, routed, amount(items.reinforcedCloth(), 2));
 
+                ItemStack medicalCloth = craftOnce(byId.get("craft_cloth"), inv, output, table, routed);
+                var ragGrid = byId.get("craft_rag").inputs();
+                for (int cell : new int[]{0,1,2,6,7,8}) ragGrid[cell] = amount(medicalCloth, 1);
+                ItemStack craftedRags = craftGrid(ragGrid, inv, output, table, routed, amount(items.rag(), 2));
+                var bandageGrid = byId.get("craft_bandage").inputs();
+                bandageGrid[0] = amount(craftedRags, 1);
+                bandageGrid[2] = amount(craftedRags, 1);
+                craftGrid(bandageGrid, inv, output, table, routed, amount(items.bandage(), 4));
+
                 // Follow the actual intermediate outputs, not freshly generated
                 // templates, through the electrical dependency chain.
                 ItemStack battery = craftOnce(byId.get("craft_battery"), inv, output, table, routed);
@@ -230,7 +250,7 @@ final class CoreComponentNativeChecks {
             dispenser.setType(Material.AIR, false);
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS (11 exact grids, textile/electrical progression, survival Output Chest and capacity)");
+        logger.info("SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS (14 exact grids, textile/medical/electrical progression, survival Output Chest and capacity)");
     }
 
     private static ItemStack craftOnce(TechnicalCraftingRecipes.Recipe recipe, Inventory inv, Inventory output,

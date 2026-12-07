@@ -193,6 +193,7 @@ public final class NativeChecks extends JavaPlugin {
         KnowledgeFlaskNativeChecks.run(world, items, addon, getLogger());
         MagicalUtilityNativeChecks.run(world, items, getLogger());
         PortableCrafterNativeChecks.run(world, items, addon, getLogger());
+        MedicalSupplyNativeChecks.run(items, addon, getLogger());
         InfernalBonemealNativeChecks.run(world, items, addon, getLogger());
         AncientAltarNativeChecks.run(world, items, addon, getLogger());
         AncientAltarNativeChecks.stageRestart(world, items, getLogger());

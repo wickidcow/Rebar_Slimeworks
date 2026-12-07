@@ -151,11 +151,19 @@ public final class SlimeworksGuide {
         utilityRecipes.addAll(MagicWorkbenchRecipes.enhanced(items));
         utilityRecipes.add(PortableCrafterRecipe.recipe(items));
         utilityRecipes.addAll(TextileRecipes.catalog(items));
+        utilityRecipes.addAll(MedicalRecipes.catalog(items));
         for (var recipe : utilityRecipes) {
             var notes = new java.util.ArrayList<>(java.util.List.of("Load the displayed exact grid, including its empty slots",
                             "Right-click the Crafting Table above the Dispenser",
                             "Produces " + recipe.output().getAmount() + " per click",
                             "Blocked output consumes nothing"));
+            if (recipe.id().equals("craft_rag") || recipe.id().equals("craft_bandage") ||
+                    recipe.id().equals("craft_splint")) {
+                notes.add("Right-click air with the supply in your main hand");
+                notes.add(recipe.id().equals("craft_bandage") ? "Restores up to four hearts" : "Restores up to two hearts");
+                if (!recipe.id().equals("craft_splint")) notes.add("Also extinguishes ordinary burning");
+                notes.add("Consumes one only when treatment has a benefit");
+            }
             if (recipe.id().equals("craft_portable_crafter")) {
                 notes.add("Right-click the air with the authentic crafter in your main hand");
                 notes.add("Opens a normal Minecraft crafting table; no electricity");
@@ -762,6 +770,9 @@ public final class SlimeworksGuide {
             }
             if (cat.id().equals("useful_items")) {
                 group.addPage(items.portableCrafter(), utilityPages.get("craft_portable_crafter"));
+                group.addPage(items.rag(), utilityPages.get("craft_rag"));
+                group.addPage(items.bandage(), utilityPages.get("craft_bandage"));
+                group.addPage(items.splint(), utilityPages.get("craft_splint"));
             }
             if (cat.id().equals("tools")) {
                 group.addPage(items.goldPan(), goldPanPage);

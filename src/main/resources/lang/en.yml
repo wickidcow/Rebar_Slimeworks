@@ -577,3 +577,18 @@ item:
     lore: |-
       <arrow> Crafting component for future machine maintenance
       <arrow> Machine repair is not yet implemented
+
+  rag:
+    name: "Rag"
+    lore: |-
+      <arrow> Right-click air to restore up to 2 hearts
+      <arrow> Extinguishes ordinary burning
+  bandage:
+    name: "Bandage"
+    lore: |-
+      <arrow> Right-click air to restore up to 4 hearts
+      <arrow> Extinguishes ordinary burning
+  splint:
+    name: "Splint"
+    lore: |-
+      <arrow> Right-click air to restore up to 2 hearts

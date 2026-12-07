@@ -97,6 +97,9 @@ public final class SlimeworksItems {
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
     private final ItemStack ductTape;
+    private final ItemStack rag;
+    private final ItemStack bandage;
+    private final ItemStack splint;
     private final ItemStack magicSugar;
     private final ItemStack christmasCookie;
     private final ItemStack infernalBonemeal;
@@ -195,6 +198,9 @@ public final class SlimeworksItems {
         this.cloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "cloth"));
         this.reinforcedCloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "reinforced_cloth"));
         this.ductTape = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "duct_tape"));
+        this.rag = createTemplate(Material.PAPER, new NamespacedKey(plugin, "rag"));
+        this.bandage = createTemplate(Material.PAPER, new NamespacedKey(plugin, "bandage"));
+        this.splint = createTemplate(Material.STICK, new NamespacedKey(plugin, "splint"));
         this.magicSugar = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "magic_sugar"));
         this.christmasCookie = createTemplate(Material.COOKIE, new NamespacedKey(plugin, "christmas_cookie"));
         this.infernalBonemeal = createTemplate(Material.BONE_MEAL, new NamespacedKey(plugin, "infernal_bonemeal"));
@@ -331,6 +337,9 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, cloth);
         RebarItem.register(RebarItem.class, reinforcedCloth);
         RebarItem.register(RebarItem.class, ductTape);
+        RebarItem.register(RebarItem.class, rag);
+        RebarItem.register(RebarItem.class, bandage);
+        RebarItem.register(RebarItem.class, splint);
         RebarItem.register(RebarItem.class, magicSugar);
         RebarItem.register(RebarItem.class, christmasCookie);
         RebarItem.register(RebarItem.class, infernalBonemeal);
@@ -545,6 +554,9 @@ public final class SlimeworksItems {
     public ItemStack cloth() { return cloth.clone(); }
     public ItemStack reinforcedCloth() { return reinforcedCloth.clone(); }
     public ItemStack ductTape() { return ductTape.clone(); }
+    public ItemStack rag() { return rag.clone(); }
+    public ItemStack bandage() { return bandage.clone(); }
+    public ItemStack splint() { return splint.clone(); }
     public ItemStack magicSugar() { return magicSugar.clone(); }
     public ItemStack christmasCookie() { return christmasCookie.clone(); }
     public ItemStack infernalBonemeal() { return infernalBonemeal.clone(); }

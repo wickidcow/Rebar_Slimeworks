@@ -85,3 +85,7 @@ permissions:
   slimeworks.portablecrafter.use:
     default: true
     description: Open a native crafting table using an authentic Portable Crafter
+
+  slimeworks.medical.use:
+    default: true
+    description: Use authentic Slimeworks medical supplies
