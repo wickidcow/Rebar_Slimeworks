@@ -40,10 +40,14 @@ final class RainbowShapePreviewNativeChecks {
         var core = page(roots.getFirst().getPage(), 0);
         check(((SimpleStaticGuidePage) core).getButtons().size()==20, "Core categories changed");
         var gadgets = page(core,12);
-        check(((SimpleStaticGuidePage) gadgets).getButtons().size()==32, "Installed shape catalog missing");
+        var gadgetButtons = ((SimpleStaticGuidePage) gadgets).getButtons();
+        check(gadgetButtons.size() == 33,
+                "Expected 32 core gadgets and one installed shape catalog, got " + gadgetButtons.size());
         check(page(gadgets,6).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "ritual_elytra_scale")),
                 "Installed Elytra Scale page missing");
-        var shapeCatalog = page(gadgets,31);
+        check(page(gadgets,7).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "ritual_elytra")),
+                "Installed craftable Elytra page missing");
+        var shapeCatalog = page(gadgets,32);
         check(shapeCatalog.getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "rainbow_shapes")) &&
                 ((SimpleStaticGuidePage) shapeCatalog).getButtons().size()==8, "Missing native shape groups");
         var world = Bukkit.getWorlds().getFirst();
