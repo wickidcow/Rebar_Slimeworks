@@ -1,0 +1,101 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.*;
+import io.github.pylonmc.rebar.content.guide.RebarGuide;
+import io.github.pylonmc.rebar.guide.button.PageButton;
+import io.github.pylonmc.rebar.guide.pages.base.GuidePage;
+import io.github.pylonmc.rebar.guide.pages.base.SimpleStaticGuidePage;
+import io.github.pylonmc.rebar.item.RebarItem;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.plugin.java.JavaPlugin;
+import xyz.xenondevs.invui.item.Item;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.logging.Logger;
+
+/** Inspect the actual detached Rebar GUI, with no additional installed root. */
+final class RainbowShapeGuideNativeChecks {
+    private RainbowShapeGuideNativeChecks() {}
+
+    static void run(JavaPlugin addon, SlimeworksItems items, Logger logger) {
+        var installed = List.copyOf(RebarGuide.getRootPage().getButtons());
+        var guide = SlimeworksGuide.forRainbowShapeValidation(addon, items);
+        var core = page(guide.landingPage(), 0);
+        var categories = buttons(core);
+        check(categories.size() == 20, "Core category count changed");
+        var gadgets = page(core, 12);
+        check(gadgets.getKey().equals(key("magical_gadgets")) && buttons(gadgets).size() == 31,
+                "Expected existing gadgets and one shape catalog");
+        var shapes = page(gadgets, 30);
+        check(shapes.getKey().equals(key("rainbow_shapes")) && buttons(shapes).size() == 8,
+                "Missing eight native shape categories");
+        var machine = page(page(core, 2), 0);
+        check(machine.getKey().equals(key("enhanced_crafting_table")), "Wrong crafting station");
+        var utility = ((PageButton) machine.getGui(null).getItem(5,5)).getPage();
+        check(utility.getKey().equals(key("utility_crafting")) && buttons(utility).size() == 6 &&
+                page(utility, 5) == shapes, "Utility route must reuse the same shape catalog");
+
+        var actualRecipes = RainbowShapeRecipes.catalog(items);
+        var seen = new HashSet<NamespacedKey>();
+        for (var family : RainbowShapeFamily.values()) {
+            GuidePage group = page(shapes, family.ordinal());
+            check(group.getKey().equals(key("patterns_" + family.key().getKey())), "Wrong family page");
+            boolean slab = family.carrier() == Material.STONE_SLAB;
+            var familyRecipes = actualRecipes.stream()
+                    .filter(recipe -> recipe.output().isSimilar(items.rainbowShape(family))).toList();
+            check(buttons(group).size() == (slab ? 3 : 2), "Missing shape pattern");
+            for (int i=0; i<familyRecipes.size(); i++) {
+                var recipe = familyRecipes.get(i);
+                GuidePage entry = page(group, i);
+                check(entry instanceof SlimeworksRecipePage && entry.getKey().equals(key(recipe.id())) &&
+                        seen.add(entry.getKey()), "Wrong or duplicate recipe preview");
+                var gui = entry.getGui(null);
+                check(gui.getItem(7, 5) instanceof PageButton station && station.getPage() == machine,
+                        "Recipe does not link to its actual station");
+                var inputs = recipe.inputs();
+                for (int slot=0; slot<9; slot++) {
+                    var icon = gui.getItem(1+slot%3, 2+slot/3).getItemProvider(null).get();
+                    var expected = inputs[slot];
+                    if (expected == null)
+                        check(icon.getType() == Material.LIGHT_GRAY_STAINED_GLASS_PANE,
+                                "Nonempty icon for empty ingredient slot");
+                    else check(icon.getAmount() == expected.getAmount() &&
+                            RebarItem.isRebarItem(icon, family.concrete().key()) &&
+                            expected.getData(DataComponentTypes.ITEM_MODEL)
+                                    .equals(icon.getData(DataComponentTypes.ITEM_MODEL)),
+                            "Preview changed native ingredient identity or quantity");
+                }
+                var output = gui.getItem(7,3).getItemProvider(null).get();
+                check(RebarItem.isRebarItem(output, family.key()) &&
+                        output.getAmount() == (slab ? 6 : 4) &&
+                        recipe.output().getData(DataComponentTypes.ITEM_MODEL)
+                                .equals(output.getData(DataComponentTypes.ITEM_MODEL)),
+                        "Preview changed native output identity or quantity");
+            }
+        }
+        check(seen.size() == 20, "Guide did not expose all twenty patterns");
+        // Even while the temporary schemas exist, the ordinary constructor
+        // must remain gated, and creating a candidate cannot install it.
+        var ordinary = new SlimeworksGuide(addon, items);
+        check(buttons(page(page(ordinary.landingPage(), 0), 12)).size() == 30 &&
+                installed.equals(RebarGuide.getRootPage().getButtons()),
+                "Candidate leaked into the normal installed guide");
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_GUIDE_PASS (8 families, 20 previews, exact icons, shared station, gated root)");
+    }
+
+    private static List<Item> buttons(GuidePage page) {
+        check(page instanceof SimpleStaticGuidePage, "Expected static guide page");
+        return ((SimpleStaticGuidePage) page).getButtons();
+    }
+    private static GuidePage page(GuidePage parent, int index) {
+        check(buttons(parent).get(index) instanceof PageButton, "Expected page link");
+        return ((PageButton) buttons(parent).get(index)).getPage();
+    }
+    private static NamespacedKey key(String id) { return new NamespacedKey("slimeworks", id); }
+    private static void check(boolean valid, String message) {
+        if (!valid) throw new AssertionError(message);
+    }
+}

@@ -49,6 +49,16 @@ public final class SlimeworksGuide {
     private final PageButton rootButton;
 
     public SlimeworksGuide(JavaPlugin plugin, SlimeworksItems items) {
+        this(plugin, items, false);
+    }
+
+    /** Build a detached guide with the gated shape catalog for native validation.
+     * The normal plugin guide continues to omit these entries. */
+    public static SlimeworksGuide forRainbowShapeValidation(JavaPlugin plugin, SlimeworksItems items) {
+        return new SlimeworksGuide(plugin, items, true);
+    }
+
+    private SlimeworksGuide(JavaPlugin plugin, SlimeworksItems items, boolean shapeValidation) {
         this.plugin = plugin;
         this.items = items;
 
@@ -111,6 +121,7 @@ public final class SlimeworksGuide {
         NamedPage utilityCrafting = page("utility_crafting", "Utility and Component Recipes");
         GuidePage workbenchPage = new EnhancedTablePage(goldPanPage, netherPanPage, chunkRecipe,
                 technicalCrafting, lumpCrafting, utilityCrafting);
+        GuidePage rainbowShapes = shapeValidation ? buildRainbowShapeCatalog(workbenchPage) : null;
         java.util.Map<String, SlimeworksRecipePage> technicalPages = new java.util.LinkedHashMap<>();
         var technicalRecipes = new java.util.ArrayList<>(TechnicalCraftingRecipes.catalog(items));
         technicalRecipes.addAll(CoreComponentRecipes.electrical(items));
@@ -154,6 +165,8 @@ public final class SlimeworksGuide {
             utilityCrafting.addPage(recipe.output(), preview);
             utilityPages.put(recipe.id(), preview);
         }
+        if (rainbowShapes != null)
+            utilityCrafting.addPage(Material.STONE_STAIRS, rainbowShapes);
         java.util.Map<String, SlimeworksRecipePage> lumpPages = new java.util.LinkedHashMap<>();
         for (var recipe : LumpRecipes.upgrades(items)) {
             SlimeworksRecipePage entry = new SlimeworksRecipePage(new RecipeViewDefinition(
@@ -780,6 +793,8 @@ public final class SlimeworksGuide {
                 group.addPage(items.infernalBonemeal(), altarPages.get("ritual_infernal_bonemeal"));
                 for (RainbowFamily family : RainbowFamily.values())
                     group.addPage(items.rainbowBlock(family), altarPages.get("ritual_" + family.key().getKey()));
+                if (rainbowShapes != null)
+                    group.addPage(Material.STONE_SLAB, rainbowShapes);
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);
@@ -814,6 +829,49 @@ public final class SlimeworksGuide {
                         .lore(Component.text("Browse Slimeworks Core", NamedTextColor.GRAY));
             }
         };
+    }
+
+    /** The detached root is useful for inspecting a guide before installing it. */
+    public GuidePage landingPage() { return landing; }
+
+    private GuidePage buildRainbowShapeCatalog(GuidePage workbench) {
+        var catalog = RainbowShapeRecipes.catalog(items);
+        NamedPage root = page("rainbow_shapes", "Rainbow Slabs and Stairs");
+        for (var family : RainbowShapeFamily.values()) {
+            var shapeRecipes = catalog.stream()
+                    .filter(recipe -> recipe.output().isSimilar(items.rainbowShape(family))).toList();
+            boolean slab = family.carrier() == Material.STONE_SLAB;
+            if (shapeRecipes.size() != (slab ? 3 : 2))
+                throw new IllegalStateException("Missing rainbow shape patterns: " + family);
+            NamedPage group = page("patterns_" + family.key().getKey(), shapeRecipes.getFirst().title());
+            for (var recipe : shapeRecipes) {
+                String pattern = slab ? switch (recipe.id().charAt(recipe.id().length()-1)) {
+                    case '1' -> "Top row";
+                    case '2' -> "Middle row";
+                    case '3' -> "Bottom row";
+                    default -> throw new IllegalStateException("Invalid slab recipe ID: " + recipe.id());
+                } : recipe.id().endsWith("_left") ? "Left pattern" : "Right pattern";
+                var notes = new java.util.ArrayList<>(java.util.List.of(
+                        "Use only matching native Rainbow Concrete, never ordinary concrete",
+                        "Fill the exact shown slots in the Dispenser",
+                        "Right-click the Crafting Table above the Dispenser",
+                        "Produces " + recipe.output().getAmount() + " per click",
+                        "Blocked output consumes nothing",
+                        "Other patterns in this category produce the same item"));
+                if (slab) {
+                    notes.add("Direct merging requires two identical native slabs");
+                    notes.add("Only authorized dry main-hand direct-face merges are supported by the candidate");
+                } else notes.add("Placement retains the native stair orientation, half and corner");
+                var preview = new SlimeworksRecipePage(new RecipeViewDefinition(
+                        new NamespacedKey(plugin, recipe.id()), recipe.title() + " — " + pattern,
+                        RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
+                        recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()}, notes));
+                preview.setStationPage(workbench);
+                group.addPage(recipe.output(), preview);
+            }
+            root.addPage(items.rainbowShape(family), group);
+        }
+        return root;
     }
 
     public void install() {

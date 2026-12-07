@@ -533,3 +533,27 @@ item:
 
   rainbow_glazed_terracotta_halloween:
     name: "Rainbow Glazed Terracotta (Halloween)"
+
+  rainbow_slab:
+    name: "Rainbow Slab"
+
+  rainbow_slab_xmas:
+    name: "Rainbow Slab (Christmas)"
+
+  rainbow_slab_valentine:
+    name: "Rainbow Slab (Valentine's Day)"
+
+  rainbow_slab_halloween:
+    name: "Rainbow Slab (Halloween)"
+
+  rainbow_stairs:
+    name: "Rainbow Stairs"
+
+  rainbow_stairs_xmas:
+    name: "Rainbow Stairs (Christmas)"
+
+  rainbow_stairs_valentine:
+    name: "Rainbow Stairs (Valentine's Day)"
+
+  rainbow_stairs_halloween:
+    name: "Rainbow Stairs (Halloween)"

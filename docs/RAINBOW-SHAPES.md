@@ -287,3 +287,17 @@ temporary schemas only after the blocks have been removed. No production
 registry, guide, dependency, scheduler or owner pack change is introduced.
 Exact-head CI pending; real-client appearance, arbitrary chunk lifecycle,
 protection integration, fluid merging and crash durability remain separate.
+
+## Gated guide catalog
+
+Add a detached guide-validation constructor; normal installations do not
+show the new shape items. Magical Gadgets and the Enhanced Crafting Table's
+Utility and Component Recipes now share the candidate Rainbow Slabs and
+Stairs catalog. Eight family pages expose all three slab-row patterns or
+both stair orientations from the authoritative candidate crafting catalog.
+Each preview keeps native ingredient/result identities, exact quantities and
+links back to the same station. English names are supplied for all eight
+proposed native item IDs. The CI-only fixture inspects actual GUI slots
+and page links while the temporary schemas exist, and verifies that the
+ordinary guide stays unchanged even during validation. No new production
+registration, resource pack mutation or release.
