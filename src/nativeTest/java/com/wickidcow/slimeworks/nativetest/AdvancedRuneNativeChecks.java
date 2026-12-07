@@ -20,6 +20,9 @@ import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
+import org.bukkit.event.inventory.PrepareGrindstoneEvent;
+import org.bukkit.inventory.GrindstoneInventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.view.AnvilView;
 import org.bukkit.inventory.ItemStack;
@@ -131,6 +134,7 @@ final class AdvancedRuneNativeChecks {
                 mixedDrops.get(3) == zeroVersion && mixedDrops.get(4) == unrelated,
                 "Malformed binding interrupted death processing or discarded a drop");
         checkAnvil(listener, sword, bound.target(), futureSchema, malformed);
+        checkGrindstone(listener, sword, bound.target(), futureSchema, malformed);
         var sameList = new ArrayList<>(List.of(shared));
         AdvancedRuneListener.retainBoundDrops(sameList, sameList);
         check(sameList.size() == 1 && sameList.getFirst() == shared,
@@ -332,6 +336,88 @@ final class AdvancedRuneNativeChecks {
         slots[1] = future.clone();
         listener.onAnvilTake(inputClick);
         check(!inputClick.isCancelled(), "Anvil input recovery blocked");
+    }
+
+    private static void checkGrindstone(AdvancedRuneListener listener, ItemStack plain,
+                                        ItemStack bound, ItemStack future, ItemStack malformed) {
+        ItemStack enchanted = bound.clone();
+        enchanted.addEnchantment(Enchantment.SHARPNESS, 1);
+        ItemStack air = ItemStack.of(Material.AIR);
+        ItemStack wrongCarrier = ItemStack.of(Material.IRON_SWORD);
+        wrongCarrier.editMeta(meta -> meta.getPersistentDataContainer().set(
+                new NamespacedKey("slimeworks", "soulbound_schema"),
+                org.bukkit.persistence.PersistentDataType.INTEGER, 1));
+        ItemStack cursed = bound.clone();
+        cursed.addUnsafeEnchantment(Enchantment.VANISHING_CURSE, 1);
+
+        check(AdvancedRuneListener.allowsGrindstoneResult(enchanted, null, bound) &&
+                AdvancedRuneListener.allowsGrindstoneResult(air, enchanted, bound) &&
+                AdvancedRuneListener.allowsGrindstoneResult(plain, plain.clone(), plain),
+                "Single bound disenchantment or ordinary grindstone refused");
+        check(!AdvancedRuneListener.allowsGrindstoneResult(enchanted, plain, bound) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(plain, enchanted, bound) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(enchanted, bound.clone(), bound) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(enchanted, null, plain) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(enchanted, null, wrongCarrier) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(enchanted, null, cursed) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(plain, null, bound) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(future, null, bound) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(null, malformed, bound),
+                "Unsafe grindstone marker transfer, loss or combination accepted");
+
+        ItemStack[] slots = {enchanted.clone(), null, bound.clone()};
+        GrindstoneInventory inventory = (GrindstoneInventory) Proxy.newProxyInstance(
+                GrindstoneInventory.class.getClassLoader(), new Class<?>[]{GrindstoneInventory.class},
+                (self, method, args) -> switch (method.getName()) {
+                    case "getItem" -> slots[(Integer) args[0]];
+                    case "getSize" -> 3;
+                    case "getType" -> InventoryType.GRINDSTONE;
+                    default -> throw new AssertionError("Unexpected grindstone inventory call: " + method.getName());
+                });
+        InventoryView view = (InventoryView) Proxy.newProxyInstance(
+                InventoryView.class.getClassLoader(), new Class<?>[]{InventoryView.class},
+                (self, method, args) -> switch (method.getName()) {
+                    case "getTopInventory", "getInventory" -> inventory;
+                    case "getItem" -> slots[(Integer) args[0]];
+                    case "convertSlot" -> args[0];
+                    case "getType" -> InventoryType.GRINDSTONE;
+                    case "getSlotType" -> InventoryType.SlotType.RESULT;
+                    default -> throw new AssertionError("Unexpected grindstone view call: " + method.getName());
+                });
+        var prepare = new PrepareGrindstoneEvent(view, bound.clone());
+        listener.onGrindstonePrepare(prepare);
+        check(bound.equals(prepare.getResult()), "Safe grindstone preview changed");
+        prepare = new PrepareGrindstoneEvent(view, plain.clone());
+        listener.onGrindstonePrepare(prepare);
+        check(prepare.getResult() == null || prepare.getResult().getType().isAir(),
+                "Marker-stripping grindstone preview retained");
+        for (ClickType click : List.of(ClickType.LEFT, ClickType.SHIFT_LEFT,
+                ClickType.NUMBER_KEY, ClickType.SWAP_OFFHAND, ClickType.DROP)) {
+            slots[2] = plain.clone();
+            var take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 2,
+                    click, InventoryAction.PICKUP_ALL, 0);
+            listener.onGrindstoneTake(take);
+            check(take.isCancelled() && slots[0].equals(enchanted) && slots[1] == null &&
+                    slots[2].equals(plain), "Unsafe grindstone extraction was not cancelled");
+            slots[2] = bound.clone();
+            take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 2,
+                    click, InventoryAction.PICKUP_ALL, 0);
+            listener.onGrindstoneTake(take);
+            check(!take.isCancelled() && slots[0].equals(enchanted) && slots[1] == null,
+                    "Safe grindstone extraction blocked or wrote inputs");
+            slots[1] = plain.clone();
+            take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 2,
+                    click, InventoryAction.PICKUP_ALL, 0);
+            listener.onGrindstoneTake(take);
+            check(take.isCancelled() && slots[0].equals(enchanted) && slots[1].equals(plain),
+                    "Stale grindstone input change accepted");
+            slots[1] = null;
+        }
+        slots[0] = malformed.clone();
+        var recover = new InventoryClickEvent(view, InventoryType.SlotType.CRAFTING, 0,
+                ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        listener.onGrindstoneTake(recover);
+        check(!recover.isCancelled(), "Malformed grindstone input recovery blocked");
     }
 
     private static final class Hands {

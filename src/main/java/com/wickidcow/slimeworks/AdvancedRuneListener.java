@@ -16,6 +16,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
+import org.bukkit.event.inventory.PrepareGrindstoneEvent;
+import org.bukkit.inventory.GrindstoneInventory;
 import org.bukkit.inventory.view.AnvilView;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.ItemStack;
@@ -98,6 +100,40 @@ public final class AdvancedRuneListener implements Listener {
                 !(event.getView() instanceof AnvilView view)) return;
         var inventory = view.getTopInventory();
         if (!allowsAnvilResult(inventory.getItem(0), inventory.getItem(1), event.getCurrentItem()))
+            event.setCancelled(true);
+    }
+
+    /**
+     * A grindstone can disenchant or combine items in either input position.
+     * Only a single marked input is eligible: never let a two-item operation
+     * consume or transfer a binding, even if the proposed output looks bound.
+     * The native station remains responsible for item debit and XP.
+     */
+    public static boolean allowsGrindstoneResult(ItemStack upper, ItemStack lower, ItemStack result) {
+        boolean upperMarked = hasBindingMarker(upper);
+        boolean lowerMarked = hasBindingMarker(lower);
+        if (!upperMarked && !lowerMarked) return !hasBindingMarker(result);
+        if (upperMarked && lowerMarked) return false;
+        ItemStack marked = upperMarked ? upper : lower;
+        ItemStack other = upperMarked ? lower : upper;
+        if (other != null && !other.getType().isAir()) return false;
+        return isBound(marked) && isBound(result) &&
+                marked.getType() == result.getType() &&
+                !result.containsEnchantment(Enchantment.VANISHING_CURSE);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onGrindstonePrepare(PrepareGrindstoneEvent event) {
+        var inventory = event.getInventory();
+        if (!allowsGrindstoneResult(inventory.getItem(0), inventory.getItem(1), event.getResult()))
+            event.setResult(null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onGrindstoneTake(InventoryClickEvent event) {
+        if (event.isCancelled() || event.getRawSlot() != 2 ||
+                !(event.getView().getTopInventory() instanceof GrindstoneInventory inventory)) return;
+        if (!allowsGrindstoneResult(inventory.getItem(0), inventory.getItem(1), event.getCurrentItem()))
             event.setCancelled(true);
     }
 
