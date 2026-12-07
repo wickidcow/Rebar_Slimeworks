@@ -816,3 +816,11 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Split native carrier recognition from exact-template exchange admission. Known native flask IDs on their respective vanilla carriers cannot fall through to ordinary item use even when schema metadata is outdated; no migration or XP exchange for stale templates. Cancel native filled-flask projectile launches and native flask dispenser actions; keep ordinary bottles, model-only lookalikes and dropper transport unchanged.
 - [x] Extend mandatory native knowledge-flask fixture with stale schema PDC, both hands, XP/storage conservation, synthetic projectile and dispenser events, ordinary carriers, visual-only lookalikes and dropper transport.
 - [ ] Exact-head CI pending. Synthetic events do not establish actual projectile/dispenser delivery, event priority against third-party plugins, or connected-client synchronization. Test these on a disposable server, including water/honey bottle filling and XP throwing; no Folia or measured TPS claim. No platform, registry, pack or release change.
+
+
+## Infernal Bonemeal carrier and transaction admission — December 7, 2026
+
+- [x] Previous knowledge-flask carrier protection passed exact-head [ordinary CI 47772820004](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47772820004) and [preview CI 47772820001](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47772820001) at `1d6af2e7`.
+- [x] Block native Infernal Bonemeal (including stale schema) from vanilla dispenser fertilization; preserve ordinary bone meal and dropper transport. Claim a shared Paper-primary-thread guard before permission callbacks, restore claimed interaction cancellation, reject offline/dead players and revalidate debit and crop before updating.
+- [x] Extend existing mandatory native fixture with cross-listener recursion in permission and growth callbacks, exception recovery, cancellation reset, stale-schema rejection, offline denial and dispenser/dropper differentiation.
+- [ ] Exact-head ordinary and preview CI pending. Synthetic player and dispenser events are not actual client or redstone delivery; real protection plugins, crash-atomic storage, Folia, artwork rights and representative TPS remain unverified. No dependency, platform, registry, pack or release change.

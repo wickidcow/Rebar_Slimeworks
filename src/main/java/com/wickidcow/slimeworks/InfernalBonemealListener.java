@@ -15,6 +15,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockFertilizeEvent;
 import org.bukkit.event.block.BlockGrowEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -23,9 +24,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.logging.Logger;
 
 /** One protected crop change per use. No region-wide growth, ticking or scans. */
@@ -34,7 +33,8 @@ public final class InfernalBonemealListener implements Listener {
     private static final String PERMISSION = "slimeworks.infernalbonemeal.use";
     private final ItemStack template;
     private final Logger logger;
-    private final Set<Block> active = new HashSet<>();
+    // Synchronous Paper-only transaction; callbacks must not reenter even via another listener.
+    private static boolean active;
 
     public InfernalBonemealListener(SlimeworksItems items, Logger logger) {
         template = items.infernalBonemeal();
@@ -43,9 +43,9 @@ public final class InfernalBonemealListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        if (!Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         ItemStack item = event.getItem();
-        if (item == null || !RebarItem.isRebarItem(item, ID)) return;
+        if (!nativeCarrier(item)) return;
         // Do not let a native or stale-schema meal fall through to ordinary bone meal.
         // Leave unrelated block interactions alone.
         boolean denied = event.useItemInHand() == Event.Result.DENY ||
@@ -55,19 +55,36 @@ public final class InfernalBonemealListener implements Listener {
         if (denied || event.getHand() != EquipmentSlot.HAND || crop == null ||
                 crop.getType() != Material.NETHER_WART || !template.isSimilar(item)) return;
         event.setCancelled(true);
-        grow(event.getPlayer(), crop, item.clone());
+        try {
+            grow(event.getPlayer(), crop, item.clone());
+        } finally {
+            event.setCancelled(true);
+        }
+    }
+
+    private static boolean nativeCarrier(ItemStack item) {
+        return item != null && item.getType() == Material.BONE_MEAL && RebarItem.isRebarItem(item, ID);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onDispense(BlockDispenseEvent event) {
+        if (event.getBlock().getType() == Material.DISPENSER && nativeCarrier(event.getItem()))
+            event.setCancelled(true);
     }
 
     public enum Status { GROWN, REJECTED, MATURE, DENIED, CHANGED, COMMIT_FAILED }
 
     public Status grow(Player player, Block crop, ItemStack expected) {
-        if (expected == null || !template.isSimilar(expected) || expected.getAmount() < 1 ||
-                expected.getAmount() > expected.getMaxStackSize() || !permitted(player) ||
-                crop == null || crop.getType() != Material.NETHER_WART) return Status.REJECTED;
-        if (!(crop.getBlockData() instanceof Ageable current)) return Status.REJECTED;
-        if (current.getAge() >= current.getMaximumAge()) return Status.MATURE;
-        if (!active.add(crop)) return Status.CHANGED;
+        if (!Bukkit.isPrimaryThread() || expected == null || !template.isSimilar(expected) ||
+                expected.getAmount() < 1 || expected.getAmount() > expected.getMaxStackSize() ||
+                crop == null) return Status.REJECTED;
+        if (active) return Status.CHANGED;
+        expected = expected.clone();
+        active = true;
         try {
+            if (!permitted(player) || crop.getType() != Material.NETHER_WART ||
+                    !(crop.getBlockData() instanceof Ageable current)) return Status.REJECTED;
+            if (current.getAge() >= current.getMaximumAge()) return Status.MATURE;
             BlockData original = current.clone();
             Ageable next = (Ageable) current.clone();
             next.setAge(current.getAge() + 1);
@@ -90,9 +107,9 @@ public final class InfernalBonemealListener implements Listener {
             BlockFertilizeEvent fertilize = new BlockFertilizeEvent(crop, player, changes);
             Bukkit.getPluginManager().callEvent(fertilize);
             if (fertilize.isCancelled()) return Status.DENIED;
-            if (changes.size() != 1 || changes.getFirst() != proposed ||
+            if (!permitted(player) || changes.size() != 1 || changes.getFirst() != proposed ||
                     !next.equals(proposed.getBlockData()) || !original.equals(crop.getBlockData()) ||
-                    !permitted(player) || slot != inventory.getHeldItemSlot() ||
+                    slot != inventory.getHeldItemSlot() ||
                     !Arrays.equals(before, inventory.getStorageContents())) return Status.CHANGED;
 
             ItemStack[] after = before.clone();
@@ -106,7 +123,9 @@ public final class InfernalBonemealListener implements Listener {
             // Charge before world mutation. If a write throws after it succeeds,
             // the observed crop state decides whether a refund is safe.
             try {
-                if (original.equals(crop.getBlockData()) && proposed.update(false, false) &&
+                if (permitted(player) && slot == inventory.getHeldItemSlot() &&
+                        Arrays.equals(after, inventory.getStorageContents()) &&
+                        original.equals(crop.getBlockData()) && proposed.update(false, false) &&
                         next.equals(crop.getBlockData())) return Status.GROWN;
             } catch (RuntimeException failure) {
                 logger.warning("Infernal Bonemeal growth write failed: " + failure);
@@ -120,13 +139,13 @@ public final class InfernalBonemealListener implements Listener {
             logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: uncertain Infernal Bonemeal debit at " + crop.getLocation());
             return Status.COMMIT_FAILED;
         } finally {
-            active.remove(crop);
+            active = false;
         }
     }
 
     private static boolean permitted(Player player) {
-        return (player.getGameMode() == GameMode.SURVIVAL || player.getGameMode() == GameMode.ADVENTURE)
-                && player.hasPermission(PERMISSION);
+        return player.hasPermission(PERMISSION) && player.isOnline() && !player.isDead() &&
+                (player.getGameMode() == GameMode.SURVIVAL || player.getGameMode() == GameMode.ADVENTURE);
     }
 
     private static ItemStack[] snapshot(PlayerInventory inventory) {

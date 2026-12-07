@@ -6,6 +6,10 @@ import com.wickidcow.slimeworks.SlimeworksItems;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Vector;
+import io.github.pylonmc.rebar.item.RebarItem;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -16,6 +20,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockFertilizeEvent;
 import org.bukkit.event.block.BlockGrowEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -73,6 +78,27 @@ final class InfernalBonemealNativeChecks {
             check(listener.grow(hands.player,crop,hands.hand())==Status.COMMIT_FAILED &&
                     age(crop)==0 && hands.hand().getAmount()==1, "Failed debit grew crop");
             hands.ignoreWrite=false;
+            hands.online=false;
+            check(listener.grow(hands.player,crop,hands.hand())==Status.REJECTED &&
+                    age(crop)==0 && hands.hand().getAmount()==1,"Offline player grew crop");
+            hands.online=true;
+            var second = new InfernalBonemealListener(items, logger);
+            hands.permissionCallback=()->check(second.grow(hands.player,crop,hands.hand())==Status.CHANGED,
+                    "Permission callback reentered another listener");
+            protection.growthCallback=()->check(second.grow(hands.player,crop,hands.hand())==Status.CHANGED,
+                    "Growth event reentered another listener");
+            hands.set(2);
+            check(listener.grow(hands.player,crop,hands.hand())==Status.GROWN &&
+                    age(crop)==1 && hands.hand().getAmount()==1,"Nested callbacks changed growth/debit");
+            setAge(crop,0);
+            hands.permissionCallback=()->{throw new IllegalStateException("injected permission failure");};
+            try {
+                listener.grow(hands.player,crop,hands.hand());
+                throw new AssertionError("Expected permission failure");
+            } catch (IllegalStateException expected) {
+                check(age(crop)==0 && hands.hand().getAmount()==1,"Permission failure changed crop/storage");
+            }
+            testCarrierGuards(world, items, listener, hands, crop);
             var event = new PlayerInteractEvent(hands.player,Action.RIGHT_CLICK_BLOCK,hands.hand(),crop,BlockFace.UP,EquipmentSlot.OFF_HAND);
             event.setUseItemInHand(Event.Result.DEFAULT);
             listener.onInteract(event);
@@ -85,8 +111,11 @@ final class InfernalBonemealNativeChecks {
             event = new PlayerInteractEvent(hands.player,Action.RIGHT_CLICK_BLOCK,hands.hand(),crop,BlockFace.UP,EquipmentSlot.HAND);
             event.setUseInteractedBlock(Event.Result.DEFAULT);
             event.setUseItemInHand(Event.Result.DEFAULT);
+            var claimed = event;
+            protection.growthCallback=()->claimed.setCancelled(false);
             listener.onInteract(event);
-            check(age(crop)==1 && hands.hand()==null,"Valid main-hand use did not consume last meal");
+            check(age(crop)==1 && hands.hand()==null && event.useItemInHand()==Event.Result.DENY,
+                    "Valid main-hand use failed or callback reset cancellation");
             logger.info("SLIMEWORKS_NATIVE_INFERNAL_BONEMEAL_PASS (real crop stages, denial, debit and stale-hand guards)");
         } finally {
             HandlerList.unregisterAll(protection);
@@ -95,12 +124,50 @@ final class InfernalBonemealNativeChecks {
         }
     }
 
+    private static void testCarrierGuards(World world, SlimeworksItems items, InfernalBonemealListener listener,
+                                          Hands hands, Block crop) {
+        ItemStack nativeMeal = items.infernalBonemeal();
+        ItemStack stale = nativeMeal.clone();
+        stale.editMeta(meta -> meta.getPersistentDataContainer().set(
+                new NamespacedKey("slimeworks","item_schema_version"), PersistentDataType.INTEGER, 0));
+        check(!stale.isSimilar(nativeMeal) && RebarItem.isRebarItem(stale,
+                new NamespacedKey("slimeworks","infernal_bonemeal")), "Invalid stale meal fixture");
+        for (EquipmentSlot hand : java.util.List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+            var click = new PlayerInteractEvent(hands.player,Action.RIGHT_CLICK_BLOCK,stale,crop,BlockFace.UP,hand);
+            click.setUseItemInHand(Event.Result.ALLOW);
+            click.setUseInteractedBlock(Event.Result.ALLOW);
+            listener.onInteract(click);
+            check(click.useItemInHand()==Event.Result.DENY && age(crop)==0 &&
+                    hands.hand().getAmount()==1,"Stale meal fell through or grew crop");
+        }
+        check(listener.grow(hands.player,crop,stale)==Status.REJECTED,"Stale meal accepted");
+        Block carrier = crop.getRelative(BlockFace.EAST);
+        var original = carrier.getBlockData();
+        try {
+            for (Material type : java.util.List.of(Material.DISPENSER,Material.DROPPER)) {
+                carrier.setType(type,false);
+                for (ItemStack item : java.util.List.of(nativeMeal,stale,ItemStack.of(Material.BONE_MEAL))) {
+                    var dispense = new BlockDispenseEvent(carrier,item.clone(),new Vector());
+                    listener.onDispense(dispense);
+                    check(dispense.isCancelled()==(type==Material.DISPENSER &&
+                            RebarItem.isRebarItem(item,new NamespacedKey("slimeworks","infernal_bonemeal"))),
+                            "Wrong bone meal automation guard");
+                }
+            }
+        } finally {
+            carrier.setBlockData(original,false);
+        }
+    }
+
     private static final class Protection implements Listener {
         final Block crop;
         boolean denyGrow,denyFertilize,clearProposal;
+        Runnable growthCallback;
         Protection(Block crop){this.crop=crop;}
         @EventHandler public void onGrow(BlockGrowEvent event){
-            if(event.getBlock().equals(crop)&&denyGrow)event.setCancelled(true);
+            if(!event.getBlock().equals(crop))return;
+            if(growthCallback!=null){var callback=growthCallback;growthCallback=null;callback.run();}
+            if(denyGrow)event.setCancelled(true);
         }
         @EventHandler public void onFertilize(BlockFertilizeEvent event){
             if(!event.getBlock().equals(crop))return;
@@ -112,7 +179,8 @@ final class InfernalBonemealNativeChecks {
         final ItemStack template;
         final Inventory storage=Bukkit.createInventory(null,36);
         final Player player;
-        boolean permitted=true,ignoreWrite=false;
+        boolean permitted=true,ignoreWrite=false,online=true;
+        Runnable permissionCallback;
         GameMode mode=GameMode.SURVIVAL;
         Hands(ItemStack item){
             template=item.clone();
@@ -127,7 +195,10 @@ final class InfernalBonemealNativeChecks {
                     (self,method,args)->switch(method.getName()){
                         case "getInventory"->inventory;
                         case "getGameMode"->mode;
-                        case "hasPermission"->permitted;
+                        case "isOnline"->online;
+                        case "isDead"->false;
+                        case "hasPermission"->{if(permissionCallback!=null){var callback=permissionCallback;
+                            permissionCallback=null;callback.run();}yield permitted;}
                         default->throw new AssertionError("Unexpected player call: "+method.getName());
                     });
         }
