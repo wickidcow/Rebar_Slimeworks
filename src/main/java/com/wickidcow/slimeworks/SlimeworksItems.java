@@ -94,6 +94,9 @@ public final class SlimeworksItems {
     private final ItemStack syntheticShulkerShell;
     private final ItemStack enderBackpack;
     private final ItemStack portableCrafter;
+    private final ItemStack cloth;
+    private final ItemStack reinforcedCloth;
+    private final ItemStack ductTape;
     private final ItemStack magicSugar;
     private final ItemStack christmasCookie;
     private final ItemStack infernalBonemeal;
@@ -189,6 +192,9 @@ public final class SlimeworksItems {
         this.syntheticShulkerShell = createTemplate(Material.SHULKER_SHELL, new NamespacedKey(plugin, "synthetic_shulker_shell"));
         this.enderBackpack = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "ender_backpack"));
         this.portableCrafter = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "portable_crafter"));
+        this.cloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "cloth"));
+        this.reinforcedCloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "reinforced_cloth"));
+        this.ductTape = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "duct_tape"));
         this.magicSugar = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "magic_sugar"));
         this.christmasCookie = createTemplate(Material.COOKIE, new NamespacedKey(plugin, "christmas_cookie"));
         this.infernalBonemeal = createTemplate(Material.BONE_MEAL, new NamespacedKey(plugin, "infernal_bonemeal"));
@@ -322,6 +328,9 @@ public final class SlimeworksItems {
         RebarItem.register(SyntheticShulkerShellItem.class, syntheticShulkerShell);
         RebarItem.register(RebarItem.class, enderBackpack);
         RebarItem.register(RebarItem.class, portableCrafter);
+        RebarItem.register(RebarItem.class, cloth);
+        RebarItem.register(RebarItem.class, reinforcedCloth);
+        RebarItem.register(RebarItem.class, ductTape);
         RebarItem.register(RebarItem.class, magicSugar);
         RebarItem.register(RebarItem.class, christmasCookie);
         RebarItem.register(RebarItem.class, infernalBonemeal);
@@ -533,6 +542,9 @@ public final class SlimeworksItems {
     public ItemStack syntheticShulkerShell() { return syntheticShulkerShell.clone(); }
     public ItemStack enderBackpack() { return enderBackpack.clone(); }
     public ItemStack portableCrafter() { return portableCrafter.clone(); }
+    public ItemStack cloth() { return cloth.clone(); }
+    public ItemStack reinforcedCloth() { return reinforcedCloth.clone(); }
+    public ItemStack ductTape() { return ductTape.clone(); }
     public ItemStack magicSugar() { return magicSugar.clone(); }
     public ItemStack christmasCookie() { return christmasCookie.clone(); }
     public ItemStack infernalBonemeal() { return infernalBonemeal.clone(); }

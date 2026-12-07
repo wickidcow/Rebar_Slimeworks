@@ -33,7 +33,8 @@ final class CoreComponentNativeChecks {
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         var recipes = new ArrayList<>(CoreComponentRecipes.electrical(items));
         recipes.addAll(CoreComponentRecipes.utility(items));
-        check(recipes.size() == 8, "Expected eight component shaped recipes");
+        recipes.addAll(com.wickidcow.slimeworks.TextileRecipes.catalog(items));
+        check(recipes.size() == 11, "Expected eleven component shaped recipes");
         Map<String, TechnicalCraftingRecipes.Recipe> byId = new HashMap<>();
         for (var recipe : recipes) check(byId.put(recipe.id(), recipe) == null, "Duplicate component recipe");
 
@@ -60,6 +61,17 @@ final class CoreComponentNativeChecks {
         ItemStack ice = ItemStack.of(Material.ICE), aluminum = items.ingot(MetalResource.ALUMINUM);
         assertRecipe(byId, "cooling_unit", items.coolingUnit(),
                 ice, ice, ice, aluminum, items.electricMotor(), aluminum, ice, ice, ice);
+        var wool = ItemStack.of(Material.WHITE_WOOL);
+        var cloth = items.cloth();
+        var dust = items.dust(MetalResource.ALUMINUM);
+        var slime = ItemStack.of(Material.SLIME_BALL);
+        var paper = ItemStack.of(Material.PAPER);
+        assertRecipe(byId, "cloth", amount(cloth, 8),
+                wool, null, null, null, null, null, null, null, null);
+        assertRecipe(byId, "reinforced_cloth", amount(items.reinforcedCloth(), 2),
+                null, cloth, null, cloth, lead, cloth, null, cloth, null);
+        assertRecipe(byId, "duct_tape", amount(items.ductTape(), 2),
+                dust, dust, dust, slime, wool, slime, paper, paper, paper);
 
         Block table = world.getBlockAt(54, world.getMinHeight() + 55, 54);
         Block dispenser = table.getRelative(BlockFace.DOWN);
@@ -85,10 +97,15 @@ final class CoreComponentNativeChecks {
                 int nativeSlot = -1;
                 for (int i = 0; i < 9; i++)
                     if (grid[i] != null && grid[i].id().startsWith("slimeworks:")) { nativeSlot = i; break; }
-                check(nativeSlot >= 0, "Missing native input fixture");
+                boolean nativeInput = nativeSlot >= 0;
+                if (!nativeInput) {
+                    for (int i = 0; i < 9; i++) if (grid[i] != null) { nativeSlot = i; break; }
+                }
+                check(nativeSlot >= 0, "Missing input fixture");
                 inv.setContents(recipe.inputs());
                 var fake = ItemStack.of(grid[nativeSlot].stack().getType());
-                fake.setData(DataComponentTypes.ITEM_MODEL, Key.key(grid[nativeSlot].id()));
+                if (nativeInput) fake.setData(DataComponentTypes.ITEM_MODEL, Key.key(grid[nativeSlot].id()));
+                else fake.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Modified vanilla ingredient")));
                 inv.setItem(nativeSlot, fake);
                 var before = snapshot(inv);
                 check(local.craft(table) == Outcome.PATTERN_MISMATCH &&
@@ -157,6 +174,12 @@ final class CoreComponentNativeChecks {
                     check(routed.craft(table) == Outcome.PATTERN_MISMATCH, "Routed output duplicated");
                 }
 
+                ItemStack woven = craftOnce(byId.get("craft_cloth"), inv, output, table, routed);
+                check(woven.getAmount() == 8 && woven.isSimilar(items.cloth()), "Incorrect Cloth yield");
+                var reinforcement = byId.get("craft_reinforced_cloth").inputs();
+                for (int cell : new int[]{1,3,5,7}) reinforcement[cell] = amount(woven, 1);
+                craftGrid(reinforcement, inv, output, table, routed, amount(items.reinforcedCloth(), 2));
+
                 // Follow the actual intermediate outputs, not freshly generated
                 // templates, through the electrical dependency chain.
                 ItemStack battery = craftOnce(byId.get("craft_battery"), inv, output, table, routed);
@@ -207,7 +230,7 @@ final class CoreComponentNativeChecks {
             dispenser.setType(Material.AIR, false);
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS (8 exact grids, survival Output Chest, heating/cooling progression and capacity)");
+        logger.info("SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS (11 exact grids, textile/electrical progression, survival Output Chest and capacity)");
     }
 
     private static ItemStack craftOnce(TechnicalCraftingRecipes.Recipe recipe, Inventory inv, Inventory output,

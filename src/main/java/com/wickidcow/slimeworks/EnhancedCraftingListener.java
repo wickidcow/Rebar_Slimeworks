@@ -99,6 +99,7 @@ public final class EnhancedCraftingListener implements Listener {
         shaped.addAll(CoreComponentRecipes.utility(items));
         shaped.addAll(MagicWorkbenchRecipes.enhanced(items));
         shaped.add(PortableCrafterRecipe.recipe(items));
+        shaped.addAll(TextileRecipes.catalog(items));
         shaped.addAll(LumpRecipes.upgrades(items));
         shaped.add(PanningRecipes.netherUpgrade(items));
         if (shapeValidation) shaped.addAll(RainbowShapeRecipes.catalog(items));

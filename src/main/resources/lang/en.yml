@@ -563,3 +563,17 @@ item:
     lore: |-
       <arrow> Right-click air in your main hand to open a Crafting Table
       <arrow> Ordinary crafting; no electricity required
+
+  cloth:
+    name: "Cloth"
+    lore: |-
+      <arrow> Crafting component made from White Wool
+  reinforced_cloth:
+    name: "Reinforced Cloth"
+    lore: |-
+      <arrow> Crafting component made from Cloth and Lead
+  duct_tape:
+    name: "Duct Tape"
+    lore: |-
+      <arrow> Crafting component for future machine maintenance
+      <arrow> Machine repair is not yet implemented

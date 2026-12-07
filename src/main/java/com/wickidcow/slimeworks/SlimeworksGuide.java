@@ -150,6 +150,7 @@ public final class SlimeworksGuide {
         var utilityRecipes = new java.util.ArrayList<>(CoreComponentRecipes.utility(items));
         utilityRecipes.addAll(MagicWorkbenchRecipes.enhanced(items));
         utilityRecipes.add(PortableCrafterRecipe.recipe(items));
+        utilityRecipes.addAll(TextileRecipes.catalog(items));
         for (var recipe : utilityRecipes) {
             var notes = new java.util.ArrayList<>(java.util.List.of("Load the displayed exact grid, including its empty slots",
                             "Right-click the Crafting Table above the Dispenser",
@@ -823,12 +824,15 @@ public final class SlimeworksGuide {
                 group.addPage(items.electricMotor(), technicalPages.get("craft_electric_motor"));
                 group.addPage(items.heatingCoil(), technicalPages.get("craft_heating_coil"));
                 group.addPage(items.coolingUnit(), technicalPages.get("craft_cooling_unit"));
+                group.addPage(items.reinforcedCloth(), utilityPages.get("craft_reinforced_cloth"));
             }
             if (cat.id().equals("miscellaneous_items")) {
                 group.addPage(items.salt(), saltRecipe);
                 group.addPage(items.stoneChunk(), grindingPages.get("grind_dirt"));
                 group.addPage(items.wheatFlour(), grindingPages.get("grind_wheat"));
                 group.addPage(items.chain(), utilityPages.get("craft_chain"));
+                group.addPage(items.cloth(), utilityPages.get("craft_cloth"));
+                group.addPage(items.ductTape(), utilityPages.get("craft_duct_tape"));
             }
             core.addPage(cat.material(), group);
         }
