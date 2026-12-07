@@ -643,3 +643,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Candidate crafting passed exact-head [CI 47715171865](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47715171865) at `ef7bf80b`: unit tests, native Paper/Rebar transactions, complete pack verification and separate artifact staging.
 - [x] Check native concrete input item/block schema, carrier, block class and exact template before constructing gated shape recipes from registered items. Native fixture rejects missing and incompatible shape block schemas, then restores the test-only schema and exercises all twenty grids.
 - [ ] Exact-head CI pending. Negative concrete registry tests, real player events, protection, fluids, client rendering, persistence, asset rights and live TPS remain gated. No release or platform change.
+
+## Rainbow shape single-placement admission — December 6, 2026
+
+- [x] Candidate crafting and registry admission passed [CI 47715171865](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47715171865) and [CI 47716972284](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47716972284).
+- [x] Add dedicated gated RainbowShapeItem placement hooks with exact template, carrier/schema, existing-native, cancellation/canBuild checks at prePlace and place; disallow vanilla-to-native slab conversion (replaced slab or double carrier). Candidate recipes require the dedicated item class. No new tasks or production registrations.
+- [x] Add native fixture using synthetic player placement contexts, actual pre-place protection event, native shape creation and real Rebar break/drop delivery. Verify all eight families, late cancellation, modified item rejection, unchanged geometry and one-item drops, and reject both halves of a vanilla slab as a merge source. Require new smoke marker.
+- [ ] Exact-head CI pending. Full player event delivery, authorized merge adapter, survival debit, fluid/neighbor handling, connected-client rendering, restart and new pack/guide integration remain gated. No change to the owner v0.0.2 pack or release.

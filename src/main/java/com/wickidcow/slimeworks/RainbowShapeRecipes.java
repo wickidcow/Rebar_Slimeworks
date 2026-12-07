@@ -17,7 +17,7 @@ public final class RainbowShapeRecipes {
             // an item that cannot be placed or safely recovered.
             var schema = RebarRegistry.ITEMS.get(family.key());
             var block = RebarRegistry.BLOCKS.get(family.key());
-            if (schema == null || block == null ||
+            if (schema == null || block == null || !schema.isType(RainbowShapeItem.class) ||
                     !family.key().equals(schema.getRebarBlockKey()) ||
                     block.getMaterial() != family.carrier() ||
                     block.getBlockClass() != RainbowShapeBlock.class ||

@@ -3,7 +3,7 @@ package com.wickidcow.slimeworks.nativetest;
 import com.wickidcow.slimeworks.RainbowShapeBlock;
 import com.wickidcow.slimeworks.RainbowAnimation;
 import com.wickidcow.slimeworks.RainbowBlock;
-import com.wickidcow.slimeworks.RainbowBlockItem;
+import com.wickidcow.slimeworks.RainbowShapeItem;
 import io.github.pylonmc.rebar.item.RebarItem;
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder;
 import com.wickidcow.slimeworks.RainbowFamily;
@@ -49,7 +49,7 @@ final class RainbowShapeTextureNativeChecks {
                         "Prototype unexpectedly enabled for production: " + family);
                 // Test-only native item identity; no production mapping or asset change.
                 var template = new com.wickidcow.slimeworks.SlimeworksItems(addon).rainbowShape(family);
-                RebarItem.register(RainbowBlockItem.class, template, family.key());
+                RebarItem.register(RainbowShapeItem.class, template, family.key());
                 registeredItems.add(family);
                 RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
                 registered.add(family);
@@ -128,6 +128,7 @@ final class RainbowShapeTextureNativeChecks {
                 RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
             }
             RainbowShapeCraftingNativeChecks.run(world, addon, logger);
+            RainbowShapePlacementNativeChecks.run(world, addon, logger);
             logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_REGISTRY_PASS (missing and incompatible shape schemas rejected)");
         } finally {
             if (BlockStorage.get(position) != null)

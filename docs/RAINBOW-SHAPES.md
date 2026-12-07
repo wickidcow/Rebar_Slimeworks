@@ -228,3 +228,25 @@ missing and incompatible shape schemas fail closed, restores its temporary
 schema and then runs the full twenty-grid suite. This does not test missing
 concrete schemas by removing live production registrations. No production
 shape registration, pack change, placement authorization or release.
+
+## Candidate single-block placement guard
+
+Pinned Rebar's BlockListener rejects a vanilla placement into an existing
+Rebar block and runs the native item's prePlace at LOWEST and place at
+MONITOR. The candidate shape item now checks the actual event at both
+boundaries, including cancellation, canBuild, exact authentic item, registered
+carrier/class, loaded position and absence of another native block. A slab
+placement is additionally refused if the original replaced state was a slab
+or if the resulting geometry is DOUBLE. Thus one native item cannot claim
+two units after vanilla merging. Non-player item placement is intentionally
+denied by this candidate; direct BlockStorage fixture creation is separate.
+
+The temporary native fixture calls the real hooks with Bukkit event snapshots
+and a synthetic player, observes a cancellable PreRebarBlockPlaceEvent, then
+uses the actual Rebar block factory and break path to check one native drop
+for valid single shapes. It also probes stale/late cancellation and double
+slab rejection. Normal production registration is still disabled. This is
+not a real-client BlockPlaceEvent dispatch, a guarantee of protection-plugin
+compatibility, or an adapter for authorized same-family dry merges. Actual
+survival debit/rollback, adjacent/side merges, saved-world and visual/pack
+gates remain outstanding.
