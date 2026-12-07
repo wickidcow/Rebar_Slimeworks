@@ -108,6 +108,7 @@ public final class SlimeworksItems {
     private final ItemStack medicine;
     private final ItemStack magicSugar;
     private final ItemStack christmasCookie;
+    private final Map<JerkyRecipes.Kind, ItemStack> jerky = new EnumMap<>(JerkyRecipes.Kind.class);
     private final ItemStack infernalBonemeal;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
@@ -215,6 +216,16 @@ public final class SlimeworksItems {
         this.medicine = createTemplate(Material.POTION, new NamespacedKey(plugin, "medicine"));
         this.magicSugar = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "magic_sugar"));
         this.christmasCookie = createTemplate(Material.COOKIE, new NamespacedKey(plugin, "christmas_cookie"));
+        for (var kind : JerkyRecipes.Kind.values()) {
+            ItemStack food = createTemplate(kind.carrier(), new NamespacedKey(plugin, kind.id()));
+            var vanilla = java.util.Objects.requireNonNull(ItemStack.of(kind.carrier()).getData(DataComponentTypes.FOOD));
+            // Native eating handles item debit and caps saturation at hunger.
+            // Allow topping up saturation at full hunger; no extra XP or effects.
+            food.setData(DataComponentTypes.FOOD,
+                    io.papermc.paper.datacomponent.item.FoodProperties.food()
+                            .nutrition(vanilla.nutrition()).saturation(20.0f).canAlwaysEat(true).build());
+            jerky.put(kind, food);
+        }
         this.infernalBonemeal = createTemplate(Material.BONE_MEAL, new NamespacedKey(plugin, "infernal_bonemeal"));
         // Modern native item components own consumption and the potion effect.
         // There is no custom inventory debit or scheduled speed refresh.
@@ -360,6 +371,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, medicine);
         RebarItem.register(RebarItem.class, magicSugar);
         RebarItem.register(RebarItem.class, christmasCookie);
+        jerky.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         RebarItem.register(RebarItem.class, infernalBonemeal);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -583,6 +595,7 @@ public final class SlimeworksItems {
     public ItemStack medicine() { return medicine.clone(); }
     public ItemStack magicSugar() { return magicSugar.clone(); }
     public ItemStack christmasCookie() { return christmasCookie.clone(); }
+    public ItemStack jerky(JerkyRecipes.Kind kind) { return jerky.get(kind).clone(); }
     public ItemStack infernalBonemeal() { return infernalBonemeal.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {

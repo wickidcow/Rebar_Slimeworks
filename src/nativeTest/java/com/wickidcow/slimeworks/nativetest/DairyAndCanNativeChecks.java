@@ -127,6 +127,60 @@ final class DairyAndCanNativeChecks {
                         items.butter().asQuantity(2).equals(output.getItem(0)),"Actual cream -> butter progression");
             } finally {output.clear();}
 
+            // Same real native dispenser and marked output chest; exercise
+            // every new food, exact quantities, spoofing and backpressure.
+            var jerkyRecipes = JerkyRecipes.catalog(items);
+            check(jerkyRecipes.size() == 6, "Wrong jerky family size");
+            var kinds = JerkyRecipes.Kind.values();
+            Inventory jerkyOutput = ((Chest)chest.getState()).getInventory();
+            var jerkyRouted = new EnhancedCraftingListener(items,logger,new OutputChestSupport(addon,items));
+            try {
+                for (int i=0; i<kinds.length; i++) {
+                    var kind = kinds[i];
+                    var recipe = jerkyRecipes.get(i);
+                    ItemStack meat = ItemStack.of(kind.carrier());
+                    ItemStack result = items.jerky(kind);
+                    var id = new NamespacedKey("slimeworks",kind.id());
+                    var food = result.getData(DataComponentTypes.FOOD);
+                    check(result.getType()==kind.carrier() && RebarItem.isRebarItem(result,id) &&
+                            Key.key(id.toString()).equals(result.getData(DataComponentTypes.ITEM_MODEL)) &&
+                            result.isSimilar(RebarRegistry.ITEMS.getOrThrow(id).getOriginalTemplate()),
+                            "Wrong native jerky identity");
+                    check(food != null && food.nutrition()==meat.getData(DataComponentTypes.FOOD).nutrition() &&
+                            food.saturation()==20.0f && food.canAlwaysEat() &&
+                            java.util.Objects.equals(meat.getData(DataComponentTypes.CONSUMABLE),
+                                    result.getData(DataComponentTypes.CONSUMABLE)),
+                            "Jerky must use normal native consumption with increased saturation");
+                    var grid = new ItemStack[]{salt,meat,null,null,null,null,null,null,null};
+                    check(recipe.id().equals("craft_"+kind.id()) && Arrays.equals(grid,recipe.inputs()) &&
+                            result.equals(recipe.output()),"Wrong jerky grid or output");
+                    inv.setContents(copy(grid));
+                    check(local.craft(top)==CRAFTED && result.equals(inv.getItem(0)) &&
+                            Arrays.stream(inv.getContents()).filter(java.util.Objects::nonNull).count()==1,
+                            "Local jerky debit or yield incorrect");
+                    check(local.craft(top)==PATTERN_MISMATCH,"Jerky output used as vanilla input");
+                    inv.setContents(copy(grid));
+                    inv.setItem(0,ItemStack.of(Material.SUGAR));
+                    var spoofed = copy(inv.getContents());
+                    check(local.craft(top)==PATTERN_MISMATCH && Arrays.equals(spoofed,inv.getContents()),
+                            "Plain sugar accepted as salt");
+                    inv.setContents(copy(grid)); inv.setItem(1,result);
+                    var recycled = copy(inv.getContents());
+                    check(local.craft(top)==PATTERN_MISMATCH && Arrays.equals(recycled,inv.getContents()),
+                            "Native jerky accepted as plain meat");
+                    inv.setContents(copy(grid));
+                    for(int slot=0;slot<jerkyOutput.getSize();slot++) jerkyOutput.setItem(slot,ItemStack.of(Material.DIRT,64));
+                    var debitBefore = copy(inv.getContents());
+                    var outputBefore = copy(jerkyOutput.getContents());
+                    check(jerkyRouted.craft(top)==OUTPUT_BLOCKED && Arrays.equals(debitBefore,inv.getContents()) &&
+                            Arrays.equals(outputBefore,jerkyOutput.getContents()),"Blocked jerky output consumed ingredients");
+                    jerkyOutput.clear();
+                    inv.setItem(0,salt.asQuantity(2)); inv.setItem(1,meat.asQuantity(2));
+                    check(jerkyRouted.craft(top)==CRAFTED && jerkyRouted.craft(top)==CRAFTED && inv.isEmpty() &&
+                            result.asQuantity(2).equals(jerkyOutput.getItem(0)), "Repeated jerky output or exact debit failed");
+                }
+            } finally { jerkyOutput.clear(); }
+
             var guard = new HeavyCreamGuard();
             Player player = (Player)Proxy.newProxyInstance(Player.class.getClassLoader(),new Class<?>[]{Player.class},
                     (self,method,args)-> { throw new AssertionError("Unexpected player access "+method.getName()); });
@@ -156,7 +210,7 @@ final class DairyAndCanNativeChecks {
             if(dispenser.getType()==Material.DISPENSER) inv.clear();
             chest.setType(Material.AIR,false);dispenser.setType(Material.AIR,false);top.setType(Material.AIR,false);
         }
-        logger.info("SLIMEWORKS_NATIVE_DAIRY_CAN_PASS (4 recipes, exact buckets, local/routed capacity, dependency and projectile guards)");
+        logger.info("SLIMEWORKS_NATIVE_DAIRY_CAN_PASS (4 dairy/can and 6 jerky recipes, food components, exact buckets, local/routed capacity, dependency and projectile guards)");
     }
     private static ItemStack[] copy(ItemStack[] stacks) {
         return Arrays.stream(stacks).map(s->s==null?null:s.clone()).toArray(ItemStack[]::new);

@@ -154,6 +154,7 @@ public final class SlimeworksGuide {
         utilityRecipes.addAll(MedicalRecipes.catalog(items));
         utilityRecipes.addAll(DairyAndCanRecipes.catalog(items));
         utilityRecipes.addAll(AdvancedMedicalRecipes.catalog(items));
+        utilityRecipes.addAll(JerkyRecipes.catalog(items));
         for (var recipe : utilityRecipes) {
             var notes = new java.util.ArrayList<>(java.util.List.of("Load the displayed exact grid, including its empty slots",
                             "Right-click the Crafting Table above the Dispenser",
@@ -186,6 +187,11 @@ public final class SlimeworksGuide {
             if (recipe.id().equals("craft_magic_sugar")) {
                 notes.add("Eat by holding use; grants Speed V for 30 seconds");
                 notes.add("Can be eaten at full hunger; restores no hunger or saturation");
+            }
+            if (recipe.id().endsWith("_jerky")) {
+                notes.add("Eat normally, even at full hunger");
+                notes.add("Normal cooked-meat hunger points; fills saturation up to current hunger");
+                notes.add("Fish Jerky uses cooked cod");
             }
             if (recipe.id().equals("craft_christmas_cookie")) {
                 notes.add("Festive food with normal vanilla cookie nutrition");
@@ -811,6 +817,8 @@ public final class SlimeworksGuide {
             if (cat.id().equals("food")) {
                 group.addPage(items.magicSugar(), utilityPages.get("craft_magic_sugar"));
                 group.addPage(items.christmasCookie(), utilityPages.get("craft_christmas_cookie"));
+                for (var kind : JerkyRecipes.Kind.values())
+                    group.addPage(items.jerky(kind), utilityPages.get("craft_" + kind.id()));
             }
             if (cat.id().equals("magic_items")) {
                 for (LumpRecipes.Family family : LumpRecipes.Family.values()) {

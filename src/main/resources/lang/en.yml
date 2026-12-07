@@ -445,6 +445,30 @@ item:
     lore: |-
       <arrow> Right-click air to open your Ender Chest
 
+  beef_jerky:
+    name: "Beef Jerky"
+    lore: "<arrow> Replenishes saturation"
+
+  pork_jerky:
+    name: "Pork Jerky"
+    lore: "<arrow> Replenishes saturation"
+
+  chicken_jerky:
+    name: "Chicken Jerky"
+    lore: "<arrow> Replenishes saturation"
+
+  mutton_jerky:
+    name: "Mutton Jerky"
+    lore: "<arrow> Replenishes saturation"
+
+  rabbit_jerky:
+    name: "Rabbit Jerky"
+    lore: "<arrow> Replenishes saturation"
+
+  fish_jerky:
+    name: "Fish Jerky"
+    lore: "<arrow> Replenishes saturation"
+
   magic_sugar:
     name: "Magic Sugar"
     lore: |-

@@ -26,3 +26,7 @@ Differences / deliberately limited behavior:
 ## Salt washer recipe
 
 Public observable reference: https://slimefun.fandom.com/wiki/Ore_Washer and Slimefun4 RC16 (September 7, 2020) release notes: https://github.com/Slimefun/Slimefun4/blob/experimental/CHANGELOG.md . Two plain Sand produce one Salt. Slimeworks permits split stacks and gives Sifted Ore precedence when both recipes are available. These selection/backpressure rules are independent design decisions, not verified historical behavior.
+
+## Salted Jerky core family
+
+Observable reference: https://github.com/Slimefun/Slimefun4/wiki/Meat-Jerky (January 12, 2025) describes salt plus meat in the Enhanced Crafting Table and replenished saturation. https://cluelesscraft.com/slimefun/food/ lists six cooked proteins including rabbit and cod, one salt and one meat. Owner mapping CSV rows 18–23 identify the six native IDs, model numbers 2200019–2200024, and cooked carriers. Independently chosen exact shaped placement: salt in cell 0, protein in cell 1, other cells empty, one output. Preserve carrier hunger, permit eating at full hunger, use native saturation capped by hunger. No salmon variant in this first implementation; not a claim of historical exact grid or consumption parity.

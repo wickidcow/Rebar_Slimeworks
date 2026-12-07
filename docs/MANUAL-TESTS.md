@@ -333,3 +333,7 @@ Try repairing a bound tool with an ordinary tool in the personal 2x2 grid, a cra
 ## Soulbound native smithing
 
 On a disposable server, upgrade a bound diamond sword/tool/armor piece with an ordinary upgrade template and Netherite Ingot, and trim a bound vanilla armor piece. If the native output retains the binding, verify exact input debit and subsequent death retention; otherwise the result must be refused without automatic marker rewriting. Test ordinary unmarked upgrades, malformed markers in each input, output stripped of the marker or with Vanishing Curse, stale preview, bound native Slimeworks armor (deliberately refused), normal/shift/hotbar/offhand/drop result clicks and input recovery. Native fixtures use synthetic proposals; actual smithing and subsequent respawn remain manual checks.
+
+## Salted Jerky
+
+Craft each of the six food entries with native Salt in the top-left slot, matching plain cooked meat in the top-middle slot, and all other cells empty. Confirm one of each consumed, one native output, no replay with the result alone, and no loss with a blocked Output Chest. Plain sugar and native jerky used as plain meat must fail. At hunger below 20, eat the item normally and check that hunger rises by its vanilla carrier's food value and saturation fills to resulting hunger; repeat at hunger 20 with depleted saturation. Verify one item consumed, ordinary animation, no effect, and the correct client model. Cooked cod is the supported Fish Jerky ingredient. Native component and craft fixtures do not establish live eating behavior.
