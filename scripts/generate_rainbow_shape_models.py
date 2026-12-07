@@ -20,6 +20,7 @@ DIRECTIONS = ("north", "east", "south", "west")
 SHAPES = ("straight", "inner_left", "inner_right", "outer_left", "outer_right")
 ROOT = "assets/slimeworks"
 PREFIX = "prototype/rainbow_shapes"
+AIR_DISPATCH = "assets/minecraft/items/air.json"
 FACES = {
     "west": (-1, 0, 0), "east": (1, 0, 0), "down": (0, -1, 0),
     "up": (0, 1, 0), "north": (0, 0, -1), "south": (0, 0, 1),
@@ -104,6 +105,18 @@ def build_assets():
                             ("stairs", ("stairs", "bottom", "east", "straight"))):
             name = f"rainbow_{kind}{season}"
             assets[f"{ROOT}/items/{name}.json"] = item_definition(model_name(color, state))
+    # Keep the packet carrier's vanilla air item model. Only exact shape
+    # selectors are rendered by this standalone preview; other Rebar
+    # overlays remain empty. Never overwrite an existing pack's dispatcher.
+    cases = []
+    for state in state_masks:
+        for color in COLORS:
+            name = model_name(color, state)
+            cases.append({"when": f"slimeworks:{name}", "model": item_definition(name)["model"]})
+    assets[AIR_DISPATCH] = {"model": {
+        "type": "minecraft:select", "property": "minecraft:custom_model_data",
+        "index": 0, "cases": cases, "fallback": {"type": "minecraft:empty"},
+    }}
     return assets
 
 

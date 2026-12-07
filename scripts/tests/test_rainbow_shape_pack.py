@@ -28,7 +28,9 @@ class RainbowShapePackTests(unittest.TestCase):
             self.assertEqual(stats["item_definitions"], 1261)
             self.assertEqual(hashlib.sha256(base.read_bytes()).hexdigest(), OWNER_SHA)
             with ZipFile(base) as original, ZipFile(target) as expanded:
-                self.assertEqual(len(expanded.namelist()), len(original.namelist()) + 1385)
+                self.assertEqual(len(expanded.namelist()), len(original.namelist()) + 1386)
+                self.assertNotIn("assets/minecraft/items/air.json", original.namelist())
+                self.assertIn("assets/minecraft/items/air.json", expanded.namelist())
                 self.assertIsNone(expanded.testzip())
                 self.assertIn(REPORT, expanded.namelist())
                 for name in original.namelist():
@@ -56,6 +58,16 @@ class RainbowShapePackTests(unittest.TestCase):
                         changed.writestr(name, data)
                 errors = verify(mapping, damaged, rainbow_shapes=True)[1]
                 self.assertTrue(any("Rainbow shape asset missing or changed" in e for e in errors))
+                damaged_dispatch = work / "damaged-dispatch.zip"
+                with ZipFile(damaged_dispatch, "w") as changed:
+                    for name in expanded.namelist():
+                        data = expanded.read(name)
+                        if name == "assets/minecraft/items/air.json":
+                            data = b'{"model":{"type":"minecraft:empty"}}'
+                        changed.writestr(name, data)
+                errors = verify(mapping, damaged_dispatch, rainbow_shapes=True)[1]
+                self.assertTrue(any("Rainbow shape asset missing or changed: assets/minecraft/items/air.json" in e
+                                    for e in errors))
             repeat = work / "repeat.zip"
             build(base, repeat)
             self.assertEqual(target.read_bytes(), repeat.read_bytes())

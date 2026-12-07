@@ -93,7 +93,7 @@ def build(source, target):
     if digest(source) != OWNER_SHA:
         raise ValueError("Source is not the exact approved owner v0.0.2 pack")
     assets = build_assets()
-    if len(assets) != 1384:
+    if len(assets) != 1385:
         raise ValueError("Unexpected generated shape asset count")
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as directory:
@@ -125,6 +125,7 @@ def build(source, target):
                     "model_number_note": "Reserved metadata only; native item_model selects these models",
                     "render_only_definitions": 688,
                     "added_models": 688,
+                    "air_dispatch": "Standalone exact-match selector; empty fallback; not merged with other packs",
                     "client_rendering_verified": False,
                     "production_enabled": False,
                 }))

@@ -675,3 +675,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Add isolated resource-pack extension builder for the exact owner v0.0.2 source. Append eight nonconflicting native mapping rows with reserved model numbers 2200566–2200573, 688 shape models, 688 render-only item definitions and eight inventory definitions. Preserve all existing member payloads and original mapping bytes; no production staging or new artifact upload.
 - [x] Extend strict verifier with explicit shape-aware mode checking the exact generated set and JSON content; default audit remains unchanged. Real owner-pack tests exercise deterministic output, preservation, corrupt render rejection and source checksum gate.
 - [ ] Exact-head CI pending; the approved JAR/ZIP pair remains unchanged. No production activation or verified client rendering, no-pack fallback, real claim authorization, fluid merging or live performance claim.
+
+## Rainbow shape invisible-carrier candidate — December 6, 2026
+
+- [x] Corrected detached guide, all twenty preview checks, shape-pack extension and full native restart suite passed exact-head [CI 47724572131](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47724572131) at `2d67e42c`.
+- [x] Change experimental packet texture metadata to Rebar's standard air carrier with a dedicated leading shape selector; preserve the rest of the display stack model data and all inventory item identities. Add exact 688-case air dispatcher with empty fallback to the separate preview extension, refusing any existing conflicting member. No change to existing owner runtime asset bytes or installation output.
+- [x] Update native texture, mixed queue and restart assertions for the new selector contract; extend static model/pack tests for full selector coverage and corrupt dispatcher rejection.
+- [ ] Exact-head CI pending. Actual real-client appearance (with and without pack), compatibility with other packs' air routes, protection authorization, fluid merges and live TPS remain outstanding. No production registration or release.

@@ -100,15 +100,15 @@ final class RainbowShapeTextureNativeChecks {
                 check(shape.getDropItem(new BlockBreakContext.PluginBreak(position)) == null,
                         "Foreign carrier returned a native shape drop");
                 check(!shape.advanceColor(2) && position.getType() == Material.DIRT &&
-                        Key.key("minecraft:air").equals(shape.getBlockTextureItem().getData(DataComponentTypes.ITEM_MODEL)) &&
-                        Key.key("minecraft:air").equals(texture.getItemStack().getData(DataComponentTypes.ITEM_MODEL)),
+                        routeMatches(shape.getBlockTextureItem(), null, family) &&
+                        routeMatches(texture.getItemStack(), null, family),
                         "Foreign block overwritten or retained a stale packet overlay");
                 // Recovery on the same palette phase must restore the model,
                 // without rewriting the replacement carrier's native state.
                 position.setBlockData(family.carrier().createBlockData(), false);
                 String restored = position.getBlockData().getAsString();
                 check(shape.advanceColor(0) &&
-                        family.model(position.getBlockData(), 0).equals(texture.getItemStack().getData(DataComponentTypes.ITEM_MODEL)) &&
+                        routeMatches(texture.getItemStack(), family.model(position.getBlockData(), 0), family) &&
                         restored.equals(position.getBlockData().getAsString()),
                         "Same-phase carrier recovery did not restore the packet model");
                 BlockStorage.breakBlock(position, new BlockBreakContext.PluginBreak(position, false, true));
@@ -214,8 +214,8 @@ final class RainbowShapeTextureNativeChecks {
                     stairsBefore.equals(stair.getBlock().getBlockData().getAsString()) &&
                     !slab.textureInitialized() && !overflow.textureInitialized(),
                     "Shared phase update changed physical state or initialized an unseen texture");
-            check(stair.family().model(stair.getBlock().getBlockData(), 1)
-                    .equals(stairTexture.getItemStack().getData(DataComponentTypes.ITEM_MODEL)),
+            check(routeMatches(stairTexture.getItemStack(),
+                    stair.family().model(stair.getBlock().getBlockData(), 1), stair.family()),
                     "Shared queue did not refresh initialized packet model");
 
             BlockStorage.breakBlock(first.getBlock(), new BlockBreakContext.PluginBreak(first.getBlock(), false, true));
@@ -227,7 +227,7 @@ final class RainbowShapeTextureNativeChecks {
             check(mixed.step(2) == 2 && mixed.step(2) == 2 &&
                     mixed.trackedCount() == 3 && modelMatches(overflow, 2) &&
                     stair.getBlock().getType() == Material.DIRT &&
-                    Key.key("minecraft:air").equals(stairTexture.getItemStack().getData(DataComponentTypes.ITEM_MODEL)),
+                    routeMatches(stairTexture.getItemStack(), null, stair.family()),
                     "Foreign carrier was not evicted and its overlay cleared");
             for (var position : positions)
                 if (BlockStorage.get(position) != null)
@@ -483,8 +483,8 @@ final class RainbowShapeTextureNativeChecks {
     }
 
     private static boolean modelMatches(RainbowShapeBlock shape, int phase) {
-        return shape.family().model(shape.getBlock().getBlockData(), phase)
-                .equals(shape.getBlockTextureItem().getData(DataComponentTypes.ITEM_MODEL));
+        return routeMatches(shape.getBlockTextureItem(),
+                shape.family().model(shape.getBlock().getBlockData(), phase), shape.family());
     }
 
     private static void verify(RainbowShapeBlock shape, String kind, String suffix) {
@@ -498,11 +498,21 @@ final class RainbowShapeTextureNativeChecks {
             String color = palette.color(phase).getKey().getKey().replaceFirst("_concrete$", "");
             Key expected = Key.key("slimeworks:prototype/rainbow_shapes/" + kind + "/" + color + "/" + suffix);
             check(shape.advanceColor(phase) &&
-                    expected.equals(shape.getBlockTextureItem().getData(DataComponentTypes.ITEM_MODEL)) &&
-                    expected.equals(shape.getBlockTextureEntity().getItemStack().getData(DataComponentTypes.ITEM_MODEL)),
+                    routeMatches(shape.getBlockTextureItem(), expected, shape.family()) &&
+                    routeMatches(shape.getBlockTextureEntity().getItemStack(), expected, shape.family()),
                     "Packet model did not update: " + expected);
             check(before.equals(position.getBlockData().getAsString()), "Color update modified collision/state");
         }
+    }
+
+    static boolean routeMatches(org.bukkit.inventory.ItemStack item, Key expected, RainbowShapeFamily family) {
+        if (item == null || !Key.key("minecraft:air").equals(item.getData(DataComponentTypes.ITEM_MODEL)))
+            return false;
+        var data = item.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
+        String route = expected == null ? "slimeworks:rainbow_shape_hidden" : expected.toString();
+        return data != null && data.strings().size() >= 2 &&
+                route.equals(data.strings().getFirst()) &&
+                family.key().toString().equals(data.strings().get(1));
     }
 
     private static String lower(Enum<?> value) { return value.name().toLowerCase(Locale.ROOT); }

@@ -143,8 +143,8 @@ final class RainbowShapeRestartNativeChecks {
                 var shape = (RainbowShapeBlock) restored;
                 check(shape.family() == saved.family() && saved.family().key().equals(shape.getKey()) &&
                         saved.data().equals(block.getBlockData()), "Restored shape geometry or ID differs " + i);
-                check(shape.advanceColor(3) && saved.family().model(saved.data(), 3)
-                                .equals(shape.getBlockTextureItem().getData(DataComponentTypes.ITEM_MODEL)),
+                check(shape.advanceColor(3) && RainbowShapeTextureNativeChecks.routeMatches(
+                                shape.getBlockTextureItem(), saved.family().model(saved.data(), 3), saved.family()),
                         "Restored shape cannot animate " + i);
                 check(saved.data().equals(block.getBlockData()), "Animation altered restored collision " + i);
                 var expected = items.rainbowShape(saved.family()).asQuantity(saved.count());

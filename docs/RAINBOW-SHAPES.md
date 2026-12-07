@@ -330,3 +330,26 @@ rejection, and a damaged render definition. The preview is not shipped as
 a third installation artifact and is not the approved production pack.
 Client rendering (including no-pack behavior), protection authorization,
 and live load testing are still outstanding.
+
+## Invisible-carrier renderer candidate
+
+The guide repair and isolated pack assembly passed exact-head CI 47724572131.
+The packet texture candidate now follows Rebar's default `minecraft:air`
+item-model carrier rather than sending an unknown Slimeworks model ID to
+clients without the matching pack. Only the display copy receives a leading
+custom-model-data string selector; existing native/state strings and other
+custom-model-data components are retained. Ordinary inventory item models
+and drops are unchanged. The 688 exact geometry/color routes are generated
+into a single new `assets/minecraft/items/air.json` definition with an empty
+fallback (including invalid/stale carrier selectors). The isolated owner
+base has no such definition; assembly refuses collisions. This is a
+standalone preview and must not replace or silently override another
+resource pack's air dispatcher when packs are combined.
+
+The native fixture checks carrier and selector metadata, same-phase geometry
+reconciliation, mixed animation budget, stale overlay clearing, and restored
+shape selection. Offline tests check all 688 routes and empty fallback, the
+expanded pack contents and rejection of a corrupted dispatcher. Actual
+client rendering and no-pack appearance are not certified by these tests.
+The ordinary two-file output retains the exact owner v0.0.2 pack; neither
+production shape registration nor claim authorization has been enabled.

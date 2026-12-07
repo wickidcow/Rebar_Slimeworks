@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from generate_rainbow_shape_models import (
-    COLORS, FACES, ROOT, SEASONS, build_assets, cells, elements, model_name, states, write_assets,
+    COLORS, FACES, ROOT, SEASONS, AIR_DISPATCH, build_assets, cells, elements, model_name, states, write_assets,
 )
 
 
@@ -34,13 +34,15 @@ class RainbowShapeModelsTests(unittest.TestCase):
 
     def test_complete_model_references(self):
         assets = build_assets()
-        self.assertEqual(len(assets), 43*16*2+8)
+        self.assertEqual(len(assets), 43*16*2+8+1)
         for state in states():
             for color in COLORS:
                 name = model_name(color, state)
                 model = assets[f"{ROOT}/models/{name}.json"]
                 self.assertEqual(model["textures"]["all"], f"minecraft:block/{color}_concrete")
         for path, definition in assets.items():
+            if path == AIR_DISPATCH:
+                continue
             self.assertTrue(path.startswith(ROOT + "/"))
             if "/items/" in path:
                 model = definition["model"]["model"].removeprefix("slimeworks:")
@@ -49,6 +51,25 @@ class RainbowShapeModelsTests(unittest.TestCase):
             for kind in ("slab", "stairs"):
                 name = f"{ROOT}/items/rainbow_{kind}{suffix}.json"
                 self.assertIn(f"/{kind}/{color}/", assets[name]["model"]["model"])
+
+    def test_air_dispatch_routes_only_exact_shape_selectors(self):
+        assets = build_assets()
+        dispatch = assets[AIR_DISPATCH]["model"]
+        self.assertEqual(dispatch["type"], "minecraft:select")
+        self.assertEqual(dispatch["property"], "minecraft:custom_model_data")
+        self.assertEqual(dispatch["index"], 0)
+        self.assertEqual(dispatch["fallback"], {"type": "minecraft:empty"})
+        routes = {case["when"]: case["model"] for case in dispatch["cases"]}
+        self.assertEqual(len(dispatch["cases"]), 688)
+        self.assertEqual(len(routes), 688)
+        for state in states():
+            for color in COLORS:
+                name = model_name(color, state)
+                self.assertEqual(routes[f"slimeworks:{name}"],
+                                 {"type": "minecraft:model", "model": f"slimeworks:{name}"})
+        for unknown in ("", "slimeworks:rainbow_slab", "slimeworks:rainbow_shape_hidden",
+                        "rebar:unrelated_block"):
+            self.assertNotIn(unknown, routes)
 
     def test_output_never_overwrites_existing_pack(self):
         with tempfile.TemporaryDirectory() as directory:

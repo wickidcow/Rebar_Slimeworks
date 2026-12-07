@@ -7,6 +7,7 @@ import io.github.pylonmc.rebar.registry.RebarRegistry;
 import org.bukkit.block.data.type.Slab;
 import io.github.pylonmc.rebar.entity.packet.BlockTextureEntity;
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.CustomModelData;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Bukkit;
 import org.bukkit.block.Block;
@@ -21,6 +22,8 @@ public final class RainbowShapeBlock extends RebarBlock {
     private final RainbowShapeFamily family;
     private volatile int phase;
     private volatile boolean textureInitialized;
+    private static final Key INVISIBLE_CARRIER = Key.key("minecraft:air");
+    private static final String HIDDEN_SELECTOR = "slimeworks:rainbow_shape_hidden";
 
     public RainbowShapeBlock(Block block, BlockCreateContext context) {
         super(block, context);
@@ -35,16 +38,24 @@ public final class RainbowShapeBlock extends RebarBlock {
     public RainbowShapeFamily family() { return family; }
 
     @Override public ItemStack getBlockTextureItem() {
-        // Preserve Rebar's display marker and state metadata. Unlike its default
-        // air model, this candidate requires the matching prototype pack.
+        // Keep Rebar's vanilla-invisible carrier. The experimental standalone
+        // pack selects a model using string index zero on the display-only stack.
+        // Retain all existing native/state metadata after the route selector.
         ItemStack item = super.getBlockTextureItem();
         Key model = family.model(getBlock().getBlockData(), phase);
-        item.setData(DataComponentTypes.ITEM_MODEL, model == null ? Key.key("minecraft:air") : model);
+        var original = item.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
+        var data = CustomModelData.customModelData().addString(selector(model));
+        if (original != null) {
+            data.addStrings(original.strings()).addFloats(original.floats())
+                    .addFlags(original.flags()).addColors(original.colors());
+        }
+        item.setData(DataComponentTypes.CUSTOM_MODEL_DATA, data.build());
+        item.setData(DataComponentTypes.ITEM_MODEL, INVISIBLE_CARRIER);
         return item;
     }
 
     @Override protected BlockTextureEntity setupBlockTexture(BlockTextureEntity entity) {
-        // Do not invoke the superclass setup, which resets ITEM_MODEL to air.
+        // Use Rebar's fixed-display geometry and the invisible carrier.
         entity.setItemStack(getBlockTextureItem());
         entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
         entity.spawn();
@@ -67,9 +78,8 @@ public final class RainbowShapeBlock extends RebarBlock {
             // (slab merge, stair corner/half change). Compare the actual packet
             // model rather than the phase, and clear a stale overlay on a
             // foreign carrier. Do not create textures for unseen blocks.
-            Key desired = model == null ? Key.key("minecraft:air") : model;
             var entity = getBlockTextureEntity();
-            if (entity != null && !desired.equals(entity.getItemStack().getData(DataComponentTypes.ITEM_MODEL)))
+            if (entity != null && !hasRenderSelector(entity.getItemStack(), model))
                 refreshBlockTextureItem();
         }
         return model != null;
@@ -265,6 +275,18 @@ public final class RainbowShapeBlock extends RebarBlock {
             DryMergePlan current = owner.prepareDryDirectMerge(held, face, nowCreative);
             return current != null && before.equals(current.before) && after.equals(current.after);
         }
+    }
+
+    private static String selector(Key model) {
+        return model == null ? HIDDEN_SELECTOR : model.toString();
+    }
+
+    private static boolean hasRenderSelector(ItemStack item, Key model) {
+        if (item == null || !INVISIBLE_CARRIER.equals(item.getData(DataComponentTypes.ITEM_MODEL)))
+            return false;
+        var data = item.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
+        return data != null && !data.strings().isEmpty() &&
+                selector(model).equals(data.strings().getFirst());
     }
 
     public boolean textureInitialized() { return textureInitialized; }
