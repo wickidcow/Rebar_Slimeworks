@@ -55,7 +55,9 @@ public final class MedicalSupplyListener implements Listener {
 
     private final List<Supply> supplies;
     private final Logger logger;
-    private final Set<UUID> active = new HashSet<>();
+    // All treatment entry points run on Paper's primary thread. Share the
+    // guard across listener instances, including callbacks from other plugins.
+    private static final Set<UUID> ACTIVE = new HashSet<>();
 
     public MedicalSupplyListener(SlimeworksItems items, Logger logger) {
         this.logger = Objects.requireNonNull(logger);
@@ -91,7 +93,12 @@ public final class MedicalSupplyListener implements Listener {
         }
         if (!route || supply == null || supply.drink()) return;
         event.setCancelled(true);
-        treat(event.getPlayer(), item.clone());
+        try {
+            treat(event.getPlayer(), item);
+        } finally {
+            // A callback may have reset this same interaction's cancellation.
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -105,10 +112,16 @@ public final class MedicalSupplyListener implements Listener {
         // Paper's cancelled-consume branch returns without vanilla decrement
         // or bottle creation. Our transaction performs both in the same slot.
         event.setCancelled(true);
-        Supply supply = find(item);
-        if (event.getHand() != EquipmentSlot.HAND || event.getReplacement() != null ||
-                supply == null || !supply.drink() || !item.equals(held)) return;
-        treat(event.getPlayer(), item);
+        try {
+            Supply supply = find(item);
+            if (event.getHand() != EquipmentSlot.HAND || event.getReplacement() != null ||
+                    supply == null || !supply.drink() || !item.equals(held)) return;
+            treat(event.getPlayer(), item);
+        } finally {
+            // Prevent vanilla consumption/bottle creation after our transaction,
+            // even if a nested event callback resets the original cancellation.
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -126,10 +139,14 @@ public final class MedicalSupplyListener implements Listener {
     public Result treat(Player player, ItemStack expected) {
         if (!Bukkit.isPrimaryThread()) return Result.REJECTED;
         Supply supply = find(expected);
-        if (supply == null || !allowed(player, supply)) return Result.REJECTED;
+        if (supply == null) return Result.REJECTED;
+        expected = expected.clone();
         UUID id = player.getUniqueId();
-        if (!active.add(id)) return Result.CHANGED;
+        if (!ACTIVE.add(id)) return Result.CHANGED;
         try {
+            // Permission/research hooks are inside the guard, and the item
+            // snapshot is taken before invoking any such authorization.
+            if (!allowed(player, supply)) return Result.REJECTED;
             var inventory = player.getInventory();
             int slot = inventory.getHeldItemSlot();
             if (slot < 0 || slot > 8 || !expected.equals(inventory.getItem(slot))) return Result.CHANGED;
@@ -224,7 +241,7 @@ public final class MedicalSupplyListener implements Listener {
                 return Result.FAILED;
             }
         } finally {
-            active.remove(id);
+            ACTIVE.remove(id);
         }
     }
 

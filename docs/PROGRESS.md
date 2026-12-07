@@ -780,3 +780,9 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Vitamins cannot fall through to planting or brewing. Medicine retains normal POTION drinking, takes over the completed main-hand consume event, suppresses the default debit/replacement and spends the exact potion in exchange for one glass bottle before treatment. Reject changed item, cancellation, unrelated replacement, stale selection, missing permission and no benefit. Protect both advanced medical identities from vanilla brewing.
 - [x] Add native synthetic interaction fixtures for targeted effect changes, denied cures, native drinking route and bottle return, plus actual dispenser and Output Chest progression (Tin Can + Heavy Cream -> Vitamins -> Medicine) and brewing guards.
 - [ ] Exact-head CI pending. Actual connected-player drink completion, plugin interaction order, potion-removal cancellation on real clients and live TPS remain unverified. Radiation treatment deliberately inactive. Expanded IE2 binary still not tracked; no release or automatic redistribution.
+
+## Medical treatment reentrancy and cancellation hardening
+
+- [x] Share the primary-thread treatment guard across listener instances and acquire it before permission/research callbacks. Snapshot the authentic expected stack before authorization. Reassert cancellation in `finally` for claimed treatment clicks and completed medicine consumes, including callback mutation or exceptions.
+- [x] Extend the mandatory native medical fixture with cross-instance recursive direct calls, nested interactions and nested drinking, callbacks that clear the outer cancellation, exact one-item debit and a single glass bottle. No changes to resource-pack assets, registry or scheduled work.
+- [ ] Exact-head ordinary/preview CI pending. Connected-client drinking and later unrelated plugin listeners remain unverified; no Folia or measured TPS claim, no release.

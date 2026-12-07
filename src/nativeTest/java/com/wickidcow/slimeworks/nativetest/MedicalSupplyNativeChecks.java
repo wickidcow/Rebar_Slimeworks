@@ -40,6 +40,7 @@ final class MedicalSupplyNativeChecks {
 
     static void run(SlimeworksItems items, JavaPlugin addon, Logger logger) {
         var treatment = new MedicalSupplyListener(items, logger);
+        var otherTreatment = new MedicalSupplyListener(items, logger);
         var f = new Fixture();
         var hook = new Hook(f.player);
         Bukkit.getPluginManager().registerEvents(hook, addon);
@@ -76,6 +77,7 @@ final class MedicalSupplyNativeChecks {
             f.reset(items.rag(), 8, 0);
             hook.action = e -> {
                 check(treatment.treat(f.player, f.hand()) == CHANGED, "Recursive treatment admitted");
+                check(otherTreatment.treat(f.player, f.hand()) == CHANGED, "Cross-listener recursive treatment admitted");
                 f.selected = 4;
             };
             check(treatment.treat(f.player, f.hand()) == CHANGED && f.health == 8 &&
@@ -114,6 +116,19 @@ final class MedicalSupplyNativeChecks {
             check(f.health==12 && f.hand().getAmount()==2 && accepted.useItemInHand()==Event.Result.DENY,
                     "Valid or repeated interaction handling");
             check(f.storage.getItem(4).equals(ItemStack.of(Material.DIAMOND)), "Unrelated slot changed");
+            f.reset(items.rag(), 8, 0);
+            var reentrantClick = f.click(EquipmentSlot.HAND);
+            hook.action = e -> {
+                var nested = f.click(EquipmentSlot.HAND);
+                otherTreatment.onInteract(nested);
+                check(nested.useItemInHand() == Event.Result.DENY && f.health == 8 &&
+                        f.hand().getAmount() == 3, "Cross-listener click credited or debited before outer treatment");
+                reentrantClick.setCancelled(false);
+            };
+            treatment.onInteract(reentrantClick);
+            check(reentrantClick.useItemInHand() == Event.Result.DENY && f.health == 12 &&
+                    f.hand().getAmount() == 2, "Outer interaction cancellation or exact debit lost");
+            hook.action = e -> {};
 
             var poison = new PotionEffect(PotionEffectType.POISON, 120, 1);
             var wither = new PotionEffect(PotionEffectType.WITHER, 80, 0);
@@ -156,7 +171,15 @@ final class MedicalSupplyNativeChecks {
             treatment.onConsume(replaced);
             check(replaced.isCancelled() && f.hand().equals(items.medicine()), "Foreign bottle replacement accepted");
             var consumed = new PlayerItemConsumeEvent(f.player, f.hand(), EquipmentSlot.HAND);
+            hook.action = e -> {
+                var nested = new PlayerItemConsumeEvent(f.player, f.hand(), EquipmentSlot.HAND);
+                otherTreatment.onConsume(nested);
+                check(nested.isCancelled() && f.hand().equals(items.medicine()) && f.health == 10,
+                        "Nested drink credited or debited before outer treatment");
+                consumed.setCancelled(false);
+            };
             treatment.onConsume(consumed);
+            hook.action = e -> {};
             check(consumed.isCancelled() && f.hand().equals(ItemStack.of(Material.GLASS_BOTTLE)) &&
                     f.health == 18 && f.fire == 0 && f.effects.isEmpty(), "Medicine debit or bottle return failed");
             treatment.onConsume(consumed);
