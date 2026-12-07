@@ -426,3 +426,22 @@ filesystem error. These small test payloads exercise the SHA-256 contract;
 the existing preview workflow audits the actual expanded ZIP and boots
 Paper/Rebar separately. No production activation, resource-pack change
 or actual claim integration is added.
+
+## Direct-face refusal closes vanilla fallback
+
+Both ordinary and paired preview CI passed at `43e240ba` (runs
+47731180428 and 47731180432). The opt-in listener now claims slab-item
+clicks on the exposed half of a loaded native single slab before hand,
+identity, waterlogging, collision or authorization validation. Refusals
+retain event denial, including offhand clicks, mixed or vanilla carriers,
+waterlogged slabs, stale inventory and a block-only denial from another
+listener. Side/adjacent clicks are not intercepted by this narrow guard;
+Rebar placement checks still apply. A direct exposed-face refusal is
+intentional: the native block must not become a two-item drop through a
+fallback vanilla merge. No waterlogged merge is enabled.
+
+The native fixture checks these paths for both slab halves and all four
+palettes with synthetic interaction snapshots and real Bukkit storage.
+Exact-head CI pending. This does not certify subsequent listener ordering,
+client behavior, actual claim adapters or Folia. Ordinary installations
+remain unchanged; no platform or release change.

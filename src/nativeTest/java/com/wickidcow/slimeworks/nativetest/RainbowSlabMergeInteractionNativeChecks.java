@@ -76,12 +76,48 @@ final class RainbowSlabMergeInteractionNativeChecks {
                     var offhand = click(player, block, held, face, EquipmentSlot.OFF_HAND);
                     check(RainbowSlabMergeInteraction.attempt(offhand, (p,b,x,y) -> {
                         throw new AssertionError("Offhand authorized");
-                    }, logger) == Result.IGNORED, "Offhand claimed");
+                    }, logger) == Result.DENIED && offhand.useItemInHand() == Event.Result.DENY,
+                            "Offhand direct merge escaped denial");
                     var denied = click(player, block, held, face, EquipmentSlot.HAND);
                     denied.setUseItemInHand(Event.Result.DENY);
                     check(RainbowSlabMergeInteraction.attempt(denied, (p,b,x,y) -> {
                         throw new AssertionError("Denied click authorized");
                     }, logger) == Result.IGNORED, "Denied click claimed");
+                    var blockDenied = click(player, block, held, face, EquipmentSlot.HAND);
+                    blockDenied.setUseInteractedBlock(Event.Result.DENY);
+                    assertDirectRefusal(blockDenied, logger, "Block-only denial");
+                    var side = click(player, block, held, BlockFace.NORTH, EquipmentSlot.HAND);
+                    check(RainbowSlabMergeInteraction.attempt(side, (p,b,x,y) -> {
+                        throw new AssertionError("Side click authorized");
+                    }, logger) == Result.IGNORED && side.useItemInHand() != Event.Result.DENY,
+                            "Side click was intercepted");
+                    var wet = (Slab) dry.clone();
+                    wet.setWaterlogged(true);
+                    block.setBlockData(wet, false);
+                    assertDirectRefusal(click(player, block, held, face, EquipmentSlot.HAND), logger,
+                            "Waterlogged merge");
+                    check(wet.equals(block.getBlockData()) && held.equals(storage.getItem(3)),
+                            "Waterlogged refusal changed geometry or hand");
+                    block.setBlockData(dry, false);
+                    var vanilla = ItemStack.of(Material.STONE_SLAB, 3);
+                    storage.setItem(3, vanilla);
+                    assertDirectRefusal(click(player, block, vanilla, face, EquipmentSlot.HAND), logger,
+                            "Vanilla carrier merge");
+                    var otherFamily = java.util.Arrays.stream(RainbowShapeFamily.values())
+                            .filter(f -> f.carrier() == Material.STONE_SLAB && f != family)
+                            .findFirst().orElseThrow();
+                    var mixed = RebarRegistry.ITEMS.getOrThrow(otherFamily.key()).createNewItemStack();
+                    storage.setItem(3, mixed);
+                    assertDirectRefusal(click(player, block, mixed, face, EquipmentSlot.HAND), logger,
+                            "Mixed seasonal merge");
+                    var stale = click(player, block, held, face, EquipmentSlot.HAND);
+                    check(RainbowSlabMergeInteraction.attempt(stale, (p,b,x,y) -> {
+                        throw new AssertionError("Stale stack authorized");
+                    }, logger) == Result.CHANGED && stale.useItemInHand() == Event.Result.DENY,
+                            "Stale stack escaped denial");
+                    check(dry.equals(block.getBlockData()) && mixed.equals(storage.getItem(3)) &&
+                            sentinel.equals(storage.getItem(4)), "Rejected direct merge changed inventory");
+                    storage.setItem(3, held.clone());
                     var refused = click(player, block, held, face, EquipmentSlot.HAND);
                     check(RainbowSlabMergeInteraction.attempt(refused, (p,b,x,y) -> false, logger)
                             == Result.DENIED && refused.useItemInHand() == Event.Result.DENY,
@@ -215,6 +251,13 @@ final class RainbowSlabMergeInteractionNativeChecks {
             services.unregister(RainbowSlabMergeProtection.class, throwing);
             services.unregister(RainbowSlabMergeProtection.class, withdrawing);
         }
+    }
+
+    private static void assertDirectRefusal(PlayerInteractEvent event, Logger logger, String context) {
+        check(RainbowSlabMergeInteraction.attempt(event, (p,b,x,y) -> {
+            throw new AssertionError(context + " reached authorization");
+        }, logger) == Result.DENIED && event.useItemInHand() == Event.Result.DENY,
+                context + " escaped denial");
     }
 
     private static PlayerInteractEvent click(Player player, Block block, ItemStack held, BlockFace face, EquipmentSlot hand) {

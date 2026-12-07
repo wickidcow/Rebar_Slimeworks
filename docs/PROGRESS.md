@@ -708,3 +708,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Extract and harden filesystem-only paired-artifact admission, with bounded streaming reads, conservative marker handling, and verification before registering any addon items.
 - [x] Add Java unit tests for the ordinary JAR, invalid manifest, missing/oversized/incorrect pack, exact matched pair, repeat startup, mutated pack, and downgrade rejection.
 - [ ] Exact-head CI pending. Existing preview startup/real-server tests remain required. No changes to the owner pack, registered gameplay outside preview, or release publication.
+
+## Preview direct-face merge refusal
+
+- [x] Previous admission changes passed exact-head [ordinary CI 47731180428](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47731180428) and [paired preview CI 47731180432](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47731180432) at `43e240ba`, including separate staging and actual preview startup/restart.
+- [x] Claim exposed-face native slab clicks before preparation so rejected vanilla/mixed items, wet geometry, unsupported hands, stale slots and block-only denial cannot fall through to an uncancelled vanilla merge. Side/adjacent placement is outside this guard.
+- [x] Extend the existing native fixture with explicit denied-event and unchanged inventory/geometry checks across four palettes and both halves. Keep the existing mandatory interaction marker.
+- [ ] Exact-head CI pending. Actual client event ordering, waterlogged merging, actual claim adapters, live TPS, Folia and asset redistribution rights are not verified. No ordinary registration, release or platform change.

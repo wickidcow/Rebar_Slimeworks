@@ -5,6 +5,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.Slab;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -39,23 +40,36 @@ public final class RainbowSlabMergeInteraction {
         Objects.requireNonNull(authorization);
         Objects.requireNonNull(logger);
         if (!Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_BLOCK ||
-                event.getHand() != EquipmentSlot.HAND ||
-                event.useInteractedBlock() == Event.Result.DENY ||
                 event.useItemInHand() == Event.Result.DENY) return Result.IGNORED;
         var held = event.getItem();
         if (held == null || held.getType() != Material.STONE_SLAB) return Result.IGNORED;
         Block block = event.getClickedBlock();
         if (block == null || !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) ||
-                !(BlockStorage.get(block) instanceof RainbowShapeBlock shape)) return Result.IGNORED;
-        if (candidateActive) {
-            event.setCancelled(true);
+                !(BlockStorage.get(block) instanceof RainbowShapeBlock shape) ||
+                shape.family().carrier() != Material.STONE_SLAB ||
+                !(block.getBlockData() instanceof Slab slab) ||
+                slab.getMaterial() != Material.STONE_SLAB) return Result.IGNORED;
+        BlockFace face = event.getBlockFace();
+        if (!((slab.getType() == Slab.Type.BOTTOM && face == BlockFace.UP) ||
+                (slab.getType() == Slab.Type.TOP && face == BlockFace.DOWN))) return Result.IGNORED;
+
+        // This click would target the empty half of a native slab. Claim it
+        // before identity, water, collision or hand checks: a refusal must
+        // never fall through to vanilla stacking on the same carrier.
+        boolean blockDenied = event.useInteractedBlock() == Event.Result.DENY;
+        event.setCancelled(true);
+        if (candidateActive || blockDenied || event.getHand() != EquipmentSlot.HAND)
             return Result.DENIED;
-        }
+
         candidateActive = true;
         try {
             return attemptCandidate(event, authorization, logger, held, block, shape);
+        } catch (RuntimeException failure) {
+            logger.warning("SLIMEWORKS slab interaction rejected: " + failure);
+            return Result.FAILED;
         } finally {
             candidateActive = false;
+            event.setCancelled(true);
         }
     }
 
@@ -69,29 +83,17 @@ public final class RainbowSlabMergeInteraction {
                 !player.isOnline() || !player.getWorld().equals(block.getWorld()) ||
                 !held.equals(inventory.getItem(slot))) return Result.CHANGED;
         var plan = shape.prepareDryDirectMerge(held, event.getBlockFace(), mode == GameMode.CREATIVE);
-        if (plan == null) return Result.IGNORED;
+        if (plan == null) return Result.DENIED;
 
-        // Claim this candidate before calling external authorization. Suppress
-        // the vanilla merge even if authorization denies or the plan goes stale.
-        event.setCancelled(true);
-        try {
-            if (!authorization.allows(player, block, plan.before(), plan.after())) return Result.DENIED;
-            if (!stable(player, inventory, slot, mode, block) ||
-                    !plan.isCurrent(inventory.getItem(slot), mode == GameMode.CREATIVE))
-                return Result.CHANGED;
-            return plan.commitAuthorized(inventory, slot, () -> {
-                if (!stable(player, inventory, slot, mode, block))
-                    throw new IllegalStateException("Selected hand, world or mode changed during merge");
-                return mode == GameMode.CREATIVE;
-            }, logger) ? Result.MERGED : Result.FAILED;
-        } catch (RuntimeException failure) {
-            logger.warning("SLIMEWORKS slab interaction rejected: " + failure);
-            return Result.FAILED;
-        } finally {
-            // A provider may dispatch other events synchronously; keep this
-            // claimed interaction denied even if a callback reset its flags.
-            event.setCancelled(true);
-        }
+        if (!authorization.allows(player, block, plan.before(), plan.after())) return Result.DENIED;
+        if (!stable(player, inventory, slot, mode, block) ||
+                !plan.isCurrent(inventory.getItem(slot), mode == GameMode.CREATIVE))
+            return Result.CHANGED;
+        return plan.commitAuthorized(inventory, slot, () -> {
+            if (!stable(player, inventory, slot, mode, block))
+                throw new IllegalStateException("Selected hand, world or mode changed during merge");
+            return mode == GameMode.CREATIVE;
+        }, logger) ? Result.MERGED : Result.FAILED;
     }
 
     private static boolean stable(Player player, PlayerInventory inventory, int slot, GameMode mode, Block block) {
