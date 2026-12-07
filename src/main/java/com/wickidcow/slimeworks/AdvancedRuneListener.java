@@ -8,6 +8,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.block.Crafter;
@@ -22,6 +23,8 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
 import org.bukkit.inventory.GrindstoneInventory;
+import org.bukkit.inventory.SmithingInventory;
+import org.bukkit.event.inventory.PrepareSmithingEvent;
 import org.bukkit.inventory.view.AnvilView;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.ItemStack;
@@ -35,6 +38,7 @@ import java.util.function.IntUnaryOperator;
 /** Original event-only equipment enhancement; native swap commits both proposed hands. */
 public final class AdvancedRuneListener implements Listener {
     private static final NamespacedKey SOULBOUND = new NamespacedKey("slimeworks", "soulbound_schema");
+    private static final NamespacedKey ITEM_SCHEMA = new NamespacedKey("slimeworks", "item_schema_version");
     private static final Component BOUND_LORE = Component.text("Soulbound", NamedTextColor.GOLD);
     // Only entered on Paper's primary thread; shared across listener instances.
     private static boolean swapping;
@@ -179,6 +183,59 @@ public final class AdvancedRuneListener implements Listener {
         if (!(event.getBlock().getState() instanceof Crafter crafter) ||
                 !allowsCraftingResult(crafter.getInventory().getContents(), event.getResult()))
             event.setCancelled(true);
+    }
+
+    /**
+     * Smithing is native: allow binding-preserving armor trims and the known
+     * diamond-to-netherite transitions only. A custom Slimeworks item is not
+     * admitted here until its native identity can be conserved across smithing.
+     * No marker is copied onto an output and no inventory is debited here.
+     */
+    public static boolean allowsSmithingResult(ItemStack template, ItemStack equipment,
+                                               ItemStack addition, ItemStack result) {
+        if (hasBindingMarker(template) || hasBindingMarker(addition)) return false;
+        if (!hasBindingMarker(equipment)) return !hasBindingMarker(result);
+        if (!isBound(equipment) || !isBound(result) ||
+                result.containsEnchantment(Enchantment.VANISHING_CURSE) ||
+                equipment.getPersistentDataContainer().has(ITEM_SCHEMA) ||
+                result.getPersistentDataContainer().has(ITEM_SCHEMA) ||
+                template == null || template.getType().isAir() ||
+                addition == null || addition.getType().isAir()) return false;
+        Material before = equipment.getType(), after = result.getType();
+        if (template.getType() == Material.NETHERITE_UPGRADE_SMITHING_TEMPLATE) {
+            if (addition.getType() != Material.NETHERITE_INGOT) return false;
+            return switch (before) {
+                case DIAMOND_HELMET -> after == Material.NETHERITE_HELMET;
+                case DIAMOND_CHESTPLATE -> after == Material.NETHERITE_CHESTPLATE;
+                case DIAMOND_LEGGINGS -> after == Material.NETHERITE_LEGGINGS;
+                case DIAMOND_BOOTS -> after == Material.NETHERITE_BOOTS;
+                case DIAMOND_SWORD -> after == Material.NETHERITE_SWORD;
+                case DIAMOND_PICKAXE -> after == Material.NETHERITE_PICKAXE;
+                case DIAMOND_AXE -> after == Material.NETHERITE_AXE;
+                case DIAMOND_SHOVEL -> after == Material.NETHERITE_SHOVEL;
+                case DIAMOND_HOE -> after == Material.NETHERITE_HOE;
+                default -> false;
+            };
+        }
+        // Same-material transformations do not transfer a binding between
+        // carriers; leave the native recipe engine responsible for trim validity.
+        return before == after;
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onSmithingPrepare(PrepareSmithingEvent event) {
+        var inventory = event.getInventory();
+        if (!allowsSmithingResult(inventory.getItem(0), inventory.getItem(1),
+                inventory.getItem(2), event.getResult())) event.setResult(null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onSmithingTake(InventoryClickEvent event) {
+        // Only raw slot three is the smithing result. Inputs remain recoverable.
+        if (event.isCancelled() || event.getRawSlot() != 3 ||
+                !(event.getView().getTopInventory() instanceof SmithingInventory inventory)) return;
+        if (!allowsSmithingResult(inventory.getItem(0), inventory.getItem(1),
+                inventory.getItem(2), event.getCurrentItem())) event.setCancelled(true);
     }
 
     private static boolean eligibleEquipment(ItemStack item) {

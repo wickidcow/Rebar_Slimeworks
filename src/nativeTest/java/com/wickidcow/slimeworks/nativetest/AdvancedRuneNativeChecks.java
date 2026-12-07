@@ -22,6 +22,8 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
 import org.bukkit.inventory.GrindstoneInventory;
+import org.bukkit.inventory.SmithingInventory;
+import org.bukkit.event.inventory.PrepareSmithingEvent;
 import org.bukkit.inventory.CraftingInventory;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
@@ -142,6 +144,7 @@ final class AdvancedRuneNativeChecks {
         checkAnvil(listener, sword, bound.target(), futureSchema, malformed);
         checkGrindstone(listener, sword, bound.target(), futureSchema, malformed);
         checkCrafting(listener, sword, bound.target(), futureSchema, malformed);
+        checkSmithing(listener, items, sword, bound.target(), futureSchema, malformed);
         var sameList = new ArrayList<>(List.of(shared));
         AdvancedRuneListener.retainBoundDrops(sameList, sameList);
         check(sameList.size() == 1 && sameList.getFirst() == shared,
@@ -542,6 +545,108 @@ final class AdvancedRuneNativeChecks {
         craft.setCancelled(true);
         listener.onCrafterCraft(craft);
         check(craft.isCancelled(), "Previous automated cancellation overridden");
+    }
+
+    private static void checkSmithing(AdvancedRuneListener listener, SlimeworksItems items,
+                                      ItemStack plain, ItemStack bound, ItemStack future, ItemStack malformed) {
+        ItemStack template = ItemStack.of(Material.NETHERITE_UPGRADE_SMITHING_TEMPLATE);
+        ItemStack ingot = ItemStack.of(Material.NETHERITE_INGOT);
+        ItemStack upgradedPlain = ItemStack.of(Material.NETHERITE_SWORD);
+        ItemStack upgraded = listener.apply(upgradedPlain, items.soulboundRune()).target();
+        ItemStack wrong = listener.apply(ItemStack.of(Material.NETHERITE_AXE), items.soulboundRune()).target();
+        ItemStack cursed = upgraded.clone();
+        cursed.addUnsafeEnchantment(Enchantment.VANISHING_CURSE, 1);
+        ItemStack helmet = listener.apply(ItemStack.of(Material.DIAMOND_HELMET), items.soulboundRune()).target();
+        ItemStack trim = ItemStack.of(Material.SENTRY_ARMOR_TRIM_SMITHING_TEMPLATE);
+        ItemStack nativeHelmet = listener.apply(
+                items.armor(ArmorForgeRecipes.Family.DAMASCUS, ArmorForgeRecipes.Piece.HELMET),
+                items.soulboundRune()).target();
+        check(AdvancedRuneListener.allowsSmithingResult(template, bound, ingot, upgraded) &&
+                AdvancedRuneListener.allowsSmithingResult(template, plain, ingot, upgradedPlain) &&
+                AdvancedRuneListener.allowsSmithingResult(trim, helmet, ingot, helmet.clone()),
+                "Valid smithing binding conservation or ordinary upgrade refused");
+        check(!AdvancedRuneListener.allowsSmithingResult(template, bound, ingot, upgradedPlain) &&
+                !AdvancedRuneListener.allowsSmithingResult(template, bound, ingot, wrong) &&
+                !AdvancedRuneListener.allowsSmithingResult(template, bound, ingot, cursed) &&
+                !AdvancedRuneListener.allowsSmithingResult(template, bound, ingot, bound) &&
+                !AdvancedRuneListener.allowsSmithingResult(template, plain, ingot, upgraded) &&
+                !AdvancedRuneListener.allowsSmithingResult(bound, plain, ingot, upgradedPlain) &&
+                !AdvancedRuneListener.allowsSmithingResult(template, plain, bound, upgradedPlain) &&
+                !AdvancedRuneListener.allowsSmithingResult(template, bound, ItemStack.of(Material.IRON_INGOT), upgraded) &&
+                !AdvancedRuneListener.allowsSmithingResult(trim, bound, ingot, upgraded) &&
+                !AdvancedRuneListener.allowsSmithingResult(null, bound, ingot, upgraded) &&
+                !AdvancedRuneListener.allowsSmithingResult(template, bound, null, upgraded) &&
+                !AdvancedRuneListener.allowsSmithingResult(trim, nativeHelmet, ingot, nativeHelmet.clone()),
+                "Unsafe smithing transfer, schema loss, custom carrier or material change accepted");
+        for (ItemStack unsupported : List.of(future, malformed)) {
+            check(!AdvancedRuneListener.allowsSmithingResult(template, unsupported, ingot, upgraded) &&
+                    !AdvancedRuneListener.allowsSmithingResult(unsupported, plain, ingot, upgradedPlain) &&
+                    !AdvancedRuneListener.allowsSmithingResult(template, plain, unsupported, upgradedPlain),
+                    "Unsupported smithing marker accepted");
+        }
+
+        ItemStack[] slots = {template.clone(), bound.clone(), ingot.clone(), upgraded.clone()};
+        SmithingInventory inventory = (SmithingInventory) Proxy.newProxyInstance(
+                SmithingInventory.class.getClassLoader(), new Class<?>[]{SmithingInventory.class},
+                (self, method, args) -> switch (method.getName()) {
+                    case "getItem" -> slots[(Integer) args[0]];
+                    case "getSize" -> 4;
+                    case "getType" -> InventoryType.SMITHING;
+                    default -> throw new AssertionError("Unexpected smithing inventory call: " + method.getName());
+                });
+        InventoryView view = (InventoryView) Proxy.newProxyInstance(
+                InventoryView.class.getClassLoader(), new Class<?>[]{InventoryView.class},
+                (self, method, args) -> switch (method.getName()) {
+                    case "getTopInventory", "getInventory" -> inventory;
+                    case "getItem" -> slots[(Integer) args[0]];
+                    case "convertSlot" -> args[0];
+                    case "getType" -> InventoryType.SMITHING;
+                    case "getSlotType" -> InventoryType.SlotType.RESULT;
+                    default -> throw new AssertionError("Unexpected smithing view call: " + method.getName());
+                });
+        var preview = new PrepareSmithingEvent(view, upgraded.clone());
+        listener.onSmithingPrepare(preview);
+        check(upgraded.equals(preview.getResult()), "Valid smithing preview changed");
+        preview = new PrepareSmithingEvent(view, upgradedPlain.clone());
+        listener.onSmithingPrepare(preview);
+        check(preview.getResult() == null || preview.getResult().getType().isAir(),
+                "Binding-stripping smithing preview retained");
+
+        for (ClickType click : List.of(ClickType.LEFT, ClickType.SHIFT_LEFT,
+                ClickType.NUMBER_KEY, ClickType.SWAP_OFFHAND, ClickType.DROP)) {
+            slots[3] = upgradedPlain.clone();
+            var take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 3,
+                    click, InventoryAction.PICKUP_ALL, 0);
+            listener.onSmithingTake(take);
+            check(take.isCancelled() && slots[0].equals(template) && slots[1].equals(bound) &&
+                    slots[2].equals(ingot) && slots[3].equals(upgradedPlain),
+                    "Unsafe smithing extraction accepted or inventory changed");
+            slots[3] = upgraded.clone();
+            take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 3,
+                    click, InventoryAction.PICKUP_ALL, 0);
+            listener.onSmithingTake(take);
+            check(!take.isCancelled() && slots[1].equals(bound), "Valid smithing extraction refused");
+            slots[2] = malformed.clone();
+            take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 3,
+                    click, InventoryAction.PICKUP_ALL, 0);
+            listener.onSmithingTake(take);
+            check(take.isCancelled() && slots[2].equals(malformed), "Stale smithing addition accepted");
+            slots[2] = ingot.clone();
+        }
+        slots[1] = future.clone();
+        var recovery = new InventoryClickEvent(view, InventoryType.SlotType.CRAFTING, 1,
+                ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        listener.onSmithingTake(recovery);
+        check(!recovery.isCancelled() && slots[1].equals(future), "Smithing input recovery refused");
+        slots[1] = plain.clone();
+        slots[3] = upgradedPlain.clone();
+        var ordinary = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 3,
+                ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY);
+        listener.onSmithingTake(ordinary);
+        check(!ordinary.isCancelled(), "Ordinary smithing extraction blocked");
+        ordinary.setCancelled(true);
+        listener.onSmithingTake(ordinary);
+        check(ordinary.isCancelled(), "Previous smithing cancellation overridden");
     }
 
     private static final class Hands {
