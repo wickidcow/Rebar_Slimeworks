@@ -737,3 +737,15 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Main-hand right-click-air treatment: Rag/Splint heal at most 4 health points; Bandage 8. Rag and Bandage clear positive fire ticks. Explicitly respect health-regain cancellation, health maximum, permission, Rebar item-use, exact current hand, survival/adventure mode, reentry and no-benefit guards. Debit one item before effect mutation; refund only exact known debit with no observed effect, never overwrite a foreign hand. No timers or periodic scans. Custom injury, bleeding, radiation, Vitamins/Medicine remain future work.
 - [x] Extend shared component suite to fourteen grids, real crafted Cloth -> Rag -> Bandage progression, local/external backpressure and spoof checks. Add synthetic-player native health/inventory fixture with actual cancellable regain event and guards/failure scenarios.
 - [ ] Exact-head CI pending; live connected-player health, fire and other plugins' hooks require playtesting. No pack changes or publication.
+
+## InfinityExpansion2 resource-pack preparation
+
+- [x] Both medical-supply builds passed CI 47739277786 and 47739277773.
+- [x] Owner supplied IE2 artwork imported into the standalone Slimeworks pack:
+  125 new direct IDs, all 357 source artwork files, 485 new assets, 690 mapped IDs total.
+  Original core bytes preserved except append-only atlases and mapping.
+  Archive CRC, 156 PNG payloads, JSON/model/texture/equipment references checked.
+- [x] Add exact-checksum optional local IE2 asset distribution task and provenance notes.
+- [ ] Expanded binary still needs repository upload; no binary upload path is exposed
+  by the current GitHub connector. Standard and Rainbow preview CI remain unchanged.
+  No actual IE2 gameplay, client rendering or combined Rainbow preview verified.

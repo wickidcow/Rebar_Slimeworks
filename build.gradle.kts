@@ -147,3 +147,31 @@ tasks.register("rainbowPreviewDistribution") {
         }
     }
 }
+
+
+// Optional local IE2 artwork distribution. The binary candidate is supplied
+// explicitly; the ordinary and Rainbow preview pipelines remain unchanged
+// until the approved expanded ZIP is committed and its consumers updated.
+val ie2AssetDirectory = layout.buildDirectory.dir("ie2-assets")
+val ie2AssetPack = ie2AssetDirectory.map { it.file("SlimeworksResourcepack.zip") }
+val ie2InputPack = providers.gradleProperty("slimeworks.ie2Pack")
+    .orElse("release-assets/SlimeworksResourcepack-IE2.zip")
+val stageIe2AssetPack by tasks.registering(Exec::class) {
+    group = "distribution"
+    dependsOn(stageResourcePack)
+    val base = layout.buildDirectory.file("libs/SlimeworksResourcepack.zip")
+    inputs.file(base)
+    inputs.file(ie2InputPack.map { project.file(it) })
+    inputs.file("scripts/stage_ie2_pack.py")
+    outputs.file(ie2AssetPack)
+    commandLine(providers.gradleProperty("slimeworks.python").orElse("python").get(),
+        "scripts/stage_ie2_pack.py", base.get().asFile.absolutePath,
+        project.file(ie2InputPack.get()).absolutePath, ie2AssetPack.get().asFile.absolutePath)
+}
+tasks.register<Copy>("ie2AssetDistribution") {
+    group = "distribution"
+    description = "Package the standard JAR and exact reviewed IE2 artwork ZIP"
+    dependsOn(tasks.jar, stageIe2AssetPack)
+    from(tasks.jar.flatMap { it.archiveFile })
+    into(ie2AssetDirectory)
+}
