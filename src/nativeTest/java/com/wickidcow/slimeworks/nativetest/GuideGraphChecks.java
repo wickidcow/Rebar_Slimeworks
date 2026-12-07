@@ -533,7 +533,7 @@ final class GuideGraphChecks {
                 case "technical_components" -> 12;
                 case "magic_items" -> 23;
                 case "magical_gadgets" -> 30; // Six utilities and twenty-four rainbow blocks.
-                case "food" -> 8;
+                case "food" -> 10; // Two original foods, six salted jerkies, two specialty foods.
                 case "resources" -> 7;
                 default -> 0;
             };
