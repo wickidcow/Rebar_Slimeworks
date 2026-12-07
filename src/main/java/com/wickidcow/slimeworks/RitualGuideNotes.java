@@ -34,6 +34,10 @@ public final class RitualGuideNotes {
                 notes.add("Use as an ordinary Shulker Shell in vanilla crafting");
                 notes.add("Two shells and a chest make one Shulker Box; natural and synthetic shells may be mixed");
             }
+            case "ritual_elytra" -> {
+                notes.add("Equip in the chest slot for ordinary Minecraft gliding");
+                notes.add("Uses normal Elytra durability; no built-in enchantment or death protection");
+            }
             case "ritual_infernal_bonemeal" -> {
                 notes.add("Right-click immature Nether Wart with this item in your main hand");
                 notes.add("Consumes one meal for one growth stage; mature crops and denied growth cost nothing");

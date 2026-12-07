@@ -21,6 +21,8 @@ class RitualGuideNotesTest {
                 Map.entry("ancient_rune_enchantment", 1),
                 Map.entry("synthetic_shulker_shell", 1),
                 Map.entry("infernal_bonemeal", 8),
+                Map.entry("elytra_scale", 1),
+                Map.entry("elytra", 1),
                 Map.entry("rainbow_wool", 8),
                 Map.entry("rainbow_glass", 8),
                 Map.entry("rainbow_glass_pane", 8),

@@ -504,6 +504,11 @@ item:
     lore: |-
       <arrow> Magical crafting component
 
+  elytra:
+    name: "Elytra"
+    lore: |-
+      <arrow> Equip to glide using normal Minecraft mechanics
+
   rainbow_wool:
     name: "Rainbow Wool"
 

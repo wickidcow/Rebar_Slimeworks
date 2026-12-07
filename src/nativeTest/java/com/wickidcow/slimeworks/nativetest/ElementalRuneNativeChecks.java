@@ -34,7 +34,7 @@ final class ElementalRuneNativeChecks {
         var machine = new AncientAltarSupport(items, logger);
         var catalog = AncientAltarRecipes.catalog(items).stream()
                 .filter(recipe -> !recipe.id().startsWith("ritual_rainbow_")).toList();
-        check(catalog.size() == 14, "Expected fourteen altar rituals");
+        check(catalog.size() == 15, "Expected fifteen altar rituals");
         var byId = new LinkedHashMap<String, AncientAltarRecipes.Ritual>();
         for (var recipe : catalog) check(byId.put(recipe.id(), recipe) == null, "Duplicate altar recipe");
 
@@ -48,7 +48,7 @@ final class ElementalRuneNativeChecks {
                 Map.entry("water", items.waterRune()), Map.entry("ender", items.enderRune()),
                 Map.entry("skull", items.necroticSkull()), Map.entry("essence", items.essenceOfAfterlife()),
                 Map.entry("glass", items.magicalGlass()), Map.entry("lightning", items.lightningRune()),
-                Map.entry("plate", items.reinforcedPlate()));
+                Map.entry("plate", items.reinforcedPlate()), Map.entry("scale", items.elytraScale()));
         String[][] fixtures = {
                 {"blank_rune","1","STONE m1 STONE m1 OBSIDIAN m1 STONE m1 STONE"},
                 {"ancient_rune_air","4","FEATHER m1 FEATHER GHAST_TEAR blank GHAST_TEAR FEATHER m1 FEATHER"},
@@ -63,7 +63,8 @@ final class ElementalRuneNativeChecks {
                 {"ancient_rune_enchantment","1","m3 glass m3 glass lightning glass m3 glass m3"},
                 {"synthetic_shulker_shell","1","e3 ender e3 plate TURTLE_HELMET plate e3 ender e3"},
                 {"infernal_bonemeal","8","NETHER_WART earth NETHER_WART m2 BONE_MEAL m2 NETHER_WART BLAZE_POWDER NETHER_WART"},
-                {"elytra_scale","1","e3 PHANTOM_MEMBRANE e3 air FEATHER air e3 PHANTOM_MEMBRANE e3"}
+                {"elytra_scale","1","e3 PHANTOM_MEMBRANE e3 air FEATHER air e3 PHANTOM_MEMBRANE e3"},
+                {"elytra","1","air scale air scale LEATHER_CHESTPLATE scale air scale air"}
         };
         for (String[] fixture : fixtures) {
             var recipe = byId.get("ritual_" + fixture[0]);
@@ -160,7 +161,7 @@ final class ElementalRuneNativeChecks {
                 deposit(bank, "blank_rune", storage.getItem(0));
             }
             // Soulbound consumes two separately produced Essence outputs.
-            for (var recipe : catalog.subList(1, catalog.size())) {
+            for (var recipe : catalog.subList(1, catalog.size() - 1)) {
                 if (recipe.id().equals("ritual_ancient_rune_soulbound")) {
                     check(bank.get("essence_of_afterlife").equals(items.essenceOfAfterlife()), "Missing first Essence");
                     craftFromBank(byId.get("ritual_essence_of_afterlife"), bank, inventories, storage, altar, machine, fixture, items);
@@ -182,6 +183,55 @@ final class ElementalRuneNativeChecks {
                     bank.get("ancient_rune_soulbound").equals(items.soulboundRune()) &&
                     bank.get("ancient_rune_enchantment").equals(items.enchantmentRune()),
                     "Advanced ritual chain did not conserve dependencies");
+
+            // Use actual produced Air Runes and four distinct crafted Scales, not registry grants.
+            for (int i = 0; i < 2; i++) {
+                craftFromBank(byId.get("ritual_blank_rune"), bank, inventories, storage, altar, machine, fixture, items);
+                craftFromBank(byId.get("ritual_ancient_rune_air"), bank, inventories, storage, altar, machine, fixture, items);
+            }
+            for (int i = 0; i < 3; i++)
+                craftFromBank(byId.get("ritual_elytra_scale"), bank, inventories, storage, altar, machine, fixture, items);
+            check(bank.get("elytra_scale").getAmount() == 4 && bank.get("ancient_rune_air").getAmount() == 5,
+                    "Elytra prerequisite quantities incorrect");
+            var elytra = byId.get("ritual_elytra");
+            craftFromBank(elytra, bank, inventories, storage, altar, machine, fixture, items);
+            check(!bank.containsKey("elytra_scale") && bank.get("ancient_rune_air").getAmount() == 1 &&
+                    bank.get("elytra").equals(items.elytra()) && items.elytra().getType() == Material.ELYTRA &&
+                    items.elytra().getMaxStackSize() == 1 && items.elytra().getEnchantments().isEmpty(),
+                    "Elytra did not conserve crafted prerequisites or native equipment properties");
+            check(!RebarItem.isRebarItem(ItemStack.of(Material.ELYTRA)), "Vanilla Elytra was converted");
+
+            // Refuse a visual-only Scale, an unsupported schema and a custom chestplate.
+            ItemStack fakeScale = ItemStack.of(Material.FEATHER);
+            fakeScale.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:elytra_scale"));
+            ItemStack futureScale = items.elytraScale();
+            futureScale.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks", "item_schema_version"),
+                    org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+            for (ItemStack invalid : List.of(ItemStack.of(Material.FEATHER), fakeScale, futureScale)) {
+                grid = elytra.grid(); grid[1] = invalid;
+                load(grid, inventories, storage);
+                before = snapshots(inventories); playerBefore = snapshot(storage);
+                check(machine.ritual(altar, fixture.player, grid[4]) == Status.INPUT_MISSING &&
+                        same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                        "Elytra accepted unauthenticated Scale");
+            }
+            grid = elytra.grid();
+            grid[4].editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Custom chestplate")));
+            load(grid, inventories, storage);
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, grid[4]) == Status.INPUT_MISSING &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Elytra consumed a customized catalyst");
+
+            // Even full storage can fit one unstackable result into the slot freed by the catalyst.
+            grid = elytra.grid(); load(grid, inventories, storage);
+            for (int i = 0; i < 36; i++) if (i != 4) storage.setItem(i, ItemStack.of(Material.DIRT, 64));
+            check(machine.ritual(altar, fixture.player, grid[4]) == Status.CRAFTED &&
+                    items.elytra().equals(storage.getItem(4)), "Elytra did not use the freed catalyst slot");
+            for (Inventory inventory : inventories) check(inventory.isEmpty(), "Elytra retained an ingredient");
+            for (int i = 0; i < 36; i++) if (i != 4)
+                check(ItemStack.of(Material.DIRT, 64).equals(storage.getItem(i)), "Elytra changed unrelated storage");
 
             // Scale acquisition refuses visual-only Air Runes and blocked storage.
             var scale = byId.get("ritual_elytra_scale");
@@ -229,7 +279,7 @@ final class ElementalRuneNativeChecks {
             pedestals.forEach(block -> block.setType(Material.AIR, false));
             altar.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (fourteen rituals, eight rotations, native yields, dependency chain and synthetic shell crafting)");
+        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (fifteen rituals, eight rotations, native yields, dependency chain and synthetic shell crafting)");
     }
 
     private static void checkShellCrafting(World world, ItemStack shell, SlimeworksItems items) {
@@ -272,7 +322,8 @@ final class ElementalRuneNativeChecks {
         for (int i = 0; i < actual.length; i++) {
             ItemStack input = actual[i];
             if (!RebarItem.isRebarItem(input) ||
-                    (input.getType() != Material.FIREWORK_STAR && !input.isSimilar(items.essenceOfAfterlife()))) continue;
+                    (input.getType() != Material.FIREWORK_STAR && !input.isSimilar(items.essenceOfAfterlife()) &&
+                            !input.isSimilar(items.elytraScale()))) continue;
             String id = input.getData(DataComponentTypes.ITEM_MODEL).value();
             ItemStack available = bank.get(id);
             check(available != null && available.getAmount() > 0 && available.isSimilar(input),
