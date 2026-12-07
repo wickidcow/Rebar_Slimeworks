@@ -2,6 +2,8 @@ package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.RainbowShapeFamily;
 import com.wickidcow.slimeworks.RainbowSlabMergeInteraction;
+import com.wickidcow.slimeworks.RainbowSlabMergeListener;
+import com.wickidcow.slimeworks.RainbowSlabMergeProtection;
 import com.wickidcow.slimeworks.RainbowSlabMergeInteraction.Result;
 import io.github.pylonmc.rebar.block.BlockStorage;
 import io.github.pylonmc.rebar.block.context.BlockBreakContext;
@@ -20,6 +22,8 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.plugin.ServicePriority;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.lang.reflect.Proxy;
 import java.util.logging.Logger;
@@ -28,11 +32,12 @@ import java.util.logging.Logger;
 final class RainbowSlabMergeInteractionNativeChecks {
     private RainbowSlabMergeInteractionNativeChecks() {}
 
-    static void run(World world, Logger logger) {
+    static void run(World world, JavaPlugin addon, Logger logger) {
         Block block = world.getBlockAt(42, world.getMinHeight() + 92, 44);
         var storage = Bukkit.createInventory(null, 9);
         int[] selected = {3};
         GameMode[] mode = {GameMode.SURVIVAL};
+        boolean[] permission = {true};
         PlayerInventory inventory = (PlayerInventory) Proxy.newProxyInstance(
                 PlayerInventory.class.getClassLoader(), new Class<?>[]{PlayerInventory.class},
                 (self, method, args) -> switch (method.getName()) {
@@ -48,6 +53,7 @@ final class RainbowSlabMergeInteractionNativeChecks {
                     case "getGameMode" -> mode[0];
                     case "getWorld" -> world;
                     case "isOnline" -> true;
+                    case "hasPermission" -> permission[0];
                     default -> throw new AssertionError("Unexpected player method: " + method.getName());
                 });
         var sentinel = ItemStack.of(Material.DIAMOND);
@@ -111,6 +117,8 @@ final class RainbowSlabMergeInteractionNativeChecks {
                             (p,b,x,y) -> true, logger) == Result.MERGED &&
                             remainder.equals(storage.getItem(3)) && sentinel.equals(storage.getItem(4)),
                             "Creative route consumed items");
+                    verifyProtectionBridge(addon, logger, player, block, dry, face, storage, held,
+                            sentinel, mode, permission);
                 }
                 BlockStorage.breakBlock(block, new BlockBreakContext.PluginBreak(block, false, true));
             }
@@ -120,6 +128,80 @@ final class RainbowSlabMergeInteractionNativeChecks {
             block.setType(Material.AIR, false);
         }
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_MERGE_INTERACTION_PASS (mainhand routing, authorization, stale selection, survival and creative)");
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_MERGE_PROTECTION_PASS (explicit permission, live provider, ambiguity, withdrawal and denial)");
+    }
+
+    private static void verifyProtectionBridge(JavaPlugin addon, Logger logger, Player player,
+                                                Block block, Slab dry, BlockFace face,
+                                                org.bukkit.inventory.Inventory storage, ItemStack held,
+                                                ItemStack sentinel, GameMode[] mode, boolean[] permission) {
+        var services = Bukkit.getServicesManager();
+        check(services.getRegistrations(RainbowSlabMergeProtection.class).isEmpty(),
+                "Unexpected protection provider in isolated server");
+        var listener = new RainbowSlabMergeListener(logger);
+        mode[0] = GameMode.SURVIVAL;
+        block.setBlockData(dry, false);
+        storage.setItem(3, held.clone());
+        var calls = new int[1];
+        RainbowSlabMergeProtection approved = (p,b,x,y) -> {
+            calls[0]++;
+            check(p == player && b.equals(block) && x.equals(dry) &&
+                    y.getType() == Slab.Type.DOUBLE, "Wrong service proposal");
+            return true;
+        };
+        RainbowSlabMergeProtection denied = (p,b,x,y) -> false;
+        RainbowSlabMergeProtection throwing = (p,b,x,y) -> {
+            throw new IllegalStateException("Intentional provider failure");
+        };
+        RainbowSlabMergeProtection withdrawing = new RainbowSlabMergeProtection() {
+            @Override public boolean canMerge(Player p, Block b, Slab x, Slab y) {
+                services.unregister(RainbowSlabMergeProtection.class, this);
+                return true;
+            }
+        };
+        try {
+            check(listener.attempt(click(player, block, held, face, EquipmentSlot.HAND))
+                    == Result.DENIED, "Missing service allowed a merge");
+            services.register(RainbowSlabMergeProtection.class, approved, addon, ServicePriority.Normal);
+            permission[0] = false;
+            check(listener.attempt(click(player, block, held, face, EquipmentSlot.HAND))
+                    == Result.DENIED && calls[0] == 0, "Missing permission reached provider");
+            permission[0] = true;
+            services.register(RainbowSlabMergeProtection.class, denied, addon, ServicePriority.High);
+            check(listener.attempt(click(player, block, held, face, EquipmentSlot.HAND))
+                    == Result.DENIED && calls[0] == 0, "Ambiguous providers selected a winner");
+            services.unregister(RainbowSlabMergeProtection.class, approved);
+            check(listener.attempt(click(player, block, held, face, EquipmentSlot.HAND))
+                    == Result.DENIED, "Explicit policy denial ignored");
+            services.unregister(RainbowSlabMergeProtection.class, denied);
+            services.register(RainbowSlabMergeProtection.class, throwing, addon, ServicePriority.Normal);
+            check(listener.attempt(click(player, block, held, face, EquipmentSlot.HAND))
+                    == Result.FAILED, "Provider exception allowed a merge");
+            services.unregister(RainbowSlabMergeProtection.class, throwing);
+            services.register(RainbowSlabMergeProtection.class, withdrawing, addon, ServicePriority.Normal);
+            check(listener.attempt(click(player, block, held, face, EquipmentSlot.HAND))
+                    == Result.DENIED, "Withdrawn provider approval accepted");
+            check(dry.equals(block.getBlockData()) && held.equals(storage.getItem(3)) &&
+                    sentinel.equals(storage.getItem(4)), "Rejected service changed block or inventory");
+
+            services.register(RainbowSlabMergeProtection.class, approved, addon, ServicePriority.Normal);
+            var event = click(player, block, held, face, EquipmentSlot.HAND);
+            listener.onInteract(event);
+            check(calls[0] == 1 && event.useItemInHand() == Event.Result.DENY &&
+                    ((Slab) block.getBlockData()).getType() == Slab.Type.DOUBLE &&
+                    held.asQuantity(held.getAmount()-1).equals(storage.getItem(3)) &&
+                    sentinel.equals(storage.getItem(4)),
+                    "Approved live service did not consume exactly one native item");
+            listener.onInteract(event);
+            check(calls[0] == 1 && storage.getItem(3).getAmount() == held.getAmount()-1,
+                    "Cancelled interaction replayed through service");
+        } finally {
+            permission[0] = true;
+            services.unregister(RainbowSlabMergeProtection.class, approved);
+            services.unregister(RainbowSlabMergeProtection.class, denied);
+            services.unregister(RainbowSlabMergeProtection.class, throwing);
+            services.unregister(RainbowSlabMergeProtection.class, withdrawing);
+        }
     }
 
     private static PlayerInteractEvent click(Player player, Block block, ItemStack held, BlockFace face, EquipmentSlot hand) {

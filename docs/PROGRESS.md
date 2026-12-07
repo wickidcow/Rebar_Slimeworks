@@ -682,3 +682,9 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Change experimental packet texture metadata to Rebar's standard air carrier with a dedicated leading shape selector; preserve the rest of the display stack model data and all inventory item identities. Add exact 688-case air dispatcher with empty fallback to the separate preview extension, refusing any existing conflicting member. No change to existing owner runtime asset bytes or installation output.
 - [x] Update native texture, mixed queue and restart assertions for the new selector contract; extend static model/pack tests for full selector coverage and corrupt dispatcher rejection.
 - [ ] Exact-head CI pending. Actual real-client appearance (with and without pack), compatibility with other packs' air routes, protection authorization, fluid merges and live TPS remain outstanding. No production registration or release.
+
+## Rainbow slab protection bridge — December 6, 2026
+
+- [x] Add a dedicated public Bukkit service interface and gated merge listener: explicit default-false permission, Rebar item-use authorization, exactly one live protection service, fail-closed denial/ambiguity/exception/withdrawal. Do not fake a vanilla placement event into a native block or bypass a claim with an operator check.
+- [x] Extend native interaction tests across both halves and all four slab families using real Bukkit service registration, missing/ambiguous providers, explicit denial, exception, withdrawal and actual authorized one-item debit. Require the service smoke marker.
+- [ ] Exact-head CI pending. Actual claim plugin adapter and connected-client tests remain unverified. Ordinary build outputs, resource-pack checksum, guide visibility and production registry are unchanged. No public release.

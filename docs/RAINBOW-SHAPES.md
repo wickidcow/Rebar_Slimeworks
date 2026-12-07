@@ -353,3 +353,25 @@ expanded pack contents and rejection of a corrupted dispatcher. Actual
 client rendering and no-pack appearance are not certified by these tests.
 The ordinary two-file output retains the exact owner v0.0.2 pack; neither
 production shape registration nor claim authorization has been enabled.
+
+## Fail-closed claim protection bridge
+
+Rebar's pinned block placement listener refuses placement into an existing
+native block, so a synthetic BlockPlaceEvent is not a safe permission
+probe for merging. Instead the gated merge listener accepts an explicitly
+registered Bukkit service implementing `RainbowSlabMergeProtection`.
+A merge requires the dedicated default-false `slimeworks.rainbow.merge`
+permission, Rebar's own item-use check, and affirmative authorization by
+exactly one live protection provider. Missing, ambiguous, withdrawn,
+disabled, denying, or throwing providers fail closed. The provider must
+consult all applicable claim/protection systems; no generic permission
+or operator status substitutes for an actual claim decision. Do not
+register a provider that always returns true on a production server.
+
+The native fixture uses the real ServicesManager with controlled
+providers to check all major service outcomes and exact one-item debit
+via the candidate listener. It also checks that approval is invalidated
+if its provider unregisters during the callback. No production listener
+or provider is installed by default. Actual integration with a chosen
+claim plugin, real event ordering and connected-player verification
+remain necessary before enabling merges in production.

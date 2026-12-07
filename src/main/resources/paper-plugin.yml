@@ -77,3 +77,7 @@ permissions:
   slimeworks.infernalbonemeal.use:
     default: true
     description: Grow Nether Wart using Slimeworks Infernal Bonemeal
+
+  slimeworks.rainbow.merge:
+    default: false
+    description: Permit rainbow slab merging only when a registered protection bridge also approves
