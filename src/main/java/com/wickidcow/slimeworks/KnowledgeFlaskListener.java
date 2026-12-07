@@ -2,6 +2,7 @@ package com.wickidcow.slimeworks;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -21,6 +22,8 @@ import java.util.logging.Logger;
 public final class KnowledgeFlaskListener implements Listener {
     public static final int REDEEM_POINTS = 7;
     public enum Status { SUCCESS, INPUT_MISSING, INSUFFICIENT_XP, OUTPUT_BLOCKED, INVALID_STATE, CHANGED, COMMIT_FAILED }
+    // One synchronous XP exchange across listener instances. Paper primary thread only.
+    private static boolean active;
     private final ItemStack empty;
     private final ItemStack filled;
     private final Logger logger;
@@ -33,32 +36,36 @@ public final class KnowledgeFlaskListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND ||
+        if (!Bukkit.isPrimaryThread() ||
                 (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
         ItemStack hand = event.getItem();
         if (hand == null || (!empty.isSimilar(hand) && !filled.isSimilar(hand))) return;
         // Paper can deny interacted-block use on a right-click-air event where
         // there is no block. Respect item use denial on both event types.
-        if (event.useItemInHand() == Event.Result.DENY ||
-                (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.useInteractedBlock() == Event.Result.DENY)) return;
+        boolean denied = event.useItemInHand() == Event.Result.DENY ||
+                (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.useInteractedBlock() == Event.Result.DENY);
+        // Native filled flasks must not fall through to vanilla XP-bottle throwing.
+        event.setUseItemInHand(Event.Result.DENY);
+        if (denied || event.getHand() != EquipmentSlot.HAND) return;
         event.setCancelled(true);
-        Player player = event.getPlayer();
-        if (!player.hasPermission("slimeworks.knowledgeflask.use") ||
-                (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE)) {
-            player.sendActionBar(Component.text("Slimeworks: Flask requires survival/adventure and permission", NamedTextColor.RED));
-            return;
+        try {
+            Player player = event.getPlayer();
+            ItemStack expected = hand.clone();
+            boolean filling = empty.isSimilar(expected);
+            Status status = exchange(player, expected);
+            player.sendActionBar(Component.text(switch (status) {
+                case SUCCESS -> filling ? "Flask filled: one experience level spent" : "Flask redeemed: seven experience points";
+                case INPUT_MISSING -> "Hold an authentic Slimeworks flask";
+                case INSUFFICIENT_XP -> "At least one experience level required";
+                case OUTPUT_BLOCKED -> "No room for filled flask; experience unchanged";
+                case INVALID_STATE -> "Flask requires survival/adventure, permission and valid player state";
+                case CHANGED -> "Held item or experience changed; retry";
+                case COMMIT_FAILED -> "Flask exchange failed; inspect inventory and XP";
+            }, status == Status.SUCCESS ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
+        } finally {
+            // Authorization callbacks must not reopen the vanilla item-use path.
+            event.setCancelled(true);
         }
-        boolean filling = empty.isSimilar(hand);
-        Status status = exchange(player, hand);
-        player.sendActionBar(Component.text(switch (status) {
-            case SUCCESS -> filling ? "Flask filled: one experience level spent" : "Flask redeemed: seven experience points";
-            case INPUT_MISSING -> "Hold an authentic Slimeworks flask";
-            case INSUFFICIENT_XP -> "At least one experience level required";
-            case OUTPUT_BLOCKED -> "No room for filled flask; experience unchanged";
-            case INVALID_STATE -> "Invalid inventory or experience state";
-            case CHANGED -> "Held item or experience changed; retry";
-            case COMMIT_FAILED -> "Flask exchange failed; inspect inventory and XP";
-        }, status == Status.SUCCESS ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
     }
 
     private record Experience(int level, float progress, int points) {
@@ -71,16 +78,35 @@ public final class KnowledgeFlaskListener implements Listener {
     }
 
     public Status exchange(Player player, ItemStack expectedHand) {
-        if (expectedHand == null) return Status.INPUT_MISSING;
+        if (!Bukkit.isPrimaryThread()) return Status.INVALID_STATE;
+        if (expectedHand == null || (!empty.isSimilar(expectedHand) && !filled.isSimilar(expectedHand)))
+            return Status.INPUT_MISSING;
+        if (active) return Status.CHANGED;
+        ItemStack expected = expectedHand.clone();
+        active = true;
+        try {
+            return exchangeClaimed(player, expected);
+        } finally {
+            active = false;
+        }
+    }
+
+    private static boolean usable(Player player) {
+        GameMode mode = player.getGameMode();
+        return player.isOnline() && (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE);
+    }
+
+    private Status exchangeClaimed(Player player, ItemStack expectedHand) {
         boolean filling = empty.isSimilar(expectedHand);
-        if (!filling && !filled.isSimilar(expectedHand)) return Status.INPUT_MISSING;
-        if (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE)
-            return Status.INVALID_STATE;
+        if (!usable(player)) return Status.INVALID_STATE;
         PlayerInventory inventory = player.getInventory();
         int held = inventory.getHeldItemSlot();
         ItemStack[] before = copy(inventory.getStorageContents());
         if (before.length != 36 || held < 0 || held > 8) return Status.INVALID_STATE;
         if (!Objects.equals(before[held], expectedHand)) return Status.CHANGED;
+        if (!player.hasPermission("slimeworks.knowledgeflask.use")) return Status.INVALID_STATE;
+        if (!usable(player) || inventory.getHeldItemSlot() != held ||
+                !Arrays.equals(before, inventory.getStorageContents())) return Status.CHANGED;
         int limit = inventory.getMaxStackSize();
         for (ItemStack stack : before) {
             if (stack != null && !stack.getType().isAir() &&
@@ -97,7 +123,8 @@ public final class KnowledgeFlaskListener implements Listener {
         if (filling && !OutputChestSupport.insertResult(after, filled, limit, true))
             return Status.OUTPUT_BLOCKED;
 
-        if (inventory.getHeldItemSlot() != held || !Arrays.equals(before, inventory.getStorageContents()) ||
+        if (!usable(player) || inventory.getHeldItemSlot() != held ||
+                !Arrays.equals(before, inventory.getStorageContents()) ||
                 !xpBefore.equals(Experience.read(player))) return Status.CHANGED;
 
         // Charge XP before crediting a filled flask; debit the flask before
@@ -112,7 +139,8 @@ public final class KnowledgeFlaskListener implements Listener {
                         Float.compare(xpAfter.progress(), xpBefore.progress()) != 0 ||
                         xpBefore.points() - (long) xpAfter.points() < REDEEM_POINTS)
                     throw new IllegalStateException("Experience debit not confirmed");
-                if (inventory.getHeldItemSlot() != held || !Arrays.equals(before, inventory.getStorageContents()))
+                if (!usable(player) || inventory.getHeldItemSlot() != held ||
+                        !Arrays.equals(before, inventory.getStorageContents()))
                     throw new IllegalStateException("Storage changed during experience debit");
                 creditAttempted = true;
                 inventory.setStorageContents(copy(after));
@@ -124,8 +152,9 @@ public final class KnowledgeFlaskListener implements Listener {
                 inventory.setStorageContents(copy(after));
                 if (!Arrays.equals(after, inventory.getStorageContents()))
                     throw new IllegalStateException("Flask debit not confirmed");
-                if (!xpBefore.equals(Experience.read(player)))
-                    throw new IllegalStateException("Experience changed during flask debit");
+                if (!usable(player) || inventory.getHeldItemSlot() != held ||
+                        !xpBefore.equals(Experience.read(player)))
+                    throw new IllegalStateException("Player or experience changed during flask debit");
                 creditAttempted = true;
                 int wanted = xpBefore.points() + REDEEM_POINTS;
                 player.setExperienceLevelAndProgress(wanted);

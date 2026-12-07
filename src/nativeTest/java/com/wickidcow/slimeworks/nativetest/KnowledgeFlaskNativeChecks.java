@@ -21,6 +21,10 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Dispenser;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -40,6 +44,7 @@ final class KnowledgeFlaskNativeChecks {
                 Key.key("minecraft:experience_bottle").equals(items.filledFlask().getData(DataComponentTypes.ITEM_MODEL)),
                 "Filled flask must retain native identity and vanilla model");
         testExperience(items, logger);
+        testInteractionGuard(items, logger);
         testCrafting(world, items, addon, logger);
         logger.info("SLIMEWORKS_NATIVE_KNOWLEDGE_FLASK_PASS (XP conversion, failure handling and two exact grids)");
     }
@@ -115,6 +120,75 @@ final class KnowledgeFlaskNativeChecks {
         }
     }
 
+    private static void testInteractionGuard(SlimeworksItems items, Logger logger) {
+        var machine = new KnowledgeFlaskListener(items, logger);
+        var nested = new KnowledgeFlaskListener(items, logger);
+        var fixture = new Fixture();
+        fixture.level = 5;
+        ItemStack input = amount(items.flaskOfKnowledge(), 2);
+        fixture.storage.setItem(4, input);
+        var before = snapshot(fixture.storage);
+        int points = fixture.points();
+        fixture.allowed = false;
+        check(machine.exchange(fixture.player, input) == Status.INVALID_STATE &&
+                fixture.points() == points && Arrays.equals(before, snapshot(fixture.storage)), "Permission bypass");
+        fixture.allowed = true;
+        fixture.online = false;
+        check(machine.exchange(fixture.player, input) == Status.INVALID_STATE &&
+                fixture.points() == points && Arrays.equals(before, snapshot(fixture.storage)), "Offline exchange");
+        fixture.online = true;
+
+        var click = click(fixture, input, EquipmentSlot.HAND);
+        fixture.permissionCallback = () -> {
+            check(nested.exchange(fixture.player, input) == Status.CHANGED, "Recursive permission exchange");
+            click.setCancelled(false);
+        };
+        fixture.xpCallback = () -> check(nested.exchange(fixture.player, input) == Status.CHANGED,
+                "Recursive XP callback exchange");
+        machine.onInteract(click);
+        check(click.useItemInHand() == Event.Result.DENY && fixture.level == 4 &&
+                fixture.storage.getItem(4).equals(items.flaskOfKnowledge()) &&
+                fixture.storage.getItem(0).equals(items.filledFlask()), "Guarded fill must charge exactly once");
+
+        fixture.held = 0;
+        points = fixture.points();
+        before = snapshot(fixture.storage);
+        var offhand = click(fixture, items.filledFlask(), EquipmentSlot.OFF_HAND);
+        machine.onInteract(offhand);
+        check(offhand.useItemInHand() == Event.Result.DENY && fixture.points() == points &&
+                Arrays.equals(before, snapshot(fixture.storage)), "Native offhand bottle fell through");
+        var vanilla = click(fixture, ItemStack.of(Material.EXPERIENCE_BOTTLE), EquipmentSlot.OFF_HAND);
+        machine.onInteract(vanilla);
+        check(vanilla.useItemInHand() == Event.Result.ALLOW, "Vanilla bottle blocked");
+
+        var failing = click(fixture, items.filledFlask(), EquipmentSlot.HAND);
+        fixture.permissionCallback = () -> {
+            failing.setCancelled(false);
+            throw new IllegalStateException("test permission failure");
+        };
+        boolean threw = false;
+        try { machine.onInteract(failing); }
+        catch (IllegalStateException expected) { threw = true; }
+        check(threw && failing.useItemInHand() == Event.Result.DENY &&
+                fixture.points() == points && Arrays.equals(before, snapshot(fixture.storage)),
+                "Failed authorization reopened vanilla use or changed state");
+
+        fixture.permissionCallback = () -> fixture.held = 4;
+        check(machine.exchange(fixture.player, items.filledFlask()) == Status.CHANGED &&
+                fixture.points() == points && Arrays.equals(before, snapshot(fixture.storage)), "Stale selection accepted");
+        fixture.held = 0;
+        check(machine.exchange(fixture.player, items.filledFlask()) == Status.SUCCESS &&
+                fixture.points() == points + 7 && fixture.storage.getItem(0) == null,
+                "Guard did not release for next redemption");
+    }
+
+    private static PlayerInteractEvent click(Fixture fixture, ItemStack item, EquipmentSlot hand) {
+        var event = new PlayerInteractEvent(fixture.player, Action.RIGHT_CLICK_AIR, item,
+                null, BlockFace.UP, hand);
+        event.setUseItemInHand(Event.Result.ALLOW);
+        return event;
+    }
+
     private static void testCrafting(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         var catalog = MagicWorkbenchRecipes.catalog(items);
         var flask = catalog.stream().filter(r -> r.id().equals("craft_flask_of_knowledge")).findFirst().orElseThrow();
@@ -185,6 +259,8 @@ final class KnowledgeFlaskNativeChecks {
         float progress = 0;
         GameMode mode = GameMode.SURVIVAL;
         String storageFailure = "", xpFailure = "";
+        boolean online = true, allowed = true;
+        Runnable permissionCallback = () -> {}, xpCallback = () -> {};
         final PlayerInventory inventory = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
                 new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
                     case "getHeldItemSlot" -> held;
@@ -203,6 +279,13 @@ final class KnowledgeFlaskNativeChecks {
                 new Class<?>[]{Player.class}, (self, method, args) -> switch (method.getName()) {
                     case "getInventory" -> inventory;
                     case "getGameMode" -> mode;
+                    case "isOnline" -> online;
+                    case "hasPermission" -> {
+                        Runnable callback = permissionCallback; permissionCallback = () -> {};
+                        callback.run();
+                        yield allowed;
+                    }
+                    case "sendActionBar" -> null;
                     case "getLevel" -> level;
                     case "getExp" -> progress;
                     case "calculateTotalExperiencePoints" -> points();
@@ -220,6 +303,8 @@ final class KnowledgeFlaskNativeChecks {
                     default -> throw new AssertionError("Unexpected player call: " + method.getName());
                 });
         void writeXP(Runnable write) {
+            Runnable callback = xpCallback; xpCallback = () -> {};
+            callback.run();
             String fault = xpFailure; xpFailure = "";
             if (fault.equals("BEFORE")) throw new IllegalStateException("test XP before");
             if (!fault.equals("IGNORE")) write.run();
