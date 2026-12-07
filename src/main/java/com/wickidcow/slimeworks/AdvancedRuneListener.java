@@ -14,6 +14,9 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.PrepareAnvilEvent;
+import org.bukkit.inventory.view.AnvilView;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
@@ -62,6 +65,42 @@ public final class AdvancedRuneListener implements Listener {
                 Integer.valueOf(1).equals(pdc.get(SOULBOUND, PersistentDataType.INTEGER));
     }
 
+    private static boolean hasBindingMarker(ItemStack item) {
+        return item != null && !item.getType().isAir() &&
+                item.getPersistentDataContainer().has(SOULBOUND);
+    }
+
+    /**
+     * Let the native anvil perform its own repair/rename/enchantment debit.
+     * A binding may survive on the primary item only; never transfer one from
+     * a sacrifice, overwrite unknown schema data, or manufacture a new marker.
+     */
+    public static boolean allowsAnvilResult(ItemStack primary, ItemStack sacrifice, ItemStack result) {
+        if (hasBindingMarker(sacrifice)) return false;
+        if (!hasBindingMarker(primary)) return !hasBindingMarker(result);
+        return isBound(primary) && isBound(result) &&
+                primary.getType() == result.getType() &&
+                !result.containsEnchantment(Enchantment.VANISHING_CURSE);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onAnvilPrepare(PrepareAnvilEvent event) {
+        var inventory = event.getInventory();
+        if (!allowsAnvilResult(inventory.getItem(0), inventory.getItem(1), event.getResult()))
+            event.setResult(null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onAnvilTake(InventoryClickEvent event) {
+        // Raw slot 2 is the anvil result, not slot 2 in a player's inventory.
+        // Recheck on extraction so a changed preview cannot bypass admission.
+        if (event.isCancelled() || event.getRawSlot() != 2 ||
+                !(event.getView() instanceof AnvilView view)) return;
+        var inventory = view.getTopInventory();
+        if (!allowsAnvilResult(inventory.getItem(0), inventory.getItem(1), event.getCurrentItem()))
+            event.setCancelled(true);
+    }
+
     private static boolean eligibleEquipment(ItemStack item) {
         return item != null && !item.getType().isAir() && item.getAmount() == 1 &&
                 item.getMaxStackSize() == 1 && item.getData(DataComponentTypes.MAX_DAMAGE) != null;
@@ -81,7 +120,7 @@ public final class AdvancedRuneListener implements Listener {
             if (isBound(target)) return rejected(Status.ALREADY_BOUND);
             // Binding is not a migration operation. Preserve even malformed
             // or future-version data for an explicit recovery/migration tool.
-            if (target.getPersistentDataContainer().has(SOULBOUND))
+            if (hasBindingMarker(target))
                 return rejected(Status.INVALID_TARGET);
             if (target.containsEnchantment(Enchantment.VANISHING_CURSE)) return rejected(Status.INVALID_TARGET);
             next.editMeta(meta -> {

@@ -15,6 +15,13 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.inventory.PrepareAnvilEvent;
+import org.bukkit.inventory.AnvilInventory;
+import org.bukkit.inventory.view.AnvilView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import java.lang.reflect.Proxy;
@@ -123,6 +130,7 @@ final class AdvancedRuneNativeChecks {
                 mixedDrops.get(1) == wrongPrimitive && mixedDrops.get(2) == futureSchema &&
                 mixedDrops.get(3) == zeroVersion && mixedDrops.get(4) == unrelated,
                 "Malformed binding interrupted death processing or discarded a drop");
+        checkAnvil(listener, sword, bound.target(), futureSchema, malformed);
         var sameList = new ArrayList<>(List.of(shared));
         AdvancedRuneListener.retainBoundDrops(sameList, sameList);
         check(sameList.size() == 1 && sameList.getFirst() == shared,
@@ -241,6 +249,89 @@ final class AdvancedRuneNativeChecks {
                 rolling.main.equals(pick) && rolling.off.equals(items.enchantmentRune()),
                 "Stale roll proposal was committed");
         logger.info("SLIMEWORKS_NATIVE_ADVANCED_RUNES_PASS (native swap proposals, exact rune debit and death-drop transfer)");
+    }
+
+    private static void checkAnvil(AdvancedRuneListener listener, ItemStack plain,
+                                   ItemStack bound, ItemStack future, ItemStack malformed) {
+        ItemStack renamed = bound.clone();
+        renamed.editMeta(meta -> meta.displayName(Component.text("Repaired sword")));
+        ItemStack vanished = renamed.clone();
+        vanished.addUnsafeEnchantment(Enchantment.VANISHING_CURSE, 1);
+        // Build a different carrier bearing the same marker; the binding alone
+        // must not authorize a material conversion in an anvil.
+        ItemStack wrongType = ItemStack.of(Material.IRON_SWORD);
+        wrongType.editMeta(meta -> meta.getPersistentDataContainer().set(
+                new NamespacedKey("slimeworks", "soulbound_schema"),
+                org.bukkit.persistence.PersistentDataType.INTEGER, 1));
+        ItemStack material = ItemStack.of(Material.DIAMOND);
+        // Simulated native proposals, not synthetic marker transfers.
+        check(AdvancedRuneListener.allowsAnvilResult(bound, material, renamed),
+                "Marker-preserving anvil repair/rename denied");
+        check(AdvancedRuneListener.allowsAnvilResult(bound, null, renamed),
+                "Marker-preserving rename denied");
+        check(AdvancedRuneListener.allowsAnvilResult(plain, material, plain),
+                "Ordinary anvil denied");
+        check(!AdvancedRuneListener.allowsAnvilResult(bound, material, plain) &&
+                !AdvancedRuneListener.allowsAnvilResult(plain, bound, renamed) &&
+                !AdvancedRuneListener.allowsAnvilResult(bound, bound.clone(), renamed) &&
+                !AdvancedRuneListener.allowsAnvilResult(bound, material, vanished) &&
+                !AdvancedRuneListener.allowsAnvilResult(bound, material, wrongType) &&
+                !AdvancedRuneListener.allowsAnvilResult(plain, material, renamed),
+                "Anvil accepted lost, transferred, merged or newly fabricated binding");
+        for (ItemStack unsupported : List.of(future, malformed)) {
+            check(!AdvancedRuneListener.allowsAnvilResult(unsupported, material, renamed) &&
+                    !AdvancedRuneListener.allowsAnvilResult(plain, unsupported, plain),
+                    "Anvil accepted unsupported schema in an input");
+        }
+
+        ItemStack[] slots = {bound.clone(), material.clone(), renamed.clone()};
+        AnvilInventory inventory = (AnvilInventory) Proxy.newProxyInstance(
+                AnvilInventory.class.getClassLoader(), new Class<?>[]{AnvilInventory.class},
+                (self, method, args) -> switch (method.getName()) {
+                    case "getItem" -> slots[(Integer) args[0]];
+                    case "getSize" -> 3;
+                    case "getType" -> InventoryType.ANVIL;
+                    default -> throw new AssertionError("Unexpected anvil inventory call: " + method.getName());
+                });
+        AnvilView view = (AnvilView) Proxy.newProxyInstance(AnvilView.class.getClassLoader(),
+                new Class<?>[]{AnvilView.class}, (self, method, args) -> switch (method.getName()) {
+                    case "getTopInventory", "getInventory" -> inventory;
+                    case "getItem" -> slots[(Integer) args[0]];
+                    case "convertSlot" -> args[0];
+                    case "getType" -> InventoryType.ANVIL;
+                    case "getSlotType" -> InventoryType.SlotType.RESULT;
+                    case "getRepairCost", "getRepairItemCountCost" -> 1;
+                    case "setRepairCost", "setRepairItemCountCost" -> null;
+                    default -> throw new AssertionError("Unexpected anvil view call: " + method.getName());
+                });
+        var preview = new PrepareAnvilEvent(view, renamed.clone());
+        listener.onAnvilPrepare(preview);
+        check(renamed.equals(preview.getResult()), "Safe anvil preview changed");
+        preview = new PrepareAnvilEvent(view, plain.clone());
+        listener.onAnvilPrepare(preview);
+        check(preview.getResult() == null || preview.getResult().getType().isAir(),
+                "Unsafe anvil preview retained");
+        for (ClickType click : List.of(ClickType.LEFT, ClickType.SHIFT_LEFT, ClickType.NUMBER_KEY)) {
+            // The result changed after a valid preview. Native extraction must
+            // remain cancelled without touching either input or the XP cost.
+            slots[2] = plain.clone();
+            var take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 2,
+                    click, InventoryAction.PICKUP_ALL, 0);
+            listener.onAnvilTake(take);
+            check(take.isCancelled() && slots[0].equals(bound) && slots[1].equals(material) &&
+                    slots[2].equals(plain), "Unsafe anvil extraction was not cancelled");
+            slots[2] = renamed.clone();
+            take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 2,
+                    click, InventoryAction.PICKUP_ALL, 0);
+            listener.onAnvilTake(take);
+            check(!take.isCancelled() && slots[0].equals(bound) && slots[1].equals(material),
+                    "Safe anvil extraction blocked or wrote inputs");
+        }
+        var inputClick = new InventoryClickEvent(view, InventoryType.SlotType.CRAFTING, 0,
+                ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        slots[1] = future.clone();
+        listener.onAnvilTake(inputClick);
+        check(!inputClick.isCancelled(), "Anvil input recovery blocked");
     }
 
     private static final class Hands {

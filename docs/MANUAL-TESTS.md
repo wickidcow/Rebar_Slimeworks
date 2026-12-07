@@ -316,3 +316,8 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 ## Soulbound schema safety
 
 In a disposable test world, use a normal unmarked durable item and a native Soulbound Rune: one rune is spent and an integer version 1 marker is added. An already-bound item must refuse another rune. Stage equipment with an unsupported integer version or an incorrectly typed `slimeworks:soulbound_schema` value; attempts to bind it must leave the item and rune untouched, and death handling must leave it in ordinary drops while retaining other valid bound equipment. The required advanced-rune native fixture exercises those cases with actual Paper ItemStacks and synthetic swaps/death lists. Unsupported data requires explicit administrator recovery; never assume an unknown version provides death protection. Real player death, repair and respawn remain separate manual tests.
+
+## Soulbound anvil conservation
+
+- [ ] With bound equipment in the primary anvil slot, rename, repair with ordinary material, and add a compatible enchantment. When the native output preserves the current binding and material, verify the usual cost, exact inventory debit and continued death retention. Do not add Vanishing Curse.
+- [ ] Try a bound second-slot sacrifice, two bound items, unsupported schema in either slot, and a plugin-modified unbound result. The result must be absent or its extraction refused; neither input nor XP should be spent. Test ordinary, shift, hotbar-key and offhand-key clicks, then remove both inputs normally. Confirm unmarked vanilla anvils work. The native fixture models previews and clicks; actual anvil cost and client synchronization require this manual pass. Other repair stations are not covered by this guard.
