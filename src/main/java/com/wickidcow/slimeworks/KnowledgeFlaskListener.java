@@ -17,6 +17,7 @@ import org.bukkit.inventory.PlayerInventory;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.logging.Logger;
+import java.util.function.Predicate;
 
 /** Manual XP/item exchange; no dropped orbs, background tasks or player scans. */
 public final class KnowledgeFlaskListener implements Listener {
@@ -135,9 +136,7 @@ public final class KnowledgeFlaskListener implements Listener {
                 player.setLevel(xpBefore.level() - 1);
                 player.setExp(xpBefore.progress());
                 Experience xpAfter = Experience.read(player);
-                if (xpAfter.level() != xpBefore.level() - 1 ||
-                        Float.compare(xpAfter.progress(), xpBefore.progress()) != 0 ||
-                        xpBefore.points() - (long) xpAfter.points() < REDEEM_POINTS)
+                if (!matchesFillDebit(xpBefore, xpAfter))
                     throw new IllegalStateException("Experience debit not confirmed");
                 if (!usable(player) || inventory.getHeldItemSlot() != held ||
                         !Arrays.equals(before, inventory.getStorageContents()))
@@ -168,11 +167,12 @@ public final class KnowledgeFlaskListener implements Listener {
             logger.severe("SLIMEWORKS flask exchange failed: " + failure);
             boolean safe;
             if (filling) {
-                safe = !creditAttempted || restoreStorage(inventory, before);
-                if (safe) safe = restoreXP(player, xpBefore);
+                safe = !creditAttempted || restoreStorage(inventory, before, after);
+                if (safe) safe = restoreXP(player, xpBefore, current -> matchesFillDebit(xpBefore, current));
             } else {
-                safe = !creditAttempted || restoreXP(player, xpBefore);
-                if (safe) safe = restoreStorage(inventory, before);
+                safe = !creditAttempted || restoreXP(player, xpBefore,
+                        current -> current.valid() && current.points() == xpBefore.points() + REDEEM_POINTS);
+                if (safe) safe = restoreStorage(inventory, before, after);
             }
             if (!safe) logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (Flask of Knowledge): " +
                     "credit rollback unconfirmed or debit restoration failed; inspect player XP and storage before refunding.");
@@ -180,20 +180,32 @@ public final class KnowledgeFlaskListener implements Listener {
         }
     }
 
-    private boolean restoreStorage(PlayerInventory inventory, ItemStack[] expected) {
+    private static boolean matchesFillDebit(Experience before, Experience current) {
+        return current.valid() && current.level() == before.level() - 1 &&
+                Float.compare(current.progress(), before.progress()) == 0 &&
+                before.points() - (long) current.points() >= REDEEM_POINTS;
+    }
+
+    // Restore only states we can attribute to this exchange. Unknown or unreadable
+    // state is not permission to overwrite an inventory or refund an uncertain credit.
+    private boolean restoreStorage(PlayerInventory inventory, ItemStack[] expected, ItemStack[] attempted) {
         try {
-            if (Arrays.equals(expected, inventory.getStorageContents())) return true;
-        } catch (RuntimeException failure) { logger.severe("Flask storage read failed: " + failure); }
+            ItemStack[] current = inventory.getStorageContents();
+            if (Arrays.equals(expected, current)) return true;
+            if (!Arrays.equals(attempted, current)) return false;
+        } catch (RuntimeException failure) { logger.severe("Flask storage read failed: " + failure); return false; }
         try { inventory.setStorageContents(copy(expected)); }
         catch (RuntimeException failure) { logger.severe("Flask storage rollback write failed: " + failure); }
         try { return Arrays.equals(expected, inventory.getStorageContents()); }
         catch (RuntimeException failure) { logger.severe("Flask storage rollback check failed: " + failure); return false; }
     }
 
-    private boolean restoreXP(Player player, Experience expected) {
+    private boolean restoreXP(Player player, Experience expected, Predicate<Experience> attempted) {
         try {
-            if (expected.equals(Experience.read(player))) return true;
-        } catch (RuntimeException failure) { logger.severe("Flask XP read failed: " + failure); }
+            Experience current = Experience.read(player);
+            if (expected.equals(current)) return true;
+            if (!attempted.test(current)) return false;
+        } catch (RuntimeException failure) { logger.severe("Flask XP read failed: " + failure); return false; }
         try {
             player.setLevel(expected.level());
             player.setExp(expected.progress());

@@ -45,6 +45,7 @@ final class KnowledgeFlaskNativeChecks {
                 "Filled flask must retain native identity and vanilla model");
         testExperience(items, logger);
         testInteractionGuard(items, logger);
+        testRollbackConflicts(items, logger);
         testCrafting(world, items, addon, logger);
         logger.info("SLIMEWORKS_NATIVE_KNOWLEDGE_FLASK_PASS (XP conversion, failure handling and two exact grids)");
     }
@@ -118,6 +119,52 @@ final class KnowledgeFlaskNativeChecks {
                         "XP write failure did not roll back: " + filling + "/" + failure);
             }
         }
+    }
+
+    private static void testRollbackConflicts(SlimeworksItems items, Logger logger) {
+        var machine = new KnowledgeFlaskListener(items, logger);
+        var fixture = new Fixture();
+        var empty = items.flaskOfKnowledge();
+        var filled = items.filledFlask();
+        var unrelated = ItemStack.of(Material.DIAMOND, 3);
+        fixture.level = 5;
+        fixture.storage.setItem(4, empty);
+        fixture.storageAfterWrite = () -> fixture.storage.setItem(9, unrelated);
+        check(machine.exchange(fixture.player, empty) == Status.COMMIT_FAILED &&
+                fixture.level == 4 && filled.equals(fixture.storage.getItem(0)) &&
+                fixture.storage.getItem(4) == null && unrelated.equals(fixture.storage.getItem(9)),
+                "Ambiguous flask credit erased unrelated storage or refunded XP");
+
+        fixture.storage.clear();
+        fixture.level = 5;
+        fixture.storage.setItem(4, empty);
+        fixture.storageAfterWrite = () -> fixture.level = 12;
+        check(machine.exchange(fixture.player, empty) == Status.COMMIT_FAILED &&
+                fixture.level == 12 && empty.equals(fixture.storage.getItem(4)) &&
+                fixture.storage.getItem(0) == null,
+                "Rollback overwrote unrelated XP during filled flask credit");
+
+        fixture.storage.clear();
+        fixture.level = 5;
+        fixture.storage.setItem(4, filled);
+        fixture.storageAfterWrite = () -> fixture.storage.setItem(9, unrelated);
+        check(machine.exchange(fixture.player, filled) == Status.COMMIT_FAILED &&
+                fixture.level == 5 && fixture.storage.getItem(4) == null &&
+                unrelated.equals(fixture.storage.getItem(9)),
+                "Ambiguous flask debit erased unrelated storage or granted XP");
+
+        fixture.storage.clear();
+        fixture.storage.setItem(4, filled);
+        fixture.xpAfterWrite = () -> fixture.level = 12;
+        check(machine.exchange(fixture.player, filled) == Status.COMMIT_FAILED &&
+                fixture.level == 12 && fixture.storage.getItem(4) == null,
+                "Ambiguous XP credit was overwritten or flask refunded");
+
+        fixture.storage.setItem(4, filled);
+        int points = fixture.points();
+        check(machine.exchange(fixture.player, filled) == Status.SUCCESS &&
+                fixture.points() == points + 7 && fixture.storage.isEmpty(),
+                "Rollback conflict did not release exchange guard");
     }
 
     private static void testInteractionGuard(SlimeworksItems items, Logger logger) {
@@ -261,6 +308,7 @@ final class KnowledgeFlaskNativeChecks {
         String storageFailure = "", xpFailure = "";
         boolean online = true, allowed = true;
         Runnable permissionCallback = () -> {}, xpCallback = () -> {};
+        Runnable storageAfterWrite = () -> {}, xpAfterWrite = () -> {};
         final PlayerInventory inventory = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
                 new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
                     case "getHeldItemSlot" -> held;
@@ -270,6 +318,8 @@ final class KnowledgeFlaskNativeChecks {
                         String fault = storageFailure; storageFailure = "";
                         if (fault.equals("BEFORE")) throw new IllegalStateException("test storage before");
                         if (!fault.equals("IGNORE")) storage.setContents((ItemStack[]) args[0]);
+                        Runnable callback = storageAfterWrite; storageAfterWrite = () -> {};
+                        callback.run();
                         if (fault.equals("AFTER")) throw new IllegalStateException("test storage after");
                         yield null;
                     }
@@ -308,6 +358,8 @@ final class KnowledgeFlaskNativeChecks {
             String fault = xpFailure; xpFailure = "";
             if (fault.equals("BEFORE")) throw new IllegalStateException("test XP before");
             if (!fault.equals("IGNORE")) write.run();
+            Runnable after = xpAfterWrite; xpAfterWrite = () -> {};
+            after.run();
             if (fault.equals("AFTER")) throw new IllegalStateException("test XP after");
         }
         int points() { return base(level) + Math.round(progress * (base(level + 1) - base(level))); }
