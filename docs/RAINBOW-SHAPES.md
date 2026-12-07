@@ -412,3 +412,17 @@ provider and explicit permission, merging remains denied. The preview
 workflow tests actual installed registry/guide/listeners, twenty crafts,
 placement hooks and full saved-world restart. No real clients or actual
 claim plugins are used. The ordinary CI/release workflow remains unchanged.
+
+## Preview activation negative checks
+
+Separate the filesystem-only pack/digest/marker gate from Bukkit startup.
+Validate it before registering any Rebar items. Unit-test ordinary startup,
+missing embedded digest, malformed/overlong manifests, missing or non-file
+pack, oversized/wrong pack, successful paired startup and repeat startup,
+changed pack after activation, downgrade refusal, and an invalid marker
+directory. The gate bounds both manifest and actual pack reads, never
+replaces an existing marker, and fails closed on an unexpected marker
+filesystem error. These small test payloads exercise the SHA-256 contract;
+the existing preview workflow audits the actual expanded ZIP and boots
+Paper/Rebar separately. No production activation, resource-pack change
+or actual claim integration is added.

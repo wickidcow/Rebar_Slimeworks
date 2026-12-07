@@ -35,10 +35,10 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        boolean rainbowPreview = RainbowShapePreview.admit(this);
         registerWithRebar();
         SlimeworksItems items = new SlimeworksItems(this);
         items.register();
-        boolean rainbowPreview = RainbowShapePreview.admit(this);
         if (rainbowPreview) items.registerRainbowPreview();
         rainbowAnimation = new RainbowAnimation(this, getConfig().getInt("rainbow.blocks-per-update", 32),
                 getConfig().getInt("rainbow.color-interval-ticks", 20),

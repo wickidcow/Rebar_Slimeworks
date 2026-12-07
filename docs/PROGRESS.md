@@ -702,3 +702,9 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Add separate paired preview JAR/ZIP, embedded SHA-256, explicit startup config gate, world marker, actual preview registry/guide/crafting and fail-closed merge listener. Ordinary release path retains exact owner pack and inactive shape schemas.
 - [x] Separate preview PR workflow tests paired pack, actual installed registry, guide, twenty crafts, placement and two-boot persistence. Exactly two preview artifacts, no automatic publication.
 - [ ] Exact-head ordinary and preview CI pending. Disposable test servers only; no verified connected clients, claim adapter, fluid merges, live TPS or production release.
+
+## Preview activation negative regression
+
+- [x] Extract and harden filesystem-only paired-artifact admission, with bounded streaming reads, conservative marker handling, and verification before registering any addon items.
+- [x] Add Java unit tests for the ordinary JAR, invalid manifest, missing/oversized/incorrect pack, exact matched pair, repeat startup, mutated pack, and downgrade rejection.
+- [ ] Exact-head CI pending. Existing preview startup/real-server tests remain required. No changes to the owner pack, registered gameplay outside preview, or release publication.
