@@ -100,6 +100,10 @@ public final class SlimeworksItems {
     private final ItemStack rag;
     private final ItemStack bandage;
     private final ItemStack splint;
+    private final ItemStack tinCan;
+    private final ItemStack heavyCream;
+    private final ItemStack cheese;
+    private final ItemStack butter;
     private final ItemStack magicSugar;
     private final ItemStack christmasCookie;
     private final ItemStack infernalBonemeal;
@@ -201,6 +205,10 @@ public final class SlimeworksItems {
         this.rag = createTemplate(Material.PAPER, new NamespacedKey(plugin, "rag"));
         this.bandage = createTemplate(Material.PAPER, new NamespacedKey(plugin, "bandage"));
         this.splint = createTemplate(Material.STICK, new NamespacedKey(plugin, "splint"));
+        this.tinCan = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "can"));
+        this.heavyCream = createTemplate(Material.SNOWBALL, new NamespacedKey(plugin, "heavy_cream"));
+        this.cheese = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "cheese"));
+        this.butter = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "butter"));
         this.magicSugar = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "magic_sugar"));
         this.christmasCookie = createTemplate(Material.COOKIE, new NamespacedKey(plugin, "christmas_cookie"));
         this.infernalBonemeal = createTemplate(Material.BONE_MEAL, new NamespacedKey(plugin, "infernal_bonemeal"));
@@ -340,6 +348,10 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, rag);
         RebarItem.register(RebarItem.class, bandage);
         RebarItem.register(RebarItem.class, splint);
+        RebarItem.register(RebarItem.class, tinCan);
+        RebarItem.register(RebarItem.class, heavyCream);
+        RebarItem.register(RebarItem.class, cheese);
+        RebarItem.register(RebarItem.class, butter);
         RebarItem.register(RebarItem.class, magicSugar);
         RebarItem.register(RebarItem.class, christmasCookie);
         RebarItem.register(RebarItem.class, infernalBonemeal);
@@ -557,6 +569,10 @@ public final class SlimeworksItems {
     public ItemStack rag() { return rag.clone(); }
     public ItemStack bandage() { return bandage.clone(); }
     public ItemStack splint() { return splint.clone(); }
+    public ItemStack tinCan() { return tinCan.clone(); }
+    public ItemStack heavyCream() { return heavyCream.clone(); }
+    public ItemStack cheese() { return cheese.clone(); }
+    public ItemStack butter() { return butter.clone(); }
     public ItemStack magicSugar() { return magicSugar.clone(); }
     public ItemStack christmasCookie() { return christmasCookie.clone(); }
     public ItemStack infernalBonemeal() { return infernalBonemeal.clone(); }

@@ -48,7 +48,22 @@ public final class EnhancedCraftingListener implements Listener {
             COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID,
             COMPRESSED_CARBON_ID, "minecraft:flint", COMPRESSED_CARBON_ID,
             COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID);
-    private record Recipe(GridPattern pattern, ItemStack output) {}
+    private record Recipe(GridPattern pattern, ItemStack output, int milkReturnMask) {
+        Recipe(GridPattern pattern, ItemStack output) {
+            this(pattern, output, milkReturns(pattern));
+        }
+        private static int milkReturns(GridPattern pattern) {
+            int mask = 0;
+            for (int i = 0; i < 9; i++) {
+                if ("minecraft:milk_bucket".equals(pattern.at(i))) {
+                    if (pattern.requiredAmountAt(i) != 1)
+                        throw new IllegalArgumentException("A milk bucket slot must consume exactly one");
+                    mask |= 1 << i;
+                }
+            }
+            return mask;
+        }
+    }
     private final SlimeworksItems items;
     private final ItemStack compressedCarbon;
     private record NativeIngredient(String id, ItemStack template) {}
@@ -101,6 +116,7 @@ public final class EnhancedCraftingListener implements Listener {
         shaped.add(PortableCrafterRecipe.recipe(items));
         shaped.addAll(TextileRecipes.catalog(items));
         shaped.addAll(MedicalRecipes.catalog(items));
+        shaped.addAll(DairyAndCanRecipes.catalog(items));
         shaped.addAll(LumpRecipes.upgrades(items));
         shaped.add(PanningRecipes.netherUpgrade(items));
         if (shapeValidation) shaped.addAll(RainbowShapeRecipes.catalog(items));
@@ -326,6 +342,7 @@ public final class EnhancedCraftingListener implements Listener {
                 ? null : outputChests.findNearby(bottom);
         CraftingTransaction.Plan plan = null;
         ItemStack result = null;
+        int milkReturnMask = 0;
         for (Recipe recipe : candidates) {
             CraftingTransaction.Slot[] slots = new CraftingTransaction.Slot[9];
             for (int i = 0; i < 9; i++) {
@@ -337,7 +354,7 @@ public final class EnhancedCraftingListener implements Listener {
             }
             CraftingTransaction.Plan candidate = external == null
                     ? CraftingTransaction.plan(recipe.pattern(), slots,
-                            recipe.output().getAmount(), recipe.output().getMaxStackSize())
+                            recipe.output().getAmount(), recipe.output().getMaxStackSize(), recipe.milkReturnMask())
                     : CraftingTransaction.planForExternalOutput(recipe.pattern(), slots);
             if (candidate.status() == CraftingTransaction.Status.PATTERN_MISMATCH) continue;
             if (candidate.status() != CraftingTransaction.Status.READY) {
@@ -350,6 +367,7 @@ public final class EnhancedCraftingListener implements Listener {
             }
             plan = candidate;
             result = recipe.output().clone();
+            milkReturnMask = recipe.milkReturnMask();
             break;
         }
         if (plan == null) return Outcome.PATTERN_MISMATCH;
@@ -357,7 +375,14 @@ public final class EnhancedCraftingListener implements Listener {
         ItemStack[] after = cloneContents(before);
         for (int i = 0; i < 9; i++) {
             int remaining = plan.remainingAt(i);
-            if (remaining == 0) {
+            if ((milkReturnMask & (1 << i)) != 0) {
+                // Filled milk buckets are nonstackable. Preserve the container
+                // in its original input cell in both local and routed crafts.
+                if (remaining != 0 || before[i] == null || before[i].getAmount() != 1 ||
+                        !before[i].isSimilar(ItemStack.of(Material.MILK_BUCKET)))
+                    return Outcome.INVALID_INVENTORY;
+                after[i] = ItemStack.of(Material.BUCKET);
+            } else if (remaining == 0) {
                 after[i] = null;
             } else {
                 after[i].setAmount(remaining);

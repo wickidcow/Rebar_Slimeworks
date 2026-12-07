@@ -152,11 +152,18 @@ public final class SlimeworksGuide {
         utilityRecipes.add(PortableCrafterRecipe.recipe(items));
         utilityRecipes.addAll(TextileRecipes.catalog(items));
         utilityRecipes.addAll(MedicalRecipes.catalog(items));
+        utilityRecipes.addAll(DairyAndCanRecipes.catalog(items));
         for (var recipe : utilityRecipes) {
             var notes = new java.util.ArrayList<>(java.util.List.of("Load the displayed exact grid, including its empty slots",
                             "Right-click the Crafting Table above the Dispenser",
                             "Produces " + recipe.output().getAmount() + " per click",
                             "Blocked output consumes nothing"));
+            if (recipe.id().equals("craft_heavy_cream") || recipe.id().equals("craft_cheese")) {
+                notes.add("The empty bucket remains in its original Dispenser slot");
+                notes.add("The crafted result needs separate output space");
+            }
+            if (recipe.id().equals("craft_heavy_cream"))
+                notes.add("Crafting ingredient only; cannot be thrown");
             if (recipe.id().equals("craft_rag") || recipe.id().equals("craft_bandage") ||
                     recipe.id().equals("craft_splint")) {
                 notes.add("Right-click air with the supply in your main hand");
@@ -844,6 +851,10 @@ public final class SlimeworksGuide {
                 group.addPage(items.chain(), utilityPages.get("craft_chain"));
                 group.addPage(items.cloth(), utilityPages.get("craft_cloth"));
                 group.addPage(items.ductTape(), utilityPages.get("craft_duct_tape"));
+                group.addPage(items.tinCan(), utilityPages.get("craft_can"));
+                group.addPage(items.heavyCream(), utilityPages.get("craft_heavy_cream"));
+                group.addPage(items.cheese(), utilityPages.get("craft_cheese"));
+                group.addPage(items.butter(), utilityPages.get("craft_butter"));
             }
             core.addPage(cat.material(), group);
         }

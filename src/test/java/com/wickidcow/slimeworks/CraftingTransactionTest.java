@@ -273,4 +273,38 @@ class CraftingTransactionTest {
         assertEquals(CraftingTransaction.Status.INVALID_STACK,
                 CraftingTransaction.plan(GOLD_PAN, new CraftingTransaction.Slot[4], 1, 64).status());
     }
+
+    @Test
+    void reserveMilkRemainderCellBeforeSelectingLocalOutput() {
+        var slots = emptyInventory();
+        slots[0] = item("minecraft:milk_bucket", 1, 1);
+        GridPattern recipe = new GridPattern("minecraft:milk_bucket",
+                null, null, null, null, null, null, null, null);
+        var plan = CraftingTransaction.plan(recipe, slots, 2, 16, 1);
+        assertEquals(CraftingTransaction.Status.READY, plan.status());
+        assertEquals(0, plan.remainingAt(0));
+        assertEquals(1, plan.outputSlot());
+        assertEquals(1, slots[0].amount());
+        assertEquals(CraftingTransaction.Status.INVALID_STACK,
+                CraftingTransaction.plan(recipe, slots, 2, 16, 2).status());
+    }
+
+    @Test
+    void noSpaceOutsideReservedBucketCellFailsClosed() {
+        var slots = emptyInventory();
+        String[] ids = new String[9];
+        ids[0] = "minecraft:milk_bucket";
+        slots[0] = item(ids[0], 1, 1);
+        for (int i=1; i<9; i++) {
+            ids[i] = STONE;
+            slots[i] = item(STONE, 64, 64);
+        }
+        var recipe = new GridPattern(ids);
+        assertEquals(CraftingTransaction.Status.OUTPUT_BLOCKED,
+                CraftingTransaction.plan(recipe, slots, 2, 16, 1).status());
+        assertEquals(CraftingTransaction.Status.READY,
+                CraftingTransaction.planForExternalOutput(recipe, slots).status());
+        assertEquals(1, slots[0].amount());
+        assertEquals(64, slots[1].amount());
+    }
 }

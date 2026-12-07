@@ -592,3 +592,23 @@ item:
     name: "Splint"
     lore: |-
       <arrow> Right-click air to restore up to 2 hearts
+
+  can:
+    name: "Tin Can"
+    lore: |-
+      <arrow> Crafting component made from eight Tin Ingots
+  heavy_cream:
+    name: "Heavy Cream"
+    lore: |-
+      <arrow> Process Milk in an Enhanced Crafting Table
+      <arrow> Returns the empty bucket
+      <arrow> Crafting ingredient; cannot be thrown
+  cheese:
+    name: "Cheese"
+    lore: |-
+      <arrow> Combine Milk and Salt
+      <arrow> Returns the empty bucket
+  butter:
+    name: "Butter"
+    lore: |-
+      <arrow> Combine Heavy Cream and Salt

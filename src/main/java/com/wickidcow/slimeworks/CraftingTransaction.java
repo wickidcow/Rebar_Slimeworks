@@ -64,7 +64,16 @@ public final class CraftingTransaction {
      * Uses long arithmetic for capacity checks and fails closed on malformed inventories.
      */
     public static Plan plan(GridPattern recipe, Slot[] slots, int outputAmount, int outputMaxStackSize) {
+        return plan(recipe, slots, outputAmount, outputMaxStackSize, 0);
+    }
+
+    /** The low nine bits reserve consumed input cells for container remainders.
+     * Reserved cells must be fully emptied by this recipe and may not receive
+     * the main output. The Bukkit caller writes the remainder into those cells. */
+    public static Plan plan(GridPattern recipe, Slot[] slots, int outputAmount,
+                            int outputMaxStackSize, int remainderMask) {
         Objects.requireNonNull(recipe, "recipe");
+        if ((remainderMask & ~0x1ff) != 0) return failed(Status.INVALID_STACK);
         if (slots == null || slots.length != 9) {
             return failed(Status.INVALID_STACK);
         }
@@ -103,6 +112,9 @@ public final class CraftingTransaction {
             int consume = recipe.requiredAmountAt(i);
             if (slots[i].amount() < consume) return failed(Status.INSUFFICIENT_INPUT);
             remaining[i] = slots[i].amount() - consume;
+            if ((remainderMask & (1 << i)) != 0 &&
+                    (consume == 0 || remaining[i] != 0))
+                return failed(Status.INVALID_STACK);
         }
 
         // The existing authentic result gets first claim on output capacity.
@@ -121,7 +133,7 @@ public final class CraftingTransaction {
         // item's cap and the existing item's effective stack cap.
         for (int i = 0; i < 9; i++) {
             Slot slot = slots[i];
-            if (remaining[i] > 0 && slot.mergesWithOutput() &&
+            if ((remainderMask & (1 << i)) == 0 && remaining[i] > 0 && slot.mergesWithOutput() &&
                     (long) remaining[i] + outputAmount <=
                             Math.min(slot.maxStackSize(), outputMaxStackSize)) {
                 return new Plan(Status.READY, remaining, i, true);
@@ -130,7 +142,8 @@ public final class CraftingTransaction {
 
         // A freshly emptied ingredient slot can receive the result as well.
         for (int i = 0; i < 9; i++) {
-            if (remaining[i] == 0) return new Plan(Status.READY, remaining, i, false);
+            if (remaining[i] == 0 && (remainderMask & (1 << i)) == 0)
+                return new Plan(Status.READY, remaining, i, false);
         }
 
         return failed(Status.OUTPUT_BLOCKED);
