@@ -64,7 +64,11 @@ public final class MagicWorkbenchRecipes {
                 recipe("ender_backpack", "Ender Backpack", items.enderBackpack(),
                         ender2, leather, ender2,
                         leather, vanilla(Material.CHEST), leather,
-                        ender2, leather, ender2));
+                        ender2, leather, ender2),
+                recipe("diet_cookie", "Diet Cookie", items.dietCookie(),
+                        nativeItem("elytra_scale", items.elytraScale()), vanilla(Material.COOKIE), null,
+                        null, null, null,
+                        null, null, null));
     }
 
     private static ItemStack amount(ItemStack stack, int count) {

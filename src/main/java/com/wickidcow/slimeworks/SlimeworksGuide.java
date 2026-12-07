@@ -739,6 +739,11 @@ public final class SlimeworksGuide {
                             "Produces " + recipe.output().getAmount() + " per click",
                             "A vertical Enhanced Crafting Table takes priority; keep only one valid horizontal orientation",
                             "A native Output Chest next to the Dispenser collects results; blocked output consumes nothing"));
+            if (recipe.id().equals("craft_diet_cookie")) {
+                notes.add("Eat normally, even at full hunger; grants Levitation I for 3 seconds");
+                notes.add("Normal cookie nutrition; beware falling after the effect ends");
+                notes.add("Requires an authentic Elytra Scale from the Ancient Altar");
+            }
             if (recipe.id().equals("craft_ender_backpack")) {
                 notes.add("Hold the backpack in main hand and right-click air");
                 notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
@@ -834,6 +839,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.kelpCookie(), utilityPages.get("craft_kelp_cookie"));
                 group.addPage(items.monsterJerky(), utilityPages.get("craft_monster_jerky"));
                 group.addPage(items.fortuneCookie(), utilityPages.get("craft_fortune_cookie"));
+                group.addPage(items.dietCookie(), magicWorkbenchPages.get("craft_diet_cookie"));
             }
             if (cat.id().equals("magic_items")) {
                 for (LumpRecipes.Family family : LumpRecipes.Family.values()) {

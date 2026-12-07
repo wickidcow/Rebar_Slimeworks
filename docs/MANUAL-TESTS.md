@@ -351,3 +351,8 @@ Craft each of the six food entries with native Salt in the top-left slot, matchi
 ## Elytra Scale
 
 In a disposable world, use the Magical Gadgets page and build the native Ancient Altar as shown. Put one authentic Ender Lump III in each diagonal pedestal, plain Phantom Membranes north/south, authentic Air Runes east/west, and right-click the altar with a plain Feather. One native Scale should enter player storage, all nine inputs should be debited once, and a repeated click without inputs must not create another. Rotate the ring, substitute model-only Air Runes, fill player storage (leave two catalyst feathers in hand), and test protection/rollback. The native ritual fixture covers rotation, actual Air Rune progression and blocked storage; live players, rendering and real protection plugins still need verification.
+
+## Diet Cookie
+
+- [ ] Obtain an authentic Elytra Scale through the Ancient Altar, then craft with one plain cookie at the Magic Workbench. Check exact recipe page and station navigation, output model, local and routed blocked outputs, repeated crafts, rejected model-only Scale, unsupported schema and native cookie substitutions; Enhanced Crafting Table must reject the same grid.
+- [ ] Eat from both hands while hungry and at full hunger; verify one item consumed, normal nutrition, Levitation I for 60 ticks at 20 TPS, no effect before completion or after cancellation, and normal falling after expiration. Verify client rendering and protection-plugin behavior; native component inspection is not live consumption verification.

@@ -36,9 +36,9 @@ final class MagicWorkbenchNativeChecks {
         var local = new EnhancedCraftingListener(items, logger);
         var chests = new OutputChestSupport(addon, items);
         var recipes = MagicWorkbenchRecipes.catalog(items).stream()
-                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull"))
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie"))
                 .toList();
-        check(recipes.size() == 2, "Expected original two Magic Workbench recipes");
+        check(recipes.size() == 3, "Expected two original recipes and Diet Cookie");
         var cover = MagicWorkbenchRecipes.enhanced(items).getFirst();
 
         ItemStack m2 = items.lump(false, 2), m3 = items.lump(false, 3), g8 = items.gold(8);
@@ -48,6 +48,24 @@ final class MagicWorkbenchNativeChecks {
                 m2, g8, m2, null, ItemStack.of(Material.EMERALD), null, m2, g8, m2);
         assertRecipe(recipes.get(1), "necrotic_skull", items.necroticSkull(),
                 m3, null, m3, null, ItemStack.of(Material.WITHER_SKELETON_SKULL), null, m3, null, m3);
+        assertRecipe(recipes.get(2), "diet_cookie", items.dietCookie(),
+                items.elytraScale(), ItemStack.of(Material.COOKIE), null, null, null, null, null, null, null);
+        var vanillaCookie = ItemStack.of(Material.COOKIE);
+        var diet = items.dietCookie();
+        var food = diet.getData(DataComponentTypes.FOOD);
+        var vanillaFood = vanillaCookie.getData(DataComponentTypes.FOOD);
+        var consume = diet.getData(DataComponentTypes.CONSUMABLE);
+        var vanillaConsume = vanillaCookie.getData(DataComponentTypes.CONSUMABLE);
+        check(food.canAlwaysEat() && food.nutrition() == vanillaFood.nutrition() &&
+                food.saturation() == vanillaFood.saturation(), "Diet Cookie nutrition/admission incorrect");
+        check(consume.consumeSeconds() == vanillaConsume.consumeSeconds() &&
+                consume.animation() == vanillaConsume.animation() && consume.consumeEffects().size() == 1 &&
+                consume.consumeEffects().getFirst() instanceof
+                        io.papermc.paper.datacomponent.item.consumable.ConsumeEffect.ApplyStatusEffects effect &&
+                effect.probability() == 1f && effect.effects().size() == 1 &&
+                effect.effects().getFirst().getType().equals(org.bukkit.potion.PotionEffectType.LEVITATION) &&
+                effect.effects().getFirst().getDuration() == 60 && effect.effects().getFirst().getAmplifier() == 0,
+                "Diet Cookie native consumption must apply exactly Levitation I for 60 ticks");
         try {
             // Independent structure checks in all directions with real block states.
             for (BlockFace face : List.of(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)) {
@@ -95,10 +113,12 @@ final class MagicWorkbenchNativeChecks {
                         "Magic Workbench overrode vertical Enhanced Crafting Table");
                 check(local.craft(table) == Outcome.CRAFTED && ordinary.getItem(0).equals(items.magicalBookCover()),
                         "Book Cover failed at Enhanced Crafting Table");
-                ordinary.setContents(recipes.getFirst().inputs());
-                var ordinaryBefore = snapshot(ordinary);
-                check(local.craft(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(ordinaryBefore, snapshot(ordinary)),
-                        "Enhanced Crafting Table accepted Magic Workbench recipe");
+                for (var recipe : recipes) {
+                    ordinary.setContents(recipe.inputs());
+                    var ordinaryBefore = snapshot(ordinary);
+                    check(local.craft(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(ordinaryBefore, snapshot(ordinary)),
+                            "Enhanced Crafting Table accepted Magic Workbench recipe: " + recipe.id());
+                }
             } finally {
                 ordinary.clear();
                 vertical.setType(Material.AIR, false);
@@ -137,6 +157,26 @@ final class MagicWorkbenchNativeChecks {
                         inv.getItem(empty).equals(amount(recipe.output(), 2)), "Repeated magic craft did not stack");
             }
 
+            var dietRecipe = recipes.get(2);
+            var fakeScale = ItemStack.of(Material.FEATHER);
+            fakeScale.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:elytra_scale"));
+            var futureScale = items.elytraScale();
+            futureScale.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks","item_schema_version"),
+                    org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+            for (var invalid : List.of(ItemStack.of(Material.FEATHER), fakeScale, futureScale)) {
+                inv.setContents(dietRecipe.inputs());
+                inv.setItem(0, invalid);
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH &&
+                        Arrays.equals(before, snapshot(inv)), "Unauthenticated scale accepted");
+            }
+            inv.setContents(dietRecipe.inputs());
+            inv.setItem(1, items.fortuneCookie());
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH &&
+                    Arrays.equals(before, snapshot(inv)), "Native cookie accepted as plain cookie");
+
             Block chest = input.getRelative(BlockFace.EAST);
             chest.setType(Material.CHEST, false);
             Inventory output = ((Chest) chest.getState()).getInventory();
@@ -171,7 +211,7 @@ final class MagicWorkbenchNativeChecks {
             }
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (three exact grids, four orientations, station isolation and routing)");
+        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (four exact grids, four orientations, station isolation, routing and Diet Cookie components)");
     }
 
     private static void assertRecipe(TechnicalCraftingRecipes.Recipe recipe, String id,

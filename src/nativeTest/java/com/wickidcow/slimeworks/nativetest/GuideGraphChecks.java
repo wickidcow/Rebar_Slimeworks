@@ -82,6 +82,7 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("kelp_cookie"));
         expectedItemIds.add(key("monster_jerky"));
         expectedItemIds.add(key("fortune_cookie"));
+        expectedItemIds.add(key("diet_cookie"));
         expectedItemIds.add(key("elytra_scale"));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
@@ -361,7 +362,7 @@ final class GuideGraphChecks {
         check(magicWorkbench.getGui(null).getItem(4, 4) instanceof PageButton, "Missing Magic Workbench catalog");
         GuidePage magicWorkbenchCatalog = ((PageButton) magicWorkbench.getGui(null).getItem(4, 4)).getPage();
         check(magicWorkbenchCatalog.getKey().equals(key("magic_workbench_recipes")) &&
-                buttons(magicWorkbenchCatalog).size() == 7, "Expected seven Magic Workbench recipes");
+                buttons(magicWorkbenchCatalog).size() == 8, "Expected eight Magic Workbench recipes");
         GuidePage cover = ((PageButton) buttons(magical).get(6)).getPage();
         check(cover == ((PageButton) buttons(utilityCrafting).get(2)).getPage() &&
                 cover.getKey().equals(key("craft_magical_book_cover")) &&
@@ -385,7 +386,12 @@ final class GuideGraphChecks {
         check(backpack == ((PageButton) buttons(magicWorkbenchCatalog).get(6)).getPage() &&
                 backpack.getKey().equals(key("craft_ender_backpack")), "Ender Backpack recipe link mismatch");
         GuidePage food = ((PageButton) categories.get(8)).getPage();
-        check(buttons(food).size() == 11, "Food recipes missing");
+        check(buttons(food).size() == 12, "Food recipes missing");
+        GuidePage diet = ((PageButton) buttons(food).get(11)).getPage();
+        check(diet == ((PageButton) buttons(magicWorkbenchCatalog).get(7)).getPage() &&
+                diet.getKey().equals(key("craft_diet_cookie")) &&
+                diet.getGui(null).getItem(7, 5) instanceof PageButton dietStation &&
+                dietStation.getPage() == magicWorkbench, "Diet Cookie must share the Magic Workbench page");
         GuidePage sugar = ((PageButton) buttons(food).getFirst()).getPage();
         check(sugar == ((PageButton) buttons(utilityCrafting).get(3)).getPage() &&
                 sugar.getKey().equals(key("craft_magic_sugar")), "Magic Sugar recipe link mismatch");
@@ -541,7 +547,7 @@ final class GuideGraphChecks {
                 case "technical_components" -> 12;
                 case "magic_items" -> 23;
                 case "magical_gadgets" -> 31; // Seven utilities/components and twenty-four rainbow blocks.
-                case "food" -> 11; // Two original foods, six salted jerkies, three specialty foods.
+                case "food" -> 12; // Two original foods, six salted jerkies, four specialty foods.
                 case "resources" -> 7;
                 default -> 0;
             };
