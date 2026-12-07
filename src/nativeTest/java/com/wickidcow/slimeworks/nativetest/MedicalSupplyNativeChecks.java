@@ -17,6 +17,11 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import java.util.HashMap;
+import java.util.Map;
 import org.bukkit.block.BlockFace;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
@@ -109,11 +114,72 @@ final class MedicalSupplyNativeChecks {
             check(f.health==12 && f.hand().getAmount()==2 && accepted.useItemInHand()==Event.Result.DENY,
                     "Valid or repeated interaction handling");
             check(f.storage.getItem(4).equals(ItemStack.of(Material.DIAMOND)), "Unrelated slot changed");
+
+            var poison = new PotionEffect(PotionEffectType.POISON, 120, 1);
+            var wither = new PotionEffect(PotionEffectType.WITHER, 80, 0);
+            var speed = new PotionEffect(PotionEffectType.SPEED, 500, 1);
+            f.reset(items.vitamins(), 8, 100);
+            f.effects.put(PotionEffectType.POISON, poison);
+            f.effects.put(PotionEffectType.WITHER, wither);
+            f.effects.put(PotionEffectType.SPEED, speed);
+            check(treatment.treat(f.player, f.hand()) == USED && f.health == 16 && f.fire == 0 &&
+                    f.hand().getAmount() == 2 && f.effects.size() == 1 &&
+                    speed.equals(f.effects.get(PotionEffectType.SPEED)), "Vitamins removed wrong effects");
+            f.reset(items.vitamins(), 20, 0);
+            f.effects.put(PotionEffectType.POISON, poison);
+            f.refuseRemoval = true;
+            check(treatment.treat(f.player, f.hand()) == DENIED &&
+                    f.hand().getAmount() == 3 && poison.equals(f.effects.get(PotionEffectType.POISON)),
+                    "Denied potion removal consumed Vitamins");
+            f.refuseRemoval = false;
+            check(treatment.treat(f.player, f.hand()) == USED &&
+                    f.hand().getAmount() == 2 && f.effects.isEmpty(), "Poison-only treatment failed");
+            var planting = new PlayerInteractEvent(f.player, Action.RIGHT_CLICK_BLOCK, f.hand(), null,
+                    BlockFace.UP, EquipmentSlot.HAND);
+            planting.setUseItemInHand(Event.Result.DEFAULT);
+            treatment.onInteract(planting);
+            check(planting.useItemInHand() == Event.Result.DENY && f.hand().getAmount()==2,
+                    "Vitamins could fall through to vanilla planting");
+
+            f.reset(items.medicine(), 10, 50);
+            f.effects.put(PotionEffectType.WITHER, wither);
+            var drink = f.click(EquipmentSlot.HAND);
+            treatment.onInteract(drink);
+            check(drink.useItemInHand() != Event.Result.DENY && f.hand().equals(items.medicine()) &&
+                    f.health == 10, "Medicine did not defer to drinking");
+            var alreadyDenied = new PlayerItemConsumeEvent(f.player, f.hand(), EquipmentSlot.HAND);
+            alreadyDenied.setCancelled(true);
+            treatment.onConsume(alreadyDenied);
+            check(f.hand().equals(items.medicine()) && f.health == 10, "Cancelled drink gave treatment");
+            var replaced = new PlayerItemConsumeEvent(f.player, f.hand(), EquipmentSlot.HAND);
+            replaced.setReplacement(ItemStack.of(Material.DIAMOND));
+            treatment.onConsume(replaced);
+            check(replaced.isCancelled() && f.hand().equals(items.medicine()), "Foreign bottle replacement accepted");
+            var consumed = new PlayerItemConsumeEvent(f.player, f.hand(), EquipmentSlot.HAND);
+            treatment.onConsume(consumed);
+            check(consumed.isCancelled() && f.hand().equals(ItemStack.of(Material.GLASS_BOTTLE)) &&
+                    f.health == 18 && f.fire == 0 && f.effects.isEmpty(), "Medicine debit or bottle return failed");
+            treatment.onConsume(consumed);
+            check(f.health == 18 && f.hand().equals(ItemStack.of(Material.GLASS_BOTTLE)), "Drink replay");
+            f.reset(items.medicine(),20,0);
+            var unnecessary = new PlayerItemConsumeEvent(f.player, f.hand(), EquipmentSlot.HAND);
+            treatment.onConsume(unnecessary);
+            check(unnecessary.isCancelled() && f.hand().equals(items.medicine()), "No-benefit drink wasted");
+            f.effects.put(PotionEffectType.POISON, poison);
+            f.refuseRemoval = true;
+            var blocked = new PlayerItemConsumeEvent(f.player, f.hand(), EquipmentSlot.HAND);
+            treatment.onConsume(blocked);
+            check(blocked.isCancelled() && f.hand().equals(items.medicine()), "Denied cure refunded incorrectly");
+            f.refuseRemoval = false;
+            var modified = new PlayerItemConsumeEvent(f.player, ItemStack.of(Material.POTION), EquipmentSlot.HAND);
+            treatment.onConsume(modified);
+            check(modified.isCancelled() && f.hand().equals(items.medicine()), "Modified drink fell through");
+            check(f.storage.getItem(4).equals(ItemStack.of(Material.DIAMOND)), "Advanced treatment touched unrelated slot");
         } finally {
             HandlerList.unregisterAll(hook);
             f.storage.clear();
         }
-        logger.info("SLIMEWORKS_NATIVE_MEDICAL_SUPPLY_PASS (healing clamp, fire, denial, reentry, exact debit and conservative refund)");
+        logger.info("SLIMEWORKS_NATIVE_MEDICAL_SUPPLY_PASS (healing, fire, poison/wither, denied cures, drinking, bottle return, exact debit and conservative refund)");
     }
 
     private static final class Hook implements Listener {
@@ -132,7 +198,8 @@ final class MedicalSupplyNativeChecks {
         final Player player;
         int selected=3,fire;
         double health,max=20;
-        boolean permission=true,debitIgnored,failHealth,throwAfterHeal;
+        boolean permission=true,debitIgnored,failHealth,throwAfterHeal,refuseRemoval;
+        final Map<PotionEffectType,PotionEffect> effects = new HashMap<>();
         GameMode mode=GameMode.SURVIVAL;
 
         Fixture() {
@@ -144,7 +211,10 @@ final class MedicalSupplyNativeChecks {
             var inventory=(PlayerInventory)Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
                     new Class<?>[]{PlayerInventory.class},(self,method,args)->switch(method.getName()) {
                         case "getHeldItemSlot" -> selected;
-                        case "getItem" -> storage.getItem((int)args[0]);
+                        case "getItem" -> args[0] instanceof EquipmentSlot hand ?
+                                (hand == EquipmentSlot.HAND ? storage.getItem(selected) : null) :
+                                storage.getItem((int)args[0]);
+                        case "getItemInMainHand" -> storage.getItem(selected);
                         case "setItem" -> {
                             if (!debitIgnored) storage.setItem((int)args[0],(ItemStack)args[1]);
                             yield null;
@@ -170,6 +240,8 @@ final class MedicalSupplyNativeChecks {
                             if (throwAfterHeal) throw new IllegalStateException("test post-write failure");
                             yield null;
                         }
+                        case "getPotionEffect" -> effects.get(args[0]);
+                        case "removePotionEffect" -> { if(!refuseRemoval) effects.remove(args[0]); yield null; }
                         case "getFireTicks" -> fire;
                         case "setFireTicks" -> {fire=(int)args[0]; yield null;}
                         case "hashCode" -> System.identityHashCode(self);
@@ -180,7 +252,8 @@ final class MedicalSupplyNativeChecks {
         void reset(ItemStack stack,double health,int fire) {
             selected=3;this.health=health;this.fire=fire;
             debitIgnored=false;failHealth=false;throwAfterHeal=false;
-            storage.clear();storage.setItem(3,stack.asQuantity(3));storage.setItem(4,ItemStack.of(Material.DIAMOND));
+            effects.clear(); refuseRemoval=false;
+            storage.clear();storage.setItem(3,stack.asQuantity(Math.min(3,stack.getMaxStackSize())));storage.setItem(4,ItemStack.of(Material.DIAMOND));
         }
         ItemStack hand(){return storage.getItem(selected).clone();}
         PlayerInteractEvent click(EquipmentSlot slot) {

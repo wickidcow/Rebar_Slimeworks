@@ -153,11 +153,18 @@ public final class SlimeworksGuide {
         utilityRecipes.addAll(TextileRecipes.catalog(items));
         utilityRecipes.addAll(MedicalRecipes.catalog(items));
         utilityRecipes.addAll(DairyAndCanRecipes.catalog(items));
+        utilityRecipes.addAll(AdvancedMedicalRecipes.catalog(items));
         for (var recipe : utilityRecipes) {
             var notes = new java.util.ArrayList<>(java.util.List.of("Load the displayed exact grid, including its empty slots",
                             "Right-click the Crafting Table above the Dispenser",
                             "Produces " + recipe.output().getAmount() + " per click",
                             "Blocked output consumes nothing"));
+            if (recipe.id().equals("craft_vitamins") || recipe.id().equals("craft_medicine")) {
+                notes.add(recipe.id().equals("craft_medicine") ? "Drink in your main hand; returns the empty bottle"
+                        : "Right-click air in your main hand");
+                notes.add("Restores up to four hearts and removes fire, poison and wither");
+                notes.add("Radiation treatment awaits the native radiation system");
+            }
             if (recipe.id().equals("craft_heavy_cream") || recipe.id().equals("craft_cheese")) {
                 notes.add("The empty bucket remains in its original Dispenser slot");
                 notes.add("The crafted result needs separate output space");
@@ -780,6 +787,8 @@ public final class SlimeworksGuide {
                 group.addPage(items.rag(), utilityPages.get("craft_rag"));
                 group.addPage(items.bandage(), utilityPages.get("craft_bandage"));
                 group.addPage(items.splint(), utilityPages.get("craft_splint"));
+                group.addPage(items.vitamins(), utilityPages.get("craft_vitamins"));
+                group.addPage(items.medicine(), utilityPages.get("craft_medicine"));
             }
             if (cat.id().equals("tools")) {
                 group.addPage(items.goldPan(), goldPanPage);

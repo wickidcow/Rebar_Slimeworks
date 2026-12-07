@@ -117,6 +117,7 @@ public final class EnhancedCraftingListener implements Listener {
         shaped.addAll(TextileRecipes.catalog(items));
         shaped.addAll(MedicalRecipes.catalog(items));
         shaped.addAll(DairyAndCanRecipes.catalog(items));
+        shaped.addAll(AdvancedMedicalRecipes.catalog(items));
         shaped.addAll(LumpRecipes.upgrades(items));
         shaped.add(PanningRecipes.netherUpgrade(items));
         if (shapeValidation) shaped.addAll(RainbowShapeRecipes.catalog(items));

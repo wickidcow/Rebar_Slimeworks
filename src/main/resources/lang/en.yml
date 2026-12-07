@@ -612,3 +612,17 @@ item:
     name: "Butter"
     lore: |-
       <arrow> Combine Heavy Cream and Salt
+
+  vitamins:
+    name: "Vitamins"
+    lore: |-
+      <arrow> Right-click air to restore up to 4 hearts
+      <arrow> Extinguishes fire and removes Poison and Wither
+      <arrow> Radiation treatment is not yet implemented
+  medicine:
+    name: "Medicine"
+    lore: |-
+      <arrow> Drink in your main hand to restore up to 4 hearts
+      <arrow> Extinguishes fire and removes Poison and Wither
+      <arrow> Returns the empty glass bottle
+      <arrow> Radiation treatment is not yet implemented

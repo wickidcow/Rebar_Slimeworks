@@ -104,6 +104,8 @@ public final class SlimeworksItems {
     private final ItemStack heavyCream;
     private final ItemStack cheese;
     private final ItemStack butter;
+    private final ItemStack vitamins;
+    private final ItemStack medicine;
     private final ItemStack magicSugar;
     private final ItemStack christmasCookie;
     private final ItemStack infernalBonemeal;
@@ -209,6 +211,8 @@ public final class SlimeworksItems {
         this.heavyCream = createTemplate(Material.SNOWBALL, new NamespacedKey(plugin, "heavy_cream"));
         this.cheese = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "cheese"));
         this.butter = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "butter"));
+        this.vitamins = createTemplate(Material.NETHER_WART, new NamespacedKey(plugin, "vitamins"));
+        this.medicine = createTemplate(Material.POTION, new NamespacedKey(plugin, "medicine"));
         this.magicSugar = createTemplate(Material.SUGAR, new NamespacedKey(plugin, "magic_sugar"));
         this.christmasCookie = createTemplate(Material.COOKIE, new NamespacedKey(plugin, "christmas_cookie"));
         this.infernalBonemeal = createTemplate(Material.BONE_MEAL, new NamespacedKey(plugin, "infernal_bonemeal"));
@@ -352,6 +356,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, heavyCream);
         RebarItem.register(RebarItem.class, cheese);
         RebarItem.register(RebarItem.class, butter);
+        RebarItem.register(RebarItem.class, vitamins);
+        RebarItem.register(RebarItem.class, medicine);
         RebarItem.register(RebarItem.class, magicSugar);
         RebarItem.register(RebarItem.class, christmasCookie);
         RebarItem.register(RebarItem.class, infernalBonemeal);
@@ -573,6 +579,8 @@ public final class SlimeworksItems {
     public ItemStack heavyCream() { return heavyCream.clone(); }
     public ItemStack cheese() { return cheese.clone(); }
     public ItemStack butter() { return butter.clone(); }
+    public ItemStack vitamins() { return vitamins.clone(); }
+    public ItemStack medicine() { return medicine.clone(); }
     public ItemStack magicSugar() { return magicSugar.clone(); }
     public ItemStack christmasCookie() { return christmasCookie.clone(); }
     public ItemStack infernalBonemeal() { return infernalBonemeal.clone(); }
