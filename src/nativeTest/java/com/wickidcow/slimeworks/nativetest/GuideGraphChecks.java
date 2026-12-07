@@ -79,6 +79,8 @@ final class GuideGraphChecks {
             for (var piece : com.wickidcow.slimeworks.ArmorForgeRecipes.Piece.values())
                 expectedItemIds.add(key(family.itemId(piece)));
         for (var kind : com.wickidcow.slimeworks.JerkyRecipes.Kind.values()) expectedItemIds.add(key(kind.id()));
+        expectedItemIds.add(key("kelp_cookie"));
+        expectedItemIds.add(key("monster_jerky"));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
 
@@ -251,7 +253,7 @@ final class GuideGraphChecks {
         }
         check(machine.getGui(null).getItem(5, 5) instanceof PageButton, "Utility recipe catalog missing");
         GuidePage utilityCrafting = ((PageButton) machine.getGui(null).getItem(5, 5)).getPage();
-        check(utilityCrafting.getKey().equals(key("utility_crafting")) && buttons(utilityCrafting).size() == 24,
+        check(utilityCrafting.getKey().equals(key("utility_crafting")) && buttons(utilityCrafting).size() == 26,
                 "Expected twenty-four utility recipes");
         GuidePage chestRecipe = ((PageButton) buttons(utilityCrafting).getFirst()).getPage();
         check(chestRecipe.getKey().equals(key("craft_output_chest")) &&
@@ -381,7 +383,7 @@ final class GuideGraphChecks {
         check(backpack == ((PageButton) buttons(magicWorkbenchCatalog).get(6)).getPage() &&
                 backpack.getKey().equals(key("craft_ender_backpack")), "Ender Backpack recipe link mismatch");
         GuidePage food = ((PageButton) categories.get(8)).getPage();
-        check(buttons(food).size() == 8, "Food recipes missing");
+        check(buttons(food).size() == 10, "Food recipes missing");
         GuidePage sugar = ((PageButton) buttons(food).getFirst()).getPage();
         check(sugar == ((PageButton) buttons(utilityCrafting).get(3)).getPage() &&
                 sugar.getKey().equals(key("craft_magic_sugar")), "Magic Sugar recipe link mismatch");
@@ -394,6 +396,12 @@ final class GuideGraphChecks {
             check(page == ((PageButton) buttons(utilityCrafting).get(18 + i)).getPage() &&
                     page.getKey().equals(key("craft_" + jerkyKinds[i].id())),
                     "Jerky must share the station recipe page");
+        }
+        for (int i = 0; i < 2; i++) {
+            GuidePage page = ((PageButton) buttons(food).get(8 + i)).getPage();
+            check(page == ((PageButton) buttons(utilityCrafting).get(24 + i)).getPage() &&
+                    page.getKey().equals(key(i == 0 ? "craft_kelp_cookie" : "craft_monster_jerky")),
+                    "Specialty food must share the station recipe page");
         }
         GuidePage flaskRecipe = ((PageButton) buttons(gadgets).get(0)).getPage();
         GuidePage glassRecipe = ((PageButton) buttons(magical).get(9)).getPage();

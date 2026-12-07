@@ -181,6 +181,78 @@ final class DairyAndCanNativeChecks {
                 }
             } finally { jerkyOutput.clear(); }
 
+            var kelp = ItemStack.of(Material.DRIED_KELP);
+            var flesh = ItemStack.of(Material.ROTTEN_FLESH);
+            var sugar = ItemStack.of(Material.SUGAR);
+            var special = SpecialFoodRecipes.catalog(items);
+            var specialOutputs = new ItemStack[]{items.kelpCookie().asQuantity(2),items.monsterJerky()};
+            var specialGrids = new ItemStack[][]{
+                    {kelp,null,kelp,null,sugar,null,kelp,null,kelp},
+                    {salt,flesh,null,null,null,null,null,null,null}};
+            check(special.size()==2,"Wrong specialty food recipe count");
+            var cookie = ItemStack.of(Material.COOKIE);
+            check(cookie.getData(DataComponentTypes.FOOD).equals(items.kelpCookie().getData(DataComponentTypes.FOOD)) &&
+                    cookie.getData(DataComponentTypes.CONSUMABLE).equals(
+                            items.kelpCookie().getData(DataComponentTypes.CONSUMABLE)),
+                    "Kelp Cookie changed native cookie nutrition or consumption");
+            var monster = items.monsterJerky();
+            var monsterFood = monster.getData(DataComponentTypes.FOOD);
+            var monsterConsume = monster.getData(DataComponentTypes.CONSUMABLE);
+            var vanillaFlesh = flesh.getData(DataComponentTypes.CONSUMABLE);
+            var hungerKey = io.papermc.paper.registry.RegistryKey.MOB_EFFECT.typedKey("minecraft:hunger");
+            check(monsterFood != null && monsterFood.nutrition()==flesh.getData(DataComponentTypes.FOOD).nutrition() &&
+                    monsterFood.canAlwaysEat() && monsterConsume != null &&
+                    monsterConsume.consumeSeconds()==vanillaFlesh.consumeSeconds() &&
+                    monsterConsume.animation()==vanillaFlesh.animation() &&
+                    monsterConsume.consumeEffects().size()==2,"Monster Jerky native food components incorrect");
+            check(monsterConsume.consumeEffects().get(0) instanceof
+                    io.papermc.paper.datacomponent.item.consumable.ConsumeEffect.RemoveStatusEffects removal &&
+                    removal.removeEffects().size()==1 && removal.removeEffects().contains(hungerKey),
+                    "Monster Jerky must remove only Hunger");
+            check(monsterConsume.consumeEffects().get(1) instanceof
+                    io.papermc.paper.datacomponent.item.consumable.ConsumeEffect.ApplyStatusEffects grant &&
+                    grant.probability()==1f && grant.effects().size()==1 &&
+                    grant.effects().getFirst().getType().equals(org.bukkit.potion.PotionEffectType.SATURATION) &&
+                    grant.effects().getFirst().getDuration()==5 && grant.effects().getFirst().getAmplifier()==0,
+                    "Monster Jerky must replace vanilla Hunger chance with Saturation I");
+            try {
+                for (int i=0;i<2;i++) {
+                    var result=specialOutputs[i];
+                    var id=new NamespacedKey("slimeworks",i==0?"kelp_cookie":"monster_jerky");
+                    var recipe=special.get(i);
+                    var grid=specialGrids[i];
+                    check(RebarItem.isRebarItem(result,id) &&
+                            Key.key(id.toString()).equals(result.getData(DataComponentTypes.ITEM_MODEL)) &&
+                            result.isSimilar(RebarRegistry.ITEMS.getOrThrow(id).getOriginalTemplate()) &&
+                            recipe.id().equals("craft_"+id.getKey()) && Arrays.equals(grid,recipe.inputs()) &&
+                            result.equals(recipe.output()),"Specialty food identity or grid mismatch");
+                    inv.setContents(copy(grid));
+                    check(local.craft(top)==CRAFTED && result.equals(inv.getItem(0)) &&
+                            Arrays.stream(inv.getContents()).filter(java.util.Objects::nonNull).count()==1,
+                            "Specialty food local yield/debit incorrect");
+                    check(local.craft(top)==PATTERN_MISMATCH,"Specialty food replay crafted");
+                    inv.setContents(copy(grid));
+                    inv.setItem(i==0?4:1,i==0?items.salt():monster);
+                    var invalid=copy(inv.getContents());
+                    check(local.craft(top)==PATTERN_MISMATCH && Arrays.equals(invalid,inv.getContents()),
+                            "Custom ingredient accepted for plain specialty food ingredient");
+                    inv.setContents(copy(grid));
+                    for(int slot=0;slot<jerkyOutput.getSize();slot++)
+                        jerkyOutput.setItem(slot,ItemStack.of(Material.DIRT,64));
+                    var beforeSpecial=copy(inv.getContents());
+                    var fullSpecial=copy(jerkyOutput.getContents());
+                    check(jerkyRouted.craft(top)==OUTPUT_BLOCKED && Arrays.equals(beforeSpecial,inv.getContents()) &&
+                            Arrays.equals(fullSpecial,jerkyOutput.getContents()),"Blocked specialty output debited");
+                    jerkyOutput.clear();
+                    for(int slot=0;slot<grid.length;slot++)
+                        if(grid[slot]!=null) inv.setItem(slot,grid[slot].asQuantity(2));
+                    check(jerkyRouted.craft(top)==CRAFTED && jerkyRouted.craft(top)==CRAFTED && inv.isEmpty() &&
+                            result.asQuantity(result.getAmount()*2).equals(jerkyOutput.getItem(0)),
+                            "Repeated specialty food routed craft incorrect");
+                    jerkyOutput.clear();
+                }
+            } finally {jerkyOutput.clear();}
+
             var guard = new HeavyCreamGuard();
             Player player = (Player)Proxy.newProxyInstance(Player.class.getClassLoader(),new Class<?>[]{Player.class},
                     (self,method,args)-> { throw new AssertionError("Unexpected player access "+method.getName()); });
@@ -210,7 +282,7 @@ final class DairyAndCanNativeChecks {
             if(dispenser.getType()==Material.DISPENSER) inv.clear();
             chest.setType(Material.AIR,false);dispenser.setType(Material.AIR,false);top.setType(Material.AIR,false);
         }
-        logger.info("SLIMEWORKS_NATIVE_DAIRY_CAN_PASS (4 dairy/can and 6 jerky recipes, food components, exact buckets, local/routed capacity, dependency and projectile guards)");
+        logger.info("SLIMEWORKS_NATIVE_DAIRY_CAN_PASS (4 dairy/can, 6 jerky and 2 specialty food recipes, food components, exact buckets, local/routed capacity, dependency and projectile guards)");
     }
     private static ItemStack[] copy(ItemStack[] stacks) {
         return Arrays.stream(stacks).map(s->s==null?null:s.clone()).toArray(ItemStack[]::new);

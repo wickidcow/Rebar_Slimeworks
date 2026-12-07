@@ -469,6 +469,16 @@ item:
     name: "Fish Jerky"
     lore: "<arrow> Replenishes saturation"
 
+  kelp_cookie:
+    name: "Kelp Cookie"
+    lore: "<arrow> A baked kelp snack"
+
+  monster_jerky:
+    name: "Monster Jerky"
+    lore: |-
+      <arrow> Removes Hunger on consumption
+      <arrow> Grants Saturation I
+
   magic_sugar:
     name: "Magic Sugar"
     lore: |-

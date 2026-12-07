@@ -155,6 +155,7 @@ public final class SlimeworksGuide {
         utilityRecipes.addAll(DairyAndCanRecipes.catalog(items));
         utilityRecipes.addAll(AdvancedMedicalRecipes.catalog(items));
         utilityRecipes.addAll(JerkyRecipes.catalog(items));
+        utilityRecipes.addAll(SpecialFoodRecipes.catalog(items));
         for (var recipe : utilityRecipes) {
             var notes = new java.util.ArrayList<>(java.util.List.of("Load the displayed exact grid, including its empty slots",
                             "Right-click the Crafting Table above the Dispenser",
@@ -188,10 +189,17 @@ public final class SlimeworksGuide {
                 notes.add("Eat by holding use; grants Speed V for 30 seconds");
                 notes.add("Can be eaten at full hunger; restores no hunger or saturation");
             }
-            if (recipe.id().endsWith("_jerky")) {
+            if (recipe.id().equals("craft_monster_jerky")) {
+                notes.add("Eat normally, even at full hunger");
+                notes.add("Removes Hunger and grants Saturation I for 5 ticks");
+                notes.add("No vanilla rotten-flesh Hunger chance");
+            } else if (recipe.id().endsWith("_jerky")) {
                 notes.add("Eat normally, even at full hunger");
                 notes.add("Normal cooked-meat hunger points; fills saturation up to current hunger");
-                notes.add("Fish Jerky uses cooked cod");
+                if (recipe.id().equals("craft_fish_jerky")) notes.add("Uses cooked cod");
+            }
+            if (recipe.id().equals("craft_kelp_cookie")) {
+                notes.add("Normal vanilla cookie nutrition and consumption");
             }
             if (recipe.id().equals("craft_christmas_cookie")) {
                 notes.add("Festive food with normal vanilla cookie nutrition");
@@ -819,6 +827,8 @@ public final class SlimeworksGuide {
                 group.addPage(items.christmasCookie(), utilityPages.get("craft_christmas_cookie"));
                 for (var kind : JerkyRecipes.Kind.values())
                     group.addPage(items.jerky(kind), utilityPages.get("craft_" + kind.id()));
+                group.addPage(items.kelpCookie(), utilityPages.get("craft_kelp_cookie"));
+                group.addPage(items.monsterJerky(), utilityPages.get("craft_monster_jerky"));
             }
             if (cat.id().equals("magic_items")) {
                 for (LumpRecipes.Family family : LumpRecipes.Family.values()) {

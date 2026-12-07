@@ -337,3 +337,8 @@ On a disposable server, upgrade a bound diamond sword/tool/armor piece with an o
 ## Salted Jerky
 
 Craft each of the six food entries with native Salt in the top-left slot, matching plain cooked meat in the top-middle slot, and all other cells empty. Confirm one of each consumed, one native output, no replay with the result alone, and no loss with a blocked Output Chest. Plain sugar and native jerky used as plain meat must fail. At hunger below 20, eat the item normally and check that hunger rises by its vanilla carrier's food value and saturation fills to resulting hunger; repeat at hunger 20 with depleted saturation. Verify one item consumed, ordinary animation, no effect, and the correct client model. Cooked cod is the supported Fish Jerky ingredient. Native component and craft fixtures do not establish live eating behavior.
+
+## Specialty foods
+
+- [ ] Craft Kelp Cookie from the four corners of dried kelp and center sugar: exactly two cookies. Craft Monster Jerky from native Salt and plain rotten flesh in the first two cells: exactly one. Verify output chest capacity, repeated crafts and custom substitutes refusing to craft.
+- [ ] Consume Kelp Cookie at partial hunger: normal cookie nutrition, normal debit. Consume Monster Jerky with active Hunger, another unrelated effect and partially depleted hunger/saturation: remove only Hunger, grant Saturation I, debit exactly one and never introduce the default flesh Hunger effect. Repeat at full hunger, with cancelled consumption and with ordinary rotten flesh as control. Record actual connected-player effect and client visuals independently of native component checks.
