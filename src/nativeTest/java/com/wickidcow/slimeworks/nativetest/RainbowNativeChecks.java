@@ -25,7 +25,9 @@ final class RainbowNativeChecks {
 
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         var catalog = AncientAltarRecipes.catalog(items);
-        check(catalog.size() == 37, "Expected thirty-seven rituals");
+        check(catalog.size() == 38, "Expected thirty-eight rituals");
+        check(catalog.stream().filter(r -> r.id().equals("ritual_elytra_scale")).count() == 1,
+                "Expected one Elytra Scale ritual");
         check(RainbowFamily.values().length == 24, "Expected all twenty-four rainbow families");
         var machine = new AncientAltarSupport(items, logger);
         Block altar = world.getBlockAt(52, world.getMinHeight()+67, 57);

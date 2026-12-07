@@ -94,7 +94,11 @@ final class RainbowShapeGuideNativeChecks {
                     "Rejected installation modified the root");
         }
         var ordinary = new SlimeworksGuide(addon, items);
-        check(buttons(page(page(ordinary.landingPage(), 0), 12)).size() == 30 &&
+        var ordinaryGadgets = page(page(ordinary.landingPage(), 0), 12);
+        check(buttons(ordinaryGadgets).size() == 31 &&
+                page(ordinaryGadgets, 6).getKey().equals(key("ritual_elytra_scale")) &&
+                buttons(ordinaryGadgets).stream().filter(PageButton.class::isInstance)
+                        .map(PageButton.class::cast).noneMatch(b -> b.getPage().getKey().equals(key("rainbow_shapes"))) &&
                 installed.equals(RebarGuide.getRootPage().getButtons()),
                 "Candidate leaked into the normal installed guide");
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_SHAPE_GUIDE_PASS (8 families, 20 previews, exact icons, shared station, gated root)");
