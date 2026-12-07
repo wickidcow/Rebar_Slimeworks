@@ -212,11 +212,91 @@ final class SyntheticInteractions {
             HandlerList.unregisterAll(protector);
             gravel.setType(Material.AIR, false);
         }
+        testPanAdmission(world, items, harness);
         testNetherPan(world, items, harness, allowed, forbidden, heldTool);
         heldTool.set(ItemStack.of(Material.AIR));
         testMetalInteractions(world, items, harness, allowed, forbidden);
     }
 
+
+    private static void testPanAdmission(World world, SlimeworksItems items, JavaPlugin harness) {
+        Block block = world.getBlockAt(9, world.getMinHeight() + 12, 9);
+        Block adjacent = block.getRelative(BlockFace.EAST);
+        var state = new PanPlayerState();
+        var held = new AtomicReference<ItemStack>();
+        Player player = mockPlayer(world, true, new AtomicReference<>(), held, state);
+        var rolls = new java.util.concurrent.atomic.AtomicInteger();
+        var rollCallback = new AtomicReference<Runnable>();
+        var pan = new GoldPanListener(items, () -> {
+            rolls.incrementAndGet();
+            var callback = rollCallback.getAndSet(null);
+            if (callback != null) callback.run();
+            return 0;
+        });
+        var nested = new GoldPanListener(items, () -> { throw new AssertionError("Nested pan rolled"); });
+        var protector = new BreakProtector(block);
+        Bukkit.getPluginManager().registerEvents(protector, harness);
+        try {
+            for (Material input : List.of(Material.GRAVEL, Material.SOUL_SAND)) {
+                ItemStack tool = input == Material.GRAVEL ? items.goldPan() : items.netherGoldPan();
+                held.set(tool);
+                block.setType(input, false);
+                adjacent.setType(input, false);
+                int beforeRolls = rolls.get();
+                Set<UUID> existing = rewardEntities(block).stream().map(Item::getUniqueId).collect(Collectors.toSet());
+                try {
+                    state.online = false;
+                    pan.onInteract(clicked(player, block, tool, EquipmentSlot.HAND));
+                    state.online = true;
+                    state.mode = GameMode.CREATIVE;
+                    pan.onInteract(clicked(player, block, tool, EquipmentSlot.HAND));
+                    state.mode = GameMode.SURVIVAL;
+                    protector.deny = false;
+                    protector.callback = () -> state.slot++;
+                    pan.onInteract(clicked(player, block, tool, EquipmentSlot.HAND));
+                    verify(block.getType() == input && rolls.get() == beforeRolls &&
+                            newRewards(block, existing).isEmpty(), "Offline, creative or changed slot harvested");
+                    state.slot = 0;
+                    // The roll callback is another boundary: a changed selected slot must not consume a block.
+                    rollCallback.set(() -> state.slot++);
+                    pan.onInteract(clicked(player, block, tool, EquipmentSlot.HAND));
+                    verify(block.getType() == input && rolls.get() == beforeRolls + 1 &&
+                            newRewards(block, existing).isEmpty(), "Stale roll callback consumed a block");
+                    state.slot = 0;
+                    state.permissionCallback = () -> { throw new IllegalStateException("Injected permission failure"); };
+                    var failed = clicked(player, block, tool, EquipmentSlot.HAND);
+                    try {
+                        pan.onInteract(failed);
+                        throw new AssertionError("Expected permission callback failure");
+                    } catch (IllegalStateException expected) {
+                        verify(failed.useItemInHand() == Event.Result.DENY && block.getType() == input,
+                                "Failed authorization left event open or consumed block");
+                    }
+                    var outer = clicked(player, block, tool, EquipmentSlot.HAND);
+                    Runnable reenter = () -> {
+                        var inner = clicked(player, adjacent, tool, EquipmentSlot.HAND);
+                        nested.onInteract(inner);
+                        verify(inner.useItemInHand() == Event.Result.DENY && adjacent.getType() == input,
+                                "Nested cross-listener pan escaped guard");
+                        outer.setCancelled(false);
+                    };
+                    state.permissionCallback = reenter;
+                    protector.callback = reenter;
+                    pan.onInteract(outer);
+                    verify(block.getType() == Material.AIR && adjacent.getType() == input &&
+                            rolls.get() == beforeRolls + 2 && newRewards(block, existing).size() == 1 &&
+                            outer.useItemInHand() == Event.Result.DENY && held.get().equals(tool),
+                            "Guard recovery, exact reward or cancellation failed");
+                } finally {
+                    newRewards(block, existing).forEach(Item::remove);
+                }
+            }
+        } finally {
+            HandlerList.unregisterAll(protector);
+            block.setType(Material.AIR, false);
+            adjacent.setType(Material.AIR, false);
+        }
+    }
 
     private static void testNetherPan(World world, SlimeworksItems items, JavaPlugin harness,
                                       Player allowed, Player forbidden, AtomicReference<ItemStack> held) {
@@ -460,6 +540,18 @@ final class SyntheticInteractions {
 
     private static Player mockPlayer(World world, boolean permitted, AtomicReference<Component> actionBar,
                                      AtomicReference<ItemStack> held) {
+        return mockPlayer(world, permitted, actionBar, held, new PanPlayerState());
+    }
+
+    private static final class PanPlayerState {
+        boolean online = true;
+        GameMode mode = GameMode.SURVIVAL;
+        int slot;
+        Runnable permissionCallback;
+    }
+
+    private static Player mockPlayer(World world, boolean permitted, AtomicReference<Component> actionBar,
+                                     AtomicReference<ItemStack> held, PanPlayerState state) {
         UUID id = UUID.nameUUIDFromBytes(("slimeworks-ci-" + permitted).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         // Rebar legitimately reads Player.getInventory().getItemInMainHand()
         // when our Gold Pan sends a synthetic BlockBreakEvent. A null proxy
@@ -468,6 +560,7 @@ final class SyntheticInteractions {
                 PlayerInventory.class.getClassLoader(), new Class<?>[]{PlayerInventory.class},
                 (self, method, args) -> switch (method.getName()) {
                     case "getItemInMainHand" -> held.get().clone();
+                    case "getHeldItemSlot" -> state.slot;
                     case "getItemInOffHand" -> ItemStack.of(Material.AIR);
                     case "hashCode" -> System.identityHashCode(self);
                     case "equals" -> self == args[0];
@@ -482,16 +575,24 @@ final class SyntheticInteractions {
                         }
                         yield null;
                     }
-                    case "hasPermission" -> permitted;
+                    case "hasPermission" -> {
+                        if (state.permissionCallback != null) {
+                            var callback = state.permissionCallback;
+                            state.permissionCallback = null;
+                            callback.run();
+                        }
+                        yield permitted;
+                    }
                     case "getUniqueId" -> id;
                     case "getName" -> "SlimeworksSyntheticCI";
-                    case "getGameMode" -> GameMode.SURVIVAL;
+                    case "getGameMode" -> state.mode;
                     case "getInventory" -> fakeInventory;
                     case "getWorld" -> world;
                     case "getLocation" -> world.getSpawnLocation();
                     case "getServer" -> Bukkit.getServer();
                     case "getType" -> EntityType.PLAYER;
-                    case "isOnline", "isValid" -> true;
+                    case "isOnline" -> state.online;
+                    case "isValid" -> true;
                     case "isDead", "isOp" -> false;
                     case "toString" -> "SlimeworksSyntheticCI";
                     case "hashCode" -> System.identityHashCode(self);
@@ -520,6 +621,8 @@ final class SyntheticInteractions {
     public static final class BreakProtector implements Listener {
         final Block target;
         boolean called;
+        boolean deny = true;
+        Runnable callback;
 
         BreakProtector(Block target) { this.target = target; }
 
@@ -527,7 +630,12 @@ final class SyntheticInteractions {
         public void onBreak(BlockBreakEvent event) {
             if (event.getBlock().equals(target)) {
                 called = true;
-                event.setCancelled(true);
+                if (callback != null) {
+                    var next = callback;
+                    callback = null;
+                    next.run();
+                }
+                if (deny) event.setCancelled(true);
             }
         }
     }
