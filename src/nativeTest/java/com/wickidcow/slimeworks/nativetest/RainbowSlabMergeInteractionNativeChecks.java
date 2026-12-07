@@ -96,6 +96,13 @@ final class RainbowSlabMergeInteractionNativeChecks {
                     mode[0] = GameMode.SURVIVAL;
                     check(dry.equals(block.getBlockData()) && held.equals(storage.getItem(3)) &&
                             sentinel.equals(storage.getItem(4)), "Rejected route mutated storage or geometry");
+                    var reset = click(player, block, held, face, EquipmentSlot.HAND);
+                    check(RainbowSlabMergeInteraction.attempt(reset, (p,b,x,y) -> {
+                        reset.setCancelled(false);
+                        return false;
+                    }, logger) == Result.DENIED && reset.useItemInHand() == Event.Result.DENY &&
+                            dry.equals(block.getBlockData()) && held.equals(storage.getItem(3)),
+                            "Provider reset the claimed interaction or changed storage");
                     var accepted = click(player, block, held, face, EquipmentSlot.HAND);
                     check(RainbowSlabMergeInteraction.attempt(accepted, (p,b,x,y) -> {
                         check(p == player && b.equals(block) && x.equals(dry) &&
@@ -128,7 +135,7 @@ final class RainbowSlabMergeInteractionNativeChecks {
             block.setType(Material.AIR, false);
         }
         logger.info("SLIMEWORKS_NATIVE_RAINBOW_MERGE_INTERACTION_PASS (mainhand routing, authorization, stale selection, survival and creative)");
-        logger.info("SLIMEWORKS_NATIVE_RAINBOW_MERGE_PROTECTION_PASS (explicit permission, live provider, ambiguity, withdrawal and denial)");
+        logger.info("SLIMEWORKS_NATIVE_RAINBOW_MERGE_PROTECTION_PASS (explicit permission, live provider, ambiguity, withdrawal, denial and recursive dispatch)");
     }
 
     private static void verifyProtectionBridge(JavaPlugin addon, Logger logger, Player player,
@@ -145,6 +152,12 @@ final class RainbowSlabMergeInteractionNativeChecks {
         var calls = new int[1];
         RainbowSlabMergeProtection approved = (p,b,x,y) -> {
             calls[0]++;
+            check(calls[0] == 1, "Recursive protection callback invoked");
+            var nested = click(player, block, held, face, EquipmentSlot.HAND);
+            check(new RainbowSlabMergeListener(logger).attempt(nested) == Result.DENIED &&
+                    nested.useItemInHand() == Event.Result.DENY &&
+                    dry.equals(block.getBlockData()) && held.equals(storage.getItem(3)),
+                    "Nested candidate was not rejected before authorization");
             check(p == player && b.equals(block) && x.equals(dry) &&
                     y.getType() == Slab.Type.DOUBLE, "Wrong service proposal");
             return true;

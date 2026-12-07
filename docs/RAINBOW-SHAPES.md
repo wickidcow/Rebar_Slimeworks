@@ -375,3 +375,15 @@ if its provider unregisters during the callback. No production listener
 or provider is installed by default. Actual integration with a chosen
 claim plugin, real event ordering and connected-player verification
 remain necessary before enabling merges in production.
+
+### Synchronous authorization reentrancy
+
+The candidate adapter is primary-thread-only. A single scoped guard shared
+by listener instances refuses nested candidates before another provider call;
+this also bounds recursion targeting a different loaded native slab. It
+releases the guard in `finally` and reasserts denial for every claimed event
+before returning, even when an authorization callback resets cancellation.
+This does not control later independent Bukkit listeners or establish
+Folia support. The native fixture exercises nested dispatch through a second
+listener instance and callback cancellation reset, while checking geometry
+and inventory conservation. The production listener remains unregistered.

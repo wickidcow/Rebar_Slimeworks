@@ -688,3 +688,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Add a dedicated public Bukkit service interface and gated merge listener: explicit default-false permission, Rebar item-use authorization, exactly one live protection service, fail-closed denial/ambiguity/exception/withdrawal. Do not fake a vanilla placement event into a native block or bypass a claim with an operator check.
 - [x] Extend native interaction tests across both halves and all four slab families using real Bukkit service registration, missing/ambiguous providers, explicit denial, exception, withdrawal and actual authorized one-item debit. Require the service smoke marker.
 - [ ] Exact-head CI pending. Actual claim plugin adapter and connected-client tests remain unverified. Ordinary build outputs, resource-pack checksum, guide visibility and production registry are unchanged. No public release.
+
+## Rainbow merge authorization reentrancy — December 6, 2026
+
+- [x] Fail-closed protection bridge passed exact-head [CI 47727425006](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47727425006) at `6a943e6c`: compile, unit tests, native smoke (including protection service), full pack audit and separate artifact staging.
+- [x] Guard candidate interaction processing on the Paper primary thread across listener instances, rejecting recursive candidate dispatch before a second authorization callback. Reassert event denial on completion of every claimed candidate, including when a callback resets cancellation. Release the guard in `finally`.
+- [x] Extend the existing native fixture for each palette and slab half with a nested event via a distinct listener and a denial callback resetting cancellation; verify unchanged storage/geometry for rejected routes and exact outer debit. Existing smoke marker remains mandatory.
+- [ ] Exact-head CI pending. This does not authorize actual claims, protect against later unrelated plugin listeners, enable production shapes, or establish Folia support or client rendering. No release or platform change.

@@ -24,6 +24,10 @@ import java.util.logging.Logger;
 public final class RainbowSlabMergeInteraction {
     private RainbowSlabMergeInteraction() {}
 
+    // Main-thread-only, shared across listener instances. A protection callback
+    // must not recursively enter another candidate (even at a different block).
+    private static boolean candidateActive;
+
     public enum Result { IGNORED, DENIED, CHANGED, MERGED, FAILED }
 
     @FunctionalInterface
@@ -43,6 +47,20 @@ public final class RainbowSlabMergeInteraction {
         Block block = event.getClickedBlock();
         if (block == null || !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) ||
                 !(BlockStorage.get(block) instanceof RainbowShapeBlock shape)) return Result.IGNORED;
+        if (candidateActive) {
+            event.setCancelled(true);
+            return Result.DENIED;
+        }
+        candidateActive = true;
+        try {
+            return attemptCandidate(event, authorization, logger, held, block, shape);
+        } finally {
+            candidateActive = false;
+        }
+    }
+
+    private static Result attemptCandidate(PlayerInteractEvent event, Authorizer authorization, Logger logger,
+                                           org.bukkit.inventory.ItemStack held, Block block, RainbowShapeBlock shape) {
         Player player = event.getPlayer();
         PlayerInventory inventory = player.getInventory();
         int slot = inventory.getHeldItemSlot();
@@ -69,6 +87,10 @@ public final class RainbowSlabMergeInteraction {
         } catch (RuntimeException failure) {
             logger.warning("SLIMEWORKS slab interaction rejected: " + failure);
             return Result.FAILED;
+        } finally {
+            // A provider may dispatch other events synchronously; keep this
+            // claimed interaction denied even if a callback reset its flags.
+            event.setCancelled(true);
         }
     }
 
