@@ -177,12 +177,18 @@ public final class AdvancedRuneListener implements Listener {
 
     /** Transfer existing drops, never copy live inventory contents into the keep-list. */
     public static void retainBoundDrops(List<ItemStack> drops, List<ItemStack> keep) {
+        if (drops == keep) return;
+        // A previous death listener may have added the very same stack object
+        // to the keep-list without removing its drop entry. Never append that
+        // reference twice. Distinct but equal equipment must still be retained.
+        var retained = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ItemStack, Boolean>());
+        retained.addAll(keep);
         var iterator = drops.iterator();
         while (iterator.hasNext()) {
             ItemStack item = iterator.next();
             if (!isBound(item)) continue;
             iterator.remove();
-            keep.add(item);
+            if (retained.add(item)) keep.add(item);
         }
     }
 }

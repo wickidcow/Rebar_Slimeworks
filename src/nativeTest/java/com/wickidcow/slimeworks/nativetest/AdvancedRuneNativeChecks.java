@@ -59,6 +59,36 @@ final class AdvancedRuneNativeChecks {
         AdvancedRuneListener.retainBoundDrops(drops, keep);
         check(drops.size() == 2 && keep.size() == 2, "Lore alone granted death protection");
 
+        // Model an earlier death listener which retained an actual drop object
+        // but left that object in the drops list, and a repeated reference in
+        // drops. Distinct equal stacks represent separate equipment.
+        ItemStack shared = bound.target().clone();
+        ItemStack distinct = shared.clone();
+        ItemStack repeated = shared.clone();
+        ItemStack unrelated = ItemStack.of(Material.IRON_PICKAXE);
+        var overlappingDrops = new ArrayList<>(List.of(shared, distinct, repeated, repeated, unrelated));
+        var overlappingKeep = new ArrayList<>(List.of(shared, sword));
+        AdvancedRuneListener.retainBoundDrops(overlappingDrops, overlappingKeep);
+        check(overlappingDrops.size() == 1 && overlappingDrops.getFirst() == unrelated &&
+                overlappingKeep.size() == 4 && overlappingKeep.get(0) == shared &&
+                overlappingKeep.get(1) == sword && overlappingKeep.get(2) == distinct &&
+                overlappingKeep.get(3) == repeated, "Aliased death entries duplicated or lost distinct equipment");
+        AdvancedRuneListener.retainBoundDrops(overlappingDrops, overlappingKeep);
+        check(overlappingDrops.size() == 1 && overlappingKeep.size() == 4,
+                "Overlapping death transfer was not idempotent");
+        ItemStack futureSchema = bound.target().clone();
+        futureSchema.editMeta(meta -> meta.getPersistentDataContainer().set(
+                new NamespacedKey("slimeworks", "soulbound_schema"),
+                org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+        overlappingDrops.add(futureSchema);
+        AdvancedRuneListener.retainBoundDrops(overlappingDrops, overlappingKeep);
+        check(overlappingDrops.size() == 2 && overlappingDrops.getLast() == futureSchema &&
+                overlappingKeep.size() == 4, "Unknown Soulbound schema was silently retained");
+        var sameList = new ArrayList<>(List.of(shared));
+        AdvancedRuneListener.retainBoundDrops(sameList, sameList);
+        check(sameList.size() == 1 && sameList.getFirst() == shared,
+                "Identical drop/keep list was modified");
+
         ItemStack pick = ItemStack.of(Material.DIAMOND_PICKAXE);
         pick.addEnchantment(Enchantment.FORTUNE, 1);
         check(!listener.available(pick).contains(Enchantment.SILK_TOUCH), "Conflicting enchantment eligible");
