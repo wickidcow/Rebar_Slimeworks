@@ -118,6 +118,7 @@ grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPE_PLACE_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_MERGE_INTERACTION_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPE_REGISTRY_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_STAGED' server.log
+grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_STAGED' server.log
 grep -F 'SLIMEWORKS_NATIVE_ADVANCED_RUNES_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_LUMPS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ARMOR_FORGE_PASS' server.log
@@ -145,6 +146,7 @@ run_phase SLIMEWORKS_NATIVE_DISPENSER_PASS
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_RESTART_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 exec 3>&-
 echo "PASS: real dispenser crafts, native item identity, full Paper shutdown and saved-world restart"

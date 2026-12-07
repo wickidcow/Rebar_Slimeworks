@@ -270,3 +270,20 @@ synthetic interaction snapshots. It checks denial, stale selected slot and
 mode, defensive authorization geometry, survival debit, creative no-debit,
 and replay suppression. CI pending. Real event ordering, client sync, fluid
 handling, crash/restart and measured load remain unverified.
+
+## Native saved-world shape regression
+
+The dry merge interaction candidate passed exact-head CI 47722893568.
+The two-boot native harness now stages twenty shapes in a remote chunk:
+each palette's upper/lower slab and paid double slab, plus upper/lower
+oriented stairs. Four doubles are created using the existing authorized
+one-item debit rather than directly writing double geometry. An ordinary
+vanilla double slab acts as an identity-isolation control. Temporary
+schemas are registered before the chunk is loaded on each boot and retained
+through the first shutdown. The second boot checks actual Rebar block
+identity, saved geometry/waterlogging, model selection after phase advance,
+and exact one/two-unit native drops through the real break path. Clean up
+temporary schemas only after the blocks have been removed. No production
+registry, guide, dependency, scheduler or owner pack change is introduced.
+Exact-head CI pending; real-client appearance, arbitrary chunk lifecycle,
+protection integration, fluid merging and crash durability remain separate.

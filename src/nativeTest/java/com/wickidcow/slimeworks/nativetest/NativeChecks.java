@@ -195,6 +195,7 @@ public final class NativeChecks extends JavaPlugin {
         RainbowShapeNativeChecks.run(world, getLogger());
         RainbowShapeTextureNativeChecks.run(world, addon, getLogger());
         RainbowNativeChecks.stageRestart(world, items, getLogger());
+        RainbowShapeRestartNativeChecks.stage(world, items, getLogger());
         AdvancedRuneNativeChecks.run(items, getLogger());
         LumpNativeChecks.run(world, items, addon, getLogger());
         ArmorForgeNativeChecks.run(world, items, addon, getLogger());
@@ -236,6 +237,7 @@ public final class NativeChecks extends JavaPlugin {
         getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS (PDC and routing)");
         AncientAltarNativeChecks.verifyRestart(world, items, getLogger());
         RainbowNativeChecks.verifyRestart(world, items, getLogger());
+        RainbowShapeRestartNativeChecks.verify(world, items, getLogger());
     }
 
     private static void fill(Inventory inventory, int amount) {
