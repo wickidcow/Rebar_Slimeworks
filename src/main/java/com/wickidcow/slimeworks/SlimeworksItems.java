@@ -505,7 +505,21 @@ public final class SlimeworksItems {
 
     public ItemStack rainbowRune() { return rainbowRune.clone(); }
     public ItemStack rainbowBlock(RainbowFamily family) { return rainbowBlocks.get(family).clone(); }
-    /** Candidate template only. Production registration is still gated. */
+    /** Called only after the preview startup gate verifies the paired pack. */
+    void registerRainbowPreview() {
+        for (var family : RainbowShapeFamily.values()) {
+            if (io.github.pylonmc.rebar.registry.RebarRegistry.ITEMS.get(family.key()) != null ||
+                    io.github.pylonmc.rebar.registry.RebarRegistry.BLOCKS.get(family.key()) != null)
+                throw new IllegalStateException("Conflicting rainbow preview identity: " + family.key());
+        }
+        for (var family : RainbowShapeFamily.values()) {
+            RebarItem.register(RainbowShapeItem.class, rainbowShape(family), family.key());
+            io.github.pylonmc.rebar.block.RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
+        }
+        RainbowShapeRecipes.catalog(this);
+    }
+
+    /** Candidate template only. Ordinary production registration remains gated. */
     public ItemStack rainbowShape(RainbowShapeFamily family) {
         return createTemplate(family.carrier(), family.key());
     }

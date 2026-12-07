@@ -50,19 +50,23 @@ public final class SlimeworksGuide {
     private final boolean validationOnly;
 
     public SlimeworksGuide(JavaPlugin plugin, SlimeworksItems items) {
-        this(plugin, items, false);
+        this(plugin, items, false, false);
     }
 
     /** Build a detached guide with the gated shape catalog for native validation.
      * The normal plugin guide continues to omit these entries. */
     public static SlimeworksGuide forRainbowShapeValidation(JavaPlugin plugin, SlimeworksItems items) {
-        return new SlimeworksGuide(plugin, items, true);
+        return new SlimeworksGuide(plugin, items, true, true);
     }
 
-    private SlimeworksGuide(JavaPlugin plugin, SlimeworksItems items, boolean shapeValidation) {
+    static SlimeworksGuide forRainbowShapePreview(JavaPlugin plugin, SlimeworksItems items) {
+        return new SlimeworksGuide(plugin, items, true, false);
+    }
+
+    private SlimeworksGuide(JavaPlugin plugin, SlimeworksItems items, boolean shapeValidation, boolean validationOnly) {
         this.plugin = plugin;
         this.items = items;
-        this.validationOnly = shapeValidation;
+        this.validationOnly = validationOnly;
 
         // The selection page leaves room for independently implemented addons.
         // Until an addon has working content, it gets no clickable guide entry.

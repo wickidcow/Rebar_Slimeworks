@@ -85,7 +85,11 @@ final class RainbowShapeRestartNativeChecks {
     }
 
     static void stage(World world, SlimeworksItems items, Logger logger) {
-        register(world, items);
+        stage(world, items, logger, false);
+    }
+
+    static void stage(World world, SlimeworksItems items, Logger logger, boolean livePreview) {
+        if (!livePreview) register(world, items);
         world.getChunkAt(CX, CZ);
         var cases = fixtures();
         check(cases.size() == 20, "Expected twenty shape fixtures");
@@ -131,7 +135,11 @@ final class RainbowShapeRestartNativeChecks {
     }
 
     static void verify(World world, SlimeworksItems items, Logger logger) {
-        register(world, items);
+        verify(world, items, logger, false);
+    }
+
+    static void verify(World world, SlimeworksItems items, Logger logger, boolean livePreview) {
+        if (!livePreview) register(world, items);
         world.getChunkAt(CX, CZ);
         var cases = fixtures();
         try {
@@ -166,7 +174,7 @@ final class RainbowShapeRestartNativeChecks {
                     BlockStorage.breakBlock(block, new BlockBreakContext.PluginBreak(block, false, true));
             }
             ordinary(world).setType(Material.AIR, false);
-            for (var family : RainbowShapeFamily.values()) {
+            if (!livePreview) for (var family : RainbowShapeFamily.values()) {
                 RebarRegistry.BLOCKS.unregister(family.key());
                 RebarRegistry.ITEMS.unregister(family.key());
             }

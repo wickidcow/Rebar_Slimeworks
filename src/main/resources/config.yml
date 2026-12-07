@@ -14,3 +14,8 @@ rainbow:
   max-tracked-blocks: 4096
   # Shared color phase duration in ticks, clamped to 5..1200.
   color-interval-ticks: 20
+
+  # Test-server only: requires the separate preview JAR and its exact expanded
+  # pack in plugins/Slimeworks/SlimeworksResourcepack.zip. Never use this in a
+  # production world or downgrade a world containing experimental shapes.
+  preview-shapes: false

@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     java
 }
@@ -90,4 +92,58 @@ tasks.register<Jar>("nativeTestJar") {
     archiveFileName = "SlimeworksNativeChecks.jar"
     destinationDirectory = layout.buildDirectory.dir("native-test")
     from(nativeTest.output)
+}
+
+
+// Separate test-server distribution. The standard build/libs pair is unchanged.
+val previewDirectory = layout.buildDirectory.dir("rainbow-preview")
+val previewPack = previewDirectory.map { it.file("SlimeworksResourcepack.zip") }
+val previewDigest = layout.buildDirectory.file("rainbow-preview-metadata/rainbow-preview.sha256")
+val stageRainbowPreviewPack by tasks.registering(Exec::class) {
+    group = "distribution"
+    dependsOn(stageResourcePack)
+    val basePack = layout.buildDirectory.file("libs/SlimeworksResourcepack.zip")
+    inputs.file(basePack)
+    inputs.files("scripts/build_rainbow_shape_pack.py", "scripts/generate_rainbow_shape_models.py",
+        "scripts/verify_resource_pack.py", "scripts/stage_resource_pack.py",
+        "src/nativeTest/resources/rainbow-shape-states.csv")
+    inputs.property("python", providers.gradleProperty("slimeworks.python").orElse("python"))
+    outputs.files(previewPack, previewDigest)
+    commandLine(providers.gradleProperty("slimeworks.python").orElse("python").get(),
+        "scripts/build_rainbow_shape_pack.py", basePack.get().asFile.absolutePath,
+        previewPack.get().asFile.absolutePath)
+    doFirst {
+        previewPack.get().asFile.delete()
+        previewDigest.get().asFile.delete()
+    }
+    doLast {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(previewPack.get().asFile.readBytes())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val file = previewDigest.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(digest + "\n")
+    }
+}
+val rainbowPreviewJar by tasks.registering(Jar::class) {
+    group = "distribution"
+    dependsOn(tasks.named("classes"), stageRainbowPreviewPack)
+    archiveFileName = "Slimeworks-${project.version}-rainbow-preview.jar"
+    destinationDirectory = previewDirectory
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    from(sourceSets.main.get().output)
+    from(previewDigest) { into("META-INF/slimeworks") }
+    from("LICENSE") { into("META-INF") }
+    from("COPYRIGHT.md") { into("META-INF") }
+}
+tasks.register("rainbowPreviewDistribution") {
+    dependsOn(rainbowPreviewJar, stageRainbowPreviewPack)
+    doLast {
+        val names = previewDirectory.get().asFile.listFiles()?.filter { it.isFile }?.map { it.name }?.toSet()
+        check(names == setOf("Slimeworks-${project.version}-rainbow-preview.jar", "SlimeworksResourcepack.zip")) {
+            "Expected exactly two preview installation files"
+        }
+    }
 }

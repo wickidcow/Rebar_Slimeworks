@@ -387,3 +387,28 @@ This does not control later independent Bukkit listeners or establish
 Folia support. The native fixture exercises nested dispatch through a second
 listener instance and callback cancellation reset, while checking geometry
 and inventory conservation. The production listener remains unregistered.
+
+## Opt-in playable preview distribution (test servers only)
+
+Separate Gradle task `rainbowPreviewDistribution` and PR workflow build
+two direct files in `build/rainbow-preview/`: the distinctly named
+`Slimeworks-0.0.1-rainbow-preview.jar` and its expanded
+`SlimeworksResourcepack.zip`. Normal installation/release outputs remain
+the exact owner v0.0.2 base and omit the preview digest. The preview JAR
+embeds the SHA-256 of its paired expanded pack.
+
+After CI passes, use a disposable Paper 26.3 / Rebar 0.46.1 test server.
+Install only the preview JAR, copy its matching ZIP to
+`plugins/Slimeworks/SlimeworksResourcepack.zip` AND apply that pack to the
+client. Set `rainbow.preview-shapes: true` in config and restart.
+The ordinary JAR cannot activate shapes, and missing/mismatched pack
+rejects activation. A preview-world marker warns against downgrade; it
+cannot protect a world from arbitrary plugin removal. Back up the test
+world and do not use production data.
+
+Preview startup registers all eight shapes, the shared guide and crafting
+catalog, and the protected direct-merge listener. Without a real protection
+provider and explicit permission, merging remains denied. The preview
+workflow tests actual installed registry/guide/listeners, twenty crafts,
+placement hooks and full saved-world restart. No real clients or actual
+claim plugins are used. The ordinary CI/release workflow remains unchanged.

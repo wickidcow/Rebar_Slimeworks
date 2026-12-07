@@ -81,6 +81,11 @@ public final class EnhancedCraftingListener implements Listener {
         return new EnhancedCraftingListener(items, logger, outputChests, true);
     }
 
+    static EnhancedCraftingListener forRainbowShapePreview(SlimeworksItems items, Logger logger,
+                                                                   OutputChestSupport outputChests) {
+        return new EnhancedCraftingListener(items, logger, outputChests, true);
+    }
+
     private EnhancedCraftingListener(SlimeworksItems items, Logger logger,
                                      OutputChestSupport outputChests, boolean shapeValidation) {
         this.items = Objects.requireNonNull(items);

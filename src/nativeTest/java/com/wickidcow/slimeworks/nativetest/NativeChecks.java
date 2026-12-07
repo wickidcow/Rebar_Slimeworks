@@ -36,6 +36,11 @@ public final class NativeChecks extends JavaPlugin {
     public void onEnable() {
         Bukkit.getScheduler().runTask(this, () -> {
             try {
+                JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
+                if (addon != null && addon.getConfig().getBoolean("rainbow.preview-shapes", false)) {
+                    RainbowShapePreviewNativeChecks.run(addon, marker(), getLogger());
+                    return;
+                }
                 if (Files.isRegularFile(marker())) {
                     runRestartCheck();
                     Files.delete(marker());

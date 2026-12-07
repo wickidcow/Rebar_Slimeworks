@@ -695,3 +695,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Guard candidate interaction processing on the Paper primary thread across listener instances, rejecting recursive candidate dispatch before a second authorization callback. Reassert event denial on completion of every claimed candidate, including when a callback resets cancellation. Release the guard in `finally`.
 - [x] Extend the existing native fixture for each palette and slab half with a nested event via a distinct listener and a denial callback resetting cancellation; verify unchanged storage/geometry for rejected routes and exact outer debit. Existing smoke marker remains mandatory.
 - [ ] Exact-head CI pending. This does not authorize actual claims, protect against later unrelated plugin listeners, enable production shapes, or establish Folia support or client rendering. No release or platform change.
+
+## Opt-in rainbow shape preview distribution
+
+- [x] Protection service and reentry regression passed exact-head [CI 47727425006](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47727425006) and [CI 47729326840](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/47729326840).
+- [x] Add separate paired preview JAR/ZIP, embedded SHA-256, explicit startup config gate, world marker, actual preview registry/guide/crafting and fail-closed merge listener. Ordinary release path retains exact owner pack and inactive shape schemas.
+- [x] Separate preview PR workflow tests paired pack, actual installed registry, guide, twenty crafts, placement and two-boot persistence. Exactly two preview artifacts, no automatic publication.
+- [ ] Exact-head ordinary and preview CI pending. Disposable test servers only; no verified connected clients, claim adapter, fluid merges, live TPS or production release.

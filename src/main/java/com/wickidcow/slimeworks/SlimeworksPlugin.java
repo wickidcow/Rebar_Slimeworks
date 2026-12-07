@@ -38,18 +38,26 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         registerWithRebar();
         SlimeworksItems items = new SlimeworksItems(this);
         items.register();
+        boolean rainbowPreview = RainbowShapePreview.admit(this);
+        if (rainbowPreview) items.registerRainbowPreview();
         rainbowAnimation = new RainbowAnimation(this, getConfig().getInt("rainbow.blocks-per-update", 32),
                 getConfig().getInt("rainbow.color-interval-ticks", 20),
                 getConfig().getInt("rainbow.max-tracked-blocks", 4096), getConfig().getBoolean("rainbow.animate", true));
         getServer().getPluginManager().registerEvents(rainbowAnimation, this);
-        guide = new SlimeworksGuide(this, items);
+        guide = rainbowPreview ? SlimeworksGuide.forRainbowShapePreview(this, items)
+                : new SlimeworksGuide(this, items);
         guide.install();
         OutputChestSupport outputChests = new OutputChestSupport(this, items);
         getServer().getPluginManager().registerEvents(outputChests, this);
         getServer().getPluginManager().registerEvents(new AncientAltarSupport(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(new AdvancedRuneListener(items), this);
         getServer().getPluginManager().registerEvents(
-                new EnhancedCraftingListener(items, getLogger(), outputChests), this);
+                rainbowPreview ? EnhancedCraftingListener.forRainbowShapePreview(items, getLogger(), outputChests)
+                        : new EnhancedCraftingListener(items, getLogger(), outputChests), this);
+        if (rainbowPreview) {
+            getServer().getPluginManager().registerEvents(new RainbowSlabMergeListener(getLogger()), this);
+            getLogger().warning("RAINBOW PREVIEW ACTIVE: disposable test worlds only. Merges require explicit permission and a live protection provider.");
+        }
         getServer().getPluginManager().registerEvents(new GoldPanListener(items), this);
         getServer().getPluginManager().registerEvents(new KnowledgeFlaskListener(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(new EnderBackpackListener(items), this);

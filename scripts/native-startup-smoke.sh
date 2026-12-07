@@ -20,7 +20,14 @@ curl -fL --retry 3 --max-time 80 \
 echo "d4f1d30640b814c26f275ffa5b05686cf25e561518448bd5c4780e9973ef6b13  $TMP/plugins/rebar-0.46.1-26.3.jar" | sha256sum -c -
 VERSION="$(sed -n 's/^slimeworks.version=//p' "$ROOT/gradle.properties")"
 test -n "$VERSION"
-cp "$ROOT/build/libs/Slimeworks-$VERSION.jar" "$TMP/plugins/"
+if [[ "${SLIMEWORKS_RAINBOW_PREVIEW:-0}" == 1 ]]; then
+    cp "$ROOT/build/rainbow-preview/Slimeworks-$VERSION-rainbow-preview.jar" "$TMP/plugins/"
+    mkdir -p "$TMP/plugins/Slimeworks"
+    cp "$ROOT/build/rainbow-preview/SlimeworksResourcepack.zip" "$TMP/plugins/Slimeworks/"
+    printf 'rainbow:\n  preview-shapes: true\n' > "$TMP/plugins/Slimeworks/config.yml"
+else
+    cp "$ROOT/build/libs/Slimeworks-$VERSION.jar" "$TMP/plugins/"
+fi
 cp "$ROOT/build/native-test/SlimeworksNativeChecks.jar" "$TMP/plugins/"
 curl -fL --retry 3 --max-time 60 \
     -H 'User-Agent: Slimeworks-CI/0.0.1 (https://github.com/wickidcow/Rebar_Slimeworks)' \
@@ -86,6 +93,18 @@ run_phase() {
         return 1
     fi
 }
+
+if [[ "${SLIMEWORKS_RAINBOW_PREVIEW:-0}" == 1 ]]; then
+    run_phase SLIMEWORKS_NATIVE_PREVIEW_FIRST_PASS
+    grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_STAGED' server.log
+    test -f plugins/Slimeworks/rainbow-preview-world.marker
+    run_phase SLIMEWORKS_NATIVE_PREVIEW_RESTART_PASS
+    grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_RESTART_PASS' server.log
+    test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
+    exec 3>&-
+    echo "PASS: preview live registry, guide, crafting and restart"
+    exit 0
+fi
 
 run_phase SLIMEWORKS_NATIVE_PHASE1_PASS
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS' server.log
