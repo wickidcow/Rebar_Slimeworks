@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Stage the exact reviewed, owner-source IE2 artwork extension.
 
-This optional local distribution does not enable InfinityExpansion2 gameplay,
-change the original standard build, or bypass the Rainbow preview digest gate.
+This validates the exact local IE2 extension before normal or Rainbow preview
+staging. It does not enable InfinityExpansion2 gameplay or skip digest checks.
 """
 from pathlib import Path
 import argparse

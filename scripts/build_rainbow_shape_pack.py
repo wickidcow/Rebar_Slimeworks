@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build a separate, non-release rainbow shape validation pack.
 
-The source is the exact owner-approved v0.0.2 staged ZIP. No existing runtime
-entry is replaced. The only existing file changed is the native mapping CSV.
-The approved installation output remains byte-for-byte unchanged.
+The source is either exact owner-approved v0.0.2 or its reviewed IE2 extension.
+No existing runtime member is replaced. The only existing member changed is
+the native mapping CSV. The selected standard pack remains unchanged.
 """
 import argparse
 import csv
@@ -16,11 +16,13 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 from generate_rainbow_shape_models import ROOT, build_assets, SEASONS
 from stage_resource_pack import OWNER_SHA
+from stage_ie2_pack import IE2_SHA
 from verify_resource_pack import verify
 
 MAPPING = "docs/Slimeworks-Item-ID-Mapping.csv"
 REPORT = "docs/rainbow-shape-extension.json"
 BASE_ROWS = 565
+BASE_COUNTS = {OWNER_SHA: BASE_ROWS, IE2_SHA: 690}
 FIRST_MODEL_NUMBER = 2200566
 
 
@@ -41,7 +43,7 @@ def write_entry(archive, name, data):
     archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=6)
 
 
-def extend_mapping(original, assets):
+def extend_mapping(original, assets, base_rows=BASE_ROWS):
     reader = csv.DictReader(io.StringIO(original.decode("utf-8-sig"), newline=""))
     fields = reader.fieldnames
     rows = list(reader)
@@ -50,7 +52,7 @@ def extend_mapping(original, assets):
         "appearance", "equipment_asset", "item_definition", "model_resources",
         "legacy_materials",
     }
-    if fields is None or set(fields) != expected_fields or len(rows) != BASE_ROWS:
+    if fields is None or set(fields) != expected_fields or len(rows) != base_rows:
         raise ValueError("Unexpected owner mapping schema or count")
     ids = {row["slimeworks_id"] for row in rows}
     source_ids = {row["source_id"] for row in rows}
@@ -90,8 +92,10 @@ def build(source, target):
     source, target = Path(source), Path(target)
     if source.resolve() == target.resolve() or target.exists():
         raise ValueError("Refusing to overwrite an existing pack")
-    if digest(source) != OWNER_SHA:
-        raise ValueError("Source is not the exact approved owner v0.0.2 pack")
+    source_sha = digest(source)
+    base_rows = BASE_COUNTS.get(source_sha)
+    if base_rows is None:
+        raise ValueError("Source is not an exact reviewed core or IE2 pack")
     assets = build_assets()
     if len(assets) != 1385:
         raise ValueError("Unexpected generated shape asset count")
@@ -110,7 +114,7 @@ def build(source, target):
             _, errors = verify(mapping_path, source)
             if errors:
                 raise ValueError("Approved pack failed static audit: " + "; ".join(errors[:5]))
-            updated, rows = extend_mapping(original, assets)
+            updated, rows = extend_mapping(original, assets, base_rows)
             with ZipFile(temporary, "w") as out:
                 for name in names:
                     write_entry(out, name, updated if name == MAPPING else base.read(name))
@@ -119,7 +123,8 @@ def build(source, target):
                 write_entry(out, REPORT, json_bytes({
                     "scope": "Development-only shape extension; existing migration audit is historical",
                     "owner_base_sha256": OWNER_SHA,
-                    "base_native_mappings": BASE_ROWS,
+                    "base_native_mappings": base_rows,
+                    **({"source_pack_sha256": source_sha} if source_sha != OWNER_SHA else {}),
                     "added_native_items": [row["slimeworks_id"] for row in rows],
                     "reserved_model_numbers": [row["custom_model_data"] for row in rows],
                     "model_number_note": "Reserved metadata only; native item_model selects these models",
@@ -137,11 +142,11 @@ def build(source, target):
         stats, errors = verify(mapping_path, temporary, rainbow_shapes=True)
         if errors:
             raise ValueError("Shape extension failed static audit: " + "; ".join(errors[:5]))
-        if stats["mapped_items"] != BASE_ROWS + 8 or stats["item_definitions"] != BASE_ROWS + 8 + 688:
+        if stats["mapped_items"] != base_rows + 8 or stats["item_definitions"] != base_rows + 8 + 688:
             raise ValueError("Incorrect extended inventory/render definition counts")
         temporary.replace(target)
-    if digest(source) != OWNER_SHA:
-        raise ValueError("Owner source changed during extension")
+    if digest(source) != source_sha:
+        raise ValueError("Selected source changed during extension")
     return stats
 
 

@@ -49,16 +49,22 @@ tasks.jar {
 // The JAR is not wrapped in a second ZIP; the Minecraft resource pack stays zipped.
 val stageResourcePack by tasks.registering(Exec::class) {
     group = "distribution"
-    description = "Stage exact owner v0.0.2 resource pack beside the plugin JAR"
+    description = "Stage the reviewed IE2 expansion when supplied; otherwise exact owner v0.0.2"
     val sourcePack = layout.projectDirectory.file("release-assets/SlimeworksResourcepack.zip")
-    val stageScript = layout.projectDirectory.file("scripts/stage_resource_pack.py")
+    val explicitIe2 = providers.gradleProperty("slimeworks.ie2Pack")
+    val ie2Pack = project.file(explicitIe2.orElse("release-assets/SlimeworksResourcepack-IE2.zip").get())
     val stagedPack = layout.buildDirectory.file("libs/SlimeworksResourcepack.zip")
-    inputs.files(sourcePack, stageScript)
+    inputs.files(sourcePack, "scripts/stage_resource_pack.py", "scripts/stage_ie2_pack.py",
+        "scripts/stage_installation_pack.py", "scripts/verify_resource_pack.py", ie2Pack)
+    inputs.property("ie2Path", ie2Pack.absolutePath)
+    inputs.property("requireIe2", explicitIe2.isPresent)
     inputs.property("python", providers.gradleProperty("slimeworks.python").orElse("python"))
     outputs.file(stagedPack)
-    commandLine(providers.gradleProperty("slimeworks.python").orElse("python").get(),
-        stageScript.asFile.absolutePath, sourcePack.asFile.absolutePath,
-        stagedPack.get().asFile.absolutePath)
+    val command = mutableListOf(providers.gradleProperty("slimeworks.python").orElse("python").get(),
+        "scripts/stage_installation_pack.py", sourcePack.asFile.absolutePath,
+        ie2Pack.absolutePath, stagedPack.get().asFile.absolutePath)
+    if (explicitIe2.isPresent) command.add("--require-ie2")
+    commandLine(command)
 }
 
 // Whether invoked by `gradle jar`, `gradle build`, or `installationJar`,
@@ -106,7 +112,7 @@ val stageRainbowPreviewPack by tasks.registering(Exec::class) {
     inputs.file(basePack)
     inputs.files("scripts/build_rainbow_shape_pack.py", "scripts/generate_rainbow_shape_models.py",
         "scripts/verify_resource_pack.py", "scripts/stage_resource_pack.py",
-        "src/nativeTest/resources/rainbow-shape-states.csv")
+        "scripts/stage_ie2_pack.py", "src/nativeTest/resources/rainbow-shape-states.csv")
     inputs.property("python", providers.gradleProperty("slimeworks.python").orElse("python"))
     outputs.files(previewPack, previewDigest)
     commandLine(providers.gradleProperty("slimeworks.python").orElse("python").get(),
@@ -149,29 +155,17 @@ tasks.register("rainbowPreviewDistribution") {
 }
 
 
-// Optional local IE2 artwork distribution. The binary candidate is supplied
-// explicitly; the ordinary and Rainbow preview pipelines remain unchanged
-// until the approved expanded ZIP is committed and its consumers updated.
-val ie2AssetDirectory = layout.buildDirectory.dir("ie2-assets")
-val ie2AssetPack = ie2AssetDirectory.map { it.file("SlimeworksResourcepack.zip") }
-val ie2InputPack = providers.gradleProperty("slimeworks.ie2Pack")
-    .orElse("release-assets/SlimeworksResourcepack-IE2.zip")
-val stageIe2AssetPack by tasks.registering(Exec::class) {
+// Compatibility alias. The canonical output remains the two files in build/libs.
+tasks.register("ie2AssetDistribution") {
     group = "distribution"
-    dependsOn(stageResourcePack)
-    val base = layout.buildDirectory.file("libs/SlimeworksResourcepack.zip")
-    inputs.file(base)
-    inputs.file(ie2InputPack.map { project.file(it) })
-    inputs.file("scripts/stage_ie2_pack.py")
-    outputs.file(ie2AssetPack)
-    commandLine(providers.gradleProperty("slimeworks.python").orElse("python").get(),
-        "scripts/stage_ie2_pack.py", base.get().asFile.absolutePath,
-        project.file(ie2InputPack.get()).absolutePath, ie2AssetPack.get().asFile.absolutePath)
-}
-tasks.register<Copy>("ie2AssetDistribution") {
-    group = "distribution"
-    description = "Package the standard JAR and exact reviewed IE2 artwork ZIP"
-    dependsOn(tasks.jar, stageIe2AssetPack)
-    from(tasks.jar.flatMap { it.archiveFile })
-    into(ie2AssetDirectory)
+    description = "Build the standard pair with the reviewed IE2 resource pack"
+    dependsOn("installationJar")
+    doLast {
+        val pack = layout.buildDirectory.file("libs/SlimeworksResourcepack.zip").get().asFile
+        val digest = MessageDigest.getInstance("SHA-256").digest(pack.readBytes())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        check(digest == "1e24de8194bb3f4c06678e08fa1c415dbcb65c6b24f716910c3490beb5645be7") {
+            "IE2 input missing; supply -Pslimeworks.ie2Pack or place the reviewed ZIP in release-assets"
+        }
+    }
 }

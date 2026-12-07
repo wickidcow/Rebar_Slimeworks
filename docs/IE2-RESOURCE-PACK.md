@@ -28,23 +28,31 @@ No vanilla item dispatcher, unrelated addon namespace, or legacy Java
 implementation is imported. Credits in the base and model author metadata
 are retained; licensing and connected-client rendering need separate review.
 
-## Local two-file distribution
+## Normal two-file distribution and combined preview
 
-The exact expanded ZIP was generated and statically validated locally. The
-GitHub connection does not provide a direct binary upload of that local
-artifact, so it is not yet tracked in the repository. Place the provided
-expanded ZIP at `release-assets/SlimeworksResourcepack-IE2.zip` or pass its
-path explicitly:
+The exact expanded ZIP has been generated locally. It is not yet tracked in
+GitHub. For an authorized local build, put the provided expanded ZIP in
+`release-assets/SlimeworksResourcepack-IE2.zip` (or explicitly pass
+`-Pslimeworks.ie2Pack=/path/to/SlimeworksResourcepack-IE2.zip`).
 
 ```sh
-gradle --no-daemon ie2AssetDistribution -Pslimeworks.ie2Pack=/path/to/SlimeworksResourcepack-IE2.zip
+gradle --no-daemon clean test installationJar
+gradle --no-daemon rainbowPreviewDistribution
 ```
 
-The task stages the standard direct-install JAR and verified expanded
-`SlimeworksResourcepack.zip` in `build/ie2-assets/`. Ordinary CI still
-stages the exact v0.0.2 pack. Do not substitute the expanded pack into the
-Rainbow Shape preview JAR: that profile has a different paired digest and
-requires an explicit combined rebuild.
+Every standard build now selects the exact reviewed IE2 input when present,
+checks its checksum and the original core member/mapping preservation, and
+outputs just the standard JAR and `build/libs/SlimeworksResourcepack.zip`.
+An invalid file or an explicitly requested missing input fails. If the default
+input is absent, the original v0.0.2 pack is staged with a clear notice.
+The existing `ie2AssetDistribution` task is a compatibility alias requiring
+the expanded ZIP and uses the same two standard output paths.
 
-No IE2 item registration or production gameplay is enabled by this artwork
-extension.
+The Rainbow preview adds its 8 inventory mappings and 688 render definitions
+to whichever verified base was selected. Its own JAR embeds the digest of the
+combined pack; do not mix it with a previous preview JAR. CI and release
+verification check the selected source rather than accepting arbitrary pack
+hashes. Test both the ordinary and expanded paths before distribution.
+The original artwork is third-party; confirm redistribution permission before
+committing it to a public repository or publishing releases. No IE2 item
+registration or production gameplay is enabled by this artwork extension.

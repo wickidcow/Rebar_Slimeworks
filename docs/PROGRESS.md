@@ -756,3 +756,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [x] Claim authentic main-hand air clicks before permission/research/menu callbacks. Share a scoped primary-thread guard across listener instances; refuse nested menu opens, snapshot the authentic item, recheck online/mode/current hand after authorization and reassert cancellation in `finally`, including on a menu-open exception.
 - [x] Extend the existing mandatory Portable Crafter native fixture with a distinct nested listener, callback cancellation reset, injected menu-open exception and successful subsequent click. No additional scheduler, inventory mutation, dependency, asset or registry changes.
 - [ ] Exact-head CI pending. A synthetic opener exercises the callback boundary, not a real client crafting menu or actual third-party InventoryOpenEvent ordering. Later listeners may still alter event cancellation. Guard is Paper primary-thread only; Folia, client lifecycle, asset rights and measured TPS remain unverified. No release.
+
+## Combined resource-pack distribution
+
+- [x] Standard and preview CI 47743339768 and 47743339647 passed Portable Crafter recursive-opening protection.
+- [x] Make the reviewed local IE2 pack an automatic input of the ordinary two-file distribution when present; preserve exact core fallback if default input absent and fail closed for invalid or explicitly missing IE2 input. CI/release audits check selected input.
+- [x] Allow the exact expanded IE2 pack as the Rainbow preview generator base; preserve its existing member bytes and append eight disjoint native mappings, 688 render-only definitions, and the existing air dispatcher. Preview JAR digest pairing retained.
+- [ ] Exact-head CI pending. Full expanded integration test executes when the exact binary is available. No binary upload or redistribution permission asserted; remote builds without the approved input remain core-only, no IE2 gameplay registration.
