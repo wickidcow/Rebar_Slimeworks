@@ -61,6 +61,7 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         getServer().getPluginManager().registerEvents(new GoldPanListener(items), this);
         getServer().getPluginManager().registerEvents(new KnowledgeFlaskListener(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(new EnderBackpackListener(items), this);
+        getServer().getPluginManager().registerEvents(new PortableCrafterListener(items), this);
         getServer().getPluginManager().registerEvents(new InfernalBonemealListener(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(new BasicCircuitBoardDrops(items,
                 BasicCircuitBoardDrops.configuredPercent(this)), this);

@@ -557,3 +557,9 @@ item:
 
   rainbow_stairs_halloween:
     name: "Rainbow Stairs (Halloween)"
+
+  portable_crafter:
+    name: "Portable Crafter"
+    lore: |-
+      <arrow> Right-click air in your main hand to open a Crafting Table
+      <arrow> Ordinary crafting; no electricity required
