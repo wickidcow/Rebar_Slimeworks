@@ -84,6 +84,45 @@ final class AdvancedRuneNativeChecks {
         AdvancedRuneListener.retainBoundDrops(overlappingDrops, overlappingKeep);
         check(overlappingDrops.size() == 2 && overlappingDrops.getLast() == futureSchema &&
                 overlappingKeep.size() == 4, "Unknown Soulbound schema was silently retained");
+        // Unsupported versions must not be silently downgraded by a new rune,
+        // and a malformed primitive type must not abort the entire death list.
+        var marker = new NamespacedKey("slimeworks", "soulbound_schema");
+        ItemStack malformed = sword.clone();
+        malformed.editMeta(meta -> meta.getPersistentDataContainer().set(marker,
+                org.bukkit.persistence.PersistentDataType.STRING, "1"));
+        ItemStack wrongPrimitive = sword.clone();
+        wrongPrimitive.editMeta(meta -> meta.getPersistentDataContainer().set(marker,
+                org.bukkit.persistence.PersistentDataType.LONG, 1L));
+        ItemStack zeroVersion = sword.clone();
+        zeroVersion.editMeta(meta -> meta.getPersistentDataContainer().set(marker,
+                org.bukkit.persistence.PersistentDataType.INTEGER, 0));
+        for (ItemStack unsupported : List.of(futureSchema, malformed, wrongPrimitive, zeroVersion)) {
+            ItemStack before = unsupported.clone();
+            ItemStack runeBefore = runes.clone();
+            check(!AdvancedRuneListener.isBound(unsupported), "Unsupported marker granted death protection");
+            var refused = listener.apply(unsupported, runes);
+            check(refused.status() == Status.INVALID_TARGET && refused.target() == null &&
+                    refused.remainingRune() == null && unsupported.equals(before) &&
+                    runes.equals(runeBefore), "Unsupported binding overwritten or rune spent");
+            // A denied event must not propose a replacement for the old item.
+            var invalidHand = new Hands(unsupported, runes);
+            var invalidSwap = invalidHand.event();
+            listener.onSwap(invalidSwap);
+            check(invalidSwap.isCancelled() && invalidSwap.getMainHandItem().equals(runes) &&
+                    invalidSwap.getOffHandItem().equals(before) &&
+                    invalidHand.main.equals(before) && invalidHand.off.equals(runeBefore),
+                    "Unsupported binding swap altered inventory");
+        }
+        ItemStack validAfterMalformed = bound.target().clone();
+        var mixedDrops = new ArrayList<>(List.of(malformed, wrongPrimitive, futureSchema,
+                zeroVersion, validAfterMalformed, unrelated));
+        var mixedKeep = new ArrayList<ItemStack>();
+        AdvancedRuneListener.retainBoundDrops(mixedDrops, mixedKeep);
+        check(mixedKeep.size() == 1 && mixedKeep.getFirst() == validAfterMalformed &&
+                mixedDrops.size() == 5 && mixedDrops.get(0) == malformed &&
+                mixedDrops.get(1) == wrongPrimitive && mixedDrops.get(2) == futureSchema &&
+                mixedDrops.get(3) == zeroVersion && mixedDrops.get(4) == unrelated,
+                "Malformed binding interrupted death processing or discarded a drop");
         var sameList = new ArrayList<>(List.of(shared));
         AdvancedRuneListener.retainBoundDrops(sameList, sameList);
         check(sameList.size() == 1 && sameList.getFirst() == shared,

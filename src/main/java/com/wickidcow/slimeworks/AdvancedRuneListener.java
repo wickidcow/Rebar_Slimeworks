@@ -54,8 +54,12 @@ public final class AdvancedRuneListener implements Listener {
     public record Application(Status status, ItemStack target, ItemStack remainingRune) {}
 
     public static boolean isBound(ItemStack item) {
-        return eligibleEquipment(item) &&
-                Integer.valueOf(1).equals(item.getPersistentDataContainer().get(SOULBOUND, PersistentDataType.INTEGER));
+        if (!eligibleEquipment(item)) return false;
+        var pdc = item.getPersistentDataContainer();
+        // Unknown or incorrectly typed markers are not a current binding.
+        // Check the stored primitive type before get(), which can reject it.
+        return pdc.has(SOULBOUND, PersistentDataType.INTEGER) &&
+                Integer.valueOf(1).equals(pdc.get(SOULBOUND, PersistentDataType.INTEGER));
     }
 
     private static boolean eligibleEquipment(ItemStack item) {
@@ -75,6 +79,10 @@ public final class AdvancedRuneListener implements Listener {
         ItemStack next = target.clone();
         if (soulbound.isSimilar(rune)) {
             if (isBound(target)) return rejected(Status.ALREADY_BOUND);
+            // Binding is not a migration operation. Preserve even malformed
+            // or future-version data for an explicit recovery/migration tool.
+            if (target.getPersistentDataContainer().has(SOULBOUND))
+                return rejected(Status.INVALID_TARGET);
             if (target.containsEnchantment(Enchantment.VANISHING_CURSE)) return rejected(Status.INVALID_TARGET);
             next.editMeta(meta -> {
                 meta.getPersistentDataContainer().set(SOULBOUND, PersistentDataType.INTEGER, 1);

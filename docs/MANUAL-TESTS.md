@@ -312,3 +312,7 @@ On a staging world, use authentic Output Chest, Ancient Altar and Ancient Pedest
 ## Post-credit debit verification (native fixture)
 
 - [ ] The existing `SLIMEWORKS_SOURCE_SNAPSHOT_PASS` marker now also requires credit callbacks that change the source during a successful or throwing output write, and a callback that restores the entire debit. The transaction must return false, restore the destination and preserve unexpected source contents without a stale refund. Reconciliation logs are expected for these intentional faults. Proxy inventory testing only; do not interpret as crash durability or live plugin interoperability.
+
+## Soulbound schema safety
+
+In a disposable test world, use a normal unmarked durable item and a native Soulbound Rune: one rune is spent and an integer version 1 marker is added. An already-bound item must refuse another rune. Stage equipment with an unsupported integer version or an incorrectly typed `slimeworks:soulbound_schema` value; attempts to bind it must leave the item and rune untouched, and death handling must leave it in ordinary drops while retaining other valid bound equipment. The required advanced-rune native fixture exercises those cases with actual Paper ItemStacks and synthetic swaps/death lists. Unsupported data requires explicit administrator recovery; never assume an unknown version provides death protection. Real player death, repair and respawn remain separate manual tests.
