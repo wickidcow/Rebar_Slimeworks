@@ -29,9 +29,9 @@ final class RainbowShapeGuideNativeChecks {
         var gadgets = page(core, 12);
         check(gadgets.getKey().equals(key("category_magical_gadgets")),
                 "Wrong Magical Gadgets category key: " + gadgets.getKey());
-        check(buttons(gadgets).size() == 31,
-                "Expected existing 30 gadgets and one shape catalog, got " + buttons(gadgets).size());
-        var shapes = page(gadgets, 30);
+        check(buttons(gadgets).size() == 32,
+                "Expected existing 31 gadgets and one shape catalog, got " + buttons(gadgets).size());
+        var shapes = page(gadgets, 31);
         check(shapes.getKey().equals(key("rainbow_shapes")) && buttons(shapes).size() == 8,
                 "Missing eight native shape categories");
         var machine = page(page(core, 2), 0);

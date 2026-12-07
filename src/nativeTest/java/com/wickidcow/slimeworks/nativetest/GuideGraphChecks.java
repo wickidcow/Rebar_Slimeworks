@@ -82,6 +82,7 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("kelp_cookie"));
         expectedItemIds.add(key("monster_jerky"));
         expectedItemIds.add(key("fortune_cookie"));
+        expectedItemIds.add(key("elytra_scale"));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
 
@@ -379,7 +380,7 @@ final class GuideGraphChecks {
         check(lumpCrafting.getKey().equals(key("lump_crafting")) &&
                 buttons(lumpCrafting).size() == 4, "All four upgrades must be reachable");
         GuidePage gadgets = ((PageButton) categories.get(12)).getPage();
-        check(buttons(gadgets).size() == 30, "Magical gadget acquisition guide entries missing");
+        check(buttons(gadgets).size() == 31, "Magical gadget acquisition guide entries missing");
         GuidePage backpack = ((PageButton) buttons(gadgets).get(4)).getPage();
         check(backpack == ((PageButton) buttons(magicWorkbenchCatalog).get(6)).getPage() &&
                 backpack.getKey().equals(key("craft_ender_backpack")), "Ender Backpack recipe link mismatch");
@@ -426,8 +427,8 @@ final class GuideGraphChecks {
         check(altar.getKey().equals(key("ancient_altar")), "Ancient Altar structure page missing");
         check(altar.getGui(null).getItem(6, 5) instanceof PageButton, "Missing altar ritual catalog");
         GuidePage rituals = ((PageButton) altar.getGui(null).getItem(6, 5)).getPage();
-        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 37,
-                "All thirty-seven altar rituals must be reachable");
+        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 38,
+                "All thirty-eight altar rituals must be reachable");
         var ritualIds = List.of("blank_rune", "ancient_rune_air", "ancient_rune_earth",
                 "ancient_rune_fire", "ancient_rune_water", "ancient_rune_ender",
                 "ancient_rune_lightning", "ancient_rune_rainbow", "essence_of_afterlife", "ancient_rune_soulbound", "ancient_rune_enchantment", "synthetic_shulker_shell", "infernal_bonemeal");
@@ -439,10 +440,15 @@ final class GuideGraphChecks {
                     ritual.getGui(null).getItem(7, 5) instanceof PageButton altarLink &&
                     altarLink.getPage() == altar, "Shared altar recipe link missing: " + ritualIds.get(i));
         }
+        GuidePage scale = ((PageButton) buttons(gadgets).get(6)).getPage();
+        check(scale == ((PageButton) buttons(rituals).get(13)).getPage() &&
+                scale.getKey().equals(key("ritual_elytra_scale")) &&
+                scale.getGui(null).getItem(7, 5) instanceof PageButton station &&
+                station.getPage() == altar, "Shared Elytra Scale ritual page missing");
         int rainbowIndex = 0;
         for (var family : com.wickidcow.slimeworks.RainbowFamily.values()) {
-            GuidePage rainbow = ((PageButton) buttons(gadgets).get(6 + rainbowIndex)).getPage();
-            check(rainbow == ((PageButton) buttons(rituals).get(13 + rainbowIndex)).getPage() &&
+            GuidePage rainbow = ((PageButton) buttons(gadgets).get(7 + rainbowIndex)).getPage();
+            check(rainbow == ((PageButton) buttons(rituals).get(14 + rainbowIndex)).getPage() &&
                     rainbow.getKey().equals(key("ritual_" + family.key().getKey())) &&
                     rainbow.getGui(null).getItem(7, 5) instanceof PageButton station &&
                     station.getPage() == altar, "Missing shared rainbow ritual: " + family);
@@ -534,7 +540,7 @@ final class GuideGraphChecks {
                 case "miscellaneous_items" -> 10;
                 case "technical_components" -> 12;
                 case "magic_items" -> 23;
-                case "magical_gadgets" -> 30; // Six utilities and twenty-four rainbow blocks.
+                case "magical_gadgets" -> 31; // Seven utilities/components and twenty-four rainbow blocks.
                 case "food" -> 11; // Two original foods, six salted jerkies, three specialty foods.
                 case "resources" -> 7;
                 default -> 0;

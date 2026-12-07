@@ -110,7 +110,7 @@ public final class SlimeworksItems {
     private final ItemStack christmasCookie;
     private final ItemStack kelpCookie, monsterJerky, fortuneCookie;
     private final Map<JerkyRecipes.Kind, ItemStack> jerky = new EnumMap<>(JerkyRecipes.Kind.class);
-    private final ItemStack infernalBonemeal;
+    private final ItemStack infernalBonemeal, elytraScale;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -247,6 +247,7 @@ public final class SlimeworksItems {
             jerky.put(kind, food);
         }
         this.infernalBonemeal = createTemplate(Material.BONE_MEAL, new NamespacedKey(plugin, "infernal_bonemeal"));
+        this.elytraScale = createTemplate(Material.FEATHER, new NamespacedKey(plugin, "elytra_scale"));
         // Modern native item components own consumption and the potion effect.
         // There is no custom inventory debit or scheduled speed refresh.
         this.magicSugar.setData(DataComponentTypes.FOOD,
@@ -396,6 +397,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, monsterJerky);
         jerky.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         RebarItem.register(RebarItem.class, infernalBonemeal);
+        RebarItem.register(RebarItem.class, elytraScale);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -623,6 +625,7 @@ public final class SlimeworksItems {
     public ItemStack monsterJerky() { return monsterJerky.clone(); }
     public ItemStack jerky(JerkyRecipes.Kind kind) { return jerky.get(kind).clone(); }
     public ItemStack infernalBonemeal() { return infernalBonemeal.clone(); }
+    public ItemStack elytraScale() { return elytraScale.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();

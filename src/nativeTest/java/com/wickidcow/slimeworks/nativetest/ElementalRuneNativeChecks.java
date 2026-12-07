@@ -34,7 +34,7 @@ final class ElementalRuneNativeChecks {
         var machine = new AncientAltarSupport(items, logger);
         var catalog = AncientAltarRecipes.catalog(items).stream()
                 .filter(recipe -> !recipe.id().startsWith("ritual_rainbow_")).toList();
-        check(catalog.size() == 13, "Expected thirteen altar rituals");
+        check(catalog.size() == 14, "Expected fourteen altar rituals");
         var byId = new LinkedHashMap<String, AncientAltarRecipes.Ritual>();
         for (var recipe : catalog) check(byId.put(recipe.id(), recipe) == null, "Duplicate altar recipe");
 
@@ -62,7 +62,8 @@ final class ElementalRuneNativeChecks {
                 {"ancient_rune_soulbound","1","m3 essence m3 e3 ender e3 m3 essence m3"},
                 {"ancient_rune_enchantment","1","m3 glass m3 glass lightning glass m3 glass m3"},
                 {"synthetic_shulker_shell","1","e3 ender e3 plate TURTLE_HELMET plate e3 ender e3"},
-                {"infernal_bonemeal","8","NETHER_WART earth NETHER_WART m2 BONE_MEAL m2 NETHER_WART BLAZE_POWDER NETHER_WART"}
+                {"infernal_bonemeal","8","NETHER_WART earth NETHER_WART m2 BONE_MEAL m2 NETHER_WART BLAZE_POWDER NETHER_WART"},
+                {"elytra_scale","1","e3 PHANTOM_MEMBRANE e3 air FEATHER air e3 PHANTOM_MEMBRANE e3"}
         };
         for (String[] fixture : fixtures) {
             var recipe = byId.get("ritual_" + fixture[0]);
@@ -152,7 +153,7 @@ final class ElementalRuneNativeChecks {
             // Actual crafted rune results feed the next ritual. Keep a bounded
             // bank of produced ingredients rather than inventing fresh runes.
             var bank = new java.util.HashMap<String, ItemStack>();
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 5; i++) {
                 var blank = byId.get("ritual_blank_rune");
                 load(blank.grid(), inventories, storage);
                 check(machine.ritual(altar, fixture.player, blank.grid()[4]) == Status.CRAFTED, "Blank prerequisite failed");
@@ -165,8 +166,14 @@ final class ElementalRuneNativeChecks {
                     craftFromBank(byId.get("ritual_essence_of_afterlife"), bank, inventories, storage, altar, machine, fixture, items);
                     check(bank.get("essence_of_afterlife").equals(amount(items.essenceOfAfterlife(), 2)), "Missing second Essence");
                 }
+                if (recipe.id().equals("ritual_elytra_scale"))
+                    craftFromBank(byId.get("ritual_ancient_rune_air"), bank, inventories, storage, altar, machine, fixture, items);
                 craftFromBank(recipe, bank, inventories, storage, altar, machine, fixture, items);
             }
+            check(bank.get("elytra_scale").equals(items.elytraScale()) &&
+                    bank.get("ancient_rune_air").getAmount() == 3 &&
+                    items.elytraScale().getType() == Material.FEATHER,
+                    "Scale must consume two actually crafted Air Runes");
             check(bank.get("synthetic_shulker_shell").equals(items.syntheticShulkerShell()) &&
                     bank.get("ancient_rune_ender").getAmount() == 2, "Synthetic shell did not spend two real Ender Runes");
             checkShellCrafting(world, bank.get("synthetic_shulker_shell"), items);
@@ -175,6 +182,26 @@ final class ElementalRuneNativeChecks {
                     bank.get("ancient_rune_soulbound").equals(items.soulboundRune()) &&
                     bank.get("ancient_rune_enchantment").equals(items.enchantmentRune()),
                     "Advanced ritual chain did not conserve dependencies");
+
+            // Scale acquisition refuses visual-only Air Runes and blocked storage.
+            var scale = byId.get("ritual_elytra_scale");
+            grid = scale.grid();
+            ItemStack fakeAir = ItemStack.of(items.airRune().getType());
+            fakeAir.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:ancient_rune_air"));
+            grid[3] = fakeAir;
+            load(grid, inventories, storage);
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, grid[4]) == Status.INPUT_MISSING &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Scale accepted a model-only Air Rune");
+            grid = scale.grid();
+            load(grid, inventories, storage);
+            for (int i = 0; i < 36; i++) storage.setItem(i, ItemStack.of(Material.DIRT, 64));
+            storage.setItem(4, amount(grid[4], 2));
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, amount(grid[4], 2)) == Status.OUTPUT_BLOCKED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Blocked scale output consumed ingredients");
 
             // An asymmetric Rainbow ring cannot be reflected or scrambled.
             var rainbow = byId.get("ritual_ancient_rune_rainbow");
@@ -202,7 +229,7 @@ final class ElementalRuneNativeChecks {
             pedestals.forEach(block -> block.setType(Material.AIR, false));
             altar.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (thirteen rituals, eight rotations, native yields, dependency chain and synthetic shell crafting)");
+        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (fourteen rituals, eight rotations, native yields, dependency chain and synthetic shell crafting)");
     }
 
     private static void checkShellCrafting(World world, ItemStack shell, SlimeworksItems items) {

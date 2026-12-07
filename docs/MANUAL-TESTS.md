@@ -347,3 +347,7 @@ Craft each of the six food entries with native Salt in the top-left slot, matchi
 
 - [ ] Craft one from plain paper and plain cookie at the Enhanced Crafting Table; verify both recipe links, native model and exact debit. Full Output Chest and custom-cookie substitution must leave inputs untouched.
 - [ ] Eat from either hand while hungry; expect ordinary cookie hunger restoration/debit and one private fortune. Cancel consumption through a protection plugin and confirm no fortune; ordinary cookies, other native cookies and model-only/stale-schema lookalikes must not receive it. Native fixture tests synthetic event notification, not final connected-player debit or later listener ordering.
+
+## Elytra Scale
+
+In a disposable world, use the Magical Gadgets page and build the native Ancient Altar as shown. Put one authentic Ender Lump III in each diagonal pedestal, plain Phantom Membranes north/south, authentic Air Runes east/west, and right-click the altar with a plain Feather. One native Scale should enter player storage, all nine inputs should be debited once, and a repeated click without inputs must not create another. Rotate the ring, substitute model-only Air Runes, fill player storage (leave two catalyst feathers in hand), and test protection/rollback. The native ritual fixture covers rotation, actual Air Rune progression and blocked storage; live players, rendering and real protection plugins still need verification.

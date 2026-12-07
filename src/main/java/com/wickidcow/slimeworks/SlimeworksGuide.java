@@ -847,7 +847,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.necroticSkull(), magicWorkbenchPages.get("craft_necrotic_skull"));
                 group.addPage(items.magicalGlass(), magicWorkbenchPages.get("craft_magical_glass"));
                 for (var ritual : altarRecipes)
-                    if (!ritual.id().startsWith("ritual_rainbow_"))
+                    if (!ritual.id().startsWith("ritual_rainbow_") && !ritual.id().equals("ritual_elytra_scale"))
                         group.addPage(ritual.result(), altarPages.get(ritual.id()));
             }
             if (cat.id().equals("magical_gadgets")) {
@@ -857,6 +857,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.ancientAltar(), magicWorkbenchPages.get("craft_ancient_altar"));
                 group.addPage(items.enderBackpack(), magicWorkbenchPages.get("craft_ender_backpack"));
                 group.addPage(items.infernalBonemeal(), altarPages.get("ritual_infernal_bonemeal"));
+                group.addPage(items.elytraScale(), altarPages.get("ritual_elytra_scale"));
                 for (RainbowFamily family : RainbowFamily.values())
                     group.addPage(items.rainbowBlock(family), altarPages.get("ritual_" + family.key().getKey()));
                 if (rainbowShapes != null)

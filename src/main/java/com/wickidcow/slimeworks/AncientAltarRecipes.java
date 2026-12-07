@@ -115,7 +115,11 @@ public final class AncientAltarRecipes {
                 ritual("infernal_bonemeal", "Infernal Bonemeal", items.infernalBonemeal(), 8,
                         vanilla(Material.NETHER_WART), items.earthRune(), vanilla(Material.NETHER_WART),
                         m2, vanilla(Material.BONE_MEAL), m2,
-                        vanilla(Material.NETHER_WART), vanilla(Material.BLAZE_POWDER), vanilla(Material.NETHER_WART))));
+                        vanilla(Material.NETHER_WART), vanilla(Material.BLAZE_POWDER), vanilla(Material.NETHER_WART)),
+                ritual("elytra_scale", "Elytra Scale", items.elytraScale(), 1,
+                        e3, vanilla(Material.PHANTOM_MEMBRANE), e3,
+                        items.airRune(), feather, items.airRune(),
+                        e3, vanilla(Material.PHANTOM_MEMBRANE), e3)));
         for (RainbowFamily family : RainbowFamily.values()) {
             ItemStack white = vanilla(family.whiteBase());
             if (family.season() == RainbowFamily.Season.NORMAL) {
