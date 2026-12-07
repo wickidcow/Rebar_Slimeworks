@@ -120,12 +120,65 @@ final class AdvancedRuneNativeChecks {
         event = rejectedHand.event(); listener.onSwap(event);
         check(event.isCancelled() && event.getMainHandItem().equals(items.enchantmentRune()),
                 "No available enchantment must leave both hands untouched");
+        // The callback boundary must not debit a rune against stale hands or
+        // allow another listener instance to plan a second native swap.
+        var guarded = new Hands(sword, runes);
+        var other = new AdvancedRuneListener(items, boundSize -> 0);
+        var nested = guarded.event();
+        guarded.permissionCheck = () -> other.onSwap(nested);
+        var outer = guarded.event();
+        listener.onSwap(outer);
+        check(nested.isCancelled() && !outer.isCancelled() &&
+                AdvancedRuneListener.isBound(outer.getMainHandItem()) &&
+                outer.getOffHandItem().equals(items.soulboundRune()), "Recursive rune swap accepted");
+        guarded.permissionCheck = () -> guarded.slot = 1;
+        outer = guarded.event(); listener.onSwap(outer);
+        check(outer.isCancelled() && outer.getMainHandItem().equals(runes), "Stale selected slot accepted");
+        guarded.permissionCheck = () -> guarded.main = ItemStack.of(Material.IRON_SWORD);
+        outer = guarded.event(); listener.onSwap(outer);
+        check(outer.isCancelled() && guarded.main.getType() == Material.IRON_SWORD,
+                "Authorization-time hand change overwritten");
+        guarded.main = sword.clone();
+        guarded.permissionCheck = () -> { throw new IllegalStateException("injected permission failure"); };
+        outer = guarded.event();
+        try { listener.onSwap(outer); throw new AssertionError("Expected injected failure"); }
+        catch (IllegalStateException expected) {
+            check(expected.getMessage().equals("injected permission failure"), "Wrong failure");
+        }
+        check(outer.isCancelled(), "Exceptional swap was not cancelled");
+        guarded.permissionCheck = () -> {};
+        guarded.online = false;
+        outer = guarded.event(); listener.onSwap(outer);
+        check(outer.isCancelled(), "Offline rune swap accepted");
+        guarded.online = true; guarded.dead = true;
+        outer = guarded.event(); listener.onSwap(outer);
+        check(outer.isCancelled(), "Dead player rune swap accepted");
+        guarded.dead = false;
+        outer = guarded.event(); listener.onSwap(outer);
+        check(!outer.isCancelled() && AdvancedRuneListener.isBound(outer.getMainHandItem()),
+                "Rune guard did not recover");
+
+        var rolling = new Hands(pick, items.enchantmentRune());
+        var rollEvent = rolling.event();
+        var rollNested = rolling.event();
+        var rollListener = new AdvancedRuneListener(items, boundSize -> {
+            other.onSwap(rollNested);
+            rollEvent.setOffHandItem(ItemStack.of(Material.IRON_SWORD));
+            return 0;
+        });
+        rollListener.onSwap(rollEvent);
+        check(rollNested.isCancelled() && rollEvent.isCancelled() &&
+                rollEvent.getMainHandItem().equals(items.enchantmentRune()) &&
+                rolling.main.equals(pick) && rolling.off.equals(items.enchantmentRune()),
+                "Stale roll proposal was committed");
         logger.info("SLIMEWORKS_NATIVE_ADVANCED_RUNES_PASS (native swap proposals, exact rune debit and death-drop transfer)");
     }
 
     private static final class Hands {
-        final ItemStack main, off;
-        boolean sneaking = true, permitted = true;
+        ItemStack main, off;
+        boolean sneaking = true, permitted = true, online = true, dead;
+        int slot;
+        Runnable permissionCheck = () -> {};
         GameMode mode = GameMode.SURVIVAL;
         final PlayerInventory inventory;
         final Player player;
@@ -135,13 +188,16 @@ final class AdvancedRuneNativeChecks {
                     new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
                         case "getItemInMainHand" -> this.main.clone();
                         case "getItemInOffHand" -> this.off.clone();
+                        case "getHeldItemSlot" -> slot;
                         default -> throw new AssertionError("Unexpected hand write/read: " + method.getName());
                     });
             player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
                     new Class<?>[]{Player.class}, (self, method, args) -> switch (method.getName()) {
                         case "getInventory" -> inventory;
                         case "isSneaking" -> sneaking;
-                        case "hasPermission" -> permitted;
+                        case "hasPermission" -> { permissionCheck.run(); yield permitted; }
+                        case "isOnline" -> online;
+                        case "isDead" -> dead;
                         case "getGameMode" -> mode;
                         case "sendActionBar" -> null;
                         default -> throw new AssertionError("Unexpected player call: " + method.getName());

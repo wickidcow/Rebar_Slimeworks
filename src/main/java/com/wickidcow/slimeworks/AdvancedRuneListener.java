@@ -6,6 +6,7 @@ import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.keys.tags.EnchantmentTagKeys;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
@@ -26,6 +27,8 @@ import java.util.function.IntUnaryOperator;
 public final class AdvancedRuneListener implements Listener {
     private static final NamespacedKey SOULBOUND = new NamespacedKey("slimeworks", "soulbound_schema");
     private static final Component BOUND_LORE = Component.text("Soulbound", NamedTextColor.GOLD);
+    // Only entered on Paper's primary thread; shared across listener instances.
+    private static boolean swapping;
     private final ItemStack soulbound, enchantment;
     private final List<Enchantment> candidates;
     private final IntUnaryOperator choose;
@@ -112,32 +115,58 @@ public final class AdvancedRuneListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onSwap(PlayerSwapHandItemsEvent event) {
-        if (event.isCancelled()) return;
+        if (event.isCancelled() || !Bukkit.isPrimaryThread()) return;
         var player = event.getPlayer();
         if (!player.isSneaking()) return;
         var inventory = player.getInventory();
-        ItemStack target = inventory.getItemInMainHand(), rune = inventory.getItemInOffHand();
+        ItemStack target = inventory.getItemInMainHand().clone();
+        ItemStack rune = inventory.getItemInOffHand().clone();
         if (!isRune(rune)) return;
-        if (!player.hasPermission("slimeworks.runes.use") ||
-                (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE) ||
-                !Objects.equals(rune, event.getMainHandItem()) || !Objects.equals(target, event.getOffHandItem())) {
+        if (swapping) {
             event.setCancelled(true);
             return;
         }
-        var application = apply(target, rune);
-        if (application.status() != Status.APPLIED) {
-            event.setCancelled(true);
-            player.sendActionBar(Component.text(switch (application.status()) {
-                case ALREADY_BOUND -> "This item is already Soulbound";
-                case NO_ENCHANTMENT -> "No compatible enchantment can be improved";
-                default -> "Hold one eligible durable equipment item in your main hand";
-            }, NamedTextColor.YELLOW));
-            return;
+        swapping = true;
+        boolean committed = false;
+        try {
+            int slot = inventory.getHeldItemSlot();
+            if (!player.hasPermission("slimeworks.runes.use") ||
+                    !currentSwap(event, target, rune, slot)) return;
+            var application = apply(target, rune);
+            if (application.status() != Status.APPLIED) {
+                player.sendActionBar(Component.text(switch (application.status()) {
+                    case ALREADY_BOUND -> "This item is already Soulbound";
+                    case NO_ENCHANTMENT -> "No compatible enchantment can be improved";
+                    default -> "Hold one eligible durable equipment item in your main hand";
+                }, NamedTextColor.YELLOW));
+                return;
+            }
+            // The roll/authorization callbacks can change the live hands or the
+            // proposed event outputs. Never commit over either kind of change.
+            if (!currentSwap(event, target, rune, slot)) return;
+            // Event fields describe post-swap hands. No direct inventory writes;
+            // subsequent cancellation still prevents the entire action.
+            event.setMainHandItem(application.target());
+            event.setOffHandItem(application.remainingRune());
+            committed = true;
+        } finally {
+            if (!committed) event.setCancelled(true);
+            swapping = false;
         }
-        // Event fields describe post-swap hands. No direct writes; subsequent
-        // event cancellation prevents the entire action.
-        event.setMainHandItem(application.target());
-        event.setOffHandItem(application.remainingRune());
+    }
+
+    private static boolean currentSwap(PlayerSwapHandItemsEvent event, ItemStack target,
+                                       ItemStack rune, int slot) {
+        var player = event.getPlayer();
+        var inventory = player.getInventory();
+        var mode = player.getGameMode();
+        return player.isOnline() && !player.isDead() && player.isSneaking() &&
+                (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE) &&
+                inventory.getHeldItemSlot() == slot &&
+                Objects.equals(target, inventory.getItemInMainHand()) &&
+                Objects.equals(rune, inventory.getItemInOffHand()) &&
+                Objects.equals(rune, event.getMainHandItem()) &&
+                Objects.equals(target, event.getOffHandItem()) && !event.isCancelled();
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
