@@ -301,3 +301,32 @@ proposed native item IDs. The CI-only fixture inspects actual GUI slots
 and page links while the temporary schemas exist, and verifies that the
 ordinary guide stays unchanged even during validation. No new production
 registration, resource pack mutation or release.
+
+## Guide regression repair and isolated resource-pack extension
+
+CI 47723906145 reached the guide fixture after passing candidate crafting
+but failed its category assertion. The actual page is created with
+`category_magical_gadgets`, not `magical_gadgets`. Correct the key and report
+the count separately; keep all 31-entry, shared station, and 20-pattern
+checks. Explicitly forbid installing the validation-only guide.
+
+The new development-only pack builder accepts only the exact staged owner
+v0.0.2 SHA-256. It appends eight reserved native mappings (2200566–2200573),
+688 generated block models, 688 matching packet-render item definitions, and
+eight inventory definitions. All existing ZIP member bytes except the
+mapping CSV remain identical; that CSV's original bytes are retained as its
+prefix. The added numbers are reservations, not legacy overrides. No
+Minecraft namespace entries or existing artwork are rewritten.
+
+```sh
+python3 scripts/build_rainbow_shape_pack.py build/libs/SlimeworksResourcepack.zip build/rainbow-shapes-preview.zip
+```
+
+The explicit shape-aware static audit permits only the exact generated
+render-only definitions and checks all generated JSON against the model
+generator. Ordinary release audits remain strict. Unit tests exercise the
+actual owner base, preserved content, deterministic assembly, checksum
+rejection, and a damaged render definition. The preview is not shipped as
+a third installation artifact and is not the approved production pack.
+Client rendering (including no-pack behavior), protection authorization,
+and live load testing are still outstanding.

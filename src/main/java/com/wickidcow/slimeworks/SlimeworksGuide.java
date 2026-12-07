@@ -47,6 +47,7 @@ public final class SlimeworksGuide {
     private final SlimeworksItems items;
     private final NamedPage landing;
     private final PageButton rootButton;
+    private final boolean validationOnly;
 
     public SlimeworksGuide(JavaPlugin plugin, SlimeworksItems items) {
         this(plugin, items, false);
@@ -61,6 +62,7 @@ public final class SlimeworksGuide {
     private SlimeworksGuide(JavaPlugin plugin, SlimeworksItems items, boolean shapeValidation) {
         this.plugin = plugin;
         this.items = items;
+        this.validationOnly = shapeValidation;
 
         // The selection page leaves room for independently implemented addons.
         // Until an addon has working content, it gets no clickable guide entry.
@@ -875,6 +877,8 @@ public final class SlimeworksGuide {
     }
 
     public void install() {
+        if (validationOnly)
+            throw new IllegalStateException("The rainbow shape validation guide cannot be installed");
         RebarGuide.getRootPage().addButton(rootButton);
     }
 

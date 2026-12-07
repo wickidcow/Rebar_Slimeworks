@@ -27,8 +27,10 @@ final class RainbowShapeGuideNativeChecks {
         var categories = buttons(core);
         check(categories.size() == 20, "Core category count changed");
         var gadgets = page(core, 12);
-        check(gadgets.getKey().equals(key("magical_gadgets")) && buttons(gadgets).size() == 31,
-                "Expected existing gadgets and one shape catalog");
+        check(gadgets.getKey().equals(key("category_magical_gadgets")),
+                "Wrong Magical Gadgets category key: " + gadgets.getKey());
+        check(buttons(gadgets).size() == 31,
+                "Expected existing 30 gadgets and one shape catalog, got " + buttons(gadgets).size());
         var shapes = page(gadgets, 30);
         check(shapes.getKey().equals(key("rainbow_shapes")) && buttons(shapes).size() == 8,
                 "Missing eight native shape categories");
@@ -79,6 +81,13 @@ final class RainbowShapeGuideNativeChecks {
         check(seen.size() == 20, "Guide did not expose all twenty patterns");
         // Even while the temporary schemas exist, the ordinary constructor
         // must remain gated, and creating a candidate cannot install it.
+        try {
+            guide.install();
+            throw new AssertionError("Validation-only guide could be installed");
+        } catch (IllegalStateException expected) {
+            check(installed.equals(RebarGuide.getRootPage().getButtons()),
+                    "Rejected installation modified the root");
+        }
         var ordinary = new SlimeworksGuide(addon, items);
         check(buttons(page(page(ordinary.landingPage(), 0), 12)).size() == 30 &&
                 installed.equals(RebarGuide.getRootPage().getButtons()),

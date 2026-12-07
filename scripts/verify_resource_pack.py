@@ -36,7 +36,7 @@ def nested_models(value):
             yield from nested_models(child)
 
 
-def verify(mapping, resource_pack):
+def verify(mapping, resource_pack, *, rainbow_shapes=False):
     errors = []
     stats = {"mapped_items": 0, "item_definitions": 0, "model_references": 0,
              "model_files": 0, "textures_checked": 0, "json_documents": 0}
@@ -115,7 +115,24 @@ def verify(mapping, resource_pack):
         actual_defs = {p for p in names if p.startswith("assets/slimeworks/items/")
                        and p.endswith(".json")}
         extras = actual_defs - expected_defs
-        if extras:
+        if rainbow_shapes:
+            # Render-only packet model IDs are not native inventory items.
+            # Allow only the exact generated render set and verify every model
+            # and item definition against the authoritative geometry generator.
+            from generate_rainbow_shape_models import build_assets, ROOT, PREFIX
+            generated = build_assets()
+            render_defs = {path for path in generated
+                           if path.startswith(f"{ROOT}/items/{PREFIX}/")}
+            if len(render_defs) != 688 or extras != render_defs:
+                errors.append("Unexpected or missing rainbow shape render-only definitions")
+            for path, definition in generated.items():
+                if json_docs.get(path) != definition:
+                    errors.append(f"Rainbow shape asset missing or changed: {path}")
+            native_defs = {path for path in generated if path.startswith(f"{ROOT}/items/")}
+            native_defs -= render_defs
+            if len(native_defs) != 8 or not native_defs <= expected_defs:
+                errors.append("Missing native rainbow shape inventory mappings")
+        elif extras:
             errors.append(f"{len(extras)} unlisted Slimeworks item definitions")
         stats["item_definitions"] = len(actual_defs)
 
@@ -152,9 +169,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mapping_csv", type=Path)
     parser.add_argument("resource_pack_zip", type=Path)
+    parser.add_argument("--rainbow-shapes", action="store_true",
+                        help="Require the exact generated shape models and render-only definitions")
     args = parser.parse_args(argv)
     try:
-        stats, errors = verify(args.mapping_csv, args.resource_pack_zip)
+        stats, errors = verify(args.mapping_csv, args.resource_pack_zip, rainbow_shapes=args.rainbow_shapes)
     except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
