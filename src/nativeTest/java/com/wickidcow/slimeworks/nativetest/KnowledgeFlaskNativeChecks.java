@@ -1,5 +1,6 @@
 package com.wickidcow.slimeworks.nativetest;
 
+import com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent;
 import com.wickidcow.slimeworks.EnhancedCraftingListener;
 import com.wickidcow.slimeworks.EnhancedCraftingListener.Outcome;
 import com.wickidcow.slimeworks.KnowledgeFlaskListener;
@@ -21,14 +22,18 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Dispenser;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Vector;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.List;
@@ -46,6 +51,7 @@ final class KnowledgeFlaskNativeChecks {
         testExperience(items, logger);
         testInteractionGuard(items, logger);
         testRollbackConflicts(items, logger);
+        testCarrierGuards(world, items, logger);
         testCrafting(world, items, addon, logger);
         logger.info("SLIMEWORKS_NATIVE_KNOWLEDGE_FLASK_PASS (XP conversion, failure handling and two exact grids)");
     }
@@ -227,6 +233,82 @@ final class KnowledgeFlaskNativeChecks {
         check(machine.exchange(fixture.player, items.filledFlask()) == Status.SUCCESS &&
                 fixture.points() == points + 7 && fixture.storage.getItem(0) == null,
                 "Guard did not release for next redemption");
+    }
+
+    private static void testCarrierGuards(World world, SlimeworksItems items, Logger logger) {
+        var machine = new KnowledgeFlaskListener(items, logger);
+        var fixture = new Fixture();
+        fixture.level = 5;
+        int points = fixture.points();
+        var empty = items.flaskOfKnowledge();
+        var filled = items.filledFlask();
+        var staleEmpty = staleSchema(empty);
+        var staleFilled = staleSchema(filled);
+        check(!staleEmpty.isSimilar(empty) && !staleFilled.isSimilar(filled) &&
+                RebarItem.isRebarItem(staleEmpty, new NamespacedKey("slimeworks", "flask_of_knowledge")) &&
+                RebarItem.isRebarItem(staleFilled, new NamespacedKey("slimeworks", "filled_flask_of_knowledge")),
+                "Stale schema fixture must retain identity but differ from canonical template");
+        for (var stale : List.of(staleEmpty, staleFilled)) {
+            fixture.storage.setItem(4, stale);
+            var before = snapshot(fixture.storage);
+            check(machine.exchange(fixture.player, stale) == Status.INPUT_MISSING,
+                    "Stale schema allowed XP exchange");
+            for (var hand : List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+                var event = click(fixture, stale, hand);
+                machine.onInteract(event);
+                check(event.useItemInHand() == Event.Result.DENY &&
+                        points == fixture.points() && Arrays.equals(before, snapshot(fixture.storage)),
+                        "Stale flask fell through or changed XP/storage");
+            }
+        }
+
+        var vanillaFilled = ItemStack.of(Material.EXPERIENCE_BOTTLE);
+        var vanillaEmpty = ItemStack.of(Material.GLASS_BOTTLE);
+        var visualOnly = ItemStack.of(Material.GLASS_BOTTLE);
+        visualOnly.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:flask_of_knowledge"));
+        Projectile projectile = (Projectile) Proxy.newProxyInstance(Projectile.class.getClassLoader(),
+                new Class<?>[]{Projectile.class}, (self, method, args) -> {
+                    throw new AssertionError("Unexpected projectile access");
+                });
+        Block carrier = world.getBlockAt(54, world.getMinHeight() + 59, 54);
+        var original = carrier.getBlockData();
+        try {
+            carrier.setType(Material.DISPENSER, false);
+            for (var item : List.of(empty, filled, staleEmpty, staleFilled, vanillaEmpty, vanillaFilled, visualOnly)) {
+                boolean nativeFlask = List.of(empty, filled, staleEmpty, staleFilled).contains(item);
+                var dispense = new BlockDispenseEvent(carrier, item.clone(), new Vector());
+                machine.onDispense(dispense);
+                check(dispense.isCancelled() == nativeFlask, "Wrong flask dispenser guard");
+                if (item.getType() == Material.EXPERIENCE_BOTTLE) {
+                    var launch = new PlayerLaunchProjectileEvent(fixture.player, item.clone(), projectile);
+                    machine.onLaunch(launch);
+                    check(launch.isCancelled() == nativeFlask, "Wrong flask projectile guard");
+                }
+                if (!nativeFlask) {
+                    var event = click(fixture, item, EquipmentSlot.HAND);
+                    machine.onInteract(event);
+                    check(event.useItemInHand() == Event.Result.ALLOW, "Non-native carrier blocked");
+                }
+            }
+            carrier.setType(Material.DROPPER, false);
+            for (var item : List.of(empty, filled, staleEmpty, staleFilled)) {
+                var drop = new BlockDispenseEvent(carrier, item.clone(), new Vector());
+                machine.onDispense(drop);
+                check(!drop.isCancelled(), "Native flask dropper transport blocked");
+            }
+        } finally {
+            carrier.setBlockData(original, false);
+        }
+        check(points == fixture.points(), "Carrier guard changed XP");
+    }
+
+    private static ItemStack staleSchema(ItemStack template) {
+        var stale = template.clone();
+        var meta = stale.getItemMeta();
+        meta.getPersistentDataContainer().set(new NamespacedKey("slimeworks", "item_schema_version"),
+                PersistentDataType.INTEGER, 0);
+        stale.setItemMeta(meta);
+        return stale;
     }
 
     private static PlayerInteractEvent click(Fixture fixture, ItemStack item, EquipmentSlot hand) {

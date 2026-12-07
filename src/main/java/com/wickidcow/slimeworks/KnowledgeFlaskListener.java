@@ -1,15 +1,20 @@
 package com.wickidcow.slimeworks;
 
+import com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent;
+import io.github.pylonmc.rebar.item.RebarItem;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -25,6 +30,8 @@ public final class KnowledgeFlaskListener implements Listener {
     public enum Status { SUCCESS, INPUT_MISSING, INSUFFICIENT_XP, OUTPUT_BLOCKED, INVALID_STATE, CHANGED, COMMIT_FAILED }
     // One synchronous XP exchange across listener instances. Paper primary thread only.
     private static boolean active;
+    private static final NamespacedKey EMPTY_KEY = new NamespacedKey("slimeworks", "flask_of_knowledge");
+    private static final NamespacedKey FILLED_KEY = new NamespacedKey("slimeworks", "filled_flask_of_knowledge");
     private final ItemStack empty;
     private final ItemStack filled;
     private final Logger logger;
@@ -40,14 +47,15 @@ public final class KnowledgeFlaskListener implements Listener {
         if (!Bukkit.isPrimaryThread() ||
                 (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
         ItemStack hand = event.getItem();
-        if (hand == null || (!empty.isSimilar(hand) && !filled.isSimilar(hand))) return;
+        if (!flaskCarrier(hand)) return;
         // Paper can deny interacted-block use on a right-click-air event where
         // there is no block. Respect item use denial on both event types.
         boolean denied = event.useItemInHand() == Event.Result.DENY ||
                 (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.useInteractedBlock() == Event.Result.DENY);
         // Native filled flasks must not fall through to vanilla XP-bottle throwing.
         event.setUseItemInHand(Event.Result.DENY);
-        if (denied || event.getHand() != EquipmentSlot.HAND) return;
+        if (denied || event.getHand() != EquipmentSlot.HAND ||
+                (!empty.isSimilar(hand) && !filled.isSimilar(hand))) return;
         event.setCancelled(true);
         try {
             Player player = event.getPlayer();
@@ -67,6 +75,31 @@ public final class KnowledgeFlaskListener implements Listener {
             // Authorization callbacks must not reopen the vanilla item-use path.
             event.setCancelled(true);
         }
+    }
+
+    // Identity, not display metadata or schema version, determines whether
+    // vanilla carrier use is unsafe. Only exact current templates may exchange.
+    private static boolean filledCarrier(ItemStack stack) {
+        return stack != null && stack.getType() == Material.EXPERIENCE_BOTTLE &&
+                RebarItem.isRebarItem(stack, FILLED_KEY);
+    }
+
+    private static boolean flaskCarrier(ItemStack stack) {
+        return filledCarrier(stack) || (stack != null && stack.getType() == Material.GLASS_BOTTLE &&
+                RebarItem.isRebarItem(stack, EMPTY_KEY));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onLaunch(PlayerLaunchProjectileEvent event) {
+        if (filledCarrier(event.getItemStack())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onDispense(BlockDispenseEvent event) {
+        // Dispensers can throw XP bottles or fill glass bottles; droppers
+        // merely transport items and must remain usable.
+        if (event.getBlock().getType() == Material.DISPENSER && flaskCarrier(event.getItem()))
+            event.setCancelled(true);
     }
 
     private record Experience(int level, float progress, int points) {
