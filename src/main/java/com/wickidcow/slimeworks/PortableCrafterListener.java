@@ -19,6 +19,9 @@ import java.util.function.Consumer;
 
 /** A native menu, not a copied inventory or a simulated crafting transaction. */
 public final class PortableCrafterListener implements Listener {
+    // Paper primary-thread only; shared across listener instances to prevent
+    // nested menu opens from synchronous InventoryOpenEvent or research hooks.
+    private static boolean opening;
     private final ItemStack template;
     private final Consumer<Player> opener;
 
@@ -47,15 +50,25 @@ public final class PortableCrafterListener implements Listener {
         ItemStack held = event.getItem();
         if (held == null || !template.isSimilar(held) || held.getAmount() < 1 ||
                 held.getAmount() > held.getMaxStackSize()) return;
-        Player player = event.getPlayer();
-        if (!player.isOnline() || player.getGameMode() == GameMode.SPECTATOR ||
-                !player.hasPermission("slimeworks.portablecrafter.use") ||
-                !Research.canPlayerUse(player, new org.bukkit.NamespacedKey("slimeworks", "portable_crafter"), false) ||
-                !held.equals(player.getInventory().getItemInMainHand())) return;
+        // Claim only authentic air interactions. Refuse nested opens before
+        // invoking any more external player/research/menu callbacks.
         event.setCancelled(true);
-        // The server owns the real crafting menu lifecycle and item return.
-        // No forced block placement, manually copied slots, tick task or
-        // location-bound menu. InventoryOpenEvent is still dispatched by Paper.
-        opener.accept(player);
+        if (opening) return;
+        opening = true;
+        try {
+            ItemStack expected = held.clone();
+            Player player = event.getPlayer();
+            if (!player.isOnline() || player.getGameMode() == GameMode.SPECTATOR ||
+                    !player.hasPermission("slimeworks.portablecrafter.use") ||
+                    !Research.canPlayerUse(player, new org.bukkit.NamespacedKey("slimeworks", "portable_crafter"), false) ||
+                    !player.isOnline() || player.getGameMode() == GameMode.SPECTATOR ||
+                    !expected.equals(player.getInventory().getItemInMainHand())) return;
+            // The server owns the crafting menu lifecycle and item return.
+            // No copied slots, tick task or location-bound menu.
+            opener.accept(player);
+        } finally {
+            opening = false;
+            event.setCancelled(true);
+        }
     }
 }

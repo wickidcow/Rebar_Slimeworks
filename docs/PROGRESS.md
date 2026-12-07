@@ -749,3 +749,10 @@ No performance claims beyond click-only bounded work (9 slots, no server-wide ti
 - [ ] Expanded binary still needs repository upload; no binary upload path is exposed
   by the current GitHub connector. Standard and Rainbow preview CI remain unchanged.
   No actual IE2 gameplay, client rendering or combined Rainbow preview verified.
+
+
+## Core Portable Crafter menu reentrancy — December 6, 2026
+
+- [x] Claim authentic main-hand air clicks before permission/research/menu callbacks. Share a scoped primary-thread guard across listener instances; refuse nested menu opens, snapshot the authentic item, recheck online/mode/current hand after authorization and reassert cancellation in `finally`, including on a menu-open exception.
+- [x] Extend the existing mandatory Portable Crafter native fixture with a distinct nested listener, callback cancellation reset, injected menu-open exception and successful subsequent click. No additional scheduler, inventory mutation, dependency, asset or registry changes.
+- [ ] Exact-head CI pending. A synthetic opener exercises the callback boundary, not a real client crafting menu or actual third-party InventoryOpenEvent ordering. Later listeners may still alter event cancellation. Guard is Paper primary-thread only; Folia, client lifecycle, asset rights and measured TPS remain unverified. No release.

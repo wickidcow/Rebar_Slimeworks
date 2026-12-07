@@ -130,7 +130,32 @@ final class PortableCrafterNativeChecks {
         listener.onInteract(fixture.click(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,fake));
         listener.onInteract(fixture.click(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,template));
         check(fixture.opens==1,"Rejected, stale or counterfeit interaction opened menu");
-        logger.info("SLIMEWORKS_NATIVE_PORTABLE_CRAFTER_PASS (registered item, recipe, native dispenser/backpressure and guarded menu dispatch)");
+        fixture.hand=template.clone();
+        var nested=fixture.click(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,template);
+        var outer=fixture.click(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,template);
+        var recursive=PortableCrafterListener.forValidation(items,p->{
+            fixture.opens++;
+            listener.onInteract(nested);
+            outer.setCancelled(false);
+        });
+        recursive.onInteract(outer);
+        check(fixture.opens==2 && nested.useItemInHand()==Event.Result.DENY &&
+                outer.useItemInHand()==Event.Result.DENY && fixture.hand.equals(template),
+                "Nested menu opened or claimed cancellation lost");
+        var fault=fixture.click(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,template);
+        var throwing=PortableCrafterListener.forValidation(items,p->{
+            fault.setCancelled(false);
+            throw new IllegalStateException("Injected menu failure");
+        });
+        boolean threw=false;
+        try { throwing.onInteract(fault); }
+        catch (IllegalStateException expected) { threw=true; }
+        check(threw && fault.useItemInHand()==Event.Result.DENY,
+                "Menu failure must preserve cancellation");
+        listener.onInteract(fixture.click(Action.RIGHT_CLICK_AIR,EquipmentSlot.HAND,template));
+        check(fixture.opens==3 && fixture.hand.equals(template),
+                "Guard not released after menu callback failure");
+        logger.info("SLIMEWORKS_NATIVE_PORTABLE_CRAFTER_PASS (registered item, recipe, native dispenser/backpressure, guarded menu dispatch and reentry)");
     }
 
     private static final class Clicks {
