@@ -152,14 +152,20 @@ public final class AdvancedRuneListener implements Listener {
     /**
      * Vanilla grid repairs consume equipment and can discard custom metadata.
      * A crafting grid is not a binding-preserving station: refuse any recipe
-     * involving a marked input or a fabricated marked output. This also covers
-     * foreign recipes which consume equipment without declaring a repair.
+     * involving a marked input or a fabricated marked output. Also reserve
+     * authentic Strange Nether Goo for its magical progression instead of
+     * letting material-only vanilla dye recipes consume it. Share this gate
+     * across preview, result extraction and the automated native Crafter.
      */
     public static boolean allowsCraftingResult(ItemStack[] inputs, ItemStack result) {
-        if (hasBindingMarker(result)) return false;
+        if (reservedCraftingItem(result)) return false;
         for (ItemStack input : inputs)
-            if (hasBindingMarker(input)) return false;
+            if (reservedCraftingItem(input)) return false;
         return true;
+    }
+
+    private static boolean reservedCraftingItem(ItemStack item) {
+        return hasBindingMarker(item) || StrangeNetherGooBarter.isGoo(item);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

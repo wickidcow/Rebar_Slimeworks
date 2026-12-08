@@ -62,7 +62,9 @@ public final class StrangeNetherGooBarter implements Listener {
         outcome.add(goo.clone());
     }
 
-    private static boolean isGoo(ItemStack stack) {
+    // Shared with the native crafting admission guard. Reserve genuine Goo
+    // even when its schema/lore differs, so a stale item is not lost as dye.
+    static boolean isGoo(ItemStack stack) {
         return stack != null && stack.getType() == Material.PURPLE_DYE &&
                 RebarItem.isRebarItem(stack, ID);
     }

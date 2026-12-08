@@ -143,7 +143,7 @@ final class AdvancedRuneNativeChecks {
                 "Malformed binding interrupted death processing or discarded a drop");
         checkAnvil(listener, sword, bound.target(), futureSchema, malformed);
         checkGrindstone(listener, sword, bound.target(), futureSchema, malformed);
-        checkCrafting(listener, sword, bound.target(), futureSchema, malformed);
+        checkCrafting(listener, sword, bound.target(), futureSchema, malformed, items.strangeNetherGoo());
         checkSmithing(listener, items, sword, bound.target(), futureSchema, malformed);
         var sameList = new ArrayList<>(List.of(shared));
         AdvancedRuneListener.retainBoundDrops(sameList, sameList);
@@ -464,7 +464,24 @@ final class AdvancedRuneNativeChecks {
     }
 
     private static void checkCrafting(AdvancedRuneListener listener, ItemStack plain,
-                                      ItemStack bound, ItemStack future, ItemStack malformed) {
+                                      ItemStack bound, ItemStack future, ItemStack malformed, ItemStack goo) {
+        var futureGoo = goo.clone();
+        futureGoo.editMeta(meta -> meta.getPersistentDataContainer().set(
+                new NamespacedKey("slimeworks", "item_schema_version"), org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+        var malformedGoo = goo.clone();
+        malformedGoo.editMeta(meta -> meta.getPersistentDataContainer().set(
+                new NamespacedKey("slimeworks", "item_schema_version"), org.bukkit.persistence.PersistentDataType.STRING, "unknown"));
+        var ordinaryDye = ItemStack.of(Material.PURPLE_DYE);
+        var wool = ItemStack.of(Material.WHITE_WOOL);
+        var dyedWool = ItemStack.of(Material.PURPLE_WOOL);
+        var modelOnlyDye = ordinaryDye.clone();
+        modelOnlyDye.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL,
+                net.kyori.adventure.key.Key.key("slimeworks:strange_nether_goo"));
+        var protectedGoo = List.of(goo, futureGoo, malformedGoo);
+        for (var dye : List.of(ordinaryDye, modelOnlyDye)) {
+            check(AdvancedRuneListener.allowsCraftingResult(new ItemStack[]{wool, dye}, dyedWool),
+                    "Unmarked purple dye incorrectly reserved");
+        }
         // Native ItemStacks and actual Paper event objects; proxy only the
         // inventory/view boundary so accidental input writes fail the fixture.
         for (int size : new int[]{4, 9}) {
@@ -534,6 +551,56 @@ final class AdvancedRuneNativeChecks {
             normal.setCancelled(true);
             listener.onCraftTake(normal);
             check(normal.isCancelled(), "Previous crafting cancellation overridden");
+
+            // Dye recipes are not equipment repairs. Check both inventory sizes,
+            // each slot position and a stale result supplied by another plugin.
+            for (var dye : List.of(ordinaryDye, modelOnlyDye)) {
+                matrix[0] = wool.clone();
+                matrix[size - 1] = dye.clone();
+                result[0] = dyedWool.clone();
+                listener.onCraftPrepare(new PrepareItemCraftEvent(inventory, view, false));
+                check(dyedWool.equals(result[0]), "Plain or visual-only dye preview blocked");
+                var take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 0,
+                        ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY);
+                listener.onCraftTake(take);
+                check(!take.isCancelled(), "Unmarked dye extraction blocked");
+            }
+            for (var protectedItem : protectedGoo) {
+                for (int slot = 0; slot < size; slot++) {
+                    java.util.Arrays.fill(matrix, null);
+                    matrix[slot] = protectedItem.clone();
+                    matrix[(slot + 1) % size] = wool.clone();
+                    var before = java.util.Arrays.stream(matrix)
+                            .map(item -> item == null ? null : item.clone()).toArray(ItemStack[]::new);
+                    result[0] = dyedWool.clone();
+                    listener.onCraftPrepare(new PrepareItemCraftEvent(inventory, view, false));
+                    check(result[0] == null && java.util.Arrays.equals(matrix, before),
+                            "Goo dye preview accepted or input changed");
+                    for (ClickType click : List.of(ClickType.LEFT, ClickType.SHIFT_LEFT,
+                            ClickType.NUMBER_KEY, ClickType.SWAP_OFFHAND, ClickType.DROP)) {
+                        result[0] = dyedWool.clone();
+                        var take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 0,
+                                click, InventoryAction.PICKUP_ALL, 0);
+                        listener.onCraftTake(take);
+                        check(take.isCancelled() && java.util.Arrays.equals(matrix, before) &&
+                                dyedWool.equals(result[0]), "Goo dye extraction accepted or inputs changed");
+                    }
+                    var recovery = new InventoryClickEvent(view, InventoryType.SlotType.CRAFTING,
+                            slot + 1, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+                    listener.onCraftTake(recovery);
+                    check(!recovery.isCancelled(), "Goo ingredient recovery blocked");
+                }
+                java.util.Arrays.fill(matrix, null);
+                matrix[0] = ordinaryDye.clone();
+                result[0] = protectedItem.clone();
+                listener.onCraftPrepare(new PrepareItemCraftEvent(inventory, view, false));
+                check(result[0] == null, "Unregistered Goo crafting preview retained");
+                result[0] = protectedItem.clone();
+                var take = new InventoryClickEvent(view, InventoryType.SlotType.RESULT, 0,
+                        ClickType.LEFT, InventoryAction.PICKUP_ALL);
+                listener.onCraftTake(take);
+                check(take.isCancelled(), "Unregistered Goo crafting extraction accepted");
+            }
         }
 
         // The automated route reads its live local matrix at the craft event;
@@ -578,6 +645,28 @@ final class AdvancedRuneNativeChecks {
         craft.setCancelled(true);
         listener.onCrafterCraft(craft);
         check(craft.isCancelled(), "Previous automated cancellation overridden");
+
+        var dyeRecipe = new ShapelessRecipe(new NamespacedKey("slimeworks", "test_crafter_dye"), dyedWool.clone())
+                .addIngredient(Material.WHITE_WOOL).addIngredient(Material.PURPLE_DYE);
+        grid[0] = wool.clone();
+        for (var dye : List.of(ordinaryDye, modelOnlyDye)) {
+            grid[8] = dye.clone();
+            craft = new CrafterCraftEvent(block, dyeRecipe, dyedWool.clone());
+            listener.onCrafterCraft(craft);
+            check(!craft.isCancelled() && grid[8].equals(dye), "Ordinary automated dye blocked");
+        }
+        for (var protectedItem : protectedGoo) {
+            grid[8] = protectedItem.clone();
+            craft = new CrafterCraftEvent(block, dyeRecipe, dyedWool.clone());
+            listener.onCrafterCraft(craft);
+            check(craft.isCancelled() && grid[8].equals(protectedItem) && grid[0].equals(wool),
+                    "Automated Goo dye accepted or matrix changed");
+            grid[8] = ordinaryDye.clone();
+            craft = new CrafterCraftEvent(block, dyeRecipe, protectedItem.clone());
+            listener.onCrafterCraft(craft);
+            check(craft.isCancelled() && grid[8].equals(ordinaryDye),
+                    "Automated crafting accepted unregistered Goo output");
+        }
     }
 
     private static void checkSmithing(AdvancedRuneListener listener, SlimeworksItems items,
