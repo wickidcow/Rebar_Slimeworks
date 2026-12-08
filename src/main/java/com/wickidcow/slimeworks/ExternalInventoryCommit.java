@@ -102,7 +102,7 @@ public final class ExternalInventoryCommit {
             // A setter can throw AFTER applying a write. Never refund inputs
             // while the corresponding output may still be in the destination.
             if (creditAttempted && !restoreAndVerify(destination::getContents,
-                    destination::setContents, outputBefore, logger, context + " / Output Chest")) {
+                    destination::setContents, outputBefore, outputAfter, logger, context + " / Output Chest")) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): output rollback unconfirmed; input refund withheld to avoid duplication. "
                         + "Inspect both inventories before any manual correction.");
@@ -117,7 +117,7 @@ public final class ExternalInventoryCommit {
                         + "Inspect both inventories before any manual correction.");
                 return false;
             }
-            if (!restoreAndVerify(read, write, sourceBefore, logger, context + " / source inventory")) {
+            if (!restoreAndVerify(read, write, sourceBefore, sourceAfter, logger, context + " / source inventory")) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): input rollback unconfirmed; inspect both inventories.");
             }
@@ -150,7 +150,7 @@ public final class ExternalInventoryCommit {
             throw new IllegalStateException("Local write did not match the planned snapshot");
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS local inventory commit failed (" + context + "): " + failure);
-            if (!restoreAndVerify(read, write, before, logger, context)) {
+            if (!restoreAndVerify(read, write, before, after, logger, context)) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): local rollback unconfirmed; inspect inventory before any manual correction.");
             }
@@ -159,8 +159,28 @@ public final class ExternalInventoryCommit {
     }
 
     private static boolean restoreAndVerify(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
-                                            ItemStack[] before, Logger logger, String context) {
-        if (matches(read, before, logger, context)) return true;
+                                            ItemStack[] before, ItemStack[] after,
+                                            Logger logger, String context) {
+        // A failed setter may have applied some slots, or a synchronous
+        // callback may have edited the inventory. Only restore a snapshot
+        // whose slots are all explainable by this transaction's two plans.
+        // Unrelated edits are never overwritten by a stale full refund.
+        ItemStack[] observed;
+        try {
+            observed = read.get();
+        } catch (RuntimeException failure) {
+            logger.severe("SLIMEWORKS rollback preflight failed (" + context + "): " + failure);
+            return false;
+        }
+        if (Arrays.equals(before, observed)) return true;
+        if (!sameShape(before, observed) || !sameShape(before, after)) return false;
+        for (int i = 0; i < before.length; i++) {
+            if (!java.util.Objects.equals(observed[i], before[i]) &&
+                    !java.util.Objects.equals(observed[i], after[i])) {
+                logger.severe("SLIMEWORKS rollback refused unexpected slot " + i + " (" + context + ")");
+                return false;
+            }
+        }
         try {
             write.accept(copy(before));
         } catch (RuntimeException failure) {

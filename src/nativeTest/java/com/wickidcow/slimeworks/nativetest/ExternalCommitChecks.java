@@ -48,6 +48,7 @@ final class ExternalCommitChecks {
         logger.info("SLIMEWORKS_DELIVERY_SNAPSHOT_PASS");
         checkSourceSnapshots(logger);
         checkCreditSourceChanges(logger);
+        checkForeignRollbackChanges(logger);
         logger.info("SLIMEWORKS_SOURCE_SNAPSHOT_PASS");
     }
 
@@ -263,6 +264,50 @@ final class ExternalCommitChecks {
         require(restoredSource.writes == 1 && Arrays.equals(restoredSource.contents, before)
                 && output.writes == 2 && Arrays.equals(output.contents, outputBefore),
                 "Restored source retained credit or was rewritten");
+    }
+
+    /** Unknown slot changes must survive failed debit, credit and local writes. */
+    private static void checkForeignRollbackChanges(Logger logger) {
+        ItemStack[] before = new ItemStack[9];
+        before[0] = ItemStack.of(Material.STONE, 2);
+        ItemStack[] after = copy(before);
+        after[0].setAmount(1);
+        ItemStack[] foreignSource = copy(after);
+        foreignSource[4] = ItemStack.of(Material.DIRT, 3);
+        ItemStack[] outputBefore = new ItemStack[27];
+        ItemStack[] outputAfter = copy(outputBefore);
+        outputAfter[0] = ItemStack.of(Material.BOWL);
+        ItemStack[] foreignOutput = copy(outputAfter);
+        foreignOutput[4] = ItemStack.of(Material.DIAMOND, 2);
+
+        for (Write write : new Write[]{Write.OK, Write.THROW_AFTER}) {
+            var source = new ScriptedInventory(before, new Write[]{write});
+            source.afterFirstWrite = () -> source.contents = copy(foreignSource);
+            var output = new ScriptedInventory(outputBefore, new Write[0]);
+            require(!ExternalInventoryCommit.commit(source.inventory, before, after,
+                    new OutputChestSupport.Delivery(output.inventory, outputBefore, outputAfter),
+                    logger, "foreign debit change: " + write), "Unexpected debit reported success");
+            require(source.writes == 1 && Arrays.equals(source.contents, foreignSource) &&
+                    output.writes == 0 && Arrays.equals(output.contents, outputBefore),
+                    "Failed debit erased foreign edit or credited output");
+
+            var cleanSource = new ScriptedInventory(before, new Write[]{Write.OK});
+            var changedOutput = new ScriptedInventory(outputBefore, new Write[]{write});
+            changedOutput.afterFirstWrite = () -> changedOutput.contents = copy(foreignOutput);
+            require(!ExternalInventoryCommit.commit(cleanSource.inventory, before, after,
+                    new OutputChestSupport.Delivery(changedOutput.inventory, outputBefore, outputAfter),
+                    logger, "foreign credit change: " + write), "Unexpected credit reported success");
+            require(cleanSource.writes == 1 && Arrays.equals(cleanSource.contents, after) &&
+                    changedOutput.writes == 1 && Arrays.equals(changedOutput.contents, foreignOutput),
+                    "Uncertain output rollback erased foreign edit or refunded debit");
+
+            var local = new ScriptedInventory(before, new Write[]{write});
+            local.afterFirstWrite = () -> local.contents = copy(foreignSource);
+            require(!ExternalInventoryCommit.commitLocal(local.inventory, before, after,
+                    logger, "foreign local change: " + write), "Unexpected local write reported success");
+            require(local.writes == 1 && Arrays.equals(local.contents, foreignSource),
+                    "Local rollback erased unrelated edit");
+        }
     }
 
     private enum LocalState { BEFORE, AFTER, PARTIAL }
