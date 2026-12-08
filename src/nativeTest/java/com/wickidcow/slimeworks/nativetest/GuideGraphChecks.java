@@ -395,7 +395,7 @@ final class GuideGraphChecks {
         check(lumpCrafting.getKey().equals(key("lump_crafting")) &&
                 buttons(lumpCrafting).size() == 4, "All four upgrades must be reachable");
         GuidePage gadgets = ((PageButton) categories.get(12)).getPage();
-        check(buttons(gadgets).size() == 39, "Magical gadget acquisition guide entries missing");
+        check(buttons(gadgets).size() == 40, "Magical gadget acquisition guide entries missing");
         GuidePage backpack = ((PageButton) buttons(gadgets).get(4)).getPage();
         check(backpack == ((PageButton) buttons(magicWorkbenchCatalog).get(6)).getPage() &&
                 backpack.getKey().equals(key("craft_ender_backpack")), "Ender Backpack recipe link mismatch");
@@ -460,8 +460,8 @@ final class GuideGraphChecks {
         check(altar.getKey().equals(key("ancient_altar")), "Ancient Altar structure page missing");
         check(altar.getGui(null).getItem(6, 5) instanceof PageButton, "Missing altar ritual catalog");
         GuidePage rituals = ((PageButton) altar.getGui(null).getItem(6, 5)).getPage();
-        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 42,
-                "All forty-two altar rituals must be reachable");
+        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 43,
+                "All forty-three altar rituals must be reachable");
         var ritualIds = List.of("blank_rune", "ancient_rune_air", "ancient_rune_earth",
                 "ancient_rune_fire", "ancient_rune_water", "ancient_rune_ender",
                 "ancient_rune_lightning", "ancient_rune_rainbow", "essence_of_afterlife", "ancient_rune_soulbound", "ancient_rune_enchantment", "synthetic_shulker_shell", "infernal_bonemeal");
@@ -515,6 +515,11 @@ final class GuideGraphChecks {
                 totem.getKey().equals(key("ritual_totem_of_undying")) &&
                 totem.getGui(null).getItem(7, 5) instanceof PageButton totemStation &&
                 totemStation.getPage() == altar, "Shared vanilla Totem ritual page missing");
+        GuidePage trident = ((PageButton) buttons(gadgets).get(39)).getPage();
+        check(trident == ((PageButton) buttons(rituals).get(42)).getPage() &&
+                trident.getKey().equals(key("ritual_trident")) &&
+                trident.getGui(null).getItem(7, 5) instanceof PageButton tridentStation &&
+                tridentStation.getPage() == altar, "Shared vanilla Trident ritual page missing");
         int magicIndex = 0, upgradeIndex = 0;
         for (var family : com.wickidcow.slimeworks.LumpRecipes.Family.values()) {
             check(((PageButton) buttons(magical).get(magicIndex++)).getPage() ==
@@ -601,7 +606,7 @@ final class GuideGraphChecks {
                 case "miscellaneous_items" -> 10;
                 case "technical_components" -> 12;
                 case "magic_items" -> 24;
-                case "magical_gadgets" -> 39; // Fifteen utilities/components and twenty-four rainbow blocks.
+                case "magical_gadgets" -> 40; // Sixteen utilities/components and twenty-four rainbow blocks.
                 case "food" -> 18; // Two original foods, six jerkies, four specialties, six juices.
                 case "resources" -> 7;
                 default -> 0;

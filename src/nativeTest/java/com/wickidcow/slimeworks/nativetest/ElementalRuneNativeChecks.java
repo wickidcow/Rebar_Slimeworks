@@ -34,7 +34,7 @@ final class ElementalRuneNativeChecks {
         var machine = new AncientAltarSupport(items, logger);
         var catalog = AncientAltarRecipes.catalog(items).stream()
                 .filter(recipe -> !recipe.id().startsWith("ritual_rainbow_")).toList();
-        check(catalog.size() == 18, "Expected eighteen non-rainbow altar rituals");
+        check(catalog.size() == 19, "Expected nineteen non-rainbow altar rituals");
         var byId = new LinkedHashMap<String, AncientAltarRecipes.Ritual>();
         for (var recipe : catalog) check(byId.put(recipe.id(), recipe) == null, "Duplicate altar recipe");
 
@@ -50,7 +50,8 @@ final class ElementalRuneNativeChecks {
                 Map.entry("glass", items.magicalGlass()), Map.entry("lightning", items.lightningRune()),
                 Map.entry("plate", items.reinforcedPlate()), Map.entry("scale", items.elytraScale()),
                 Map.entry("enchantment", items.enchantmentRune()), Map.entry("elytra", items.elytra()),
-                Map.entry("soulbound", items.soulboundRune()), Map.entry("infused", items.infusedElytra()));
+                Map.entry("soulbound", items.soulboundRune()), Map.entry("infused", items.infusedElytra()),
+                Map.entry("staff", items.waterStaff()), Map.entry("alloy", items.reinforcedAlloy()));
         String[][] fixtures = {
                 {"blank_rune","1","STONE m1 STONE m1 OBSIDIAN m1 STONE m1 STONE"},
                 {"ancient_rune_air","4","FEATHER m1 FEATHER GHAST_TEAR blank GHAST_TEAR FEATHER m1 FEATHER"},
@@ -69,7 +70,8 @@ final class ElementalRuneNativeChecks {
                 {"elytra","1","air scale air scale LEATHER_CHESTPLATE scale air scale air"},
                 {"infused_elytra","1","m3 enchantment m3 glass elytra glass m3 air m3"},
                 {"soulbound_elytra","1","e3 soulbound e3 glass infused glass e3 PHANTOM_MEMBRANE e3"},
-                {"totem_of_undying","1","GOLD_BLOCK m3 GOLD_BLOCK EMERALD essence EMERALD GOLD_BLOCK m3 GOLD_BLOCK"}
+                {"totem_of_undying","1","GOLD_BLOCK m3 GOLD_BLOCK EMERALD essence EMERALD GOLD_BLOCK m3 GOLD_BLOCK"},
+                {"trident","1","NAUTILUS_SHELL m3 NAUTILUS_SHELL staff NETHER_STAR staff alloy m3 DIAMOND_SWORD"}
         };
         for (String[] fixture : fixtures) {
             var recipe = byId.get("ritual_" + fixture[0]);
@@ -81,6 +83,9 @@ final class ElementalRuneNativeChecks {
             if (fixture[0].equals("totem_of_undying")) {
                 check(recipe.result().equals(ItemStack.of(Material.TOTEM_OF_UNDYING)) &&
                         !RebarItem.isRebarItem(recipe.result()), "Totem must be ordinary vanilla output");
+            } else if (fixture[0].equals("trident")) {
+                check(recipe.result().equals(ItemStack.of(Material.TRIDENT)) &&
+                        !RebarItem.isRebarItem(recipe.result()), "Trident must be ordinary vanilla output");
             } else {
                 check(RebarItem.isRebarItem(recipe.result(), new NamespacedKey("slimeworks", fixture[0])) &&
                         Key.key("slimeworks:" + fixture[0]).equals(recipe.result().getData(DataComponentTypes.ITEM_MODEL)),
@@ -208,7 +213,7 @@ final class ElementalRuneNativeChecks {
                 deposit(bank, "blank_rune", storage.getItem(0));
             }
             // Soulbound consumes two separately produced Essence outputs.
-            for (var recipe : catalog.subList(1, catalog.size() - 4)) {
+            for (var recipe : catalog.subList(1, 14)) {
                 if (recipe.id().equals("ritual_ancient_rune_soulbound")) {
                     check(bank.get("essence_of_afterlife").equals(items.essenceOfAfterlife()), "Missing first Essence");
                     craftFromBank(byId.get("ritual_essence_of_afterlife"), bank, inventories, storage, altar, machine, fixture, items);
@@ -276,6 +281,56 @@ final class ElementalRuneNativeChecks {
             check(machine.ritual(altar, fixture.player, craftedEssence) == Status.CHANGED &&
                     same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
                     "Totem replay created another result");
+
+            // The vanilla weapon must consume only pristine, authentic ingredients.
+            var trident = byId.get("ritual_trident");
+            var tridentGrid = trident.grid();
+            var fakeStaff = ItemStack.of(Material.STICK);
+            fakeStaff.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:staff_elemental_water"));
+            var futureWaterStaff = items.waterStaff();
+            futureWaterStaff.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks", "item_schema_version"),
+                    org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+            var fakeAlloy = ItemStack.of(Material.IRON_INGOT);
+            fakeAlloy.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:reinforced_alloy_ingot"));
+            var damagedSword = ItemStack.of(Material.DIAMOND_SWORD);
+            damagedSword.editMeta(org.bukkit.inventory.meta.Damageable.class, meta -> meta.setDamage(1));
+            var customStar = ItemStack.of(Material.NETHER_STAR);
+            customStar.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Custom Star")));
+            for (var invalid : List.of(fakeStaff, futureWaterStaff, items.elementalStaff(), fakeAlloy, damagedSword, customStar)) {
+                var invalidGrid = trident.grid();
+                int cell = invalid.getType() == Material.STICK ? 3 :
+                        invalid.getType() == Material.IRON_INGOT ? 6 :
+                        invalid.getType() == Material.DIAMOND_SWORD ? 8 : 4;
+                invalidGrid[cell] = invalid;
+                load(invalidGrid, inventories, storage);
+                before = snapshots(inventories); playerBefore = snapshot(storage);
+                check(machine.ritual(altar, fixture.player, invalidGrid[4]) == Status.INPUT_MISSING &&
+                        same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                        "Trident consumed invalid ingredient: " + cell);
+            }
+            load(tridentGrid, inventories, storage);
+            for (int slot = 0; slot < storage.getSize(); slot++) storage.setItem(slot, ItemStack.of(Material.DIRT, 64));
+            storage.setItem(4, amount(tridentGrid[4], 2));
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, amount(tridentGrid[4], 2)) == Status.OUTPUT_BLOCKED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Full Trident storage consumed ingredients");
+            storage.setItem(4, tridentGrid[4]);
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            fixture.failAfter = true;
+            check(machine.ritual(altar, fixture.player, tridentGrid[4]) == Status.COMMIT_FAILED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Trident failed-credit rollback lost inputs");
+            check(machine.ritual(altar, fixture.player, tridentGrid[4]) == Status.CRAFTED &&
+                    ItemStack.of(Material.TRIDENT).equals(storage.getItem(4)) &&
+                    inventories.stream().allMatch(Inventory::isEmpty),
+                    "Trident failed to use released catalyst slot");
+            for (int slot = 0; slot < storage.getSize(); slot++) if (slot != 4)
+                check(ItemStack.of(Material.DIRT, 64).equals(storage.getItem(slot)), "Trident changed unrelated storage");
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, tridentGrid[4]) == Status.CHANGED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)), "Trident replay created output");
 
             // Use actual produced Air Runes and four distinct crafted Scales, not registry grants.
             for (int i = 0; i < 2; i++) {

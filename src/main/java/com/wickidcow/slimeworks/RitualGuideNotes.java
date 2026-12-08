@@ -53,6 +53,11 @@ public final class RitualGuideNotes {
                 notes.add("Produces an ordinary Minecraft Totem of Undying; hold it in either hand");
                 notes.add("Vanilla resurrection consumes the totem; no extra death protection");
             }
+            case "ritual_trident" -> {
+                notes.add("Requires two authentic Water Staves, two Magical Lump III and Reinforced Alloy");
+                notes.add("Use a plain Nether Star catalyst and a pristine plain Diamond Sword");
+                notes.add("Produces one ordinary Minecraft Trident; native combat and enchantments apply");
+            }
             case "ritual_infernal_bonemeal" -> {
                 notes.add("Right-click immature Nether Wart with this item in your main hand");
                 notes.add("Consumes one meal for one growth stage; mature crops and denied growth cost nothing");

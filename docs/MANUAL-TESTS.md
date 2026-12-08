@@ -421,3 +421,7 @@ Wind fallback regression: a native fixture now uses actual Stone, Cobblestone, D
 ## Totem of Undying ritual
 
 Use an authentic Essence of Afterlife, four plain Gold Blocks, two plain Emeralds and two Magical Lump III in the displayed ring. Check that the shared Magical Gadgets / Ancient Altar preview returns one ordinary Totem of Undying with no Slimeworks model or item marker. Verify a model-only or future-schema Essence fails, full storage with a stacked catalyst blocks without debit, and a single catalyst can free its own slot. On an isolated test world, hold the crafted totem in either hand and exercise ordinary Minecraft resurrection, including its one-item consumption; this connected-player behavior has not been verified by the native inventory fixtures.
+
+## Ordinary Trident ritual
+
+Use two plain Nautilus Shells, two authentic Magical Lump III, two authentic Water Staves, one authentic Reinforced Alloy, a pristine plain Diamond Sword and a plain Nether Star (held catalyst) as shown by the Ancient Altar recipe in Magical Gadgets. Verify all eight ring rotations, exact debit and one ordinary Trident. Counterfeit/future-schema Staff or Alloy and damaged/custom sword or catalyst must fail without consumption. Full storage with a stacked catalyst must refuse; a single Star frees space for the Trident. Check normal connected-player throwing, returning with Loyalty, enchanting and repair independently; no new combat mechanics are promised.

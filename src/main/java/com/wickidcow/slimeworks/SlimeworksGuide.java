@@ -894,7 +894,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.necroticSkull(), magicWorkbenchPages.get("craft_necrotic_skull"));
                 group.addPage(items.magicalGlass(), magicWorkbenchPages.get("craft_magical_glass"));
                 for (var ritual : altarRecipes)
-                    if (!ritual.id().startsWith("ritual_rainbow_") && !ritual.id().equals("ritual_elytra_scale") && !ritual.id().equals("ritual_elytra") && !ritual.id().equals("ritual_infused_elytra") && !ritual.id().equals("ritual_soulbound_elytra") && !ritual.id().equals("ritual_totem_of_undying"))
+                    if (!ritual.id().startsWith("ritual_rainbow_") && !ritual.id().equals("ritual_elytra_scale") && !ritual.id().equals("ritual_elytra") && !ritual.id().equals("ritual_infused_elytra") && !ritual.id().equals("ritual_soulbound_elytra") && !ritual.id().equals("ritual_totem_of_undying") && !ritual.id().equals("ritual_trident"))
                         group.addPage(ritual.result(), altarPages.get(ritual.id()));
                 group.addPage(items.lavaCrystal(), utilityPages.get("craft_lava_crystal"));
             }
@@ -916,6 +916,7 @@ public final class SlimeworksGuide {
                 for (RainbowFamily family : RainbowFamily.values())
                     group.addPage(items.rainbowBlock(family), altarPages.get("ritual_" + family.key().getKey()));
                 group.addPage(Material.TOTEM_OF_UNDYING, altarPages.get("ritual_totem_of_undying"));
+                group.addPage(Material.TRIDENT, altarPages.get("ritual_trident"));
                 if (rainbowShapes != null)
                     group.addPage(Material.STONE_SLAB, rainbowShapes);
             }

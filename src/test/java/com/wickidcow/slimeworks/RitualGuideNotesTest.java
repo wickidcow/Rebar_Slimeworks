@@ -26,6 +26,7 @@ class RitualGuideNotesTest {
                 Map.entry("infused_elytra", 1),
                 Map.entry("soulbound_elytra", 1),
                 Map.entry("totem_of_undying", 1),
+                Map.entry("trident", 1),
                 Map.entry("rainbow_wool", 8),
                 Map.entry("rainbow_glass", 8),
                 Map.entry("rainbow_glass_pane", 8),

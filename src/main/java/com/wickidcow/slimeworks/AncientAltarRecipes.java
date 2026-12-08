@@ -173,6 +173,13 @@ public final class AncientAltarRecipes {
                 goldBlock, m3, goldBlock,
                 emerald, items.essenceOfAfterlife(), emerald,
                 goldBlock, m3, goldBlock));
+        // Ordinary trident: use the native weapon mechanics, not a custom item.
+        ItemStack shell = vanilla(Material.NAUTILUS_SHELL);
+        ItemStack staff = items.waterStaff();
+        rituals.add(ritual("trident", "Trident", vanilla(Material.TRIDENT), 1,
+                shell, m3, shell,
+                staff, vanilla(Material.NETHER_STAR), staff,
+                items.reinforcedAlloy(), m3, vanilla(Material.DIAMOND_SWORD)));
         return List.copyOf(rituals);
     }
 
