@@ -94,7 +94,11 @@ public final class MagicWorkbenchRecipes {
                 recipe("staff_elemental_fire", "Elemental Staff - Fire", items.fireStaff(),
                         null, nativeItem("lava_crystal", items.lavaCrystal()), null,
                         null, staff, null,
-                        null, staff, null));
+                        null, staff, null),
+                recipe("staff_elemental_wind", "Elemental Staff - Wind", items.windStaff(),
+                        staff, vanilla(Material.FEATHER), null,
+                        null, nativeItem("ender_lump_3", items.lump(true, 3)), null,
+                        null, vanilla(Material.FEATHER), staff));
     }
 
     private static ItemStack amount(ItemStack stack, int count) {

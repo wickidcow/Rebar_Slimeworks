@@ -36,9 +36,9 @@ final class MagicWorkbenchNativeChecks {
         var local = new EnhancedCraftingListener(items, logger);
         var chests = new OutputChestSupport(addon, items);
         var recipes = MagicWorkbenchRecipes.catalog(items).stream()
-                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire"))
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind"))
                 .toList();
-        check(recipes.size() == 6, "Expected six selected magic recipes");
+        check(recipes.size() == 7, "Expected seven selected magic recipes");
         var cover = MagicWorkbenchRecipes.enhanced(items).getFirst();
         var lava = MagicWorkbenchRecipes.lavaCrystal(items);
 
@@ -60,6 +60,9 @@ final class MagicWorkbenchNativeChecks {
         assertRecipe(recipes.get(5), "staff_elemental_fire", items.fireStaff(),
                 null, items.lavaCrystal(), null, null, items.elementalStaff(), null,
                 null, items.elementalStaff(), null);
+        assertRecipe(recipes.get(6), "staff_elemental_wind", items.windStaff(),
+                items.elementalStaff(), ItemStack.of(Material.FEATHER), null, null, items.lump(true, 3), null,
+                null, ItemStack.of(Material.FEATHER), items.elementalStaff());
         ItemStack m1 = items.lump(false, 1), blaze = ItemStack.of(Material.BLAZE_POWDER);
         assertRecipe(lava, "lava_crystal", items.lavaCrystal(),
                 m1, blaze, m1, blaze, items.fireRune(), blaze, m1, blaze, m1);
@@ -250,6 +253,24 @@ final class MagicWorkbenchNativeChecks {
             check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
                     "Visual-only Crystal accepted");
 
+            inv.setContents(doubled(baseStaff.inputs()));
+            check(local.craftMagic(table) == Outcome.CRAFTED && local.craftMagic(table) == Outcome.CRAFTED,
+                    "Wind Staff prerequisites failed");
+            craftedStaves = inv.getItem(0).clone();
+            var windGrid = recipes.get(6).inputs();
+            windGrid[0] = amount(craftedStaves, 1);
+            windGrid[8] = amount(craftedStaves, 1);
+            inv.setContents(windGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.windStaff().equals(inv.getItem(0)),
+                    "Actual Wind Staff progression failed");
+            for (int slot = 1; slot < 9; slot++) check(inv.getItem(slot) == null, "Wind Staff left input");
+            var fakeLump = ItemStack.of(items.lump(true, 3).getType());
+            fakeLump.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:ender_lump_3"));
+            inv.setContents(windGrid); inv.setItem(4, fakeLump);
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
+                    "Visual-only Ender Lump accepted");
+
             var dietRecipe = recipes.get(2);
             var fakeScale = ItemStack.of(Material.FEATHER);
             fakeScale.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:elytra_scale"));
@@ -304,7 +325,7 @@ final class MagicWorkbenchNativeChecks {
             }
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (eight exact grids, four orientations, station isolation, Crystal and Staff progression, routing and Diet Cookie components)");
+        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (nine exact grids, four orientations, station isolation, Crystal and Staff progression, routing and Diet Cookie components)");
     }
 
     private static void assertRecipe(TechnicalCraftingRecipes.Recipe recipe, String id,

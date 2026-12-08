@@ -774,6 +774,11 @@ public final class SlimeworksGuide {
                 notes.add("Reusable; does not grant fire resistance or affect other entities");
                 notes.add("Requires permission and an authentic staff");
             }
+            if (recipe.id().equals("craft_staff_elemental_wind")) {
+                notes.add("Main-hand right-click air if allowed, or plain stone, cobblestone, dirt or grass block");
+                notes.add("Launches in your look direction for one food point; half-second cooldown");
+                notes.add("Normal fall damage; denied interactions and empty hunger do not launch");
+            }
             if (recipe.id().equals("craft_staff_elemental_fire")) {
                 notes.add("Built-in Fire Aspect V; ordinary Minecraft melee combat");
                 notes.add("No right-click projectile or custom ignition handler");
@@ -907,6 +912,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.elementalStaff(), magicWorkbenchPages.get("craft_staff_elemental"));
                 group.addPage(items.waterStaff(), magicWorkbenchPages.get("craft_staff_elemental_water"));
                 group.addPage(items.fireStaff(), magicWorkbenchPages.get("craft_staff_elemental_fire"));
+                group.addPage(items.windStaff(), magicWorkbenchPages.get("craft_staff_elemental_wind"));
                 for (RainbowFamily family : RainbowFamily.values())
                     group.addPage(items.rainbowBlock(family), altarPages.get("ritual_" + family.key().getKey()));
                 if (rainbowShapes != null)

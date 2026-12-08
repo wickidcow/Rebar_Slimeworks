@@ -737,3 +737,10 @@ item:
     lore: |-
       <arrow> Built-in Fire Aspect V
       <arrow> Uses normal Minecraft melee combat
+
+  staff_elemental_wind:
+    name: "Elemental Staff - Wind"
+    lore: |-
+      <arrow> Right-click air when allowed, or plain stone or soil
+      <arrow> Launches in your look direction; costs one food point
+      <arrow> Half-second cooldown; normal fall damage applies

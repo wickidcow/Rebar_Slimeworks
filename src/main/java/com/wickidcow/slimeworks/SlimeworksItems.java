@@ -93,7 +93,7 @@ public final class SlimeworksItems {
     private final ItemStack enchantmentRune;
     private final ItemStack syntheticShulkerShell;
     private final ItemStack enderBackpack;
-    private final ItemStack elementalStaff, waterStaff, lavaCrystal, fireStaff;
+    private final ItemStack elementalStaff, waterStaff, lavaCrystal, fireStaff, windStaff;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -211,6 +211,10 @@ public final class SlimeworksItems {
         // The documented staff exceeds vanilla enchanting-table limits.
         // Native combat handles Fire Aspect; never synthesize damage or ignition.
         this.fireStaff.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.FIRE_ASPECT, 5);
+        this.windStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental_wind"));
+        this.windStaff.setData(DataComponentTypes.USE_COOLDOWN,
+                io.papermc.paper.datacomponent.item.UseCooldown.useCooldown(0.5f)
+                        .cooldownGroup(WindStaffListener.COOLDOWN_GROUP).build());
         this.portableCrafter = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "portable_crafter"));
         this.cloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "cloth"));
         this.reinforcedCloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "reinforced_cloth"));
@@ -440,6 +444,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, waterStaff);
         RebarItem.register(RebarItem.class, lavaCrystal);
         RebarItem.register(RebarItem.class, fireStaff);
+        RebarItem.register(RebarItem.class, windStaff);
         RebarItem.register(RebarItem.class, portableCrafter);
         RebarItem.register(RebarItem.class, cloth);
         RebarItem.register(RebarItem.class, reinforcedCloth);
@@ -677,6 +682,7 @@ public final class SlimeworksItems {
     public ItemStack waterStaff() { return waterStaff.clone(); }
     public ItemStack lavaCrystal() { return lavaCrystal.clone(); }
     public ItemStack fireStaff() { return fireStaff.clone(); }
+    public ItemStack windStaff() { return windStaff.clone(); }
     public ItemStack portableCrafter() { return portableCrafter.clone(); }
     public ItemStack cloth() { return cloth.clone(); }
     public ItemStack reinforcedCloth() { return reinforcedCloth.clone(); }

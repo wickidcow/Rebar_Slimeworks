@@ -41,8 +41,8 @@ final class RainbowShapePreviewNativeChecks {
         check(((SimpleStaticGuidePage) core).getButtons().size()==20, "Core categories changed");
         var gadgets = page(core,12);
         var gadgetButtons = ((SimpleStaticGuidePage) gadgets).getButtons();
-        check(gadgetButtons.size() == 38,
-                "Expected 37 core gadgets and one installed shape catalog, got " + gadgetButtons.size());
+        check(gadgetButtons.size() == 39,
+                "Expected 38 core gadgets and one installed shape catalog, got " + gadgetButtons.size());
         check(page(gadgets,6).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "ritual_elytra_scale")),
                 "Installed Elytra Scale page missing");
         check(page(gadgets,7).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "ritual_elytra")),
@@ -53,9 +53,10 @@ final class RainbowShapePreviewNativeChecks {
                 "Installed Soulbound Elytra page missing");
         check(page(gadgets,10).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "craft_staff_elemental")) &&
                 page(gadgets,11).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "craft_staff_elemental_water")) &&
-                page(gadgets,12).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "craft_staff_elemental_fire")),
+                page(gadgets,12).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "craft_staff_elemental_fire")) &&
+                page(gadgets,13).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "craft_staff_elemental_wind")),
                 "Installed Staff recipe pages missing");
-        var shapeCatalog = page(gadgets,37);
+        var shapeCatalog = page(gadgets,38);
         check(shapeCatalog.getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "rainbow_shapes")) &&
                 ((SimpleStaticGuidePage) shapeCatalog).getButtons().size()==8, "Missing native shape groups");
         var world = Bukkit.getWorlds().getFirst();

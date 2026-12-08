@@ -224,6 +224,7 @@ final class MagicalUtilityNativeChecks {
                 fixture.lastOpened == fixture.ender,
                 "Guard not released or native Ender Chest contents changed");
         checkWaterStaff(items);
+        checkWindStaff(items);
         logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, three recipes, guarded Ender Chest and Water Staff use)");
     }
 
@@ -294,9 +295,84 @@ final class MagicalUtilityNativeChecks {
         check(fixture.fireTicks == 0 && fixture.fireWrites == 3, "Guard not released");
     }
 
+    private static void checkWindStaff(SlimeworksItems items) {
+        var permission = Bukkit.getPluginManager().getPermission("slimeworks.staff.wind.use");
+        check(permission != null && permission.getDefault().getValue(false), "Wind Staff permission missing");
+        var staff = items.windStaff();
+        var group = com.wickidcow.slimeworks.WindStaffListener.COOLDOWN_GROUP;
+        var cooldown = staff.getData(DataComponentTypes.USE_COOLDOWN);
+        check(RebarItem.isRebarItem(staff, new NamespacedKey("slimeworks", "staff_elemental_wind")) &&
+                Key.key("slimeworks:staff_elemental_wind").equals(staff.getData(DataComponentTypes.ITEM_MODEL)) &&
+                cooldown != null && group.equals(cooldown.cooldownGroup()) && cooldown.seconds() == 0.5f,
+                "Wind Staff identity/cooldown mismatch");
+        var fixture = new ChestAccess(staff);
+        var use = new com.wickidcow.slimeworks.WindStaffListener(items, event -> true);
+        var other = new com.wickidcow.slimeworks.WindStaffListener(items, event -> true);
+        var event = fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff);
+        use.onInteract(event);
+        check(event.useItemInHand() == Event.Result.DENY && fixture.food == 19 &&
+                fixture.saturation == 19 && fixture.cooldown == 10 && fixture.velocityWrites == 1 &&
+                fixture.velocity.distanceSquared(new org.bukkit.util.Vector(0, 0, 2)) < 0.000001 &&
+                fixture.hand.equals(staff), "Wind use did not conserve staff or apply exact cost/velocity");
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        check(fixture.food == 19 && fixture.velocityWrites == 1, "Cooldown allowed another launch");
+        fixture.cooldown = 0;
+        var denied = fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff);
+        denied.setUseItemInHand(Event.Result.DENY);
+        use.onInteract(denied);
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.OFF_HAND, staff));
+        fixture.permission = false;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        fixture.permission = true;
+        var cancelled = new com.wickidcow.slimeworks.WindStaffListener(items, proposal -> {
+            proposal.setCancelled(true); return false;
+        });
+        cancelled.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        var altered = new com.wickidcow.slimeworks.WindStaffListener(items, proposal -> {
+            proposal.setFoodLevel(0); return true;
+        });
+        altered.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        var fake = ItemStack.of(Material.STICK);
+        fake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:staff_elemental_wind"));
+        fixture.hand = fake;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, fake));
+        fixture.hand = staff.clone();
+        fixture.food = 0;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        check(fixture.food == 0 && fixture.velocityWrites == 1 && fixture.cooldown == 0,
+                "Denied, altered, spoofed or hungry staff use launched");
+        fixture.food = 10; fixture.saturation = 4;
+        var outer = fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff);
+        var nested = fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff);
+        fixture.onPermission = () -> other.onInteract(nested);
+        use.onInteract(outer);
+        fixture.onPermission = () -> {};
+        check(fixture.food == 9 && fixture.saturation == 4 && fixture.velocityWrites == 2 &&
+                nested.useItemInHand() == Event.Result.DENY, "Recursive use or saturation handling failed");
+        fixture.cooldown = 0;
+        var stale = new com.wickidcow.slimeworks.WindStaffListener(items, proposal -> {
+            fixture.food = 8; return true;
+        });
+        stale.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        check(fixture.food == 8 && fixture.velocityWrites == 2, "Foreign hunger edit was overwritten");
+        fixture.food = 8;
+        fixture.cooldown = 0;
+        fixture.vehicle = true;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        check(fixture.food == 8 && fixture.velocityWrites == 2, "Vehicle use launched");
+        check(com.wickidcow.slimeworks.WindStaffListener.isLaunchSurface(Material.STONE) &&
+                com.wickidcow.slimeworks.WindStaffListener.isLaunchSurface(Material.GRASS_BLOCK) &&
+                !com.wickidcow.slimeworks.WindStaffListener.isLaunchSurface(Material.CHEST),
+                "Block fallback must exclude interactive blocks");
+    }
+
     private static final class ChestAccess {
         ItemStack hand;
         int opens, fireTicks, fireWrites;
+        int food = 20, cooldown, velocityWrites;
+        float saturation = 20;
+        boolean vehicle;
+        org.bukkit.util.Vector velocity = new org.bukkit.util.Vector();
         boolean permission = true, online = true, dead;
         Runnable onPermission = () -> {};
         Runnable onOpen = () -> {};
@@ -318,6 +394,15 @@ final class MagicalUtilityNativeChecks {
                         case "isOnline" -> online;
                         case "isDead" -> dead;
                         case "getFireTicks" -> fireTicks;
+                        case "getFoodLevel" -> food;
+                        case "setFoodLevel" -> { food = (int) args[0]; yield null; }
+                        case "getSaturation" -> saturation;
+                        case "setSaturation" -> { saturation = (float) args[0]; yield null; }
+                        case "getCooldown" -> cooldown;
+                        case "setCooldown" -> { cooldown = (int) args[1]; yield null; }
+                        case "isInsideVehicle" -> vehicle;
+                        case "getLocation" -> new org.bukkit.Location(null, 0, 0, 0, 0, 0);
+                        case "setVelocity" -> { velocity = ((org.bukkit.util.Vector) args[0]).clone(); velocityWrites++; yield null; }
                         case "setFireTicks" -> { fireTicks = (int) args[0]; fireWrites++; yield null; }
                         case "hasPermission" -> { onPermission.run(); yield permission; }
                         case "getEnderChest" -> ender;

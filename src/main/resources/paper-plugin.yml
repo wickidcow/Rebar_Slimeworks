@@ -97,3 +97,7 @@ permissions:
   slimeworks.staff.water.use:
     default: true
     description: Extinguish yourself using an authentic Slimeworks Water Staff
+
+  slimeworks.staff.wind.use:
+    default: true
+    description: Launch yourself using an authentic Slimeworks Wind Staff
