@@ -725,3 +725,15 @@ item:
     lore: |-
       <arrow> Right-click air to extinguish yourself
       <arrow> Reusable; does not grant fire resistance
+
+  lava_crystal:
+    name: "Lava Crystal"
+    lore: |-
+      <arrow> Magical crafting component
+      <arrow> Infuses an Elemental Staff with fire
+
+  staff_elemental_fire:
+    name: "Elemental Staff - Fire"
+    lore: |-
+      <arrow> Built-in Fire Aspect V
+      <arrow> Uses normal Minecraft melee combat

@@ -36,10 +36,11 @@ final class MagicWorkbenchNativeChecks {
         var local = new EnhancedCraftingListener(items, logger);
         var chests = new OutputChestSupport(addon, items);
         var recipes = MagicWorkbenchRecipes.catalog(items).stream()
-                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water"))
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire"))
                 .toList();
-        check(recipes.size() == 5, "Expected five selected magic recipes");
+        check(recipes.size() == 6, "Expected six selected magic recipes");
         var cover = MagicWorkbenchRecipes.enhanced(items).getFirst();
+        var lava = MagicWorkbenchRecipes.lavaCrystal(items);
 
         ItemStack m2 = items.lump(false, 2), m3 = items.lump(false, 3), g8 = items.gold(8);
         assertRecipe(cover, "magical_book_cover", items.magicalBookCover(),
@@ -56,6 +57,19 @@ final class MagicWorkbenchNativeChecks {
         assertRecipe(recipes.get(4), "staff_elemental_water", items.waterStaff(),
                 items.elementalStaff(), ItemStack.of(Material.LILY_PAD), null, null, m2, null,
                 null, ItemStack.of(Material.LILY_PAD), items.elementalStaff());
+        assertRecipe(recipes.get(5), "staff_elemental_fire", items.fireStaff(),
+                null, items.lavaCrystal(), null, null, items.elementalStaff(), null,
+                null, items.elementalStaff(), null);
+        ItemStack m1 = items.lump(false, 1), blaze = ItemStack.of(Material.BLAZE_POWDER);
+        assertRecipe(lava, "lava_crystal", items.lavaCrystal(),
+                m1, blaze, m1, blaze, items.fireRune(), blaze, m1, blaze, m1);
+        check(items.lavaCrystal().getType() == Material.PLAYER_HEAD &&
+                items.fireStaff().getType() == Material.STICK &&
+                items.fireStaff().getEnchantments().equals(java.util.Map.of(org.bukkit.enchantments.Enchantment.FIRE_ASPECT, 5)) &&
+                items.elementalStaff().getEnchantments().isEmpty() &&
+                items.waterStaff().getEnchantments().isEmpty() &&
+                ItemStack.of(Material.STICK).getEnchantments().isEmpty(),
+                "Fire Staff must have exactly native Fire Aspect V on its mapped carrier");
         var vanillaCookie = ItemStack.of(Material.COOKIE);
         var diet = items.dietCookie();
         var food = diet.getData(DataComponentTypes.FOOD);
@@ -113,12 +127,30 @@ final class MagicWorkbenchNativeChecks {
 
             vertical.setType(Material.DISPENSER, false);
             Inventory ordinary = ((Dispenser) vertical.getState()).getInventory();
+            ItemStack craftedCrystal;
             try {
                 ordinary.setContents(cover.inputs());
                 check(local.craftMagic(table) == Outcome.INVALID_STRUCTURE && Arrays.equals(before, snapshot(inv)),
                         "Magic Workbench overrode vertical Enhanced Crafting Table");
                 check(local.craft(table) == Outcome.CRAFTED && ordinary.getItem(0).equals(items.magicalBookCover()),
                         "Book Cover failed at Enhanced Crafting Table");
+                ordinary.setContents(doubled(lava.inputs()));
+                var lavaBefore = snapshot(ordinary);
+                check(local.craft(table) == Outcome.OUTPUT_BLOCKED && Arrays.equals(lavaBefore, snapshot(ordinary)),
+                        "Full stacked Lava Crystal grid consumed ingredients without result space");
+                ordinary.setContents(lava.inputs());
+                var fakeRune = ItemStack.of(items.fireRune().getType());
+                fakeRune.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:ancient_rune_fire"));
+                ordinary.setItem(4, fakeRune);
+                lavaBefore = snapshot(ordinary);
+                check(local.craft(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(lavaBefore, snapshot(ordinary)),
+                        "Visual-only Fire Rune accepted");
+                ordinary.setContents(lava.inputs());
+                check(local.craft(table) == Outcome.CRAFTED && items.lavaCrystal().equals(ordinary.getItem(0)),
+                        "Actual Lava Crystal craft failed");
+                craftedCrystal = ordinary.getItem(0).clone();
+                for (int slot = 1; slot < 9; slot++) check(ordinary.getItem(slot) == null, "Crystal craft left input");
+                check(local.craft(table) == Outcome.PATTERN_MISMATCH, "Lava Crystal replay produced another crystal");
                 for (var recipe : recipes) {
                     ordinary.setContents(recipe.inputs());
                     var ordinaryBefore = snapshot(ordinary);
@@ -134,6 +166,10 @@ final class MagicWorkbenchNativeChecks {
             before = snapshot(inv);
             check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
                     "Magic Workbench accepted Book Cover");
+            inv.setContents(lava.inputs());
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
+                    "Lava Crystal crafted at wrong station");
             for (var recipe : recipes) {
                 inv.setContents(recipe.inputs());
                 check(local.craftMagic(table) == Outcome.CRAFTED && inv.getItem(0).equals(recipe.output()),
@@ -192,6 +228,28 @@ final class MagicWorkbenchNativeChecks {
                         Arrays.equals(before, snapshot(inv)), "Invalid second base Staff accepted");
             }
 
+            // Consume the actual Crystal made above and two newly crafted base Staffs.
+            inv.setContents(doubled(baseStaff.inputs()));
+            check(local.craftMagic(table) == Outcome.CRAFTED && local.craftMagic(table) == Outcome.CRAFTED,
+                    "Fire Staff prerequisites failed");
+            craftedStaves = inv.getItem(0).clone();
+            var fireRecipe = recipes.get(5);
+            var fireGrid = fireRecipe.inputs();
+            fireGrid[1] = craftedCrystal;
+            fireGrid[4] = amount(craftedStaves, 1);
+            fireGrid[7] = amount(craftedStaves, 1);
+            inv.setContents(fireGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.fireStaff().equals(inv.getItem(0)),
+                    "Actual Lava Crystal and Staff progression failed");
+            for (int slot = 1; slot < 9; slot++) check(inv.getItem(slot) == null, "Fire Staff craft left inputs");
+            var counterfeitCrystal = ItemStack.of(Material.PLAYER_HEAD);
+            counterfeitCrystal.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:lava_crystal"));
+            inv.setContents(fireGrid);
+            inv.setItem(1, counterfeitCrystal);
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
+                    "Visual-only Crystal accepted");
+
             var dietRecipe = recipes.get(2);
             var fakeScale = ItemStack.of(Material.FEATHER);
             fakeScale.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:elytra_scale"));
@@ -246,7 +304,7 @@ final class MagicWorkbenchNativeChecks {
             }
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (six exact grids, four orientations, station isolation, Staff progression, routing and Diet Cookie components)");
+        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (eight exact grids, four orientations, station isolation, Crystal and Staff progression, routing and Diet Cookie components)");
     }
 
     private static void assertRecipe(TechnicalCraftingRecipes.Recipe recipe, String id,

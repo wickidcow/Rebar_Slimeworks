@@ -90,6 +90,8 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("soulbound_elytra"));
         expectedItemIds.add(key("staff_elemental"));
         expectedItemIds.add(key("staff_elemental_water"));
+        expectedItemIds.add(key("lava_crystal"));
+        expectedItemIds.add(key("staff_elemental_fire"));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
 
@@ -262,8 +264,8 @@ final class GuideGraphChecks {
         }
         check(machine.getGui(null).getItem(5, 5) instanceof PageButton, "Utility recipe catalog missing");
         GuidePage utilityCrafting = ((PageButton) machine.getGui(null).getItem(5, 5)).getPage();
-        check(utilityCrafting.getKey().equals(key("utility_crafting")) && buttons(utilityCrafting).size() == 27,
-                "Expected twenty-seven utility recipes");
+        check(utilityCrafting.getKey().equals(key("utility_crafting")) && buttons(utilityCrafting).size() == 28,
+                "Expected twenty-eight utility recipes");
         GuidePage chestRecipe = ((PageButton) buttons(utilityCrafting).getFirst()).getPage();
         check(chestRecipe.getKey().equals(key("craft_output_chest")) &&
                 outputChestInfo.getGui(null).getItem(4, 4) instanceof PageButton chestLink &&
@@ -362,13 +364,18 @@ final class GuideGraphChecks {
         }
         check(grindingPages.size() == 65, "All grinding pages must be reachable");
         GuidePage magical = ((PageButton) categories.get(9)).getPage();
-        check(buttons(magical).size() == 23, "Expected six core lumps, four earlier components and thirteen ritual results");
+        check(buttons(magical).size() == 24, "Expected six lumps, four components, thirteen rituals and Lava Crystal");
+        GuidePage crystal = ((PageButton) buttons(magical).get(23)).getPage();
+        check(crystal == ((PageButton) buttons(utilityCrafting).get(27)).getPage() &&
+                crystal.getKey().equals(key("craft_lava_crystal")) &&
+                crystal.getGui(null).getItem(7, 5) instanceof PageButton crystalStation &&
+                crystalStation.getPage() == machine, "Shared Lava Crystal recipe missing");
         GuidePage magicWorkbench = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(11)).getPage();
         check(magicWorkbench.getKey().equals(key("magic_workbench")), "Magic Workbench missing");
         check(magicWorkbench.getGui(null).getItem(4, 4) instanceof PageButton, "Missing Magic Workbench catalog");
         GuidePage magicWorkbenchCatalog = ((PageButton) magicWorkbench.getGui(null).getItem(4, 4)).getPage();
         check(magicWorkbenchCatalog.getKey().equals(key("magic_workbench_recipes")) &&
-                buttons(magicWorkbenchCatalog).size() == 10, "Expected ten Magic Workbench recipes");
+                buttons(magicWorkbenchCatalog).size() == 11, "Expected eleven Magic Workbench recipes");
         GuidePage cover = ((PageButton) buttons(magical).get(6)).getPage();
         check(cover == ((PageButton) buttons(utilityCrafting).get(2)).getPage() &&
                 cover.getKey().equals(key("craft_magical_book_cover")) &&
@@ -387,7 +394,7 @@ final class GuideGraphChecks {
         check(lumpCrafting.getKey().equals(key("lump_crafting")) &&
                 buttons(lumpCrafting).size() == 4, "All four upgrades must be reachable");
         GuidePage gadgets = ((PageButton) categories.get(12)).getPage();
-        check(buttons(gadgets).size() == 36, "Magical gadget acquisition guide entries missing");
+        check(buttons(gadgets).size() == 37, "Magical gadget acquisition guide entries missing");
         GuidePage backpack = ((PageButton) buttons(gadgets).get(4)).getPage();
         check(backpack == ((PageButton) buttons(magicWorkbenchCatalog).get(6)).getPage() &&
                 backpack.getKey().equals(key("craft_ender_backpack")), "Ender Backpack recipe link mismatch");
@@ -485,7 +492,7 @@ final class GuideGraphChecks {
                 soulboundElytra.getKey().equals(key("ritual_soulbound_elytra")) &&
                 soulboundElytra.getGui(null).getItem(7, 5) instanceof PageButton boundStation &&
                 boundStation.getPage() == altar, "Shared Soulbound Elytra ritual page missing");
-        var staffKeys = List.of("craft_staff_elemental", "craft_staff_elemental_water");
+        var staffKeys = List.of("craft_staff_elemental", "craft_staff_elemental_water", "craft_staff_elemental_fire");
         for (int staffIndex = 0; staffIndex < staffKeys.size(); staffIndex++) {
             GuidePage staff = ((PageButton) buttons(gadgets).get(10 + staffIndex)).getPage();
             check(staff == ((PageButton) buttons(magicWorkbenchCatalog).get(8 + staffIndex)).getPage() &&
@@ -495,7 +502,7 @@ final class GuideGraphChecks {
         }
         int rainbowIndex = 0;
         for (var family : com.wickidcow.slimeworks.RainbowFamily.values()) {
-            GuidePage rainbow = ((PageButton) buttons(gadgets).get(12 + rainbowIndex)).getPage();
+            GuidePage rainbow = ((PageButton) buttons(gadgets).get(13 + rainbowIndex)).getPage();
             check(rainbow == ((PageButton) buttons(rituals).get(17 + rainbowIndex)).getPage() &&
                     rainbow.getKey().equals(key("ritual_" + family.key().getKey())) &&
                     rainbow.getGui(null).getItem(7, 5) instanceof PageButton station &&
@@ -587,8 +594,8 @@ final class GuideGraphChecks {
                 case "useful_items" -> 6;
                 case "miscellaneous_items" -> 10;
                 case "technical_components" -> 12;
-                case "magic_items" -> 23;
-                case "magical_gadgets" -> 36; // Twelve utilities/components and twenty-four rainbow blocks.
+                case "magic_items" -> 24;
+                case "magical_gadgets" -> 37; // Thirteen utilities/components and twenty-four rainbow blocks.
                 case "food" -> 18; // Two original foods, six jerkies, four specialties, six juices.
                 case "resources" -> 7;
                 default -> 0;

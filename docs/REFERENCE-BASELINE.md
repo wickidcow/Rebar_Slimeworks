@@ -79,3 +79,7 @@ https://slimefun.page/item/126-elemental-staff-water . Owner mapping IDs
 yields, permission and main-hand air-only/self-only restrictions are independent
 Slimeworks decisions. Water Staff clears present fire without a status effect
 or consumption; the base is a component. No copied implementation.
+
+### Lava Crystal and Fire Staff
+
+Public observable references: https://github.com/Slimefun/Slimefun4/wiki/Magical-Items and https://slimefun.page/item/151-lava-crystal (four Magic Lump I, four Blaze Powder and Fire Rune at Enhanced Crafting Table); https://slimefun.furryrefuge.com/item/STAFF_ELEMENTAL_FIRE (Crystal plus two base staves at Magic Workbench); https://github.com/Slimefun/Slimefun4/wiki/Elemental-Staves (Fire Aspect V stick). Verified current owner pack mapping 2200159 and 2200160 and carriers. Exact grid and yields are independent choices; native enchantment only. No custom combat implementation or asset changes.

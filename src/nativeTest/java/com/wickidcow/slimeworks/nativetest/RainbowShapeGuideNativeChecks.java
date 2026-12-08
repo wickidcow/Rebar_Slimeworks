@@ -29,19 +29,19 @@ final class RainbowShapeGuideNativeChecks {
         var gadgets = page(core, 12);
         check(gadgets.getKey().equals(key("category_magical_gadgets")),
                 "Wrong Magical Gadgets category key: " + gadgets.getKey());
-        check(buttons(gadgets).size() == 37,
-                "Expected existing 36 gadgets and one shape catalog, got " + buttons(gadgets).size());
+        check(buttons(gadgets).size() == 38,
+                "Expected existing 37 gadgets and one shape catalog, got " + buttons(gadgets).size());
         check(page(gadgets, 7).getKey().equals(key("ritual_elytra")), "Preview Elytra guide missing");
         check(page(gadgets, 8).getKey().equals(key("ritual_infused_elytra")), "Preview Infused Elytra guide missing");
         check(page(gadgets, 9).getKey().equals(key("ritual_soulbound_elytra")), "Preview Soulbound Elytra guide missing");
-        var shapes = page(gadgets, 36);
+        var shapes = page(gadgets, 37);
         check(shapes.getKey().equals(key("rainbow_shapes")) && buttons(shapes).size() == 8,
                 "Missing eight native shape categories");
         var machine = page(page(core, 2), 0);
         check(machine.getKey().equals(key("enhanced_crafting_table")), "Wrong crafting station");
         var utility = ((PageButton) machine.getGui(null).getItem(5,5)).getPage();
-        check(utility.getKey().equals(key("utility_crafting")) && buttons(utility).size() == 28 &&
-                page(utility, 27) == shapes, "Utility route must reuse the same shape catalog");
+        check(utility.getKey().equals(key("utility_crafting")) && buttons(utility).size() == 29 &&
+                page(utility, 28) == shapes, "Utility route must reuse the same shape catalog");
 
         var food = page(core,8);
         check(buttons(food).size() == 18 && page(food,10) == page(utility,26) &&
@@ -57,13 +57,17 @@ final class RainbowShapeGuideNativeChecks {
                     "Preview juice page missing or duplicated");
         var magic = page(page(core, 2), 11);
         var magicCatalog = ((PageButton) magic.getGui(null).getItem(4,4)).getPage();
-        check(magic.getKey().equals(key("magic_workbench")) && buttons(magicCatalog).size() == 10 &&
+        check(magic.getKey().equals(key("magic_workbench")) && buttons(magicCatalog).size() == 11 &&
                 page(food,11) == page(magicCatalog,7) &&
                 page(food,11).getKey().equals(key("craft_diet_cookie")),
                 "Preview Diet Cookie must reuse the Magic Workbench recipe page");
         check(page(gadgets,10) == page(magicCatalog,8) && page(gadgets,11) == page(magicCatalog,9) &&
                 page(gadgets,10).getKey().equals(key("craft_staff_elemental")) &&
-                page(gadgets,11).getKey().equals(key("craft_staff_elemental_water")), "Preview Staff pages missing");
+                page(gadgets,11).getKey().equals(key("craft_staff_elemental_water")) &&
+                page(gadgets,12) == page(magicCatalog,10) &&
+                page(gadgets,12).getKey().equals(key("craft_staff_elemental_fire")), "Preview Staff pages missing");
+        check(page(page(core,9),23) == page(utility,27) &&
+                page(utility,27).getKey().equals(key("craft_lava_crystal")), "Preview Crystal page missing");
 
         var actualRecipes = RainbowShapeRecipes.catalog(items);
         var seen = new HashSet<NamespacedKey>();
@@ -115,13 +119,14 @@ final class RainbowShapeGuideNativeChecks {
         }
         var ordinary = new SlimeworksGuide(addon, items);
         var ordinaryGadgets = page(page(ordinary.landingPage(), 0), 12);
-        check(buttons(ordinaryGadgets).size() == 36 &&
+        check(buttons(ordinaryGadgets).size() == 37 &&
                 page(ordinaryGadgets, 6).getKey().equals(key("ritual_elytra_scale")) &&
                 page(ordinaryGadgets, 7).getKey().equals(key("ritual_elytra")) &&
                 page(ordinaryGadgets, 8).getKey().equals(key("ritual_infused_elytra")) &&
                 page(ordinaryGadgets, 9).getKey().equals(key("ritual_soulbound_elytra")) &&
                 page(ordinaryGadgets, 10).getKey().equals(key("craft_staff_elemental")) &&
                 page(ordinaryGadgets, 11).getKey().equals(key("craft_staff_elemental_water")) &&
+                page(ordinaryGadgets, 12).getKey().equals(key("craft_staff_elemental_fire")) &&
                 buttons(ordinaryGadgets).stream().filter(PageButton.class::isInstance)
                         .map(PageButton.class::cast).noneMatch(b -> b.getPage().getKey().equals(key("rainbow_shapes"))) &&
                 installed.equals(RebarGuide.getRootPage().getButtons()),

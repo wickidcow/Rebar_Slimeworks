@@ -156,6 +156,7 @@ public final class SlimeworksGuide {
         utilityRecipes.addAll(AdvancedMedicalRecipes.catalog(items));
         utilityRecipes.addAll(JerkyRecipes.catalog(items));
         utilityRecipes.addAll(SpecialFoodRecipes.catalog(items));
+        utilityRecipes.add(MagicWorkbenchRecipes.lavaCrystal(items));
         for (var recipe : utilityRecipes) {
             var notes = new java.util.ArrayList<>(java.util.List.of("Load the displayed exact grid, including its empty slots",
                             "Right-click the Crafting Table above the Dispenser",
@@ -773,6 +774,10 @@ public final class SlimeworksGuide {
                 notes.add("Reusable; does not grant fire resistance or affect other entities");
                 notes.add("Requires permission and an authentic staff");
             }
+            if (recipe.id().equals("craft_staff_elemental_fire")) {
+                notes.add("Built-in Fire Aspect V; ordinary Minecraft melee combat");
+                notes.add("No right-click projectile or custom ignition handler");
+            }
             if (recipe.id().equals("craft_ender_backpack")) {
                 notes.add("Hold the backpack in main hand and right-click air");
                 notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
@@ -886,6 +891,7 @@ public final class SlimeworksGuide {
                 for (var ritual : altarRecipes)
                     if (!ritual.id().startsWith("ritual_rainbow_") && !ritual.id().equals("ritual_elytra_scale") && !ritual.id().equals("ritual_elytra") && !ritual.id().equals("ritual_infused_elytra") && !ritual.id().equals("ritual_soulbound_elytra"))
                         group.addPage(ritual.result(), altarPages.get(ritual.id()));
+                group.addPage(items.lavaCrystal(), utilityPages.get("craft_lava_crystal"));
             }
             if (cat.id().equals("magical_gadgets")) {
                 group.addPage(items.flaskOfKnowledge(), magicWorkbenchPages.get("craft_flask_of_knowledge"));
@@ -900,6 +906,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.soulboundElytra(), altarPages.get("ritual_soulbound_elytra"));
                 group.addPage(items.elementalStaff(), magicWorkbenchPages.get("craft_staff_elemental"));
                 group.addPage(items.waterStaff(), magicWorkbenchPages.get("craft_staff_elemental_water"));
+                group.addPage(items.fireStaff(), magicWorkbenchPages.get("craft_staff_elemental_fire"));
                 for (RainbowFamily family : RainbowFamily.values())
                     group.addPage(items.rainbowBlock(family), altarPages.get("ritual_" + family.key().getKey()));
                 if (rainbowShapes != null)

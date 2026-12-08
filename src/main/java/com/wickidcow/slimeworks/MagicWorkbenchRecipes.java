@@ -27,6 +27,17 @@ public final class MagicWorkbenchRecipes {
                         null, null, null));
     }
 
+    /** Full-grid Enhanced Crafting Table component, appended to the utility catalog. */
+    public static Recipe lavaCrystal(SlimeworksItems items) {
+        Ingredient lump = nativeItem("magic_lump_1", items.lump(false, 1));
+        Ingredient rune = nativeItem("ancient_rune_fire", items.fireRune());
+        Ingredient blaze = vanilla(Material.BLAZE_POWDER);
+        return recipe("lava_crystal", "Lava Crystal", items.lavaCrystal(),
+                lump, blaze, lump,
+                blaze, rune, blaze,
+                lump, blaze, lump);
+    }
+
     public static List<Recipe> catalog(SlimeworksItems items) {
         Ingredient lump2 = nativeItem("magic_lump_2", items.lump(false, 2));
         Ingredient lump3 = nativeItem("magic_lump_3", items.lump(false, 3));
@@ -79,7 +90,11 @@ public final class MagicWorkbenchRecipes {
                 recipe("staff_elemental_water", "Elemental Staff - Water", items.waterStaff(),
                         staff, lily, null,
                         null, lump2, null,
-                        null, lily, staff));
+                        null, lily, staff),
+                recipe("staff_elemental_fire", "Elemental Staff - Fire", items.fireStaff(),
+                        null, nativeItem("lava_crystal", items.lavaCrystal()), null,
+                        null, staff, null,
+                        null, staff, null));
     }
 
     private static ItemStack amount(ItemStack stack, int count) {

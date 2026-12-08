@@ -93,7 +93,7 @@ public final class SlimeworksItems {
     private final ItemStack enchantmentRune;
     private final ItemStack syntheticShulkerShell;
     private final ItemStack enderBackpack;
-    private final ItemStack elementalStaff, waterStaff;
+    private final ItemStack elementalStaff, waterStaff, lavaCrystal, fireStaff;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -206,6 +206,11 @@ public final class SlimeworksItems {
         this.enderBackpack = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "ender_backpack"));
         this.elementalStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental"));
         this.waterStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental_water"));
+        this.lavaCrystal = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "lava_crystal"));
+        this.fireStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental_fire"));
+        // The documented staff exceeds vanilla enchanting-table limits.
+        // Native combat handles Fire Aspect; never synthesize damage or ignition.
+        this.fireStaff.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.FIRE_ASPECT, 5);
         this.portableCrafter = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "portable_crafter"));
         this.cloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "cloth"));
         this.reinforcedCloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "reinforced_cloth"));
@@ -433,6 +438,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, enderBackpack);
         RebarItem.register(RebarItem.class, elementalStaff);
         RebarItem.register(RebarItem.class, waterStaff);
+        RebarItem.register(RebarItem.class, lavaCrystal);
+        RebarItem.register(RebarItem.class, fireStaff);
         RebarItem.register(RebarItem.class, portableCrafter);
         RebarItem.register(RebarItem.class, cloth);
         RebarItem.register(RebarItem.class, reinforcedCloth);
@@ -668,6 +675,8 @@ public final class SlimeworksItems {
     public ItemStack enderBackpack() { return enderBackpack.clone(); }
     public ItemStack elementalStaff() { return elementalStaff.clone(); }
     public ItemStack waterStaff() { return waterStaff.clone(); }
+    public ItemStack lavaCrystal() { return lavaCrystal.clone(); }
+    public ItemStack fireStaff() { return fireStaff.clone(); }
     public ItemStack portableCrafter() { return portableCrafter.clone(); }
     public ItemStack cloth() { return cloth.clone(); }
     public ItemStack reinforcedCloth() { return reinforcedCloth.clone(); }
