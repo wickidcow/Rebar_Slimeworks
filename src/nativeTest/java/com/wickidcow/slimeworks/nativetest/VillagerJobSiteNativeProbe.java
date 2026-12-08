@@ -5,7 +5,18 @@ import com.wickidcow.slimeworks.VillagerRuneAuthorization;
 import com.wickidcow.slimeworks.VillagerRuneProtection;
 import com.wickidcow.slimeworks.VillagerRuneTransaction;
 import io.github.pylonmc.rebar.item.RebarItem;
-import io.github.pylonmc.rebar.item.builder.ItemStackBuilder;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import com.wickidcow.slimeworks.AncientAltarRecipes;
+import com.wickidcow.slimeworks.AncientAltarSupport;
+import com.wickidcow.slimeworks.SlimeworksGuide;
+import io.github.pylonmc.rebar.guide.button.PageButton;
+import io.github.pylonmc.rebar.guide.pages.base.GuidePage;
+import io.github.pylonmc.rebar.guide.pages.base.SimpleStaticGuidePage;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
+import org.bukkit.block.Dispenser;
+import org.bukkit.inventory.Inventory;
+import java.util.Arrays;
 import io.github.pylonmc.rebar.registry.RebarRegistry;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.GameMode;
@@ -283,31 +294,35 @@ final class VillagerJobSiteNativeProbe {
         }
 
         private void verifyRuneTransaction(JavaPlugin harness) {
-            // All production registry/guide assertions ran before this late,
-            // disposable first-boot probe. Never register this item in the
-            // installable addon just to make the test pass.
+            // Default production registry/guide assertions ran before this late,
+            // disposable first-boot opt-in fixture. Use the real production template.
+            var addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
+            check(addon != null && !addon.getConfig().getBoolean("villagers-rune.enabled", false),
+                    "Ordinary smoke must start with Villagers Rune disabled");
             var id = new NamespacedKey("slimeworks", "ancient_rune_villagers");
             var schema = new NamespacedKey("slimeworks", "item_schema_version");
-            check(!RebarRegistry.ITEMS.getKeys().contains(id),
-                    "Unfinished Villagers Rune unexpectedly registered before native fixture");
-            var template = ItemStackBuilder.rebar(Material.FIREWORK_STAR, id)
-                    .editPdc(pdc -> pdc.set(schema, PersistentDataType.INTEGER, 1)).build();
-            check(template.getType() == Material.FIREWORK_STAR && template.getAmount() == 1
-                            && Integer.valueOf(1).equals(template.getPersistentDataContainer()
-                            .get(schema, PersistentDataType.INTEGER)),
-                    "CI Rune fixture has wrong material, amount or schema");
-            harness.getLogger().info("Villagers Rune fixture identity before registration: "
-                    + RebarItem.isRebarItem(template, id));
-            RebarItem.register(RebarItem.class, template.clone());
-            check(RebarRegistry.ITEMS.getKeys().contains(id) && RebarItem.isRebarItem(template, id),
-                    "CI Rune fixture registration did not establish native identity");
-            var transaction = new VillagerRuneTransaction(template, harness.getLogger());
+            var disabled = new SlimeworksItems(addon);
+            check(!disabled.villagersRuneEnabled() && !RebarRegistry.ITEMS.getKeys().contains(id) &&
+                    AncientAltarRecipes.catalog(disabled).stream().noneMatch(r -> r.id().equals("ritual_ancient_rune_villagers")),
+                    "Disabled Rune leaked into registry or catalog");
+            var enabled = new SlimeworksItems(addon, true);
+            var template = enabled.villagersRune();
+            enabled.registerVillagersRune();
+            check(template.getType() == Material.FIREWORK_STAR && template.getAmount() == 1 &&
+                    Integer.valueOf(1).equals(template.getPersistentDataContainer().get(schema, PersistentDataType.INTEGER)) &&
+                    Key.key(id.toString()).equals(template.getData(DataComponentTypes.ITEM_MODEL)) &&
+                    RebarRegistry.ITEMS.getKeys().contains(id) && RebarItem.isRebarItem(template, id),
+                    "Opted-in production Rune identity/model mismatch");
+            ItemStack crafted = verifyRuneRecipe(addon, enabled);
+            boolean[] researchAllowed = {true};
+            var transaction = new VillagerRuneTransaction(template, harness.getLogger(), p -> researchAllowed[0]);
             var services = Bukkit.getServicesManager();
             Villager subject = spawnExperiencedVillager();
-            var two = template.clone();
+            var two = crafted.clone();
             two.setAmount(2);
             ItemStack[] held = {two.clone()};
             int[] slot = {4}, writes = {0}, behavior = {0};
+            Runnable[] afterDebit = {() -> {}};
             PlayerInventory inventory = (PlayerInventory) Proxy.newProxyInstance(
                     PlayerInventory.class.getClassLoader(), new Class<?>[]{PlayerInventory.class},
                     (self, method, args) -> switch (method.getName()) {
@@ -330,6 +345,7 @@ final class VillagerJobSiteNativeProbe {
                                 held[0] = ItemStack.of(Material.DIAMOND);
                                 throw new IllegalStateException("Unrelated replacement");
                             }
+                            if (fail == 5) afterDebit[0].run();
                             yield null;
                         }
                         default -> throw new AssertionError("Unexpected Rune inventory call: " + method.getName());
@@ -343,6 +359,7 @@ final class VillagerJobSiteNativeProbe {
                         case "getLocation" -> subject.getLocation().clone();
                         case "getInventory" -> inventory;
                         case "hasPermission" -> true;
+                        case "sendActionBar" -> null;
                         default -> throw new AssertionError("Unexpected Rune player call: " + method.getName());
                     });
             java.util.function.Supplier<PlayerInteractEntityEvent> click =
@@ -378,6 +395,25 @@ final class VillagerJobSiteNativeProbe {
                 check(transaction.attempt(click.get()) == VillagerRuneTransaction.Status.IGNORED && writes[0] == 0,
                         "Future-schema Rune entered transaction");
                 held[0] = two.clone();
+                researchAllowed[0] = false;
+                var locked = click.get();
+                transaction.onInteract(locked);
+                check(locked.isCancelled() && writes[0] == 0 && two.equals(held[0]) &&
+                        subject.getProfession() == Villager.Profession.LIBRARIAN, "Research-denied Rune reset or traded");
+                researchAllowed[0] = true;
+                afterDebit[0] = () -> services.unregister(VillagerRuneProtection.class, approve);
+                behavior[0] = 5;
+                check(transaction.attempt(click.get()) == VillagerRuneTransaction.Status.CHANGED &&
+                        two.equals(held[0]) && subject.getProfession() == Villager.Profession.LIBRARIAN,
+                        "Provider withdrawal during debit was not refunded");
+                services.register(VillagerRuneProtection.class, approve, harness, ServicePriority.Normal);
+                afterDebit[0] = () -> researchAllowed[0] = false;
+                behavior[0] = 5;
+                check(transaction.attempt(click.get()) == VillagerRuneTransaction.Status.CHANGED &&
+                        two.equals(held[0]) && subject.getProfession() == Villager.Profession.LIBRARIAN,
+                        "Research withdrawal during debit was not refunded");
+                researchAllowed[0] = true;
+                afterDebit[0] = () -> {};
                 for (int failure : new int[]{1, 2, 3}) {
                     behavior[0] = failure;
                     var wanted = failure == 3 ? VillagerRuneTransaction.Status.CHANGED :
@@ -398,8 +434,8 @@ final class VillagerJobSiteNativeProbe {
                 // the test's own synthetic inventory before the positive case.
                 held[0] = two.clone();
                 var accepted = click.get();
-                check(transaction.attempt(accepted) == VillagerRuneTransaction.Status.RESET &&
-                        accepted.isCancelled() && template.equals(held[0]) &&
+                transaction.onInteract(accepted);
+                check(accepted.isCancelled() && template.equals(held[0]) &&
                         subject.getProfession() == Villager.Profession.NONE &&
                         subject.getVillagerExperience() == 0 && subject.getVillagerLevel() == 1 &&
                         subject.getRecipeCount() == 0, "Successful transaction did not debit exactly one Rune");
@@ -425,8 +461,8 @@ final class VillagerJobSiteNativeProbe {
                             subject.getRecipe(0).getUses() == 5, "Final-item failure mutated career");
                 }
                 var last = click.get();
-                check(transaction.attempt(last) == VillagerRuneTransaction.Status.RESET &&
-                        last.isCancelled() && held[0] == null &&
+                transaction.onInteract(last);
+                check(last.isCancelled() && held[0] == null &&
                         subject.getProfession() == Villager.Profession.NONE &&
                         subject.getVillagerExperience() == 0 && subject.getRecipeCount() == 0,
                         "Final Rune did not clear slot and reset career");
@@ -439,6 +475,110 @@ final class VillagerJobSiteNativeProbe {
                 services.unregister(VillagerRuneProtection.class, approve);
                 subject.remove();
             }
+        }
+
+        private ItemStack verifyRuneRecipe(JavaPlugin addon, SlimeworksItems items) {
+            var recipes = AncientAltarRecipes.catalog(items);
+            var matches = recipes.stream().filter(r -> r.id().equals("ritual_ancient_rune_villagers")).toList();
+            check(matches.size() == 1, "Expected exactly one opted-in Rune ritual");
+            var recipe = matches.getFirst();
+            ItemStack[] expected = {ItemStack.of(Material.CRYING_OBSIDIAN), items.strangeNetherGoo(), items.lump(false, 3),
+                    items.magicalGlass(), items.fireRune(), items.magicalGlass(),
+                    items.lump(false, 3), items.strangeNetherGoo(), ItemStack.of(Material.CRYING_OBSIDIAN)};
+            ItemStack output = items.villagersRune();
+            output.setAmount(3);
+            check(Arrays.equals(expected, recipe.grid()) && output.equals(recipe.result()), "Wrong exact Rune ritual");
+            // Detached guide: do not modify the installed default guide.
+            var core = page(new SlimeworksGuide(addon, items).landingPage(), 0);
+            var magic = page(core, 9);
+            var altarGuide = page(page(core, 2), 12);
+            var altarCatalog = ((PageButton) altarGuide.getGui(null).getItem(6, 5)).getPage();
+            var guideKey = new NamespacedKey("slimeworks", "ritual_ancient_rune_villagers");
+            var magicPage = findPage(magic, guideKey);
+            check(magicPage == findPage(altarCatalog, guideKey) &&
+                    magicPage.getGui(null).getItem(7, 5) instanceof PageButton link &&
+                    link.getPage() == altarGuide, "Opted-in Rune guide must share its station page");
+
+            // Eight real marked dispensers and altar, in the already loaded test chunk.
+            var machine = new AncientAltarSupport(items, addon.getLogger());
+            int h = y + 6;
+            place(7, h, 7, Material.ENCHANTING_TABLE);
+            Block altar = world.getBlockAt(7, h, 7);
+            check(machine.markPlacedBlock(altar, items.ancientAltar()), "Rune altar mark failed");
+            int[][] offsets = {{-1,-1},{0,-2},{1,-1},{-2,0},{2,0},{-1,1},{0,2},{1,1}};
+            int[] cells = {0,1,2,3,5,6,7,8}, ring = {0,1,2,5,8,7,6,3};
+            var pedestals = new ArrayList<Inventory>();
+            for (int[] offset : offsets) {
+                int x = 7 + offset[0], z = 7 + offset[1];
+                place(x, h, z, Material.DISPENSER);
+                Block block = world.getBlockAt(x, h, z);
+                check(machine.markPlacedBlock(block, items.ancientPedestal()), "Rune pedestal mark failed");
+                pedestals.add(((Dispenser) block.getState()).getInventory());
+            }
+            Inventory storage = Bukkit.createInventory(null, 36);
+            PlayerInventory player = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
+                    new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
+                        case "getHeldItemSlot" -> 4;
+                        case "getMaxStackSize" -> 64;
+                        case "getStorageContents" -> storage.getContents();
+                        case "setStorageContents" -> { storage.setContents((ItemStack[]) args[0]); yield null; }
+                        default -> throw new AssertionError("Unexpected altar inventory method: " + method.getName());
+                    });
+            try {
+                for (int shift = 0; shift < 8; shift++) {
+                    var rotated = recipe.grid();
+                    for (int i = 0; i < ring.length; i++)
+                        rotated[ring[(i + shift) % ring.length]] = expected[ring[i]].clone();
+                    storage.clear();
+                    storage.setItem(4, expected[4].clone());
+                    for (int i = 0; i < cells.length; i++) pedestals.get(i).setItem(0, rotated[cells[i]]);
+                    check(machine.ritual(altar, player, expected[4]) == AncientAltarSupport.Status.CRAFTED &&
+                            output.equals(storage.getItem(0)) && storage.getItem(4) == null,
+                            "Rune ritual rotation failed: " + shift);
+                    check(pedestals.stream().allMatch(Inventory::isEmpty), "Rune ritual left inputs");
+                    check(machine.ritual(altar, player, expected[4]) == AncientAltarSupport.Status.CHANGED,
+                            "Rune ritual replay succeeded");
+                }
+                ItemStack crafted = storage.getItem(0).clone();
+                storage.clear();
+                storage.setItem(4, expected[4].clone());
+                for (int i = 0; i < cells.length; i++) pedestals.get(i).setItem(0, expected[cells[i]].clone());
+                var fake = ItemStack.of(Material.PURPLE_DYE);
+                fake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:strange_nether_goo"));
+                pedestals.get(1).setItem(0, fake);
+                check(machine.ritual(altar, player, expected[4]) == AncientAltarSupport.Status.INPUT_MISSING &&
+                        fake.equals(pedestals.get(1).getItem(0)) && expected[4].equals(storage.getItem(4)),
+                        "Counterfeit Goo was accepted");
+                pedestals.get(1).setItem(0, expected[1].clone());
+                for (int i = 0; i < 36; i++) storage.setItem(i, ItemStack.of(Material.DIRT, 64));
+                ItemStack stacked = expected[4].clone();
+                stacked.setAmount(2);
+                storage.setItem(4, stacked);
+                check(machine.ritual(altar, player, stacked) == AncientAltarSupport.Status.OUTPUT_BLOCKED &&
+                        stacked.equals(storage.getItem(4)), "Full storage consumed Rune catalyst");
+                for (int i = 0; i < cells.length; i++)
+                    check(expected[cells[i]].equals(pedestals.get(i).getItem(0)), "Blocked ritual consumed ring ingredient");
+                return crafted;
+            } finally {
+                pedestals.forEach(Inventory::clear);
+                storage.clear();
+                // Remove only this fixture's tiles; the enclosing cleanup restores
+                // its original chunk ticket and the separate AI fixture.
+                for (int[] offset : offsets) world.getBlockAt(7 + offset[0], h, 7 + offset[1]).setType(Material.AIR, false);
+                altar.setType(Material.AIR, false);
+            }
+        }
+
+        private static GuidePage page(GuidePage parent, int index) {
+            return ((PageButton) ((SimpleStaticGuidePage) parent).getButtons().get(index)).getPage();
+        }
+
+        private static GuidePage findPage(GuidePage parent, NamespacedKey key) {
+            var pages = ((SimpleStaticGuidePage) parent).getButtons().stream()
+                    .filter(PageButton.class::isInstance).map(PageButton.class::cast).map(PageButton::getPage)
+                    .filter(p -> p.getKey().equals(key)).toList();
+            check(pages.size() == 1, "Expected one guide page for " + key);
+            return pages.getFirst();
         }
 
         private void expectRefusal(Villager subject, VillagerCareerReset.Status expected) {

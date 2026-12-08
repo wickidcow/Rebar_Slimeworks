@@ -25,6 +25,11 @@ public final class RitualGuideNotes {
                 notes.add("Sneak + Swap Hands (F by default); one rune protects that item on death");
                 notes.add("Vanishing-cursed or already-bound items are rejected; protection follows the item");
             }
+            case "ritual_ancient_rune_villagers" -> {
+                notes.add("Main-hand right-click eligible employed adult villager; consumes one Rune on reset");
+                notes.add("Requires explicit permission, Rebar research and exactly one live protection provider");
+                notes.add("Cannot reset active traders, claimed/potential workstations, or managed NPCs");
+            }
             case "ritual_ancient_rune_enchantment" -> {
                 notes.add("Hold one durable equipment item in main hand and this rune in offhand");
                 notes.add("Sneak + Swap Hands (F by default); one compatible enchantment gains a level");

@@ -21,3 +21,9 @@ rainbow:
   # pack in plugins/Slimeworks/SlimeworksResourcepack.zip. Never use this in a
   # production world or downgrade a world containing experimental shapes.
   preview-shapes: false
+
+# Experimental destructive career reset. Requires an external, live protection
+# service and explicit permission. Restart to enable; remove outstanding Runes
+# before disabling the registry in a persistent world. Never bypass the provider.
+villagers-rune:
+  enabled: false

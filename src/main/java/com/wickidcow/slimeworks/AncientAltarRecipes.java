@@ -180,6 +180,15 @@ public final class AncientAltarRecipes {
                 shell, m3, shell,
                 staff, vanilla(Material.NETHER_STAR), staff,
                 items.reinforcedAlloy(), m3, vanilla(Material.DIAMOND_SWORD)));
+        if (items.villagersRuneEnabled()) {
+            ItemStack crying = vanilla(Material.CRYING_OBSIDIAN);
+            ItemStack goo = items.strangeNetherGoo();
+            ItemStack glass = items.magicalGlass();
+            rituals.add(ritual("ancient_rune_villagers", "Ancient Rune (Villagers)", items.villagersRune(), 3,
+                    crying, goo, m3,
+                    glass, items.fireRune(), glass,
+                    m3, goo, crying));
+        }
         return List.copyOf(rituals);
     }
 

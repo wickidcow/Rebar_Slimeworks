@@ -94,7 +94,7 @@ public final class SlimeworksItems {
     private final ItemStack syntheticShulkerShell;
     private final ItemStack enderBackpack;
     private final ItemStack elementalStaff, waterStaff, lavaCrystal, fireStaff, windStaff;
-    private final ItemStack strangeNetherGoo;
+    private final ItemStack strangeNetherGoo, villagersRune;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -122,6 +122,11 @@ public final class SlimeworksItems {
     private final Map<MetalResource, ItemStack> ingots = new EnumMap<>(MetalResource.class);
 
     public SlimeworksItems(JavaPlugin plugin) {
+        this(plugin, plugin.getConfig().getBoolean("villagers-rune.enabled", false));
+    }
+
+    /** Explicit startup admission; native tests can build a detached opt-in catalog. */
+    public SlimeworksItems(JavaPlugin plugin, boolean villagersRuneEnabled) {
         this.goldPanKey = new NamespacedKey(plugin, "gold_pan");
         this.siftedOreKey = new NamespacedKey(plugin, "sifted_ore");
         this.outputChestKey = new NamespacedKey(plugin, "output_chest");
@@ -209,6 +214,8 @@ public final class SlimeworksItems {
         this.waterStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental_water"));
         this.lavaCrystal = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "lava_crystal"));
         this.strangeNetherGoo = createTemplate(Material.PURPLE_DYE, new NamespacedKey(plugin, "strange_nether_goo"));
+        this.villagersRune = villagersRuneEnabled
+                ? createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_villagers")) : null;
         this.fireStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental_fire"));
         // The documented staff exceeds vanilla enchanting-table limits.
         // Native combat handles Fire Aspect; never synthesize damage or ignition.
@@ -446,6 +453,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, waterStaff);
         RebarItem.register(RebarItem.class, lavaCrystal);
         RebarItem.register(RebarItem.class, strangeNetherGoo);
+        if (villagersRuneEnabled()) registerVillagersRune();
         RebarItem.register(RebarItem.class, fireStaff);
         RebarItem.register(RebarItem.class, windStaff);
         RebarItem.register(RebarItem.class, portableCrafter);
@@ -685,6 +693,15 @@ public final class SlimeworksItems {
     public ItemStack waterStaff() { return waterStaff.clone(); }
     public ItemStack lavaCrystal() { return lavaCrystal.clone(); }
     public ItemStack strangeNetherGoo() { return strangeNetherGoo.clone(); }
+    public boolean villagersRuneEnabled() { return villagersRune != null; }
+    public ItemStack villagersRune() {
+        if (!villagersRuneEnabled()) throw new IllegalStateException("Villagers Rune is disabled");
+        return villagersRune.clone();
+    }
+    /** Register the opted-in Rune before building its recipe/guide or listener. */
+    public void registerVillagersRune() {
+        RebarItem.register(RebarItem.class, villagersRune());
+    }
     public ItemStack fireStaff() { return fireStaff.clone(); }
     public ItemStack windStaff() { return windStaff.clone(); }
     public ItemStack portableCrafter() { return portableCrafter.clone(); }

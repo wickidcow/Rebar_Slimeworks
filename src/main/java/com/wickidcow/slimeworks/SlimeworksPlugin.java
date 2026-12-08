@@ -51,6 +51,10 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         getServer().getPluginManager().registerEvents(outputChests, this);
         getServer().getPluginManager().registerEvents(new AncientAltarSupport(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(new AdvancedRuneListener(items), this);
+        if (items.villagersRuneEnabled()) {
+            getServer().getPluginManager().registerEvents(new VillagerRuneTransaction(items.villagersRune(), getLogger()), this);
+            getLogger().warning("Villagers Rune opted in: use requires explicit permission and exactly one live VillagerRuneProtection provider; no adapter is bundled.");
+        }
         getServer().getPluginManager().registerEvents(
                 rainbowPreview ? EnhancedCraftingListener.forRainbowShapePreview(items, getLogger(), outputChests)
                         : new EnhancedCraftingListener(items, getLogger(), outputChests), this);

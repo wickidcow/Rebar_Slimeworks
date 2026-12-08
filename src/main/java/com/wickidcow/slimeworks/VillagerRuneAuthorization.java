@@ -70,7 +70,7 @@ public final class VillagerRuneAuthorization {
                 targetAt.equals(villager.getLocation());
     }
 
-    private static RegisteredServiceProvider<VillagerRuneProtection> uniqueLiveProvider() {
+    static RegisteredServiceProvider<VillagerRuneProtection> uniqueLiveProvider() {
         var registrations = Bukkit.getServicesManager().getRegistrations(VillagerRuneProtection.class);
         if (registrations.size() != 1) return null;
         var only = registrations.iterator().next();

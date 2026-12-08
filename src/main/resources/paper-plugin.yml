@@ -101,3 +101,7 @@ permissions:
   slimeworks.staff.wind.use:
     default: true
     description: Launch yourself using an authentic Slimeworks Wind Staff
+
+  slimeworks.runes.villagers.use:
+    default: false
+    description: Reset an eligible villager using one authentic Rune and an approving protection provider

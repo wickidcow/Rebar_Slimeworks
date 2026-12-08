@@ -1,6 +1,11 @@
 package com.wickidcow.slimeworks;
 
 import io.github.pylonmc.rebar.item.RebarItem;
+import io.github.pylonmc.rebar.item.research.Research;
+import net.kyori.adventure.text.Component;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -15,27 +20,57 @@ import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 /**
- * Unregistered synchronous Rune transaction. No player-facing listener or
- * recipe yet. A verified canonical template and research check will be
- * required at the eventual registration boundary. Not crash-atomic.
+ * Synchronous opt-in Rune interaction and debit. Production registration
+ * requires the explicit startup gate. Public career setters are not crash-atomic.
  */
-public final class VillagerRuneTransaction {
+public final class VillagerRuneTransaction implements Listener {
     private static final NamespacedKey ID = new NamespacedKey("slimeworks", "ancient_rune_villagers");
     private static final NamespacedKey SCHEMA = new NamespacedKey("slimeworks", "item_schema_version");
     private static boolean active;
     private final ItemStack canonical;
     private final Logger logger;
+    private final Predicate<Player> research;
 
     public enum Status { IGNORED, DENIED, CHANGED, RESET, DEBIT_FAILED, RECONCILIATION_REQUIRED }
 
     public VillagerRuneTransaction(ItemStack template, Logger logger) {
+        this(template, logger, player -> Research.canPlayerUse(player, ID, false));
+    }
+
+    /** Native test seam for the same synchronous research boundary. */
+    public VillagerRuneTransaction(ItemStack template, Logger logger, Predicate<Player> research) {
         if (!currentIdentity(template) || template.getAmount() != 1)
             throw new IllegalArgumentException("Expected one native current-schema Villagers Rune");
         this.canonical = template.clone();
         this.logger = Objects.requireNonNull(logger);
+        this.research = Objects.requireNonNull(research);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onInteract(PlayerInteractEntityEvent event) {
+        if (!Bukkit.isPrimaryThread() || event.isCancelled() || event.getHand() != EquipmentSlot.HAND ||
+                !(event.getRightClicked() instanceof Villager)) return;
+        Player player = event.getPlayer();
+        var inventory = player.getInventory();
+        int slot = inventory.getHeldItemSlot();
+        if (slot < 0 || slot > 8) return;
+        ItemStack held = inventory.getItem(slot);
+        // Native identity, including stale schema, owns this interaction. Never
+        // turn a refused Rune use into an ordinary trade. Plain stars are untouched.
+        if (held == null || !RebarItem.isRebarItem(held, ID)) return;
+        Status status;
+        try { status = attempt(event); }
+        finally { event.setCancelled(true); }
+        player.sendActionBar(Component.text(switch (status) {
+            case RESET -> "Villager career reset; one Rune consumed";
+            case RECONCILIATION_REQUIRED -> "Rune reset uncertain; contact an administrator";
+            case DEBIT_FAILED, CHANGED -> "Rune reset aborted; check your inventory";
+            default -> "Rune refused: check villager eligibility, research, permission and protection provider";
+        }));
     }
 
     private static boolean currentIdentity(ItemStack stack) {
@@ -69,8 +104,12 @@ public final class VillagerRuneTransaction {
                 Location playerAt = player.getLocation().clone();
                 Location targetAt = target.getLocation().clone();
                 GameMode mode = player.getGameMode();
-                if (!VillagerRuneAuthorization.allows(event, logger)) return Status.DENIED;
-                if (!stable(event, player, target, inventory, slot, mode, playerAt, targetAt) ||
+                // Snapshot the service registration, not a cached allow across events.
+                var provider = VillagerRuneAuthorization.uniqueLiveProvider();
+                if (provider == null || !research.test(player) ||
+                        !VillagerRuneAuthorization.allows(event, logger) || !research.test(player)) return Status.DENIED;
+                if (VillagerRuneAuthorization.uniqueLiveProvider() != provider ||
+                        !stable(event, player, target, inventory, slot, mode, playerAt, targetAt) ||
                         !same(before, inventory.getItem(slot))) return Status.CHANGED;
 
                 ItemStack after = before.getAmount() == 1 ? null : before.clone();
@@ -81,7 +120,10 @@ public final class VillagerRuneTransaction {
                     // selected-slot debit can be read back successfully.
                     inventory.setItem(slot, copy(after));
                     if (!same(after, inventory.getItem(slot)) ||
-                            !stable(event, player, target, inventory, slot, mode, playerAt, targetAt))
+                            !research.test(player) || !player.hasPermission(VillagerRuneAuthorization.PERMISSION) ||
+                            VillagerRuneAuthorization.uniqueLiveProvider() != provider ||
+                            !stable(event, player, target, inventory, slot, mode, playerAt, targetAt) ||
+                            !same(after, inventory.getItem(slot)))
                         return refund(inventory, slot, before, after, Status.CHANGED);
                     resetStarted = true;
                     var result = VillagerCareerReset.reset(target);

@@ -750,3 +750,10 @@ item:
     lore: |-
       <arrow> Rare bonus from piglin bartering
       <arrow> Magical crafting ingredient
+
+  ancient_rune_villagers:
+    name: "Ancient Rune (Villagers)"
+    lore: |-
+      <arrow> Main-hand right-click an eligible adult villager
+      <arrow> Resets career and trades; consumes one Rune
+      <arrow> Explicit permission and protection provider required
