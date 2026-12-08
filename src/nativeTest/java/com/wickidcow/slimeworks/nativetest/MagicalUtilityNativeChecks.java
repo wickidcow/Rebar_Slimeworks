@@ -225,7 +225,8 @@ final class MagicalUtilityNativeChecks {
                 "Guard not released or native Ender Chest contents changed");
         checkWaterStaff(items);
         checkWindStaff(items);
-        logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, three recipes, guarded Ender Chest and Water Staff use)");
+        checkWindBlockFallback(world, table, items);
+        logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, three recipes, guarded Ender Chest, Water and Wind Staff use, real block fallback)");
     }
 
     private static void checkWaterStaff(SlimeworksItems items) {
@@ -366,12 +367,107 @@ final class MagicalUtilityNativeChecks {
                 "Block fallback must exclude interactive blocks");
     }
 
+    private static void checkWindBlockFallback(World world, Block surface, SlimeworksItems items) {
+        var staff = items.windStaff();
+        var fixture = new ChestAccess(staff);
+        fixture.world = world;
+        var use = new com.wickidcow.slimeworks.WindStaffListener(items, proposal -> true);
+        var previous = surface.getState();
+        try {
+            for (Material type : List.of(Material.STONE, Material.COBBLESTONE, Material.DIRT, Material.GRASS_BLOCK)) {
+                surface.setType(type, false);
+                fixture.cooldown = 0;
+                int beforeFood = fixture.food, beforeLaunch = fixture.velocityWrites;
+                var click = fixture.blockEvent(surface, staff);
+                use.onInteract(click);
+                check(click.useItemInHand() == Event.Result.DENY &&
+                        click.useInteractedBlock() == Event.Result.DENY &&
+                        fixture.food == beforeFood - 1 && fixture.velocityWrites == beforeLaunch + 1 &&
+                        fixture.cooldown == 10 && fixture.hand.equals(staff) &&
+                        surface.getType() == type, "Allowed real block fallback failed: " + type);
+            }
+            fixture.cooldown = 0;
+            int food = fixture.food, launches = fixture.velocityWrites;
+            surface.setType(Material.CHEST, false);
+            var container = fixture.blockEvent(surface, staff);
+            use.onInteract(container);
+            check(container.useItemInHand() == Event.Result.DEFAULT &&
+                    container.useInteractedBlock() == Event.Result.DEFAULT,
+                    "Unrelated container interaction consumed");
+            surface.setType(Material.STONE, false);
+            var blocked = fixture.blockEvent(surface, staff);
+            blocked.setUseInteractedBlock(Event.Result.DENY);
+            use.onInteract(blocked);
+            var itemDenied = fixture.blockEvent(surface, staff);
+            itemDenied.setUseItemInHand(Event.Result.DENY);
+            use.onInteract(itemDenied);
+            check(fixture.food == food && fixture.velocityWrites == launches && fixture.cooldown == 0,
+                    "Container or denied click launched");
+
+            fixture.onPermission = () -> surface.setType(Material.DIRT, false);
+            var replaced = fixture.blockEvent(surface, staff);
+            use.onInteract(replaced);
+            fixture.onPermission = () -> {};
+            check(replaced.useItemInHand() == Event.Result.DENY && fixture.food == food &&
+                    fixture.velocityWrites == launches && fixture.cooldown == 0,
+                    "Permission callback replaced launch surface");
+
+            surface.setType(Material.STONE, false);
+            var changedFood = new com.wickidcow.slimeworks.WindStaffListener(items, proposal -> {
+                surface.setType(Material.CHEST, false);
+                return true;
+            });
+            changedFood.onInteract(fixture.blockEvent(surface, staff));
+            check(fixture.food == food && fixture.velocityWrites == launches && fixture.cooldown == 0,
+                    "Food callback replaced launch surface");
+            surface.setType(Material.STONE, false);
+            fixture.onCooldown = () -> surface.setType(Material.DIRT, false);
+            use.onInteract(fixture.blockEvent(surface, staff));
+            fixture.onCooldown = () -> {};
+            check(fixture.food == food && fixture.velocityWrites == launches,
+                    "Cooldown callback replaced launch surface but cost was charged");
+            fixture.cooldown = 0;
+
+            surface.setType(Material.STONE, false);
+            fixture.onFood = () -> surface.setType(Material.DIRT, false);
+            use.onInteract(fixture.blockEvent(surface, staff));
+            fixture.onFood = () -> {};
+            check(fixture.food == food - 1 && fixture.velocityWrites == launches,
+                    "Post-debit replacement should suppress movement without speculative refund");
+            fixture.cooldown = 0;
+            surface.setType(Material.STONE, false);
+            fixture.onFood = () -> fixture.cooldown = 0;
+            use.onInteract(fixture.blockEvent(surface, staff));
+            fixture.onFood = () -> {};
+            check(fixture.food == food - 2 && fixture.velocityWrites == launches,
+                    "Post-debit cooldown removal must suppress movement");
+
+            var failed = new com.wickidcow.slimeworks.WindStaffListener(items, proposal -> {
+                throw new IllegalStateException("Injected authorization failure");
+            });
+            var fault = fixture.blockEvent(surface, staff);
+            boolean threw = false;
+            try { failed.onInteract(fault); }
+            catch (IllegalStateException expected) { threw = true; }
+            check(threw && fault.useItemInHand() == Event.Result.DENY &&
+                    fixture.food == food - 2 && fixture.velocityWrites == launches,
+                    "Authorization failure changed food or lost cancellation");
+            use.onInteract(fixture.blockEvent(surface, staff));
+            check(fixture.food == food - 3 && fixture.velocityWrites == launches + 1 &&
+                    fixture.cooldown == 10, "Wind guard not released after failure");
+        } finally {
+            check(previous.update(true, false), "Could not restore disposable test surface");
+        }
+    }
+
     private static final class ChestAccess {
         ItemStack hand;
         int opens, fireTicks, fireWrites;
         int food = 20, cooldown, velocityWrites;
         float saturation = 20;
         boolean vehicle;
+        World world;
+        Runnable onCooldown = () -> {}, onFood = () -> {};
         org.bukkit.util.Vector velocity = new org.bukkit.util.Vector();
         boolean permission = true, online = true, dead;
         Runnable onPermission = () -> {};
@@ -395,13 +491,14 @@ final class MagicalUtilityNativeChecks {
                         case "isDead" -> dead;
                         case "getFireTicks" -> fireTicks;
                         case "getFoodLevel" -> food;
-                        case "setFoodLevel" -> { food = (int) args[0]; yield null; }
+                        case "setFoodLevel" -> { food = (int) args[0]; onFood.run(); yield null; }
                         case "getSaturation" -> saturation;
                         case "setSaturation" -> { saturation = (float) args[0]; yield null; }
                         case "getCooldown" -> cooldown;
-                        case "setCooldown" -> { cooldown = (int) args[1]; yield null; }
+                        case "setCooldown" -> { cooldown = (int) args[1]; onCooldown.run(); yield null; }
                         case "isInsideVehicle" -> vehicle;
-                        case "getLocation" -> new org.bukkit.Location(null, 0, 0, 0, 0, 0);
+                        case "getLocation" -> new org.bukkit.Location(world, 0, 0, 0, 0, 0);
+                        case "getWorld" -> world;
                         case "setVelocity" -> { velocity = ((org.bukkit.util.Vector) args[0]).clone(); velocityWrites++; yield null; }
                         case "setFireTicks" -> { fireTicks = (int) args[0]; fireWrites++; yield null; }
                         case "hasPermission" -> { onPermission.run(); yield permission; }
@@ -411,6 +508,13 @@ final class MagicalUtilityNativeChecks {
                         }
                         default -> throw new AssertionError("Unexpected player access: "+method.getName());
                     });
+        }
+        PlayerInteractEvent blockEvent(Block block, ItemStack item) {
+            var event = new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, item.clone(), block,
+                    BlockFace.UP, EquipmentSlot.HAND);
+            event.setUseInteractedBlock(Event.Result.DEFAULT);
+            event.setUseItemInHand(Event.Result.DEFAULT);
+            return event;
         }
         PlayerInteractEvent event(Action action, EquipmentSlot slot, ItemStack item){
             var event = new PlayerInteractEvent(player,action,item.clone(),null,BlockFace.UP,slot);
