@@ -16,6 +16,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BrewingStartEvent;
+import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.block.Orientation;
 import org.bukkit.event.inventory.BrewEvent;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionType;
@@ -49,6 +51,8 @@ final class HopperTransferChecks {
                 try {
                     staged.verify();
                     staged.brewing.verify();
+                    staged.crafters.verify();
+                    harness.getLogger().info("SLIMEWORKS_NATIVE_GOO_CRAFTER_PASS (real redstone control, cancelled native Goo craft, exact conservation)");
                     harness.getLogger().info("SLIMEWORKS_NATIVE_JUICER_BREW_PASS (real vanilla brew, mixed-batch refusal and ingredient conservation)");
                     harness.getLogger().info("SLIMEWORKS_NATIVE_HOPPER_PASS (one vanilla transfer)");
                     harness.getLogger().info("SLIMEWORKS_NATIVE_PEDESTAL_HOPPER_PASS (real hopper ingress and egress blocked)");
@@ -84,6 +88,7 @@ final class HopperTransferChecks {
         final Block chest;
         final Block pedestal, inputHopper, outputHopper, pedestalSink;
         final BrewingProbe brewing;
+        final CrafterProbe crafters;
 
         Fixture(JavaPlugin owner, SlimeworksItems items) {
             this.owner = owner;
@@ -101,6 +106,8 @@ final class HopperTransferChecks {
             pedestalSink = outputHopper.getRelative(BlockFace.DOWN);
             brewing = new BrewingProbe(owner, items, world.getBlockAt(x + 1, y + 6, z),
                     world.getBlockAt(x + 2, y + 6, z));
+            crafters = new CrafterProbe(owner, items, world.getBlockAt(x, y + 8, z + 3),
+                    world.getBlockAt(x + 3, y + 8, z + 3));
         }
 
         void stage() {
@@ -143,6 +150,7 @@ final class HopperTransferChecks {
             }
             inventory(inputHopper).setItem(0, ItemStack.of(Material.STONE, 3));
             brewing.stage();
+            crafters.stage();
         }
 
         void verify() {
@@ -178,6 +186,7 @@ final class HopperTransferChecks {
         }
 
         void cleanup() {
+            crafters.cleanup();
             brewing.cleanup();
             for (Block block : new Block[]{table, dispenser, hopper, chest, inputHopper, outputHopper, pedestal, pedestalSink}) {
                 if (block.getState() instanceof Container container) {
@@ -199,6 +208,106 @@ final class HopperTransferChecks {
 
         private static void require(boolean passed, String explanation) {
             if (!passed) throw new AssertionError(explanation);
+        }
+    }
+
+    /** Observe actual server-generated CrafterCraftEvents, not direct listener calls.
+     * Two isolated real Crafters share the existing disposable ticking chunk.
+     * A powered vanilla control is required so a missing redstone tick cannot
+     * masquerade as successful protection. */
+    public static final class CrafterProbe implements Listener {
+        private final JavaPlugin owner;
+        private final Block control, guarded;
+        private final ItemStack goo;
+        private int ordinaryCrafts, guardedAttempts;
+        private boolean unexpected;
+
+        CrafterProbe(JavaPlugin owner, SlimeworksItems items, Block control, Block guarded) {
+            this.owner = owner;
+            this.control = control;
+            this.guarded = guarded;
+            this.goo = items.strangeNetherGoo();
+            goo.setAmount(2);
+        }
+
+        void stage() {
+            Bukkit.getPluginManager().registerEvents(this, owner);
+            prepare(control, ItemStack.of(Material.PURPLE_DYE, 2));
+            prepare(guarded, goo);
+            // Actual vanilla neighbor updates schedule the crafting tick.
+            power(control).setType(Material.REDSTONE_BLOCK, true);
+            power(guarded).setType(Material.REDSTONE_BLOCK, true);
+        }
+
+        private static Block sink(Block block) { return block.getRelative(BlockFace.NORTH); }
+        private static Block power(Block block) { return block.getRelative(BlockFace.SOUTH); }
+
+        private static void prepare(Block block, ItemStack dye) {
+            power(block).setType(Material.AIR, false);
+            sink(block).setType(Material.CHEST, false);
+            Fixture.inventory(sink(block)).clear();
+            block.setType(Material.CRAFTER, false);
+            var data = (org.bukkit.block.data.type.Crafter) block.getBlockData();
+            data.setOrientation(Orientation.NORTH_UP);
+            data.setTriggered(false);
+            data.setCrafting(false);
+            block.setBlockData(data, false);
+            var input = Fixture.inventory(block);
+            input.clear();
+            input.setItem(0, ItemStack.of(Material.WHITE_WOOL, 2));
+            input.setItem(1, dye.clone());
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+        public void observe(CrafterCraftEvent event) {
+            if (!event.getBlock().equals(control) && !event.getBlock().equals(guarded)) return;
+            if (!ItemStack.of(Material.PURPLE_WOOL).equals(event.getResult())) unexpected = true;
+            if (event.getBlock().equals(control)) {
+                if (event.isCancelled()) unexpected = true;
+                else ordinaryCrafts++;
+            } else {
+                if (!event.isCancelled()) unexpected = true;
+                else guardedAttempts++;
+            }
+        }
+
+        void verify() {
+            Fixture.require(!unexpected && ordinaryCrafts == 1 && guardedAttempts == 1,
+                    "Expected one actual vanilla craft and one cancelled Goo craft; observed "
+                            + ordinaryCrafts + "/" + guardedAttempts);
+            var plain = Fixture.inventory(control);
+            var protectedGrid = Fixture.inventory(guarded);
+            Fixture.require(ItemStack.of(Material.WHITE_WOOL).equals(plain.getItem(0)) &&
+                    ItemStack.of(Material.PURPLE_DYE).equals(plain.getItem(1)),
+                    "Vanilla Crafter did not debit exactly one of each ingredient");
+            Fixture.require(ItemStack.of(Material.WHITE_WOOL, 2).equals(protectedGrid.getItem(0)) &&
+                    goo.equals(protectedGrid.getItem(1)),
+                    "Cancelled Crafter altered authentic Goo or wool");
+            for (int i = 2; i < 9; i++) {
+                Fixture.require(plain.getItem(i) == null && protectedGrid.getItem(i) == null,
+                        "Unexpected Crafter grid remainder");
+            }
+            int purpleWool = 0;
+            for (ItemStack stack : Fixture.inventory(sink(control)).getContents()) {
+                if (stack == null || stack.getType().isAir()) continue;
+                Fixture.require(stack.isSimilar(ItemStack.of(Material.PURPLE_WOOL)),
+                        "Unexpected vanilla Crafter output");
+                purpleWool += stack.getAmount();
+            }
+            Fixture.require(purpleWool == 1 && Fixture.inventory(sink(guarded)).isEmpty(),
+                    "Native Crafter output duplicated, lost, or bypassed Goo protection");
+        }
+
+        void cleanup() {
+            HandlerList.unregisterAll(this);
+            for (Block block : new Block[]{control, guarded}) {
+                power(block).setType(Material.AIR, false);
+                for (Block tile : new Block[]{block, sink(block)}) {
+                    if (tile.getState() instanceof Container container)
+                        container.getInventory().clear();
+                    tile.setType(Material.AIR, false);
+                }
+            }
         }
     }
 
