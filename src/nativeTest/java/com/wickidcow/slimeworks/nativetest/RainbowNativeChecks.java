@@ -25,7 +25,15 @@ final class RainbowNativeChecks {
 
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         var catalog = AncientAltarRecipes.catalog(items);
-        check(catalog.size() == 41, "Expected forty-one rituals");
+        // The independent elemental fixture exercises eighteen non-rainbow rituals.
+        // The family loop below exercises each of the twenty-four rainbow recipes.
+        check(catalog.size() == 42, "Expected forty-two rituals");
+        check(catalog.stream().map(AncientAltarRecipes.Ritual::id).distinct().count() == 42,
+                "Duplicate ritual IDs in shared catalog");
+        check(catalog.stream().filter(r -> r.id().startsWith("ritual_rainbow_")).count() == 24,
+                "Expected exactly twenty-four rainbow rituals");
+        check(catalog.stream().filter(r -> r.id().equals("ritual_totem_of_undying")).count() == 1,
+                "Expected exactly one ordinary Totem ritual");
         check(catalog.stream().filter(r -> r.id().equals("ritual_elytra_scale")).count() == 1,
                 "Expected one Elytra Scale ritual");
         check(catalog.stream().filter(r -> r.id().equals("ritual_elytra")).count() == 1,
