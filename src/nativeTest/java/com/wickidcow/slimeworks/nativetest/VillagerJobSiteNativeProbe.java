@@ -3,6 +3,9 @@ package com.wickidcow.slimeworks.nativetest;
 import com.wickidcow.slimeworks.VillagerCareerReset;
 import com.wickidcow.slimeworks.VillagerRuneAuthorization;
 import com.wickidcow.slimeworks.VillagerRuneProtection;
+import com.wickidcow.slimeworks.VillagerRuneTransaction;
+import io.github.pylonmc.rebar.item.builder.ItemStackBuilder;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
@@ -46,7 +49,7 @@ final class VillagerJobSiteNativeProbe {
                         if (fixture.acquired()) {
                             cancel();
                             fixture.cleanup();
-                            harness.getLogger().info("SLIMEWORKS_NATIVE_VILLAGER_JOB_SITE_PASS (guarded career reset, managed-entity refusals, fail-closed protection preflight, AI-selected farmer, claimed-site refusal)");
+                            harness.getLogger().info("SLIMEWORKS_NATIVE_VILLAGER_JOB_SITE_PASS (guarded career reset, managed-entity refusals, fail-closed protection preflight, guarded Rune debit, AI-selected farmer, claimed-site refusal)");
                             onPass.run();
                         } else if (++polls >= 80) {
                             throw new AssertionError("AI job acquisition timed out: " + fixture.diagnostics());
@@ -113,6 +116,7 @@ final class VillagerJobSiteNativeProbe {
             // AI-acquisition subject. Both fixtures are staged in this tick.
             verifyRefusals();
             verifyProtection(harness);
+            verifyRuneTransaction(harness);
             villager = spawnExperiencedVillager();
             originalId = villager.getUniqueId();
             villager.setAI(true);
@@ -272,6 +276,124 @@ final class VillagerJobSiteNativeProbe {
             } finally {
                 for (var provider : List.of(approve, deny, throwing, withdrawing, moving, cancelling))
                     services.unregister(VillagerRuneProtection.class, provider);
+                subject.remove();
+            }
+        }
+
+        private void verifyRuneTransaction(JavaPlugin harness) {
+            Villager subject = spawnExperiencedVillager();
+            var services = Bukkit.getServicesManager();
+            var template = ItemStackBuilder.rebar(Material.FIREWORK_STAR,
+                            new NamespacedKey("slimeworks", "ancient_rune_villagers"))
+                    .editPdc(pdc -> pdc.set(new NamespacedKey("slimeworks", "item_schema_version"),
+                            PersistentDataType.INTEGER, 1)).build();
+            var transaction = new VillagerRuneTransaction(template, harness.getLogger());
+            var two = template.clone();
+            two.setAmount(2);
+            ItemStack[] held = {two.clone()};
+            int[] slot = {4}, writes = {0}, behavior = {0};
+            PlayerInventory inventory = (PlayerInventory) Proxy.newProxyInstance(
+                    PlayerInventory.class.getClassLoader(), new Class<?>[]{PlayerInventory.class},
+                    (self, method, args) -> switch (method.getName()) {
+                        case "getHeldItemSlot" -> slot[0];
+                        case "getMaxStackSize" -> 64;
+                        case "getItem" -> {
+                            check(Integer.valueOf(4).equals(args[0]), "Unexpected slot read");
+                            yield held[0] == null ? null : held[0].clone();
+                        }
+                        case "setItem" -> {
+                            check(Integer.valueOf(4).equals(args[0]), "Unexpected slot write");
+                            writes[0]++;
+                            int fail = behavior[0];
+                            behavior[0] = 0;
+                            if (fail == 1) throw new IllegalStateException("Before debit");
+                            held[0] = args[1] == null ? null : ((ItemStack) args[1]).clone();
+                            if (fail == 2) throw new IllegalStateException("After debit");
+                            if (fail == 3) slot[0] = 5;
+                            if (fail == 4) {
+                                held[0] = ItemStack.of(Material.DIAMOND);
+                                throw new IllegalStateException("Unrelated replacement");
+                            }
+                            yield null;
+                        }
+                        default -> throw new AssertionError("Unexpected Rune inventory call: " + method.getName());
+                    });
+            Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
+                    new Class<?>[]{Player.class}, (self, method, args) -> switch (method.getName()) {
+                        case "isOnline" -> true;
+                        case "isDead" -> false;
+                        case "getGameMode" -> GameMode.SURVIVAL;
+                        case "getWorld" -> world;
+                        case "getLocation" -> subject.getLocation().clone();
+                        case "getInventory" -> inventory;
+                        case "hasPermission" -> true;
+                        default -> throw new AssertionError("Unexpected Rune player call: " + method.getName());
+                    });
+            java.util.function.Supplier<PlayerInteractEntityEvent> click =
+                    () -> new PlayerInteractEntityEvent(player, subject, EquipmentSlot.HAND);
+            VillagerRuneProtection changing = (p,v) -> {
+                held[0] = ItemStack.of(Material.DIAMOND);
+                return true;
+            };
+            VillagerRuneProtection approve = (p,v) -> {
+                check(transaction.attempt(click.get()) == VillagerRuneTransaction.Status.DENIED,
+                        "Recursive Rune transaction accepted");
+                return true;
+            };
+            try {
+                subject.setAI(true);
+                var noProvider = click.get();
+                check(transaction.attempt(noProvider) == VillagerRuneTransaction.Status.DENIED &&
+                        noProvider.isCancelled() && two.equals(held[0]) && writes[0] == 0,
+                        "Missing provider debited Rune or allowed trade");
+                services.register(VillagerRuneProtection.class, changing, harness, ServicePriority.Normal);
+                check(transaction.attempt(click.get()) == VillagerRuneTransaction.Status.CHANGED &&
+                        held[0].getType() == Material.DIAMOND && writes[0] == 0,
+                        "Callback replacement was overwritten");
+                services.unregister(VillagerRuneProtection.class, changing);
+                services.register(VillagerRuneProtection.class, approve, harness, ServicePriority.Normal);
+                held[0] = ItemStack.of(Material.FIREWORK_STAR);
+                check(transaction.attempt(click.get()) == VillagerRuneTransaction.Status.IGNORED && writes[0] == 0,
+                        "Ordinary firework star entered Rune transaction");
+                var future = template.clone();
+                future.editMeta(meta -> meta.getPersistentDataContainer().set(
+                        new NamespacedKey("slimeworks", "item_schema_version"), PersistentDataType.INTEGER, 2));
+                held[0] = future;
+                check(transaction.attempt(click.get()) == VillagerRuneTransaction.Status.IGNORED && writes[0] == 0,
+                        "Future-schema Rune entered transaction");
+                held[0] = two.clone();
+                for (int failure : new int[]{1, 2, 3}) {
+                    behavior[0] = failure;
+                    var wanted = failure == 3 ? VillagerRuneTransaction.Status.CHANGED :
+                            VillagerRuneTransaction.Status.DEBIT_FAILED;
+                    check(transaction.attempt(click.get()) == wanted && two.equals(held[0]),
+                            "Failed debit not conserved: " + failure);
+                    slot[0] = 4;
+                    check(subject.getProfession() == Villager.Profession.LIBRARIAN &&
+                            subject.getVillagerExperience() == 85 && subject.getRecipeCount() == 1 &&
+                            subject.getRecipe(0).getUses() == 5, "Failed debit mutated career");
+                }
+                behavior[0] = 4;
+                check(transaction.attempt(click.get()) == VillagerRuneTransaction.Status.RECONCILIATION_REQUIRED &&
+                        held[0].getType() == Material.DIAMOND &&
+                        subject.getProfession() == Villager.Profession.LIBRARIAN,
+                        "Unrelated slot edit overwritten or career reset without confirmed debit");
+                // Disposable fixture reconciliation: deliberately restore only
+                // the test's own synthetic inventory before the positive case.
+                held[0] = two.clone();
+                var accepted = click.get();
+                check(transaction.attempt(accepted) == VillagerRuneTransaction.Status.RESET &&
+                        accepted.isCancelled() && template.equals(held[0]) &&
+                        subject.getProfession() == Villager.Profession.NONE &&
+                        subject.getVillagerExperience() == 0 && subject.getVillagerLevel() == 1 &&
+                        subject.getRecipeCount() == 0, "Successful transaction did not debit exactly one Rune");
+                int after = writes[0];
+                check(transaction.attempt(accepted) == VillagerRuneTransaction.Status.IGNORED &&
+                        transaction.attempt(click.get()) == VillagerRuneTransaction.Status.DENIED &&
+                        writes[0] == after && template.equals(held[0]), "Replay consumed another Rune");
+            } finally {
+                services.unregister(VillagerRuneProtection.class, changing);
+                services.unregister(VillagerRuneProtection.class, approve);
                 subject.remove();
             }
         }
