@@ -223,13 +223,81 @@ final class MagicalUtilityNativeChecks {
                 Arrays.equals(storageBefore, fixture.ender.getContents()) &&
                 fixture.lastOpened == fixture.ender,
                 "Guard not released or native Ender Chest contents changed");
-        logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, three recipes and guarded Ender Chest access)");
+        checkWaterStaff(items);
+        logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, three recipes, guarded Ender Chest and Water Staff use)");
+    }
+
+    private static void checkWaterStaff(SlimeworksItems items) {
+        var permission = Bukkit.getPluginManager().getPermission("slimeworks.staff.water.use");
+        check(permission != null && permission.getDefault().getValue(false), "Water Staff permission missing");
+        var use = new com.wickidcow.slimeworks.WaterStaffListener(items);
+        var other = new com.wickidcow.slimeworks.WaterStaffListener(items);
+        var staff = items.waterStaff();
+        var fixture = new ChestAccess(staff);
+        fixture.fireTicks = 80;
+        var event = fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff);
+        use.onInteract(event);
+        check(event.useItemInHand() == Event.Result.DENY && fixture.fireTicks == 0 &&
+                fixture.fireWrites == 1 && fixture.hand.equals(staff), "Water Staff changed wrong state");
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        check(fixture.fireWrites == 1, "Dry staff use mutated fire state");
+        fixture.fireTicks = 60;
+        fixture.permission = false;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        fixture.permission = true;
+        fixture.online = false;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        fixture.online = true;
+        fixture.dead = true;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        fixture.dead = false;
+        fixture.mode = GameMode.SPECTATOR;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        fixture.mode = GameMode.SURVIVAL;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.OFF_HAND, staff));
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_BLOCK, EquipmentSlot.HAND, staff));
+        var denied = fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff);
+        denied.setUseItemInHand(Event.Result.DENY);
+        use.onInteract(denied);
+        var fake = ItemStack.of(Material.STICK);
+        fake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:staff_elemental_water"));
+        fixture.hand = fake;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, fake));
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        fixture.hand = items.elementalStaff();
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, fixture.hand));
+        check(fixture.fireTicks == 60 && fixture.fireWrites == 1, "Denied/stale/counterfeit staff extinguished");
+        fixture.hand = staff.clone();
+        var stale = fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff);
+        fixture.onPermission = () -> {
+            fixture.hand = fake;
+            stale.setCancelled(false);
+        };
+        use.onInteract(stale);
+        check(stale.useItemInHand() == Event.Result.DENY && fixture.fireTicks == 60,
+                "Permission callback changed staff but fire cleared");
+        fixture.hand = staff.clone();
+        var outer = fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff);
+        var nested = fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff);
+        fixture.onPermission = () -> {
+            other.onInteract(nested);
+            outer.setCancelled(false);
+        };
+        use.onInteract(outer);
+        fixture.onPermission = () -> {};
+        check(outer.useItemInHand() == Event.Result.DENY && nested.useItemInHand() == Event.Result.DENY &&
+                fixture.fireTicks == 0 && fixture.fireWrites == 2 && fixture.hand.equals(staff),
+                "Reentrant staff use or cancellation failure");
+        fixture.fireTicks = 90;
+        fixture.mode = GameMode.ADVENTURE;
+        use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
+        check(fixture.fireTicks == 0 && fixture.fireWrites == 3, "Guard not released");
     }
 
     private static final class ChestAccess {
         ItemStack hand;
-        int opens;
-        boolean permission = true, online = true;
+        int opens, fireTicks, fireWrites;
+        boolean permission = true, online = true, dead;
         Runnable onPermission = () -> {};
         Runnable onOpen = () -> {};
         GameMode mode = GameMode.SURVIVAL;
@@ -248,6 +316,9 @@ final class MagicalUtilityNativeChecks {
                         case "getInventory" -> inventory;
                         case "getGameMode" -> mode;
                         case "isOnline" -> online;
+                        case "isDead" -> dead;
+                        case "getFireTicks" -> fireTicks;
+                        case "setFireTicks" -> { fireTicks = (int) args[0]; fireWrites++; yield null; }
                         case "hasPermission" -> { onPermission.run(); yield permission; }
                         case "getEnderChest" -> ender;
                         case "openInventory" -> {

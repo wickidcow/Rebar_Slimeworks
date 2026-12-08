@@ -764,6 +764,15 @@ public final class SlimeworksGuide {
                 notes.add("Normal cookie nutrition; beware falling after the effect ends");
                 notes.add("Requires an authentic Elytra Scale from the Ancient Altar");
             }
+            if (recipe.id().equals("craft_staff_elemental")) {
+                notes.add("Crafting component for elemental staff upgrades");
+                notes.add("The base staff has no active magical effect");
+            }
+            if (recipe.id().equals("craft_staff_elemental_water")) {
+                notes.add("Hold in the main hand and right-click air to extinguish existing fire");
+                notes.add("Reusable; does not grant fire resistance or affect other entities");
+                notes.add("Requires permission and an authentic staff");
+            }
             if (recipe.id().equals("craft_ender_backpack")) {
                 notes.add("Hold the backpack in main hand and right-click air");
                 notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
@@ -889,6 +898,8 @@ public final class SlimeworksGuide {
                 group.addPage(items.elytra(), altarPages.get("ritual_elytra"));
                 group.addPage(items.infusedElytra(), altarPages.get("ritual_infused_elytra"));
                 group.addPage(items.soulboundElytra(), altarPages.get("ritual_soulbound_elytra"));
+                group.addPage(items.elementalStaff(), magicWorkbenchPages.get("craft_staff_elemental"));
+                group.addPage(items.waterStaff(), magicWorkbenchPages.get("craft_staff_elemental_water"));
                 for (RainbowFamily family : RainbowFamily.values())
                     group.addPage(items.rainbowBlock(family), altarPages.get("ritual_" + family.key().getKey()));
                 if (rainbowShapes != null)

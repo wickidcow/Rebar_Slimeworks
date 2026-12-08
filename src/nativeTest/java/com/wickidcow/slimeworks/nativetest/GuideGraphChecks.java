@@ -88,6 +88,8 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("elytra"));
         expectedItemIds.add(key("infused_elytra"));
         expectedItemIds.add(key("soulbound_elytra"));
+        expectedItemIds.add(key("staff_elemental"));
+        expectedItemIds.add(key("staff_elemental_water"));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
 
@@ -366,7 +368,7 @@ final class GuideGraphChecks {
         check(magicWorkbench.getGui(null).getItem(4, 4) instanceof PageButton, "Missing Magic Workbench catalog");
         GuidePage magicWorkbenchCatalog = ((PageButton) magicWorkbench.getGui(null).getItem(4, 4)).getPage();
         check(magicWorkbenchCatalog.getKey().equals(key("magic_workbench_recipes")) &&
-                buttons(magicWorkbenchCatalog).size() == 8, "Expected eight Magic Workbench recipes");
+                buttons(magicWorkbenchCatalog).size() == 10, "Expected ten Magic Workbench recipes");
         GuidePage cover = ((PageButton) buttons(magical).get(6)).getPage();
         check(cover == ((PageButton) buttons(utilityCrafting).get(2)).getPage() &&
                 cover.getKey().equals(key("craft_magical_book_cover")) &&
@@ -385,7 +387,7 @@ final class GuideGraphChecks {
         check(lumpCrafting.getKey().equals(key("lump_crafting")) &&
                 buttons(lumpCrafting).size() == 4, "All four upgrades must be reachable");
         GuidePage gadgets = ((PageButton) categories.get(12)).getPage();
-        check(buttons(gadgets).size() == 34, "Magical gadget acquisition guide entries missing");
+        check(buttons(gadgets).size() == 36, "Magical gadget acquisition guide entries missing");
         GuidePage backpack = ((PageButton) buttons(gadgets).get(4)).getPage();
         check(backpack == ((PageButton) buttons(magicWorkbenchCatalog).get(6)).getPage() &&
                 backpack.getKey().equals(key("craft_ender_backpack")), "Ender Backpack recipe link mismatch");
@@ -483,9 +485,17 @@ final class GuideGraphChecks {
                 soulboundElytra.getKey().equals(key("ritual_soulbound_elytra")) &&
                 soulboundElytra.getGui(null).getItem(7, 5) instanceof PageButton boundStation &&
                 boundStation.getPage() == altar, "Shared Soulbound Elytra ritual page missing");
+        var staffKeys = List.of("craft_staff_elemental", "craft_staff_elemental_water");
+        for (int staffIndex = 0; staffIndex < staffKeys.size(); staffIndex++) {
+            GuidePage staff = ((PageButton) buttons(gadgets).get(10 + staffIndex)).getPage();
+            check(staff == ((PageButton) buttons(magicWorkbenchCatalog).get(8 + staffIndex)).getPage() &&
+                    staff.getKey().equals(key(staffKeys.get(staffIndex))) &&
+                    staff.getGui(null).getItem(7, 5) instanceof PageButton staffStation &&
+                    staffStation.getPage() == magicWorkbench, "Shared Staff recipe page missing");
+        }
         int rainbowIndex = 0;
         for (var family : com.wickidcow.slimeworks.RainbowFamily.values()) {
-            GuidePage rainbow = ((PageButton) buttons(gadgets).get(10 + rainbowIndex)).getPage();
+            GuidePage rainbow = ((PageButton) buttons(gadgets).get(12 + rainbowIndex)).getPage();
             check(rainbow == ((PageButton) buttons(rituals).get(17 + rainbowIndex)).getPage() &&
                     rainbow.getKey().equals(key("ritual_" + family.key().getKey())) &&
                     rainbow.getGui(null).getItem(7, 5) instanceof PageButton station &&
@@ -578,7 +588,7 @@ final class GuideGraphChecks {
                 case "miscellaneous_items" -> 10;
                 case "technical_components" -> 12;
                 case "magic_items" -> 23;
-                case "magical_gadgets" -> 34; // Ten utilities/components and twenty-four rainbow blocks.
+                case "magical_gadgets" -> 36; // Twelve utilities/components and twenty-four rainbow blocks.
                 case "food" -> 18; // Two original foods, six jerkies, four specialties, six juices.
                 case "resources" -> 7;
                 default -> 0;

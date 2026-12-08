@@ -36,9 +36,9 @@ final class MagicWorkbenchNativeChecks {
         var local = new EnhancedCraftingListener(items, logger);
         var chests = new OutputChestSupport(addon, items);
         var recipes = MagicWorkbenchRecipes.catalog(items).stream()
-                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie"))
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water"))
                 .toList();
-        check(recipes.size() == 3, "Expected two original recipes and Diet Cookie");
+        check(recipes.size() == 5, "Expected five selected magic recipes");
         var cover = MagicWorkbenchRecipes.enhanced(items).getFirst();
 
         ItemStack m2 = items.lump(false, 2), m3 = items.lump(false, 3), g8 = items.gold(8);
@@ -50,6 +50,12 @@ final class MagicWorkbenchNativeChecks {
                 m3, null, m3, null, ItemStack.of(Material.WITHER_SKELETON_SKULL), null, m3, null, m3);
         assertRecipe(recipes.get(2), "diet_cookie", items.dietCookie(),
                 items.elytraScale(), ItemStack.of(Material.COOKIE), null, null, null, null, null, null, null);
+        assertRecipe(recipes.get(3), "staff_elemental", items.elementalStaff(),
+                null, items.magicalBookCover(), m3, null, ItemStack.of(Material.STICK),
+                items.magicalBookCover(), m3, null, null);
+        assertRecipe(recipes.get(4), "staff_elemental_water", items.waterStaff(),
+                items.elementalStaff(), ItemStack.of(Material.LILY_PAD), null, null, m2, null,
+                null, ItemStack.of(Material.LILY_PAD), items.elementalStaff());
         var vanillaCookie = ItemStack.of(Material.COOKIE);
         var diet = items.dietCookie();
         var food = diet.getData(DataComponentTypes.FOOD);
@@ -136,9 +142,11 @@ final class MagicWorkbenchNativeChecks {
                 check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH, "Magic output duplicated");
 
                 inv.setContents(recipe.inputs());
-                ItemStack fake = ItemStack.of(Material.GOLD_NUGGET);
-                fake.setData(DataComponentTypes.ITEM_MODEL, Key.key(recipe.grid()[0].id()));
-                inv.setItem(0, fake);
+                int occupied = 0;
+                while (recipe.grid()[occupied] == null) occupied++;
+                ItemStack fake = ItemStack.of(recipe.inputs()[occupied].getType());
+                fake.setData(DataComponentTypes.ITEM_MODEL, Key.key(recipe.grid()[occupied].id()));
+                inv.setItem(occupied, fake);
                 before = snapshot(inv);
                 check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH &&
                         Arrays.equals(before, snapshot(inv)), "Counterfeit magic ingredient accepted");
@@ -155,6 +163,33 @@ final class MagicWorkbenchNativeChecks {
                         "Stacked magic recipe failed");
                 check(local.craftMagic(table) == Outcome.CRAFTED &&
                         inv.getItem(empty).equals(amount(recipe.output(), 2)), "Repeated magic craft did not stack");
+            }
+
+            // The water upgrade consumes two actually produced base staves.
+            var baseStaff = recipes.get(3);
+            var waterStaff = recipes.get(4);
+            inv.setContents(doubled(baseStaff.inputs()));
+            check(local.craftMagic(table) == Outcome.CRAFTED && local.craftMagic(table) == Outcome.CRAFTED,
+                    "Two base Staff crafts failed");
+            var craftedStaves = inv.getItem(0).clone();
+            check(craftedStaves.equals(amount(items.elementalStaff(), 2)), "Wrong base Staff yield");
+            var waterGrid = waterStaff.inputs();
+            waterGrid[0] = amount(craftedStaves, 1);
+            waterGrid[8] = amount(craftedStaves, 1);
+            inv.setContents(waterGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED &&
+                    items.waterStaff().equals(inv.getItem(0)), "Actual Staff upgrade failed");
+            for (int slot = 1; slot < 9; slot++) check(inv.getItem(slot) == null, "Staff upgrade left input");
+            var futureStaff = items.elementalStaff();
+            futureStaff.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks", "item_schema_version"),
+                    org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+            for (var invalid : List.of(ItemStack.of(Material.STICK), futureStaff, items.waterStaff())) {
+                inv.setContents(waterGrid);
+                inv.setItem(8, invalid);
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH &&
+                        Arrays.equals(before, snapshot(inv)), "Invalid second base Staff accepted");
             }
 
             var dietRecipe = recipes.get(2);
@@ -211,7 +246,7 @@ final class MagicWorkbenchNativeChecks {
             }
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (four exact grids, four orientations, station isolation, routing and Diet Cookie components)");
+        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (six exact grids, four orientations, station isolation, Staff progression, routing and Diet Cookie components)");
     }
 
     private static void assertRecipe(TechnicalCraftingRecipes.Recipe recipe, String id,

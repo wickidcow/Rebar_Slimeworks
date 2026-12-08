@@ -36,6 +36,9 @@ public final class MagicWorkbenchRecipes {
         Ingredient goldDust = nativeItem("gold_dust", items.dust(MetalResource.GOLD));
         Ingredient ender2 = nativeItem("ender_lump_2", items.lump(true, 2));
         Ingredient leather = vanilla(Material.LEATHER);
+        Ingredient cover = nativeItem("magical_book_cover", items.magicalBookCover());
+        Ingredient staff = nativeItem("staff_elemental", items.elementalStaff());
+        Ingredient lily = vanilla(Material.LILY_PAD);
         return List.of(
                 recipe("common_talisman", "Common Talisman", items.commonTalisman(),
                         lump2, gold8, lump2,
@@ -68,7 +71,15 @@ public final class MagicWorkbenchRecipes {
                 recipe("diet_cookie", "Diet Cookie", items.dietCookie(),
                         nativeItem("elytra_scale", items.elytraScale()), vanilla(Material.COOKIE), null,
                         null, null, null,
-                        null, null, null));
+                        null, null, null),
+                recipe("staff_elemental", "Elemental Staff", items.elementalStaff(),
+                        null, cover, lump3,
+                        null, vanilla(Material.STICK), cover,
+                        lump3, null, null),
+                recipe("staff_elemental_water", "Elemental Staff - Water", items.waterStaff(),
+                        staff, lily, null,
+                        null, lump2, null,
+                        null, lily, staff));
     }
 
     private static ItemStack amount(ItemStack stack, int count) {

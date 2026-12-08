@@ -93,6 +93,7 @@ public final class SlimeworksItems {
     private final ItemStack enchantmentRune;
     private final ItemStack syntheticShulkerShell;
     private final ItemStack enderBackpack;
+    private final ItemStack elementalStaff, waterStaff;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -203,6 +204,8 @@ public final class SlimeworksItems {
         this.enchantmentRune = createTemplate(Material.FIREWORK_STAR, new NamespacedKey(plugin, "ancient_rune_enchantment"));
         this.syntheticShulkerShell = createTemplate(Material.SHULKER_SHELL, new NamespacedKey(plugin, "synthetic_shulker_shell"));
         this.enderBackpack = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "ender_backpack"));
+        this.elementalStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental"));
+        this.waterStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental_water"));
         this.portableCrafter = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "portable_crafter"));
         this.cloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "cloth"));
         this.reinforcedCloth = createTemplate(Material.PAPER, new NamespacedKey(plugin, "reinforced_cloth"));
@@ -428,6 +431,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, enchantmentRune);
         RebarItem.register(SyntheticShulkerShellItem.class, syntheticShulkerShell);
         RebarItem.register(RebarItem.class, enderBackpack);
+        RebarItem.register(RebarItem.class, elementalStaff);
+        RebarItem.register(RebarItem.class, waterStaff);
         RebarItem.register(RebarItem.class, portableCrafter);
         RebarItem.register(RebarItem.class, cloth);
         RebarItem.register(RebarItem.class, reinforcedCloth);
@@ -661,6 +666,8 @@ public final class SlimeworksItems {
     public ItemStack enchantmentRune() { return enchantmentRune.clone(); }
     public ItemStack syntheticShulkerShell() { return syntheticShulkerShell.clone(); }
     public ItemStack enderBackpack() { return enderBackpack.clone(); }
+    public ItemStack elementalStaff() { return elementalStaff.clone(); }
+    public ItemStack waterStaff() { return waterStaff.clone(); }
     public ItemStack portableCrafter() { return portableCrafter.clone(); }
     public ItemStack cloth() { return cloth.clone(); }
     public ItemStack reinforcedCloth() { return reinforcedCloth.clone(); }

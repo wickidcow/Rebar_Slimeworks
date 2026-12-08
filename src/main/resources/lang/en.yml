@@ -714,3 +714,14 @@ item:
       <arrow> Extinguishes fire and removes Poison and Wither
       <arrow> Returns the empty glass bottle
       <arrow> Radiation treatment is not yet implemented
+
+  staff_elemental:
+    name: "Elemental Staff"
+    lore: |-
+      <arrow> Base component for magical staves
+
+  staff_elemental_water:
+    name: "Elemental Staff - Water"
+    lore: |-
+      <arrow> Right-click air to extinguish yourself
+      <arrow> Reusable; does not grant fire resistance

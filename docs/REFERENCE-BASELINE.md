@@ -70,3 +70,12 @@ are independent balance choices. No separate respawn inventory restoration.
 ### Juicer and core juices
 
 Observable gameplay: [Juicer wiki](https://github.com/Slimefun/Slimefun4/wiki/Juicer), [Juices wiki](https://github.com/Slimefun/Slimefun4/wiki/Juices), [CCNet Juicer](https://wiki.ccnetmc.com/en/Slimefun/BasicMachines/Juicer). Glass / Nether Brick Fence / upward-facing Dispenser, click fence after loading one plain apple, carrot, melon slice, pumpkin, sweet berries or golden apple; no bottle ingredient. One native corresponding drink, immediate and without electricity; ordinary juices restore six hunger points, golden juice grants Absorption I for 20 seconds. Slimeworks choices: normal hunger gate, 3.6 saturation, one empty bottle on consumption, no brewing conversion, complete Smeltery priority, adjacent marked Output Chest or local capacity. Owner mapping CSV rows 283–288; no imported implementation or asset changes.
+
+### Elemental Staff and Water Staff
+Observable behavior and station: https://github.com/Slimefun/Slimefun4/wiki/Elemental-Staves .
+Ingredient references: https://slimefun.page/item/124-elemental-staff and
+https://slimefun.page/item/126-elemental-staff-water . Owner mapping IDs
+2200133 and 2200135, STICK. Exact base and Water recipe layouts, one-item
+yields, permission and main-hand air-only/self-only restrictions are independent
+Slimeworks decisions. Water Staff clears present fire without a status effect
+or consumption; the base is a component. No copied implementation.

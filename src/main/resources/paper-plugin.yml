@@ -93,3 +93,7 @@ permissions:
   slimeworks.medical.use:
     default: true
     description: Use authentic Slimeworks medical supplies
+
+  slimeworks.staff.water.use:
+    default: true
+    description: Extinguish yourself using an authentic Slimeworks Water Staff

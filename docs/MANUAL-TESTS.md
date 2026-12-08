@@ -391,3 +391,14 @@ synthetic fixtures do not replace these actual client tests.
 Build Glass directly above Nether Brick Fence above upward-facing Dispenser. Right-click the fence as a permitted non-operator. Try all six ordinary vanilla produce inputs one at a time, then stacked, with plain vs marked items, full local/routed inventories and denied claim interactions. Verify guide shows the same recipe via Food and Basic Machines. Confirm normal juice gives six hunger points, golden juice grants Absorption I for 20 seconds, native debit produces exactly one empty bottle (including full storage), cancelled drinks do not grant effects, and native juices cannot be transformed by brewing. Test hopper extraction, cross-chunk output, restart and actual artwork. A full overlapping Smeltery must remain a Smeltery.
 
 For automated brewing regression, the native CI fixture now stages two real brewing stands with water and nether wart, one with a native Apple Juice in another bottle slot. It requires an ordinary completed brew and a cancelled mixed brew with unchanged bottles and ingredient. The CI-only probe shortens just those two stands to five ticks and observes actual completion events; exact-head CI is pending. On a connected test server, also check normal-duration brewing with blaze powder, fuel expenditure, all bottle slots and other plugins. Cancellation is not a promise of a fuel refund.
+
+### Elemental Staff / Water Staff
+Craft two base staves at the Magic Workbench, then upgrade with two Lily Pads
+and one Magic Lump II. Confirm exact guide recipe, output chest routing,
+blocked-output conservation, and rejection of ordinary sticks/model-only and
+future-schema staves. With a real player in survival and adventure, burn
+briefly, move away from the source, then right-click air with an authentic
+Water Staff in the main hand. Verify the current fire is extinguished, no
+stack debit, no permanent fire resistance, no effect on others, no effect
+on dry use, and permission/offhand/denied events are respected. Also verify
+native air-click delivery with the pinned Paper/Rebar combination.
