@@ -261,10 +261,22 @@ final class HopperTransferChecks {
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
         public void observe(CrafterCraftEvent event) {
             if (!event.getBlock().equals(control) && !event.getBlock().equals(guarded)) return;
-            if (!ItemStack.of(Material.PURPLE_WOOL).equals(event.getResult())) unexpected = true;
-            if (event.getBlock().equals(control)) {
-                if (event.isCancelled()) unexpected = true;
-                else ordinaryCrafts++;
+            boolean isControl = event.getBlock().equals(control);
+            var recipeKey = event.getRecipe().getKey();
+            var result = event.getResult();
+            // Cancellation and recipe identity are what matter for the protected
+            // proposal: other listeners may change its proposed result even when
+            // nothing is delivered. Test the actual destination separately.
+            boolean expectedRecipe = org.bukkit.NamespacedKey.minecraft("dye_purple_wool").equals(recipeKey);
+            boolean expectedResult = result.getType() == Material.PURPLE_WOOL && result.getAmount() == 1;
+            owner.getLogger().info("SLIMEWORKS_NATIVE_GOO_CRAFTER_EVENT side=" +
+                    (isControl ? "control" : "guarded") + " recipe=" + recipeKey +
+                    " result=" + result.getType() + " amount=" + result.getAmount() +
+                    " cancelled=" + event.isCancelled());
+            if (!expectedRecipe) unexpected = true;
+            if (isControl) {
+                if (event.isCancelled() || !expectedResult) unexpected = true;
+                if (!event.isCancelled()) ordinaryCrafts++;
             } else {
                 if (!event.isCancelled()) unexpected = true;
                 else guardedAttempts++;
@@ -274,7 +286,8 @@ final class HopperTransferChecks {
         void verify() {
             Fixture.require(!unexpected && ordinaryCrafts == 1 && guardedAttempts == 1,
                     "Expected one actual vanilla craft and one cancelled Goo craft; observed "
-                            + ordinaryCrafts + "/" + guardedAttempts);
+                            + ordinaryCrafts + "/" + guardedAttempts + " unexpected=" + unexpected +
+                            " (see SLIMEWORKS_NATIVE_GOO_CRAFTER_EVENT diagnostics)");
             var plain = Fixture.inventory(control);
             var protectedGrid = Fixture.inventory(guarded);
             Fixture.require(ItemStack.of(Material.WHITE_WOOL).equals(plain.getItem(0)) &&
