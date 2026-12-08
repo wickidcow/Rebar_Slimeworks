@@ -425,3 +425,7 @@ Use an authentic Essence of Afterlife, four plain Gold Blocks, two plain Emerald
 ## Ordinary Trident ritual
 
 Use two plain Nautilus Shells, two authentic Magical Lump III, two authentic Water Staves, one authentic Reinforced Alloy, a pristine plain Diamond Sword and a plain Nether Star (held catalyst) as shown by the Ancient Altar recipe in Magical Gadgets. Verify all eight ring rotations, exact debit and one ordinary Trident. Counterfeit/future-schema Staff or Alloy and damaged/custom sword or catalyst must fail without consumption. Full storage with a stacked catalyst must refuse; a single Star frees space for the Trident. Check normal connected-player throwing, returning with Loyalty, enchanting and repair independently; no new combat mechanics are promised.
+
+## Strange Nether Goo
+
+On a disposable Paper/Rebar server, set drops.strange-nether-goo-percent to 100 and restart. Barter one ordinary gold ingot with an adult piglin and confirm one authentic Goo accompanies the unchanged native outcome; use 0 and restart to verify normal barter. Check a cancelled barter with a protection plugin and renamed/non-native gold input; neither should append Goo. Test dropped and hand-delivered gold, real item delivery, repeated trades, Goo stack identity after restart, direct sheep/sign dye attempts versus ordinary dye, and dispenser/dropper behavior. Test vanilla crafting separately; comprehensive dye-consumption prevention is not claimed. Restore default 5% after testing. The Villagers Rune is not yet implemented.

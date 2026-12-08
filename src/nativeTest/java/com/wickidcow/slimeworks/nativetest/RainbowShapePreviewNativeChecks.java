@@ -58,6 +58,9 @@ final class RainbowShapePreviewNativeChecks {
                 "Installed Staff recipe pages missing");
         check(page(gadgets,38).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "ritual_totem_of_undying")), "Installed Totem page missing");
         check(page(gadgets,39).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "ritual_trident")), "Installed Trident page missing");
+        check(((SimpleStaticGuidePage) page(core,9)).getButtons().size() == 25 &&
+                page(page(core,9),24).getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "obtain_strange_nether_goo")),
+                "Installed Goo acquisition missing");
         var shapeCatalog = page(gadgets,40);
         check(shapeCatalog.getKey().equals(new org.bukkit.NamespacedKey("slimeworks", "rainbow_shapes")) &&
                 ((SimpleStaticGuidePage) shapeCatalog).getButtons().size()==8, "Missing native shape groups");

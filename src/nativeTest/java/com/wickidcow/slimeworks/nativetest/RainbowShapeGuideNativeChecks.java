@@ -73,6 +73,9 @@ final class RainbowShapeGuideNativeChecks {
         check(page(page(core,9),23) == page(utility,27) &&
                 page(utility,27).getKey().equals(key("craft_lava_crystal")), "Preview Crystal page missing");
 
+        check(buttons(page(core,9)).size() == 25 &&
+                page(page(core,9),24).getKey().equals(key("obtain_strange_nether_goo")), "Preview Goo acquisition missing");
+
         var actualRecipes = RainbowShapeRecipes.catalog(items);
         var seen = new HashSet<NamespacedKey>();
         for (var family : RainbowShapeFamily.values()) {

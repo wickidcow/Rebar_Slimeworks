@@ -30,8 +30,9 @@ final class TechnicalNativeChecks {
 
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         testDrops(items);
+        StrangeNetherGooNativeChecks.run(items);
         testShaped(world, items, addon, logger);
-        logger.info("SLIMEWORKS_NATIVE_TECHNICAL_PASS (board drop boundaries, three exact grids and routing)");
+        logger.info("SLIMEWORKS_NATIVE_TECHNICAL_PASS (board and barter drop boundaries, three exact grids and routing)");
     }
 
     private static void testDrops(SlimeworksItems items) {

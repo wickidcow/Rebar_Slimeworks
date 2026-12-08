@@ -247,6 +247,18 @@ public final class SlimeworksGuide {
                         "Configured drop chance: " + BasicCircuitBoardDrops.configuredPercent(plugin) + "%",
                         "At most one native Basic Circuit Board is added per eligible death",
                         "Non-player deaths do not roll for this drop")));
+        org.bukkit.inventory.ItemStack[] barterInput = new org.bukkit.inventory.ItemStack[9];
+        barterInput[4] = org.bukkit.inventory.ItemStack.of(Material.GOLD_INGOT);
+        SlimeworksRecipePage gooPage = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin, "obtain_strange_nether_goo"), "Strange Nether Goo — Barter",
+                RecipeViewLayout.Style.SPECIAL, Material.PIGLIN_SPAWN_EGG, "Piglin bartering",
+                barterInput, new org.bukkit.inventory.ItemStack[]{items.strangeNetherGoo()},
+                java.util.List.of("Complete a normal barter using one plain Gold Ingot",
+                        "Configured bonus chance: " + StrangeNetherGooBarter.configuredPercent(plugin) + "%",
+                        "One native Goo may be added; ordinary barter loot is preserved",
+                        "Cancelled, empty, modified-input or oversized barters do not roll",
+                        "Normal piglin barter timing; no machine or electricity",
+                        "Future Villagers Rune ingredient; that rune is not implemented yet")));
         chunkRecipe.setStationPage(workbenchPage);
         GuidePage outputChestPage = new OutputChestGuidePage(utilityPages.get("craft_output_chest"));
         goldPanPage.setStationPage(workbenchPage);
@@ -897,6 +909,7 @@ public final class SlimeworksGuide {
                     if (!ritual.id().startsWith("ritual_rainbow_") && !ritual.id().equals("ritual_elytra_scale") && !ritual.id().equals("ritual_elytra") && !ritual.id().equals("ritual_infused_elytra") && !ritual.id().equals("ritual_soulbound_elytra") && !ritual.id().equals("ritual_totem_of_undying") && !ritual.id().equals("ritual_trident"))
                         group.addPage(ritual.result(), altarPages.get(ritual.id()));
                 group.addPage(items.lavaCrystal(), utilityPages.get("craft_lava_crystal"));
+                group.addPage(items.strangeNetherGoo(), gooPage);
             }
             if (cat.id().equals("magical_gadgets")) {
                 group.addPage(items.flaskOfKnowledge(), magicWorkbenchPages.get("craft_flask_of_knowledge"));

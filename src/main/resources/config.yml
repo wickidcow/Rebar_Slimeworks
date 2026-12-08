@@ -3,6 +3,8 @@ drops:
   # Player-credited Iron Golem death: chance of one native Basic Circuit Board.
   # Valid range 0..100 (values outside the range are clamped).
   basic-circuit-board-percent: 75
+  # Bonus on a completed plain-gold piglin barter; 0 disables it. Range 0..100.
+  strange-nether-goo-percent: 5
 
 rainbow:
   # One shared round-robin queue; disabled entirely when false.

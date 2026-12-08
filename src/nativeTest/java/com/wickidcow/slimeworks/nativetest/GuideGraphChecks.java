@@ -93,6 +93,7 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("lava_crystal"));
         expectedItemIds.add(key("staff_elemental_fire"));
         expectedItemIds.add(key("staff_elemental_wind"));
+        expectedItemIds.add(key("strange_nether_goo"));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
 
@@ -365,7 +366,10 @@ final class GuideGraphChecks {
         }
         check(grindingPages.size() == 65, "All grinding pages must be reachable");
         GuidePage magical = ((PageButton) categories.get(9)).getPage();
-        check(buttons(magical).size() == 24, "Expected six lumps, four components, thirteen rituals and Lava Crystal");
+        check(buttons(magical).size() == 25, "Expected six lumps, four components, thirteen rituals, Lava Crystal and barter Goo");
+        GuidePage goo = ((PageButton) buttons(magical).get(24)).getPage();
+        check(goo.getKey().equals(key("obtain_strange_nether_goo")) && goo.getGui(null) != null,
+                "Strange Nether Goo acquisition page missing");
         GuidePage crystal = ((PageButton) buttons(magical).get(23)).getPage();
         check(crystal == ((PageButton) buttons(utilityCrafting).get(27)).getPage() &&
                 crystal.getKey().equals(key("craft_lava_crystal")) &&
@@ -605,7 +609,7 @@ final class GuideGraphChecks {
                 case "useful_items" -> 6;
                 case "miscellaneous_items" -> 10;
                 case "technical_components" -> 12;
-                case "magic_items" -> 24;
+                case "magic_items" -> 25;
                 case "magical_gadgets" -> 40; // Sixteen utilities/components and twenty-four rainbow blocks.
                 case "food" -> 18; // Two original foods, six jerkies, four specialties, six juices.
                 case "resources" -> 7;

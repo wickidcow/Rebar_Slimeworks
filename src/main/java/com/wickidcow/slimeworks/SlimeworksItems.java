@@ -94,6 +94,7 @@ public final class SlimeworksItems {
     private final ItemStack syntheticShulkerShell;
     private final ItemStack enderBackpack;
     private final ItemStack elementalStaff, waterStaff, lavaCrystal, fireStaff, windStaff;
+    private final ItemStack strangeNetherGoo;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -207,6 +208,7 @@ public final class SlimeworksItems {
         this.elementalStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental"));
         this.waterStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental_water"));
         this.lavaCrystal = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "lava_crystal"));
+        this.strangeNetherGoo = createTemplate(Material.PURPLE_DYE, new NamespacedKey(plugin, "strange_nether_goo"));
         this.fireStaff = createTemplate(Material.STICK, new NamespacedKey(plugin, "staff_elemental_fire"));
         // The documented staff exceeds vanilla enchanting-table limits.
         // Native combat handles Fire Aspect; never synthesize damage or ignition.
@@ -443,6 +445,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, elementalStaff);
         RebarItem.register(RebarItem.class, waterStaff);
         RebarItem.register(RebarItem.class, lavaCrystal);
+        RebarItem.register(RebarItem.class, strangeNetherGoo);
         RebarItem.register(RebarItem.class, fireStaff);
         RebarItem.register(RebarItem.class, windStaff);
         RebarItem.register(RebarItem.class, portableCrafter);
@@ -681,6 +684,7 @@ public final class SlimeworksItems {
     public ItemStack elementalStaff() { return elementalStaff.clone(); }
     public ItemStack waterStaff() { return waterStaff.clone(); }
     public ItemStack lavaCrystal() { return lavaCrystal.clone(); }
+    public ItemStack strangeNetherGoo() { return strangeNetherGoo.clone(); }
     public ItemStack fireStaff() { return fireStaff.clone(); }
     public ItemStack windStaff() { return windStaff.clone(); }
     public ItemStack portableCrafter() { return portableCrafter.clone(); }

@@ -744,3 +744,9 @@ item:
       <arrow> Right-click air when allowed, or plain stone or soil
       <arrow> Launches in your look direction; costs one food point
       <arrow> Half-second cooldown; normal fall damage applies
+
+  strange_nether_goo:
+    name: "Strange Nether Goo"
+    lore: |-
+      <arrow> Rare bonus from piglin bartering
+      <arrow> Magical crafting ingredient
