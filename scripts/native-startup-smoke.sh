@@ -48,6 +48,7 @@ level-type=minecraft:flat
 generate-structures=false
 view-distance=3
 simulation-distance=3
+pause-when-empty-seconds=-1
 EOF
 mkfifo minecraft.stdin
 exec 3<>minecraft.stdin
@@ -147,6 +148,7 @@ grep -F 'SLIMEWORKS_NATIVE_RAINBOW_STAGED' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_STAGED' server.log
 grep -F 'SLIMEWORKS_NATIVE_ADVANCED_RUNES_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_VILLAGER_RESET_PROBE_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_VILLAGER_JOB_SITE_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_LUMPS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ARMOR_FORGE_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_NETHER_PAN_PASS' server.log
