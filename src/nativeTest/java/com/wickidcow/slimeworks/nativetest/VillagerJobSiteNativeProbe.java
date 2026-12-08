@@ -1,8 +1,12 @@
 package com.wickidcow.slimeworks.nativetest;
 
+import com.wickidcow.slimeworks.VillagerCareerReset;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Villager;
@@ -34,7 +38,7 @@ final class VillagerJobSiteNativeProbe {
                         if (fixture.acquired()) {
                             cancel();
                             fixture.cleanup();
-                            harness.getLogger().info("SLIMEWORKS_NATIVE_VILLAGER_JOB_SITE_PASS (AI-selected farmer, exact composter and new trades)");
+                            harness.getLogger().info("SLIMEWORKS_NATIVE_VILLAGER_JOB_SITE_PASS (guarded career reset, managed-entity refusals, AI-selected farmer, claimed-site refusal)");
                             onPass.run();
                         } else if (++polls >= 80) {
                             throw new AssertionError("AI job acquisition timed out: " + fixture.diagnostics());
@@ -117,18 +121,49 @@ final class VillagerJobSiteNativeProbe {
             villager.setRecipes(List.of(oldTrade));
             check(villager.getRecipeCount() == 1 && villager.getRecipe(0).getUses() == 5,
                     "AI probe did not stage prior trade");
-            // Same public API sequence as the synchronous reset probe.
-            villager.setVillagerExperience(0);
-            villager.setVillagerLevel(1);
-            villager.setRestocksToday(0);
-            villager.setProfession(Villager.Profession.NONE);
-            villager.setRecipes(List.of());
+            // Exercise the actual production primitive before starting AI ticks.
+            expectRefusal(VillagerCareerReset.Status.AI_DISABLED);
+            villager.setAI(true);
+            villager.setBaby();
+            expectRefusal(VillagerCareerReset.Status.CHILD);
+            villager.setAdult();
+            villager.customName(Component.text("Managed test villager"));
+            expectRefusal(VillagerCareerReset.Status.CUSTOM_ENTITY);
+            villager.customName(null);
+            var managed = new NamespacedKey("slimeworks", "native_test_managed_villager");
+            villager.getPersistentDataContainer().set(managed, PersistentDataType.INTEGER, 1);
+            expectRefusal(VillagerCareerReset.Status.CUSTOM_ENTITY);
+            villager.getPersistentDataContainer().remove(managed);
+            villager.addScoreboardTag("slimeworks_native_test_managed");
+            expectRefusal(VillagerCareerReset.Status.CUSTOM_ENTITY);
+            villager.removeScoreboardTag("slimeworks_native_test_managed");
+            check(VillagerCareerReset.inspect(villager) == VillagerCareerReset.Status.ELIGIBLE,
+                    "Plain jobless-POI experienced villager must be eligible");
+            check(VillagerCareerReset.reset(villager) == VillagerCareerReset.Status.RESET,
+                    "Career reset primitive refused eligible villager");
             check(villager.getProfession() == Villager.Profession.NONE
                     && villager.getRecipeCount() == 0
                     && villager.getMemory(MemoryKey.JOB_SITE) == null
                     && villager.getMemory(MemoryKey.POTENTIAL_JOB_SITE) == null,
                     "Reset did not establish a jobless villager");
-            villager.setAI(true);
+            check(VillagerCareerReset.reset(villager) == VillagerCareerReset.Status.NO_PROFESSION,
+                    "Reset replay on already jobless villager must be refused");
+        }
+
+        private void expectRefusal(VillagerCareerReset.Status expected) {
+            var profession = villager.getProfession();
+            int level = villager.getVillagerLevel(), xp = villager.getVillagerExperience();
+            int restocks = villager.getRestocksToday(), count = villager.getRecipeCount();
+            var first = villager.getRecipe(0).getResult().clone();
+            int uses = villager.getRecipe(0).getUses();
+            check(VillagerCareerReset.inspect(villager) == expected
+                    && VillagerCareerReset.reset(villager) == expected,
+                    "Wrong admission or reset refusal: " + expected);
+            check(villager.getProfession() == profession && villager.getVillagerLevel() == level
+                    && villager.getVillagerExperience() == xp && villager.getRestocksToday() == restocks
+                    && villager.getRecipeCount() == count && villager.getRecipe(0).getUses() == uses
+                    && villager.getRecipe(0).getResult().equals(first),
+                    "Refused reset altered career or offers: " + expected);
         }
 
         private void place(int x, int y, int z, Material material) {
@@ -155,6 +190,10 @@ final class VillagerJobSiteNativeProbe {
             check(offers.stream().noneMatch(offer ->
                     offer.getResult().getType() == Material.DIAMOND_BLOCK),
                     "Previously used custom trade survived natural employment");
+            // A genuinely acquired site must not be reset or lose its memory.
+            expectRefusal(VillagerCareerReset.Status.JOB_SITE);
+            check(site.equals(villager.getMemory(MemoryKey.JOB_SITE)),
+                    "Refused reset altered a real claimed job site");
             return true;
         }
 
