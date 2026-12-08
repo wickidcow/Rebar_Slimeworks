@@ -153,6 +153,43 @@ final class ElementalRuneNativeChecks {
                     storage.getItem(0).getAmount() == 64 && storage.getItem(1).getAmount() == 64 &&
                     storage.getItem(4).equals(items.blankRune()), "Four-rune split capacity failed");
 
+            // Exercise repeated rituals with stacked ingredients on real tiles.
+            // Two crafts exhaust one pedestal while all other input stacks
+            // retain exactly one item. A stale click cannot spend the next set.
+            grid = air.grid();
+            load(grid, inventories, storage);
+            storage.setItem(4, amount(grid[4], 3));
+            for (int i = 0; i < CELLS.length; i++)
+                inventories.get(i).setItem(0, amount(grid[CELLS[i]], i == 0 ? 2 : 3));
+            check(machine.ritual(altar, fixture.player, amount(grid[4], 3)) == Status.CRAFTED &&
+                    amount(items.airRune(), 4).equals(storage.getItem(0)) &&
+                    amount(grid[4], 2).equals(storage.getItem(4)), "Stacked ritual first yield/debit");
+            for (int i = 0; i < CELLS.length; i++)
+                check(amount(grid[CELLS[i]], i == 0 ? 1 : 2).equals(inventories.get(i).getItem(0)),
+                        "Stacked ritual first pedestal debit: " + i);
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, amount(grid[4], 3)) == Status.CHANGED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Stale stacked catalyst replay changed inventory");
+
+            // Failure after credit must roll back the second cast, including
+            // the first successful result and the remaining pedestal counts.
+            fixture.failAfter = true;
+            check(machine.ritual(altar, fixture.player, amount(grid[4], 2)) == Status.COMMIT_FAILED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Stacked ritual rollback lost prior output or inputs");
+            check(machine.ritual(altar, fixture.player, amount(grid[4], 2)) == Status.CRAFTED &&
+                    amount(items.airRune(), 8).equals(storage.getItem(0)) &&
+                    grid[4].equals(storage.getItem(4)), "Stacked ritual retry did not credit exactly once");
+            check(inventories.get(0).isEmpty(), "Exhausted pedestal retained an ingredient");
+            for (int i = 1; i < CELLS.length; i++)
+                check(grid[CELLS[i]].equals(inventories.get(i).getItem(0)),
+                        "Stacked ritual second pedestal debit: " + i);
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, grid[4]) == Status.INPUT_MISSING &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Incomplete stacked ritual changed remaining inputs or output");
+
             // Actual crafted rune results feed the next ritual. Keep a bounded
             // bank of produced ingredients rather than inventing fresh runes.
             var bank = new java.util.HashMap<String, ItemStack>();
@@ -328,7 +365,7 @@ final class ElementalRuneNativeChecks {
             pedestals.forEach(block -> block.setType(Material.AIR, false));
             altar.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (fifteen rituals, eight rotations, native yields, dependency chain and synthetic shell crafting)");
+        logger.info("SLIMEWORKS_NATIVE_ELEMENTAL_RUNES_PASS (" + catalog.size() + " rituals, eight rotations, stacked rollback/retry, native yields, dependency chain and synthetic shell crafting)");
     }
 
     private static void checkShellCrafting(World world, ItemStack shell, SlimeworksItems items) {
