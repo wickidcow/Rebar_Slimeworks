@@ -227,6 +227,7 @@ public final class NativeChecks extends JavaPlugin {
         ElectricityNativeChecks.run(world, getLogger());
         OutputChestNativeChecks.runFirstBoot(world, items, addon, getLogger());
         getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS (native marker, routing, full blocking)");
+        StormStaffChargeNativeChecks.run(items, getLogger());
         return items;
     }
 

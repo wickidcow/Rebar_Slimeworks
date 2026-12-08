@@ -87,6 +87,7 @@ public final class AdvancedRuneListener implements Listener {
      * a sacrifice, overwrite unknown schema data, or manufacture a new marker.
      */
     public static boolean allowsAnvilResult(ItemStack primary, ItemStack sacrifice, ItemStack result) {
+        if (StormStaffCharge.blocksTransformation(primary, sacrifice, result)) return false;
         if (hasBindingMarker(sacrifice) || nativeSoulboundElytra(sacrifice) ||
                 !preservesSoulboundElytra(primary, result)) return false;
         if (!hasBindingMarker(primary)) return !hasBindingMarker(result);
@@ -120,6 +121,7 @@ public final class AdvancedRuneListener implements Listener {
      * The native station remains responsible for item debit and XP.
      */
     public static boolean allowsGrindstoneResult(ItemStack upper, ItemStack lower, ItemStack result) {
+        if (StormStaffCharge.blocksTransformation(upper, lower, result)) return false;
         boolean upperMarked = hasBindingMarker(upper);
         boolean lowerMarked = hasBindingMarker(lower);
         if (nativeSoulboundElytra(upper) && !upperMarked || nativeSoulboundElytra(lower) && !lowerMarked)
@@ -165,7 +167,7 @@ public final class AdvancedRuneListener implements Listener {
     }
 
     private static boolean reservedCraftingItem(ItemStack item) {
-        return hasBindingMarker(item) || StrangeNetherGooBarter.isGoo(item);
+        return hasBindingMarker(item) || StrangeNetherGooBarter.isGoo(item) || StormStaffCharge.reserved(item);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -203,6 +205,7 @@ public final class AdvancedRuneListener implements Listener {
      */
     public static boolean allowsSmithingResult(ItemStack template, ItemStack equipment,
                                                ItemStack addition, ItemStack result) {
+        if (StormStaffCharge.blocksTransformation(template, equipment, addition, result)) return false;
         if (hasBindingMarker(template) || hasBindingMarker(addition)) return false;
         if (!hasBindingMarker(equipment)) return !hasBindingMarker(result);
         if (!isBound(equipment) || !isBound(result) ||
@@ -290,7 +293,8 @@ public final class AdvancedRuneListener implements Listener {
 
     private static boolean eligibleEquipment(ItemStack item) {
         return item != null && !item.getType().isAir() && item.getAmount() == 1 &&
-                item.getMaxStackSize() == 1 && item.getData(DataComponentTypes.MAX_DAMAGE) != null;
+                item.getMaxStackSize() == 1 && item.getData(DataComponentTypes.MAX_DAMAGE) != null &&
+                !StormStaffCharge.reserved(item);
     }
 
     private boolean isRune(ItemStack rune) {

@@ -443,3 +443,7 @@ Test on a disposable Paper server. Default `villagers-rune.enabled: false` must 
 ### Actual opt-in boot gate
 
 The ordinary CI script now retains both default boots, checking the absent item/listener/guide each time, then reboots the disposable world with `villagers-rune.enabled: true` using the same installable JAR. Its third phase requires actual startup registration, installed guide and altar recipe, permission default false, no default provider, eight ring rotations and denial via the registered Rune handler. The test invokes only that registered handler with a synthetic player; it does not establish whole-event ordering, positive live research or connected-player operation. No opt-in item is retained across this third shutdown. Exact-head CI must pass before this gate is marked verified.
+
+## Storm Staff charge preflight
+
+The ordinary CI-only late-registration fixture exercises all eight debits and native NBT round trips, stale snapshots, malformed/missing/future-schema/out-of-range charges, forged appearance, final-use removal, refunds on setter exceptions or slot change, foreign edit refusal and reentry. Station checks exercise shared policy functions, not connected-client repair or actual redstone delivery for this item. Verify real station clicks, inventory transfers, saved-world reload, protection authorization and damage/fire policy before exposing the Staff. No production item, recipe or strike listener exists yet.

@@ -704,6 +704,10 @@ public final class SlimeworksItems {
     }
     public ItemStack fireStaff() { return fireStaff.clone(); }
     public ItemStack windStaff() { return windStaff.clone(); }
+    /** Unregistered preflight template; no recipe or guide entry yet. */
+    public ItemStack stormStaffTemplate() {
+        return StormStaffCharge.fresh(createTemplate(Material.STICK, StormStaffCharge.ID));
+    }
     public ItemStack portableCrafter() { return portableCrafter.clone(); }
     public ItemStack cloth() { return cloth.clone(); }
     public ItemStack reinforcedCloth() { return reinforcedCloth.clone(); }
