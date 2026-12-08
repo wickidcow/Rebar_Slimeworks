@@ -4,7 +4,9 @@ import com.wickidcow.slimeworks.VillagerCareerReset;
 import com.wickidcow.slimeworks.VillagerRuneAuthorization;
 import com.wickidcow.slimeworks.VillagerRuneProtection;
 import com.wickidcow.slimeworks.VillagerRuneTransaction;
+import io.github.pylonmc.rebar.item.RebarItem;
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder;
+import io.github.pylonmc.rebar.registry.RebarRegistry;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
@@ -281,13 +283,27 @@ final class VillagerJobSiteNativeProbe {
         }
 
         private void verifyRuneTransaction(JavaPlugin harness) {
-            Villager subject = spawnExperiencedVillager();
-            var services = Bukkit.getServicesManager();
-            var template = ItemStackBuilder.rebar(Material.FIREWORK_STAR,
-                            new NamespacedKey("slimeworks", "ancient_rune_villagers"))
-                    .editPdc(pdc -> pdc.set(new NamespacedKey("slimeworks", "item_schema_version"),
-                            PersistentDataType.INTEGER, 1)).build();
+            // All production registry/guide assertions ran before this late,
+            // disposable first-boot probe. Never register this item in the
+            // installable addon just to make the test pass.
+            var id = new NamespacedKey("slimeworks", "ancient_rune_villagers");
+            var schema = new NamespacedKey("slimeworks", "item_schema_version");
+            check(!RebarRegistry.ITEMS.getKeys().contains(id),
+                    "Unfinished Villagers Rune unexpectedly registered before native fixture");
+            var template = ItemStackBuilder.rebar(Material.FIREWORK_STAR, id)
+                    .editPdc(pdc -> pdc.set(schema, PersistentDataType.INTEGER, 1)).build();
+            check(template.getType() == Material.FIREWORK_STAR && template.getAmount() == 1
+                            && Integer.valueOf(1).equals(template.getPersistentDataContainer()
+                            .get(schema, PersistentDataType.INTEGER)),
+                    "CI Rune fixture has wrong material, amount or schema");
+            harness.getLogger().info("Villagers Rune fixture identity before registration: "
+                    + RebarItem.isRebarItem(template, id));
+            RebarItem.register(RebarItem.class, template.clone());
+            check(RebarRegistry.ITEMS.getKeys().contains(id) && RebarItem.isRebarItem(template, id),
+                    "CI Rune fixture registration did not establish native identity");
             var transaction = new VillagerRuneTransaction(template, harness.getLogger());
+            var services = Bukkit.getServicesManager();
+            Villager subject = spawnExperiencedVillager();
             var two = template.clone();
             two.setAmount(2);
             ItemStack[] held = {two.clone()};
@@ -391,6 +407,33 @@ final class VillagerJobSiteNativeProbe {
                 check(transaction.attempt(accepted) == VillagerRuneTransaction.Status.IGNORED &&
                         transaction.attempt(click.get()) == VillagerRuneTransaction.Status.DENIED &&
                         writes[0] == after && template.equals(held[0]), "Replay consumed another Rune");
+
+                // Same disposable entity, explicitly restaged within this
+                // server tick; exercise the last-item null-slot debit/refund.
+                stageCareer(subject);
+                check(VillagerCareerReset.inspect(subject) == VillagerCareerReset.Status.ELIGIBLE,
+                        "Restaged final-item test subject is not eligible");
+                for (int failure : new int[]{1, 2, 3}) {
+                    behavior[0] = failure;
+                    var wanted = failure == 3 ? VillagerRuneTransaction.Status.CHANGED :
+                            VillagerRuneTransaction.Status.DEBIT_FAILED;
+                    check(transaction.attempt(click.get()) == wanted && template.equals(held[0]),
+                            "Final-item debit failure not conserved: " + failure);
+                    slot[0] = 4;
+                    check(subject.getProfession() == Villager.Profession.LIBRARIAN &&
+                            subject.getVillagerExperience() == 85 && subject.getRecipeCount() == 1 &&
+                            subject.getRecipe(0).getUses() == 5, "Final-item failure mutated career");
+                }
+                var last = click.get();
+                check(transaction.attempt(last) == VillagerRuneTransaction.Status.RESET &&
+                        last.isCancelled() && held[0] == null &&
+                        subject.getProfession() == Villager.Profession.NONE &&
+                        subject.getVillagerExperience() == 0 && subject.getRecipeCount() == 0,
+                        "Final Rune did not clear slot and reset career");
+                after = writes[0];
+                check(transaction.attempt(last) == VillagerRuneTransaction.Status.IGNORED &&
+                        transaction.attempt(click.get()) == VillagerRuneTransaction.Status.IGNORED &&
+                        held[0] == null && writes[0] == after, "Empty-slot replay changed inventory");
             } finally {
                 services.unregister(VillagerRuneProtection.class, changing);
                 services.unregister(VillagerRuneProtection.class, approve);
