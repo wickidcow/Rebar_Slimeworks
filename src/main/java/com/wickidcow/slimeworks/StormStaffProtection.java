@@ -1,6 +1,7 @@
 package com.wickidcow.slimeworks;
 
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Monster;
 
 /**
  * Server-specific protection bridge. No implementation is bundled.
@@ -15,4 +16,7 @@ import org.bukkit.entity.Player;
 @FunctionalInterface
 public interface StormStaffProtection {
     boolean canStrike(Player player, StormStaffImpact impact);
+
+    /** Separate explicit victim policy. Existing area-only bridges deny damage. */
+    default boolean canDamage(Player player, StormStaffImpact impact, Monster victim) { return false; }
 }

@@ -9,6 +9,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.persistence.PersistentDataType;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Logger;
 
 /** Persistent finite-use charge, not a strike authorization or listener. Not crash-atomic. */
@@ -21,7 +22,7 @@ public final class StormStaffCharge {
     private final ItemStack canonical;
     private final Logger logger;
 
-    public enum Status { SPENT, INVALID, CHANGED, DEBIT_FAILED, RECONCILIATION_REQUIRED }
+    public enum Status { SPENT, INVALID, DENIED, CHANGED, DEBIT_FAILED, RECONCILIATION_REQUIRED }
 
     /** Only the fresh-template construction path may initialize uses. */
     static ItemStack fresh(ItemStack template) {
@@ -76,12 +77,18 @@ public final class StormStaffCharge {
 
     /** Caller must authorize the player and target first. Final use removes the staff. */
     public Status debit(PlayerInventory inventory, int slot, ItemStack expected) {
+        return debitThen(inventory, slot, expected, () -> true, () -> {});
+    }
+
+    /** Hold the reentry guard through reauthorization and effect dispatch. */
+    Status debitThen(PlayerInventory inventory, int slot, ItemStack expected,
+                     BooleanSupplier confirm, Runnable effect) {
         if (!Bukkit.isPrimaryThread() || inventory == null || slot < 0 || slot > 8)
             return Status.INVALID;
         if (active) return Status.CHANGED;
         active = true;
         ItemStack before = null, after = null;
-        boolean attempted = false;
+        boolean attempted = false, effectStarted = false;
         try {
             int uses = remaining(expected);
             if (uses < 1) return Status.INVALID;
@@ -97,9 +104,21 @@ public final class StormStaffCharge {
             inventory.setItem(slot, copy(after));
             if (inventory.getHeldItemSlot() != slot || !same(after, inventory.getItem(slot)))
                 return restore(inventory, slot, before, after, Status.CHANGED);
+            if (!confirm.getAsBoolean() || inventory.getHeldItemSlot() != slot || !same(after, inventory.getItem(slot)))
+                return restore(inventory, slot, before, after, Status.CHANGED);
+            effectStarted = true;
+            effect.run();
+            if (!same(after, inventory.getItem(slot))) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (Storm Staff): debit changed after effect; refund withheld");
+                return Status.RECONCILIATION_REQUIRED;
+            }
             return Status.SPENT;
         } catch (RuntimeException failure) {
             logger.warning("Slimeworks Storm Staff charge debit failed: " + failure);
+            if (effectStarted) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (Storm Staff): effect may be partial; refund withheld");
+                return Status.RECONCILIATION_REQUIRED;
+            }
             return attempted ? restore(inventory, slot, before, after, Status.DEBIT_FAILED) : Status.DEBIT_FAILED;
         } finally {
             active = false;

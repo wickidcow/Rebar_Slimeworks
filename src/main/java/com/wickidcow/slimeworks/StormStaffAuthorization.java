@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Monster;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import java.util.logging.Logger;
 
@@ -14,6 +15,15 @@ public final class StormStaffAuthorization {
     private StormStaffAuthorization() {}
 
     public static boolean allows(Player player, Location expectedTarget, Logger logger) {
+        return authorize(player, null, expectedTarget, logger);
+    }
+
+    public static boolean allowsDamage(Player player, Monster victim, Location expectedTarget, Logger logger) {
+        if (victim == null) return false;
+        return authorize(player, victim, expectedTarget, logger);
+    }
+
+    private static boolean authorize(Player player, Monster victim, Location expectedTarget, Logger logger) {
         if (!Bukkit.isPrimaryThread() || active || player == null || expectedTarget == null) return false;
         active = true;
         try {
@@ -25,9 +35,19 @@ public final class StormStaffAuthorization {
             if (!player.hasPermission(PERMISSION) || !stable(player, position, eye, mode)) return false;
             var impact = resolve(eye, target);
             if (impact == null) return false;
+            Location victimAt = victim == null ? null : victim.getLocation().clone();
+            if (victim != null && !StormStaffDamage.eligible(victim, target)) return false;
             var provider = uniqueLiveProvider();
             if (provider == null || !provider.getProvider().canStrike(player, impact)) return false;
+            if (victim != null) {
+                if (!stable(player, position, eye, mode) || !player.hasPermission(PERMISSION) ||
+                        uniqueLiveProvider() != provider || !victimAt.equals(victim.getLocation()) ||
+                        !StormStaffDamage.eligible(victim, target) ||
+                        !impact.equals(resolve(player.getEyeLocation(), target)) ||
+                        !provider.getProvider().canDamage(player, impact, victim)) return false;
+            }
             return player.hasPermission(PERMISSION) && stable(player, position, eye, mode) &&
+                    (victim == null || (victimAt.equals(victim.getLocation()) && StormStaffDamage.eligible(victim, target))) &&
                     target.equals(expectedTarget) && impact.equals(resolve(player.getEyeLocation(), target)) &&
                     uniqueLiveProvider() == provider;
         } catch (RuntimeException failure) {
@@ -56,7 +76,7 @@ public final class StormStaffAuthorization {
                 player.getWorld().equals(eye.getWorld());
     }
 
-    private static RegisteredServiceProvider<StormStaffProtection> uniqueLiveProvider() {
+    static RegisteredServiceProvider<StormStaffProtection> uniqueLiveProvider() {
         var registrations = Bukkit.getServicesManager().getRegistrations(StormStaffProtection.class);
         if (registrations.size() != 1) return null;
         var only = registrations.iterator().next();

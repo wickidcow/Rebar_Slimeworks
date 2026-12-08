@@ -1,5 +1,6 @@
 package com.wickidcow.slimeworks.nativetest;
 
+import com.wickidcow.slimeworks.SlimeworksItems;
 import com.wickidcow.slimeworks.StormStaffAuthorization;
 import com.wickidcow.slimeworks.StormStaffImpact;
 import com.wickidcow.slimeworks.StormStaffProtection;
@@ -30,10 +31,10 @@ import java.util.function.Consumer;
 final class StormStaffImpactNativeChecks {
     private StormStaffImpactNativeChecks() {}
 
-    static void schedule(JavaPlugin harness, Runnable onPass, Consumer<Throwable> onFailure) {
+    static void schedule(JavaPlugin harness, SlimeworksItems items, Runnable onPass, Consumer<Throwable> onFailure) {
         var fixture = new Fixture(harness);
         try {
-            fixture.stage();
+            fixture.stage(items);
             Bukkit.getScheduler().runTaskLater(harness, () -> {
                 try {
                     fixture.verify();
@@ -64,7 +65,7 @@ final class StormStaffImpactNativeChecks {
 
         Fixture(JavaPlugin harness) { this.harness = harness; }
 
-        void stage() {
+        void stage(SlimeworksItems items) {
             for (int x = -1; x <= 2; x++) for (int z = -1; z <= 0; z++) {
                 if (!world.isChunkForceLoaded(x,z)) {
                     world.setChunkForceLoaded(x,z,true);
@@ -82,6 +83,7 @@ final class StormStaffImpactNativeChecks {
                 }
             }
             verifyPolicy();
+            StormStaffDamageNativeChecks.run(harness, items, new Location(world,7.5,y+12,7.5,0,90));
             control = spawn(7.5);
             effect = spawn(39.5);
             effectHealth = effect.getHealth();

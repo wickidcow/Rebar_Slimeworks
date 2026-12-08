@@ -53,7 +53,7 @@ public final class NativeChecks extends JavaPlugin {
                     getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases incl. restart)");
                 } else {
                     SlimeworksItems items = runFirstBootChecks();
-                    StormStaffImpactNativeChecks.schedule(this, () -> HopperTransferChecks.schedule(this, items, () ->
+                    StormStaffImpactNativeChecks.schedule(this, items, () -> HopperTransferChecks.schedule(this, items, () ->
                             VillagerJobSiteNativeProbe.schedule(this, () -> {
                         try {
                             Files.createDirectories(getDataFolder().toPath());
