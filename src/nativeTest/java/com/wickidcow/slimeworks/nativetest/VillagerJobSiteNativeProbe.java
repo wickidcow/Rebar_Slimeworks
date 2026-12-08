@@ -10,6 +10,10 @@ import com.wickidcow.slimeworks.AncientAltarRecipes;
 import com.wickidcow.slimeworks.AncientAltarSupport;
 import com.wickidcow.slimeworks.SlimeworksGuide;
 import io.github.pylonmc.rebar.guide.button.PageButton;
+import io.github.pylonmc.rebar.content.guide.RebarGuide;
+import org.bukkit.event.HandlerList;
+import org.bukkit.plugin.RegisteredListener;
+import java.util.logging.Logger;
 import io.github.pylonmc.rebar.guide.pages.base.GuidePage;
 import io.github.pylonmc.rebar.guide.pages.base.SimpleStaticGuidePage;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -48,6 +52,80 @@ import java.util.function.Consumer;
 /** Disposable CI-only positive AI test; never included in the installable addon. */
 final class VillagerJobSiteNativeProbe {
     private VillagerJobSiteNativeProbe() {}
+
+    private static final NamespacedKey RUNE = new NamespacedKey("slimeworks", "ancient_rune_villagers");
+    private static final NamespacedKey RITUAL = new NamespacedKey("slimeworks", "ritual_ancient_rune_villagers");
+
+    private static GuidePage installedLanding() {
+        var roots = RebarGuide.getRootPage().getButtons().stream()
+                .filter(PageButton.class::isInstance).map(PageButton.class::cast)
+                .filter(b -> b.getPage().getKey().getNamespace().equals("slimeworks")).toList();
+        check(roots.size() == 1, "Expected one installed Slimeworks guide root");
+        return roots.getFirst().getPage();
+    }
+
+    static void verifyDisabledStartup(JavaPlugin addon) {
+        check(addon != null && addon.isEnabled(), "Slimeworks not enabled");
+        check(!addon.getConfig().getBoolean("villagers-rune.enabled", false), "Expected default-off boot");
+        check(!RebarRegistry.ITEMS.getKeys().contains(RUNE), "Disabled Rune registered at startup");
+        check(HandlerList.getRegisteredListeners(addon).stream()
+                .noneMatch(l -> l.getListener() instanceof VillagerRuneTransaction),
+                "Disabled Rune listener registered at startup");
+        var core = Fixture.page(installedLanding(), 0);
+        var magic = Fixture.page(core, 9);
+        var altarGuide = Fixture.page(Fixture.page(core, 2), 12);
+        var altarCatalog = ((PageButton) altarGuide.getGui(null).getItem(6, 5)).getPage();
+        for (var parent : List.of(magic, altarCatalog)) {
+            check(((SimpleStaticGuidePage) parent).getButtons().stream()
+                    .filter(PageButton.class::isInstance).map(PageButton.class::cast)
+                    .noneMatch(b -> b.getPage().getKey().equals(RITUAL)),
+                    "Disabled Rune guide entry installed");
+        }
+        addon.getLogger().info("SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS");
+    }
+
+    /** Third boot of the actual ordinary JAR, with opt-in config set before enable.
+     * No test registration, alternate guide, or injected research predicate. */
+    static void verifyOptInStartup(JavaPlugin addon, Logger logger) throws Exception {
+        check(addon.isEnabled() && addon.getConfig().getBoolean("villagers-rune.enabled", false),
+                "Expected enabled opt-in server");
+        var items = new SlimeworksItems(addon);
+        check(items.villagersRuneEnabled() && RebarRegistry.ITEMS.getKeys().contains(RUNE) &&
+                RebarItem.isRebarItem(items.villagersRune(), RUNE), "Opt-in startup registry missing Rune");
+        var permission = Bukkit.getPluginManager().getPermission(VillagerRuneAuthorization.PERMISSION);
+        check(permission != null && permission.getDefault() == org.bukkit.permissions.PermissionDefault.FALSE,
+                "Villagers Rune permission must be explicitly granted");
+        check(Bukkit.getServicesManager().getRegistrations(VillagerRuneProtection.class).isEmpty(),
+                "Unexpected automatic protection allow provider");
+        var listeners = HandlerList.getRegisteredListeners(addon).stream()
+                .map(RegisteredListener::getListener).distinct().toList();
+        var altars = listeners.stream().filter(AncientAltarSupport.class::isInstance)
+                .map(AncientAltarSupport.class::cast).toList();
+        var transactions = listeners.stream().filter(VillagerRuneTransaction.class::isInstance)
+                .map(VillagerRuneTransaction.class::cast).toList();
+        check(altars.size() == 1 && transactions.size() == 1, "Expected one installed altar and Rune listener");
+        var transaction = transactions.getFirst();
+        var handlers = Arrays.stream(PlayerInteractEntityEvent.getHandlerList().getRegisteredListeners())
+                .filter(l -> l.getPlugin() == addon && l.getListener() == transaction).toList();
+        check(handlers.size() == 1 && handlers.getFirst().getPriority() == org.bukkit.event.EventPriority.HIGHEST,
+                "Expected one actual HIGHEST Rune entity handler");
+
+        // The first two boots already ran the complete ordinary suite. Reuse
+        // its exact eight-rotation ritual fixture with the installed listener
+        // and installed guide, rather than a separately constructed catalog.
+        World world = Bukkit.getWorlds().getFirst();
+        world.getChunkAt(0, 0);
+        var fixture = new Fixture(world);
+        try {
+            ItemStack crafted = fixture.verifyRuneRecipe(items, altars.getFirst(), installedLanding());
+            check(crafted.getAmount() == 3 && crafted.isSimilar(items.villagersRune()),
+                    "Actual startup altar did not yield three native Runes");
+            fixture.verifyInstalledDenial(handlers.getFirst(), crafted);
+        } finally {
+            fixture.cleanup();
+        }
+        logger.info("SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS (actual registry, installed guide/altar, provider-absent listener denial)");
+    }
 
     static void schedule(JavaPlugin harness, Runnable onPass, Consumer<Throwable> onFailure) {
         var fixture = new Fixture(Bukkit.getWorlds().getFirst());
@@ -313,7 +391,8 @@ final class VillagerJobSiteNativeProbe {
                     Key.key(id.toString()).equals(template.getData(DataComponentTypes.ITEM_MODEL)) &&
                     RebarRegistry.ITEMS.getKeys().contains(id) && RebarItem.isRebarItem(template, id),
                     "Opted-in production Rune identity/model mismatch");
-            ItemStack crafted = verifyRuneRecipe(addon, enabled);
+            ItemStack crafted = verifyRuneRecipe(enabled, new AncientAltarSupport(enabled, addon.getLogger()),
+                    new SlimeworksGuide(addon, enabled).landingPage());
             boolean[] researchAllowed = {true};
             var transaction = new VillagerRuneTransaction(template, harness.getLogger(), p -> researchAllowed[0]);
             var services = Bukkit.getServicesManager();
@@ -477,7 +556,7 @@ final class VillagerJobSiteNativeProbe {
             }
         }
 
-        private ItemStack verifyRuneRecipe(JavaPlugin addon, SlimeworksItems items) {
+        private ItemStack verifyRuneRecipe(SlimeworksItems items, AncientAltarSupport machine, GuidePage landing) {
             var recipes = AncientAltarRecipes.catalog(items);
             var matches = recipes.stream().filter(r -> r.id().equals("ritual_ancient_rune_villagers")).toList();
             check(matches.size() == 1, "Expected exactly one opted-in Rune ritual");
@@ -488,8 +567,9 @@ final class VillagerJobSiteNativeProbe {
             ItemStack output = items.villagersRune();
             output.setAmount(3);
             check(Arrays.equals(expected, recipe.grid()) && output.equals(recipe.result()), "Wrong exact Rune ritual");
-            // Detached guide: do not modify the installed default guide.
-            var core = page(new SlimeworksGuide(addon, items).landingPage(), 0);
+            // Default boot uses a detached opt-in guide; actual opt-in boot
+            // passes the root already installed by production onEnable.
+            var core = page(landing, 0);
             var magic = page(core, 9);
             var altarGuide = page(page(core, 2), 12);
             var altarCatalog = ((PageButton) altarGuide.getGui(null).getItem(6, 5)).getPage();
@@ -500,7 +580,6 @@ final class VillagerJobSiteNativeProbe {
                     link.getPage() == altarGuide, "Opted-in Rune guide must share its station page");
 
             // Eight real marked dispensers and altar, in the already loaded test chunk.
-            var machine = new AncientAltarSupport(items, addon.getLogger());
             int h = y + 6;
             place(7, h, 7, Material.ENCHANTING_TABLE);
             Block altar = world.getBlockAt(7, h, 7);
@@ -566,6 +645,76 @@ final class VillagerJobSiteNativeProbe {
                 // its original chunk ticket and the separate AI fixture.
                 for (int[] offset : offsets) world.getBlockAt(7 + offset[0], h, 7 + offset[1]).setType(Material.AIR, false);
                 altar.setType(Material.AIR, false);
+            }
+        }
+
+        private void verifyInstalledDenial(RegisteredListener handler, ItemStack crafted) throws Exception {
+            Villager subject = spawnExperiencedVillager();
+            try {
+                subject.setAI(true);
+                check(VillagerCareerReset.inspect(subject) == VillagerCareerReset.Status.ELIGIBLE,
+                        "Startup denial fixture not eligible");
+                ItemStack[] held = {crafted.clone()};
+                int[] writes = {0}, messages = {0};
+                PlayerInventory inventory = (PlayerInventory) Proxy.newProxyInstance(
+                        PlayerInventory.class.getClassLoader(), new Class<?>[]{PlayerInventory.class},
+                        (self, method, args) -> switch (method.getName()) {
+                            case "getHeldItemSlot" -> 4;
+                            case "getMaxStackSize" -> 64;
+                            case "getItem" -> {
+                                check(Integer.valueOf(4).equals(args[0]), "Unexpected startup slot read");
+                                yield held[0].clone();
+                            }
+                            case "setItem" -> { writes[0]++; throw new AssertionError("Denied startup debit"); }
+                            default -> throw new AssertionError("Unexpected startup inventory call: " + method.getName());
+                        });
+                Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
+                        new Class<?>[]{Player.class}, (self, method, args) -> switch (method.getName()) {
+                            case "getInventory" -> inventory;
+                            case "getLocation" -> subject.getLocation().clone();
+                            case "getGameMode" -> GameMode.SURVIVAL;
+                            case "hasPermission" -> true;
+                            case "isOnline" -> true;
+                            case "isDead" -> false;
+                            case "getWorld" -> world;
+                            case "sendActionBar" -> { messages[0]++; yield null; }
+                            default -> throw new AssertionError("Unexpected startup player call: " + method.getName());
+                        });
+                // Invoke only the real registered handler: the Player is a
+                // synthetic proxy, so unrelated Rebar/other handlers are not
+                // part of this test. No provider is registered or bypassed.
+                var denied = new PlayerInteractEntityEvent(player, subject, EquipmentSlot.HAND);
+                handler.callEvent(denied);
+                check(denied.isCancelled() && crafted.equals(held[0]) && messages[0] == 1,
+                        "Installed handler failed closed without protection");
+                var stale = crafted.clone();
+                stale.editMeta(meta -> meta.getPersistentDataContainer().set(
+                        new NamespacedKey("slimeworks", "item_schema_version"), PersistentDataType.INTEGER, 2));
+                held[0] = stale.clone();
+                var unknown = new PlayerInteractEntityEvent(player, subject, EquipmentSlot.HAND);
+                handler.callEvent(unknown);
+                check(unknown.isCancelled() && stale.equals(held[0]), "Future-schema Rune not refused");
+                held[0] = crafted.clone();
+                var offhand = new PlayerInteractEntityEvent(player, subject, EquipmentSlot.OFF_HAND);
+                handler.callEvent(offhand);
+                check(!offhand.isCancelled() && crafted.equals(held[0]), "Offhand changed by Rune listener");
+                var cancelled = new PlayerInteractEntityEvent(player, subject, EquipmentSlot.HAND);
+                cancelled.setCancelled(true);
+                handler.callEvent(cancelled);
+                check(cancelled.isCancelled() && crafted.equals(held[0]), "Prior cancellation overridden");
+                held[0] = ItemStack.of(Material.FIREWORK_STAR);
+                var ordinary = new PlayerInteractEntityEvent(player, subject, EquipmentSlot.HAND);
+                handler.callEvent(ordinary);
+                check(!ordinary.isCancelled() && held[0].equals(ItemStack.of(Material.FIREWORK_STAR)),
+                        "Ordinary star interaction intercepted");
+                check(writes[0] == 0 && messages[0] == 2 &&
+                        subject.getProfession() == Villager.Profession.LIBRARIAN &&
+                        subject.getVillagerLevel() == 3 && subject.getVillagerExperience() == 85 &&
+                        subject.getRestocksToday() == 2 && subject.getRecipeCount() == 1 &&
+                        subject.getRecipe(0).getUses() == 5,
+                        "Refused/ordinary startup interaction changed career or inventory");
+            } finally {
+                subject.remove();
             }
         }
 

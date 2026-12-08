@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI-only: boot real Paper 26.3/Rebar twice against the same disposable world.
+# CI-only: boot real Paper 26.3/Rebar against a disposable world, including default restart and explicit Rune opt-in.
 # Tests dispenser crafting, authoritative native PDC identity, and restart survival.
 set -euo pipefail
 ROOT="$(pwd)"
@@ -108,6 +108,7 @@ if [[ "${SLIMEWORKS_RAINBOW_PREVIEW:-0}" == 1 ]]; then
 fi
 
 run_phase SLIMEWORKS_NATIVE_PHASE1_PASS
+grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_METALS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_COMPRESSOR_PASS' server.log
@@ -173,11 +174,19 @@ grep -F 'SLIMEWORKS_NATIVE_INTERACTIONS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_GUIDE_PASS' server.log
 test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 run_phase SLIMEWORKS_NATIVE_DISPENSER_PASS
+grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_RESTART_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
+# The default restart is complete. Reuse downloaded pinned binaries/world;
+# configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
+# Only this disposable server's configuration is changed.
+printf 'villagers-rune:\n  enabled: true\n' > plugins/Slimeworks/config.yml
+run_phase SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS
+grep -F 'Villagers Rune opted in:' server.log
+test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 exec 3>&-
-echo "PASS: real dispenser crafts, native item identity, full Paper shutdown and saved-world restart"
+echo "PASS: real dispenser crafts, native item identity, full Paper shutdown and saved-world restart, actual opt-in Rune startup"
 echo "NOT VERIFIED: connected-player permissions, claim integrations, arbitrary hopper networks, in-game GUI, client textures"

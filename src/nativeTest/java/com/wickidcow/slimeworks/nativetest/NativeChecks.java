@@ -41,6 +41,12 @@ public final class NativeChecks extends JavaPlugin {
                     RainbowShapePreviewNativeChecks.run(addon, marker(), getLogger());
                     return;
                 }
+                if (addon != null && addon.getConfig().getBoolean("villagers-rune.enabled", false)) {
+                    require(!Files.exists(marker()), "Opt-in startup must follow completed default restart");
+                    VillagerJobSiteNativeProbe.verifyOptInStartup(addon, getLogger());
+                    return;
+                }
+                VillagerJobSiteNativeProbe.verifyDisabledStartup(addon);
                 if (Files.isRegularFile(marker())) {
                     runRestartCheck();
                     Files.delete(marker());
