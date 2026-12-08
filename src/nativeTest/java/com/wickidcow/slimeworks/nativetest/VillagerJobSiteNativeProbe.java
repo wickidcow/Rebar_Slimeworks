@@ -1,6 +1,14 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.VillagerCareerReset;
+import com.wickidcow.slimeworks.VillagerRuneAuthorization;
+import com.wickidcow.slimeworks.VillagerRuneProtection;
+import org.bukkit.GameMode;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.plugin.ServicePriority;
+import java.lang.reflect.Proxy;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -28,7 +36,7 @@ final class VillagerJobSiteNativeProbe {
     static void schedule(JavaPlugin harness, Runnable onPass, Consumer<Throwable> onFailure) {
         var fixture = new Fixture(Bukkit.getWorlds().getFirst());
         try {
-            fixture.stage();
+            fixture.stage(harness);
             new BukkitRunnable() {
                 private int polls;
 
@@ -38,7 +46,7 @@ final class VillagerJobSiteNativeProbe {
                         if (fixture.acquired()) {
                             cancel();
                             fixture.cleanup();
-                            harness.getLogger().info("SLIMEWORKS_NATIVE_VILLAGER_JOB_SITE_PASS (guarded career reset, managed-entity refusals, AI-selected farmer, claimed-site refusal)");
+                            harness.getLogger().info("SLIMEWORKS_NATIVE_VILLAGER_JOB_SITE_PASS (guarded career reset, managed-entity refusals, fail-closed protection preflight, AI-selected farmer, claimed-site refusal)");
                             onPass.run();
                         } else if (++polls >= 80) {
                             throw new AssertionError("AI job acquisition timed out: " + fixture.diagnostics());
@@ -80,7 +88,7 @@ final class VillagerJobSiteNativeProbe {
             originalGameTime = world.getGameTime();
         }
 
-        void stage() {
+        void stage(JavaPlugin harness) {
             if (!wasForced) {
                 world.setChunkForceLoaded(0, 0, true);
                 forcedByProbe = true;
@@ -104,6 +112,7 @@ final class VillagerJobSiteNativeProbe {
             // Refusal probes must not mutate the age/brain of the positive
             // AI-acquisition subject. Both fixtures are staged in this tick.
             verifyRefusals();
+            verifyProtection(harness);
             villager = spawnExperiencedVillager();
             originalId = villager.getUniqueId();
             villager.setAI(true);
@@ -170,6 +179,99 @@ final class VillagerJobSiteNativeProbe {
                 subject.setBaby();
                 expectRefusal(subject, VillagerCareerReset.Status.CHILD);
             } finally {
+                subject.remove();
+            }
+        }
+
+        private void verifyProtection(JavaPlugin harness) {
+            Villager subject = spawnExperiencedVillager();
+            var services = Bukkit.getServicesManager();
+            boolean[] permission = {true};
+            GameMode[] mode = {GameMode.SURVIVAL};
+            Location[] position = {subject.getLocation().clone()};
+            int[] calls = {0};
+            var logger = harness.getLogger();
+            Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
+                    new Class<?>[]{Player.class}, (self, method, args) -> switch (method.getName()) {
+                        case "isOnline" -> true;
+                        case "isDead" -> false;
+                        case "getGameMode" -> mode[0];
+                        case "getWorld" -> world;
+                        case "getLocation" -> position[0].clone();
+                        case "hasPermission" -> {
+                            check(VillagerRuneAuthorization.PERMISSION.equals(args[0]), "Wrong permission");
+                            yield permission[0];
+                        }
+                        default -> throw new AssertionError("Unexpected authorization player method: " + method.getName());
+                    });
+            var event = new PlayerInteractEntityEvent(player, subject, EquipmentSlot.HAND);
+            VillagerRuneProtection approve = (p,v) -> {
+                calls[0]++;
+                check(p == player && v == subject, "Wrong protection target");
+                check(!VillagerRuneAuthorization.allows(event, logger), "Recursive authorization accepted");
+                return true;
+            };
+            VillagerRuneProtection deny = (p,v) -> false;
+            VillagerRuneProtection throwing = (p,v) -> { throw new IllegalStateException("Intentional protection test"); };
+            VillagerRuneProtection withdrawing = new VillagerRuneProtection() {
+                @Override public boolean canReset(Player p, Villager v) {
+                    services.unregister(VillagerRuneProtection.class, this);
+                    return true;
+                }
+            };
+            VillagerRuneProtection moving = (p,v) -> {
+                position[0].add(1, 0, 0);
+                return true;
+            };
+            VillagerRuneProtection cancelling = (p,v) -> {
+                event.setCancelled(true);
+                return true;
+            };
+            try {
+                subject.setAI(true);
+                check(services.getRegistrations(VillagerRuneProtection.class).isEmpty(),
+                        "Unexpected provider in isolated server");
+                check(!VillagerRuneAuthorization.allows(event, logger), "No provider allowed reset");
+                services.register(VillagerRuneProtection.class, approve, harness, ServicePriority.Normal);
+                permission[0] = false;
+                check(!VillagerRuneAuthorization.allows(event, logger) && calls[0] == 0,
+                        "Permission denial reached provider");
+                permission[0] = true;
+                mode[0] = GameMode.CREATIVE;
+                check(!VillagerRuneAuthorization.allows(event, logger) && calls[0] == 0,
+                        "Creative interaction reached provider");
+                mode[0] = GameMode.SURVIVAL;
+                check(!VillagerRuneAuthorization.allows(new PlayerInteractEntityEvent(player, subject, EquipmentSlot.OFF_HAND), logger)
+                        && calls[0] == 0, "Offhand interaction reached provider");
+                event.setCancelled(true);
+                check(!VillagerRuneAuthorization.allows(event, logger) && calls[0] == 0,
+                        "Cancelled event reached provider");
+                event.setCancelled(false);
+                services.register(VillagerRuneProtection.class, deny, harness, ServicePriority.High);
+                check(!VillagerRuneAuthorization.allows(event, logger) && calls[0] == 0,
+                        "Ambiguous providers selected a winner");
+                services.unregister(VillagerRuneProtection.class, approve);
+                check(!VillagerRuneAuthorization.allows(event, logger), "Explicit denial accepted");
+                services.unregister(VillagerRuneProtection.class, deny);
+                for (var rejected : List.of(throwing, withdrawing, moving, cancelling)) {
+                    services.register(VillagerRuneProtection.class, rejected, harness, ServicePriority.Normal);
+                    check(!VillagerRuneAuthorization.allows(event, logger), "Invalidated provider approval accepted");
+                    services.unregister(VillagerRuneProtection.class, rejected);
+                    event.setCancelled(false);
+                    position[0] = subject.getLocation().clone();
+                }
+                services.register(VillagerRuneProtection.class, approve, harness, ServicePriority.Normal);
+                check(VillagerRuneAuthorization.allows(event, logger) && calls[0] == 1 && !event.isCancelled(),
+                        "Valid authorization failed or preflight mutated event");
+                check(subject.getProfession() == Villager.Profession.LIBRARIAN &&
+                        subject.getVillagerLevel() == 3 && subject.getVillagerExperience() == 85 &&
+                        subject.getRestocksToday() == 2 && subject.getRecipeCount() == 1 &&
+                        subject.getRecipe(0).getUses() == 5 &&
+                        subject.getRecipe(0).getResult().getType() == Material.DIAMOND_BLOCK,
+                        "Authorization preflight changed career or offers");
+            } finally {
+                for (var provider : List.of(approve, deny, throwing, withdrawing, moving, cancelling))
+                    services.unregister(VillagerRuneProtection.class, provider);
                 subject.remove();
             }
         }
