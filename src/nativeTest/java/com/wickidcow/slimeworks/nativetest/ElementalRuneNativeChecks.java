@@ -34,7 +34,7 @@ final class ElementalRuneNativeChecks {
         var machine = new AncientAltarSupport(items, logger);
         var catalog = AncientAltarRecipes.catalog(items).stream()
                 .filter(recipe -> !recipe.id().startsWith("ritual_rainbow_")).toList();
-        check(catalog.size() == 17, "Expected seventeen non-rainbow altar rituals");
+        check(catalog.size() == 18, "Expected eighteen non-rainbow altar rituals");
         var byId = new LinkedHashMap<String, AncientAltarRecipes.Ritual>();
         for (var recipe : catalog) check(byId.put(recipe.id(), recipe) == null, "Duplicate altar recipe");
 
@@ -68,7 +68,8 @@ final class ElementalRuneNativeChecks {
                 {"elytra_scale","1","e3 PHANTOM_MEMBRANE e3 air FEATHER air e3 PHANTOM_MEMBRANE e3"},
                 {"elytra","1","air scale air scale LEATHER_CHESTPLATE scale air scale air"},
                 {"infused_elytra","1","m3 enchantment m3 glass elytra glass m3 air m3"},
-                {"soulbound_elytra","1","e3 soulbound e3 glass infused glass e3 PHANTOM_MEMBRANE e3"}
+                {"soulbound_elytra","1","e3 soulbound e3 glass infused glass e3 PHANTOM_MEMBRANE e3"},
+                {"totem_of_undying","1","GOLD_BLOCK m3 GOLD_BLOCK EMERALD essence EMERALD GOLD_BLOCK m3 GOLD_BLOCK"}
         };
         for (String[] fixture : fixtures) {
             var recipe = byId.get("ritual_" + fixture[0]);
@@ -77,9 +78,14 @@ final class ElementalRuneNativeChecks {
                     ? nativeItems.get(token).clone() : ItemStack.of(Material.valueOf(token))).toArray(ItemStack[]::new);
             check(Arrays.equals(grid, recipe.grid()) && recipe.result().getAmount() == Integer.parseInt(fixture[1]),
                     "Wrong independent grid or yield: " + fixture[0]);
-            check(RebarItem.isRebarItem(recipe.result(), new NamespacedKey("slimeworks", fixture[0])) &&
-                    Key.key("slimeworks:" + fixture[0]).equals(recipe.result().getData(DataComponentTypes.ITEM_MODEL)),
-                    "Missing mapped rune identity/model: " + fixture[0]);
+            if (fixture[0].equals("totem_of_undying")) {
+                check(recipe.result().equals(ItemStack.of(Material.TOTEM_OF_UNDYING)) &&
+                        !RebarItem.isRebarItem(recipe.result()), "Totem must be ordinary vanilla output");
+            } else {
+                check(RebarItem.isRebarItem(recipe.result(), new NamespacedKey("slimeworks", fixture[0])) &&
+                        Key.key("slimeworks:" + fixture[0]).equals(recipe.result().getData(DataComponentTypes.ITEM_MODEL)),
+                        "Missing mapped rune identity/model: " + fixture[0]);
+            }
             // Accessors must not leak the cached mutable templates.
             recipe.grid()[0].setAmount(2);
             recipe.result().setAmount(1);
@@ -202,7 +208,7 @@ final class ElementalRuneNativeChecks {
                 deposit(bank, "blank_rune", storage.getItem(0));
             }
             // Soulbound consumes two separately produced Essence outputs.
-            for (var recipe : catalog.subList(1, catalog.size() - 3)) {
+            for (var recipe : catalog.subList(1, catalog.size() - 4)) {
                 if (recipe.id().equals("ritual_ancient_rune_soulbound")) {
                     check(bank.get("essence_of_afterlife").equals(items.essenceOfAfterlife()), "Missing first Essence");
                     craftFromBank(byId.get("ritual_essence_of_afterlife"), bank, inventories, storage, altar, machine, fixture, items);
@@ -224,6 +230,52 @@ final class ElementalRuneNativeChecks {
                     bank.get("ancient_rune_soulbound").equals(items.soulboundRune()) &&
                     bank.get("ancient_rune_enchantment").equals(items.enchantmentRune()),
                     "Advanced ritual chain did not conserve dependencies");
+
+            // Exercise the vanilla-output recipe with an actually crafted Essence.
+            // Keep the existing progression bank unchanged for subsequent Elytra checks.
+            var essenceRecipe = byId.get("ritual_essence_of_afterlife");
+            load(essenceRecipe.grid(), inventories, storage);
+            check(machine.ritual(altar, fixture.player, essenceRecipe.grid()[4]) == Status.CRAFTED,
+                    "Totem prerequisite craft failed");
+            var craftedEssence = storage.getItem(0).clone();
+            var totem = byId.get("ritual_totem_of_undying");
+            var totemGrid = totem.grid();
+            totemGrid[4] = craftedEssence;
+            var fakeEssence = ItemStack.of(craftedEssence.getType());
+            fakeEssence.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:essence_of_afterlife"));
+            var futureEssence = craftedEssence.clone();
+            futureEssence.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks", "item_schema_version"),
+                    org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+            for (var invalid : List.of(fakeEssence, futureEssence)) {
+                load(totemGrid, inventories, storage);
+                storage.setItem(4, invalid);
+                before = snapshots(inventories); playerBefore = snapshot(storage);
+                check(machine.ritual(altar, fixture.player, invalid) == Status.INPUT_MISSING &&
+                        same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                        "Counterfeit or future Essence accepted");
+            }
+            load(totemGrid, inventories, storage);
+            for (int slot = 0; slot < storage.getSize(); slot++) storage.setItem(slot, ItemStack.of(Material.DIRT, 64));
+            storage.setItem(4, amount(craftedEssence, 2));
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, amount(craftedEssence, 2)) == Status.OUTPUT_BLOCKED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Full Totem storage debited inputs");
+            storage.setItem(4, craftedEssence);
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            fixture.failAfter = true;
+            check(machine.ritual(altar, fixture.player, craftedEssence) == Status.COMMIT_FAILED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Totem failed-credit rollback lost ingredients");
+            check(machine.ritual(altar, fixture.player, craftedEssence) == Status.CRAFTED &&
+                    ItemStack.of(Material.TOTEM_OF_UNDYING).equals(storage.getItem(4)) &&
+                    inventories.stream().allMatch(Inventory::isEmpty),
+                    "Actual Totem craft did not use released catalyst slot");
+            before = snapshots(inventories); playerBefore = snapshot(storage);
+            check(machine.ritual(altar, fixture.player, craftedEssence) == Status.CHANGED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Totem replay created another result");
 
             // Use actual produced Air Runes and four distinct crafted Scales, not registry grants.
             for (int i = 0; i < 2; i++) {

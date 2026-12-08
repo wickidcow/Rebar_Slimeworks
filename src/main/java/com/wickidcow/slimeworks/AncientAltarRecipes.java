@@ -165,6 +165,14 @@ public final class AncientAltarRecipes {
                     firstDye, decoration, secondDye, white, items.rainbowRune(), white,
                     secondDye, decoration, firstDye));
         }
+        // This ritual deliberately produces an ordinary Minecraft item. Its
+        // recipe key is native; no custom registry entry or death listener.
+        ItemStack goldBlock = vanilla(Material.GOLD_BLOCK);
+        ItemStack emerald = vanilla(Material.EMERALD);
+        rituals.add(ritual("totem_of_undying", "Totem of Undying", vanilla(Material.TOTEM_OF_UNDYING), 1,
+                goldBlock, m3, goldBlock,
+                emerald, items.essenceOfAfterlife(), emerald,
+                goldBlock, m3, goldBlock));
         return List.copyOf(rituals);
     }
 

@@ -29,12 +29,13 @@ final class RainbowShapeGuideNativeChecks {
         var gadgets = page(core, 12);
         check(gadgets.getKey().equals(key("category_magical_gadgets")),
                 "Wrong Magical Gadgets category key: " + gadgets.getKey());
-        check(buttons(gadgets).size() == 39,
-                "Expected existing 38 gadgets and one shape catalog, got " + buttons(gadgets).size());
+        check(buttons(gadgets).size() == 40,
+                "Expected existing 39 gadgets and one shape catalog, got " + buttons(gadgets).size());
         check(page(gadgets, 7).getKey().equals(key("ritual_elytra")), "Preview Elytra guide missing");
         check(page(gadgets, 8).getKey().equals(key("ritual_infused_elytra")), "Preview Infused Elytra guide missing");
         check(page(gadgets, 9).getKey().equals(key("ritual_soulbound_elytra")), "Preview Soulbound Elytra guide missing");
-        var shapes = page(gadgets, 38);
+        check(page(gadgets, 38).getKey().equals(key("ritual_totem_of_undying")), "Preview Totem guide missing");
+        var shapes = page(gadgets, 39);
         check(shapes.getKey().equals(key("rainbow_shapes")) && buttons(shapes).size() == 8,
                 "Missing eight native shape categories");
         var machine = page(page(core, 2), 0);
@@ -121,7 +122,8 @@ final class RainbowShapeGuideNativeChecks {
         }
         var ordinary = new SlimeworksGuide(addon, items);
         var ordinaryGadgets = page(page(ordinary.landingPage(), 0), 12);
-        check(buttons(ordinaryGadgets).size() == 38 &&
+        check(buttons(ordinaryGadgets).size() == 39 &&
+                page(ordinaryGadgets, 38).getKey().equals(key("ritual_totem_of_undying")) &&
                 page(ordinaryGadgets, 6).getKey().equals(key("ritual_elytra_scale")) &&
                 page(ordinaryGadgets, 7).getKey().equals(key("ritual_elytra")) &&
                 page(ordinaryGadgets, 8).getKey().equals(key("ritual_infused_elytra")) &&

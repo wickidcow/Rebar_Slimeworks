@@ -48,6 +48,11 @@ public final class RitualGuideNotes {
                 notes.add("Retains Mending I and the original Soulbound death-drop protection");
                 notes.add("No extra item is created on death; native gliding and durability");
             }
+            case "ritual_totem_of_undying" -> {
+                notes.add("Requires an authentic Essence of Afterlife as the center catalyst");
+                notes.add("Produces an ordinary Minecraft Totem of Undying; hold it in either hand");
+                notes.add("Vanilla resurrection consumes the totem; no extra death protection");
+            }
             case "ritual_infernal_bonemeal" -> {
                 notes.add("Right-click immature Nether Wart with this item in your main hand");
                 notes.add("Consumes one meal for one growth stage; mature crops and denied growth cost nothing");
