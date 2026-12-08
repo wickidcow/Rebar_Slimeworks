@@ -207,6 +207,7 @@ public final class NativeChecks extends JavaPlugin {
         RainbowNativeChecks.stageRestart(world, items, getLogger());
         RainbowShapeRestartNativeChecks.stage(world, items, getLogger());
         AdvancedRuneNativeChecks.run(items, getLogger());
+        VillagerResetNativeProbe.run(world, getLogger());
         LumpNativeChecks.run(world, items, addon, getLogger());
         ArmorForgeNativeChecks.run(world, items, addon, getLogger());
         NetherPanCraftChecks.run(world, items, addon, getLogger());
