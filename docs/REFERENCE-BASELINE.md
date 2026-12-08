@@ -50,3 +50,12 @@ Observable references: https://cluelesscraft.com/slimefun/food/ and https://slim
 ## Craftable Elytra
 
 Observable references: https://github.com/Slimefun/Slimefun4/wiki/Elytras and https://slimefun.page/item/426-elytra document a normal glider made at the Ancient Altar from four Air Runes, four Elytra Scales and a Leather Chestplate. Owner mapping CSV index 420 specifies `slimeworks:elytra`, 2200421, ELYTRA, vanilla appearance. Original ring: Air Runes in corners, Scales on cardinal pedestals, pristine plain Leather Chestplate as held catalyst; one native output. Existing rotational matcher and transaction deliver it to storage. Uses native Elytra carrier defaults; no custom flight scheduler, enchantment, death-retention, or automatic conversion of vanilla equipment. Exact arrangement, pristine-catalyst rule and native identity are independent choices; live flight and repair compatibility remain unverified. Infused and Soulbound variants remain planned.
+
+### Infused Elytra
+
+Observable reference: https://github.com/Slimefun/Slimefun4/wiki/Elytras
+describes the Infused Elytra as an Elytra with Mending. The exact recipe ring,
+native-ID requirement and rejection of modified catalysts are independently
+chosen Slimeworks policy. Implementation uses the original project-native
+ritual transaction and Paper 26.3 Equippable builder (asset ID only), not
+the historical plugin implementation. No claim of exact recipe parity.

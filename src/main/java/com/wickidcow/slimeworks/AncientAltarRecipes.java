@@ -123,7 +123,11 @@ public final class AncientAltarRecipes {
                 ritual("elytra", "Elytra", items.elytra(), 1,
                         items.airRune(), items.elytraScale(), items.airRune(),
                         items.elytraScale(), vanilla(Material.LEATHER_CHESTPLATE), items.elytraScale(),
-                        items.airRune(), items.elytraScale(), items.airRune())));
+                        items.airRune(), items.elytraScale(), items.airRune()),
+                ritual("infused_elytra", "Infused Elytra", items.infusedElytra(), 1,
+                        m3, items.enchantmentRune(), m3,
+                        items.magicalGlass(), items.elytra(), items.magicalGlass(),
+                        m3, items.airRune(), m3)));
         for (RainbowFamily family : RainbowFamily.values()) {
             ItemStack white = vanilla(family.whiteBase());
             if (family.season() == RainbowFamily.Season.NORMAL) {

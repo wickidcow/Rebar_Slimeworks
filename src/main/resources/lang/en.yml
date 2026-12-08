@@ -509,6 +509,12 @@ item:
     lore: |-
       <arrow> Equip to glide using normal Minecraft mechanics
 
+  infused_elytra:
+    name: "Infused Elytra"
+    lore: |-
+      <arrow> Gliding wings infused with Mending I
+      <arrow> Repairs through ordinary Minecraft experience
+
   rainbow_wool:
     name: "Rainbow Wool"
 

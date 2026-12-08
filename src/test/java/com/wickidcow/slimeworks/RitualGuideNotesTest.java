@@ -23,6 +23,7 @@ class RitualGuideNotesTest {
                 Map.entry("infernal_bonemeal", 8),
                 Map.entry("elytra_scale", 1),
                 Map.entry("elytra", 1),
+                Map.entry("infused_elytra", 1),
                 Map.entry("rainbow_wool", 8),
                 Map.entry("rainbow_glass", 8),
                 Map.entry("rainbow_glass_pane", 8),

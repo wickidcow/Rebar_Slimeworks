@@ -360,3 +360,17 @@ In a disposable world, use the Magical Gadgets page and build the native Ancient
 ## Craftable Elytra
 
 Craft four Scales and four Air Runes. Load the four corner pedestals with Air Runes, four cardinal pedestals with Scales, hold a pristine plain Leather Chestplate and right-click the marked Ancient Altar. Expect one native Elytra, exact debit and no replay. Try rotated rings, plain/model-only/stale-schema Scales and custom or damaged chestplates (must fail without debit), and a full inventory whose catalyst slot becomes free. Confirm the shared Magical Gadgets/station guide page. On a connected client, equip, glide, land, use fireworks, check durability, broken-state behavior, repair, drop/pickup and restart identity, and confirm no special Mending or death-retention. The native inventory harness does not establish these live equipment behaviors.
+
+### Infused Elytra
+
+On a disposable server with the matched resource pack, craft a canonical
+Slimeworks Elytra, an Enchantment Rune and an Air Rune. Use the Infused Elytra
+guide recipe on the Ancient Altar with four Magical Lump III and two Magical
+Glass. Verify one result, all nine ingredients consumed and no replay.
+Repeat with full storage (the consumed Elytra frees its slot). Reject vanilla,
+model-only, damaged, named, already enchanted or future-schema Elytra without
+changing any ingredients. Equip the result, check inventory and worn wing
+art, glide, take ordinary durability damage and collect XP to verify native
+Mending I, including the broken model threshold. Check anvil, equip/swap,
+disconnect and relog; no death-retention behavior is claimed. Repeat without
+the pack to verify functional vanilla fallback.

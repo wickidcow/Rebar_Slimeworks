@@ -38,6 +38,11 @@ public final class RitualGuideNotes {
                 notes.add("Equip in the chest slot for ordinary Minecraft gliding");
                 notes.add("Uses normal Elytra durability; no built-in enchantment or death protection");
             }
+            case "ritual_infused_elytra" -> {
+                notes.add("Requires an undamaged, unmodified Slimeworks Elytra as catalyst");
+                notes.add("Comes with Mending I; native experience repairs durability");
+                notes.add("Normal gliding; no built-in death protection");
+            }
             case "ritual_infernal_bonemeal" -> {
                 notes.add("Right-click immature Nether Wart with this item in your main hand");
                 notes.add("Consumes one meal for one growth stage; mature crops and denied growth cost nothing");
