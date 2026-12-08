@@ -385,3 +385,7 @@ drop) and true (native inventory unchanged). Test worn and carried variants,
 ordinary Infused wings, repeated death/reconnect, repairs/renames, grindstone
 and other plugin death hooks. Confirm client normal/broken/worn appearance;
 synthetic fixtures do not replace these actual client tests.
+
+### Juicer connected-player checks (pending)
+
+Build Glass directly above Nether Brick Fence above upward-facing Dispenser. Right-click the fence as a permitted non-operator. Try all six ordinary vanilla produce inputs one at a time, then stacked, with plain vs marked items, full local/routed inventories and denied claim interactions. Verify guide shows the same recipe via Food and Basic Machines. Confirm normal juice gives six hunger points, golden juice grants Absorption I for 20 seconds, native debit produces exactly one empty bottle (including full storage), cancelled drinks do not grant effects, and native juices cannot be transformed by brewing. Test hopper extraction, cross-chunk output, restart and actual artwork. A full overlapping Smeltery must remain a Smeltery.

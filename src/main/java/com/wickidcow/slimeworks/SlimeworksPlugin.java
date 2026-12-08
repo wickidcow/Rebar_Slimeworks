@@ -70,6 +70,7 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
                 BasicCircuitBoardDrops.configuredPercent(this)), this);
         getServer().getPluginManager().registerEvents(new OreWasherListener(items, outputChests, getLogger()), this);
         getServer().getPluginManager().registerEvents(new SmelteryListener(items, outputChests, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new JuicerListener(items, outputChests, getLogger()), this);
         getServer().getPluginManager().registerEvents(new CompressorListener(items, outputChests, getLogger()), this);
         getServer().getPluginManager().registerEvents(new PressureChamberListener(items, outputChests, getLogger()), this);
         getServer().getPluginManager().registerEvents(new OreCrusherListener(items, outputChests, getLogger()), this);

@@ -477,6 +477,30 @@ item:
     name: "Diet Cookie"
     lore: "<arrow> Levitation I for 3 seconds"
 
+  apple_juice:
+    name: "Apple Juice"
+    lore: "<arrow> Restores 3 hunger bars"
+
+  carrot_juice:
+    name: "Carrot Juice"
+    lore: "<arrow> Restores 3 hunger bars"
+
+  melon_juice:
+    name: "Melon Juice"
+    lore: "<arrow> Restores 3 hunger bars"
+
+  pumpkin_juice:
+    name: "Pumpkin Juice"
+    lore: "<arrow> Restores 3 hunger bars"
+
+  sweet_berry_juice:
+    name: "Sweet Berry Juice"
+    lore: "<arrow> Restores 3 hunger bars"
+
+  golden_apple_juice:
+    name: "Golden Apple Juice"
+    lore: "<arrow> Absorption I for 20 seconds"
+
   kelp_cookie:
     name: "Kelp Cookie"
     lore: "<arrow> A baked kelp snack"

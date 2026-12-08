@@ -44,9 +44,17 @@ final class RainbowShapeGuideNativeChecks {
                 page(utility, 27) == shapes, "Utility route must reuse the same shape catalog");
 
         var food = page(core,8);
-        check(buttons(food).size() == 12 && page(food,10) == page(utility,26) &&
+        check(buttons(food).size() == 18 && page(food,10) == page(utility,26) &&
                 page(food,10).getKey().equals(key("craft_fortune_cookie")),
                 "Preview Fortune Cookie must reuse the station recipe page");
+        var juicer = page(page(core, 2), 13);
+        var juiceCatalog = ((PageButton) juicer.getGui(null).getItem(4,4)).getPage();
+        check(juicer.getKey().equals(key("juicer")) && buttons(juiceCatalog).size() == 6,
+                "Preview Juicer missing");
+        for (var juice : JuiceRecipes.values())
+            check(page(food, 12 + juice.ordinal()) == page(juiceCatalog, juice.ordinal()) &&
+                    page(food, 12 + juice.ordinal()).getKey().equals(key("juice_" + juice.id())),
+                    "Preview juice page missing or duplicated");
         var magic = page(page(core, 2), 11);
         var magicCatalog = ((PageButton) magic.getGui(null).getItem(4,4)).getPage();
         check(magic.getKey().equals(key("magic_workbench")) && buttons(magicCatalog).size() == 8 &&

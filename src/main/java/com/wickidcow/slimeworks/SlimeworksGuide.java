@@ -653,6 +653,26 @@ public final class SlimeworksGuide {
             grindingPages.put(recipe.id(), entry);
         }
 
+        NamedPage juicerCatalog = page("juicer_recipes", "Juicer Recipes");
+        GuidePage juicerInfo = new JuicerGuidePage(juicerCatalog);
+        var juicePages = new java.util.EnumMap<JuiceRecipes, SlimeworksRecipePage>(JuiceRecipes.class);
+        for (JuiceRecipes juice : JuiceRecipes.values()) {
+            org.bukkit.inventory.ItemStack[] inputs = new org.bukkit.inventory.ItemStack[9];
+            inputs[4] = juice.ingredient();
+            var entry = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, "juice_" + juice.id()), juice.title(),
+                    RecipeViewLayout.Style.MACHINE_PROCESSING, Material.GLASS_BOTTLE, "Juicer",
+                    inputs, new org.bukkit.inventory.ItemStack[]{items.juice(juice)},
+                    java.util.List.of("Load one plain ingredient in any Dispenser slot; no bottle required",
+                            "Right-click the Nether Brick Fence; instant, guaranteed, no energy",
+                            juice.golden() ? "Absorption I for 20 seconds" : "Restores 6 hunger points",
+                            "Returns an empty glass bottle after drinking",
+                            "A full destination blocks processing without consuming ingredients")));
+            entry.setStationPage(juicerInfo);
+            juicerCatalog.addPage(items.juice(juice), entry);
+            juicePages.put(juice, entry);
+        }
+
         NamedPage tableSawRecipes = page("table_saw_recipes", "Table Saw Recipes");
         GuidePage tableSawInfo = new TableSawGuidePage(tableSawRecipes);
         // Each family has a small catalog, rather than one oversized page.
@@ -804,6 +824,7 @@ public final class SlimeworksGuide {
                 group.addPage(Material.ANVIL, armorForgeInfo);
                 group.addPage(Material.BOOKSHELF, magicWorkbenchInfo);
                 group.addPage(items.ancientAltar(), altarInfo);
+                group.addPage(Material.GLASS_BOTTLE, juicerInfo);
             }
             if (cat.id().equals("useful_items")) {
                 group.addPage(items.portableCrafter(), utilityPages.get("craft_portable_crafter"));
@@ -840,6 +861,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.monsterJerky(), utilityPages.get("craft_monster_jerky"));
                 group.addPage(items.fortuneCookie(), utilityPages.get("craft_fortune_cookie"));
                 group.addPage(items.dietCookie(), magicWorkbenchPages.get("craft_diet_cookie"));
+                for (JuiceRecipes juice : JuiceRecipes.values()) group.addPage(items.juice(juice), juicePages.get(juice));
             }
             if (cat.id().equals("magic_items")) {
                 for (LumpRecipes.Family family : LumpRecipes.Family.values()) {
@@ -1160,6 +1182,36 @@ public final class SlimeworksGuide {
                     .addIngredient('I', icon(Material.PAPER, "How to grind",
                             "Place a wooden Fence directly above an upward-facing Dispenser",
                             "Right-click the Fence; one complete recipe per click",
+                            "An adjacent native Output Chest collects results"))
+                    .build();
+        }
+    }
+
+    private final class JuicerGuidePage implements GuidePage {
+        private final GuidePage catalog;
+        private JuicerGuidePage(GuidePage catalog) { this.catalog = catalog; }
+        @Override public NamespacedKey getKey() { return new NamespacedKey(plugin, "juicer"); }
+        @Override public Component getTitle() {
+            return Component.text("Juicer — Multiblock", NamedTextColor.DARK_GREEN);
+        }
+        @Override public Gui getGui(Player player) {
+            return Gui.builder().setStructure(RecipeViewLayout.detailHeader(),
+                            ". . . . G . . . .",
+                            ". . . . N . . . .",
+                            ". . . . D . . . .",
+                            ". . . . R . . . .",
+                            ". . . . I . . . .")
+                    .addIngredient('F', GuiItems.background())
+                    .addIngredient('B', RebarGuide.getBackButton())
+                    .addIngredient('Q', RebarGuide.getSearchItemsAndFluidsButton())
+                    .addIngredient('G', icon(Material.GLASS, "Top: Glass", "Directly above the fence"))
+                    .addIngredient('N', icon(Material.NETHER_BRICK_FENCE, "Middle: Nether Brick Fence", "Right-click here"))
+                    .addIngredient('D', icon(Material.DISPENSER, "Bottom: Dispenser facing UP", "Load one plain fruit or vegetable"))
+                    .addIngredient('R', new PageButton(items.juice(JuiceRecipes.APPLE), catalog))
+                    .addIngredient('I', icon(Material.PAPER, "How to juice",
+                            "Glass above Nether Brick Fence above upward-facing Dispenser",
+                            "A complete Smeltery takes priority; build the Juicer separately",
+                            "One recipe per click; no bottle or electricity required",
                             "An adjacent native Output Chest collects results"))
                     .build();
         }

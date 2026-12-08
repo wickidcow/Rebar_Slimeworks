@@ -110,6 +110,7 @@ public final class SlimeworksItems {
     private final ItemStack christmasCookie;
     private final ItemStack kelpCookie, monsterJerky, fortuneCookie, dietCookie;
     private final Map<JerkyRecipes.Kind, ItemStack> jerky = new EnumMap<>(JerkyRecipes.Kind.class);
+    private final Map<JuiceRecipes, ItemStack> juices = new EnumMap<>(JuiceRecipes.class);
     private final ItemStack infernalBonemeal, elytraScale, elytra, infusedElytra, soulboundElytra;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
@@ -257,6 +258,30 @@ public final class SlimeworksItems {
                     io.papermc.paper.datacomponent.item.FoodProperties.food()
                             .nutrition(vanilla.nutrition()).saturation(20.0f).canAlwaysEat(true).build());
             jerky.put(kind, food);
+        }
+        var potionDrink = java.util.Objects.requireNonNull(ItemStack.of(Material.POTION)
+                .getData(DataComponentTypes.CONSUMABLE));
+        for (JuiceRecipes recipe : JuiceRecipes.values()) {
+            ItemStack drink = createTemplate(Material.POTION, recipe.key());
+            // Explicit empty potion contents prevent inheriting any base potion.
+            drink.setData(DataComponentTypes.POTION_CONTENTS,
+                    io.papermc.paper.datacomponent.item.PotionContents.potionContents().build());
+            drink.setData(DataComponentTypes.USE_REMAINDER,
+                    io.papermc.paper.datacomponent.item.UseRemainder.useRemainder(ItemStack.of(Material.GLASS_BOTTLE)));
+            if (recipe.golden()) {
+                drink.setData(DataComponentTypes.CONSUMABLE, potionDrink.toBuilder()
+                        .effects(java.util.List.of(
+                                io.papermc.paper.datacomponent.item.consumable.ConsumeEffect.applyStatusEffects(
+                                        java.util.List.of(new org.bukkit.potion.PotionEffect(
+                                                org.bukkit.potion.PotionEffectType.ABSORPTION, 400, 0)), 1.0f)))
+                        .build());
+            } else {
+                drink.setData(DataComponentTypes.CONSUMABLE, potionDrink.toBuilder().effects(java.util.List.of()).build());
+                drink.setData(DataComponentTypes.FOOD,
+                        io.papermc.paper.datacomponent.item.FoodProperties.food()
+                                .nutrition(6).saturation(3.6f).canAlwaysEat(false).build());
+            }
+            juices.put(recipe, drink);
         }
         this.infernalBonemeal = createTemplate(Material.BONE_MEAL, new NamespacedKey(plugin, "infernal_bonemeal"));
         this.elytraScale = createTemplate(Material.FEATHER, new NamespacedKey(plugin, "elytra_scale"));
@@ -423,6 +448,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, dietCookie);
         RebarItem.register(RebarItem.class, monsterJerky);
         jerky.values().forEach(item -> RebarItem.register(RebarItem.class, item));
+        juices.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         RebarItem.register(RebarItem.class, infernalBonemeal);
         RebarItem.register(RebarItem.class, elytraScale);
         RebarItem.register(RebarItem.class, elytra);
@@ -655,6 +681,7 @@ public final class SlimeworksItems {
     public ItemStack dietCookie() { return dietCookie.clone(); }
     public ItemStack monsterJerky() { return monsterJerky.clone(); }
     public ItemStack jerky(JerkyRecipes.Kind kind) { return jerky.get(kind).clone(); }
+    public ItemStack juice(JuiceRecipes recipe) { return juices.get(recipe).clone(); }
     public ItemStack infernalBonemeal() { return infernalBonemeal.clone(); }
     public ItemStack elytraScale() { return elytraScale.clone(); }
     public ItemStack elytra() { return elytra.clone(); }

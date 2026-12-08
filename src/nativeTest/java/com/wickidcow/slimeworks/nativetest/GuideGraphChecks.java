@@ -83,6 +83,7 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("monster_jerky"));
         expectedItemIds.add(key("fortune_cookie"));
         expectedItemIds.add(key("diet_cookie"));
+        for (var juice : com.wickidcow.slimeworks.JuiceRecipes.values()) expectedItemIds.add(key(juice.id()));
         expectedItemIds.add(key("elytra_scale"));
         expectedItemIds.add(key("elytra"));
         expectedItemIds.add(key("infused_elytra"));
@@ -389,7 +390,20 @@ final class GuideGraphChecks {
         check(backpack == ((PageButton) buttons(magicWorkbenchCatalog).get(6)).getPage() &&
                 backpack.getKey().equals(key("craft_ender_backpack")), "Ender Backpack recipe link mismatch");
         GuidePage food = ((PageButton) categories.get(8)).getPage();
-        check(buttons(food).size() == 12, "Food recipes missing");
+        check(buttons(food).size() == 18, "Food recipes missing");
+        GuidePage juicer = ((PageButton) buttons(((PageButton) categories.get(2)).getPage()).get(13)).getPage();
+        check(juicer.getKey().equals(key("juicer")) &&
+                juicer.getGui(null).getItem(4, 4) instanceof PageButton, "Juicer guide or catalog missing");
+        GuidePage juiceCatalog = ((PageButton) juicer.getGui(null).getItem(4, 4)).getPage();
+        check(juiceCatalog.getKey().equals(key("juicer_recipes")) && buttons(juiceCatalog).size() == 6,
+                "All six juice recipes must be reachable");
+        for (var juice : com.wickidcow.slimeworks.JuiceRecipes.values()) {
+            GuidePage entry = ((PageButton) buttons(food).get(12 + juice.ordinal())).getPage();
+            check(entry == ((PageButton) buttons(juiceCatalog).get(juice.ordinal())).getPage() &&
+                    entry.getKey().equals(key("juice_" + juice.id())) &&
+                    entry.getGui(null).getItem(7, 5) instanceof PageButton station && station.getPage() == juicer,
+                    "Juice recipe must share Food and station page");
+        }
         GuidePage diet = ((PageButton) buttons(food).get(11)).getPage();
         check(diet == ((PageButton) buttons(magicWorkbenchCatalog).get(7)).getPage() &&
                 diet.getKey().equals(key("craft_diet_cookie")) &&
@@ -557,7 +571,7 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "basic_machines" -> 13;
+                case "basic_machines" -> 14;
                 case "armor" -> 6;
                 case "tools" -> 2;
                 case "useful_items" -> 6;
@@ -565,7 +579,7 @@ final class GuideGraphChecks {
                 case "technical_components" -> 12;
                 case "magic_items" -> 23;
                 case "magical_gadgets" -> 34; // Ten utilities/components and twenty-four rainbow blocks.
-                case "food" -> 12; // Two original foods, six salted jerkies, four specialty foods.
+                case "food" -> 18; // Two original foods, six jerkies, four specialties, six juices.
                 case "resources" -> 7;
                 default -> 0;
             };
