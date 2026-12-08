@@ -401,7 +401,13 @@ briefly, move away from the source, then right-click air with an authentic
 Water Staff in the main hand. Verify the current fire is extinguished, no
 stack debit, no permanent fire resistance, no effect on others, no effect
 on dry use, and permission/offhand/denied events are respected. Also verify
-native air-click delivery with the pinned Paper/Rebar combination.
+native air-click delivery with the pinned Paper/Rebar combination. If air
+use is pre-denied, click plain Stone, Cobblestone, Dirt or Grass Block with
+an allowed interaction. Verify a chest still opens normally, both denial
+channels suppress extinguishing, and permission callbacks replacing the
+block or changing world cannot activate the effect. No automatic override
+of vanilla or protection-plugin denial. Item lore remains unchanged to
+preserve existing strict template identity; the guide documents fallback.
 
 ### Lava Crystal and Fire Staff
 At an Enhanced Crafting Table load four Magical Lump I, four plain Blaze Powder and one genuine Fire Rune according to the guide. Confirm exactly one Crystal and no replay. Verify a full grid of stacked inputs without output room cannot debit, and that model-only Fire Runes fail. Upgrade two crafted base staves and the Crystal at Magic Workbench. Confirm exact debit, native Fire Aspect V, routed outputs and wrong-station rejection. On a disposable server with actual clients, test ordinary melee hit and fire duration, denied PvP/claim interactions and vanilla anvil/grindstone behavior. No right-click projectile or custom fire behavior.

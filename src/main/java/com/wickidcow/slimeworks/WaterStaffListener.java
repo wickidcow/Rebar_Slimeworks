@@ -27,8 +27,15 @@ public final class WaterStaffListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
-        if (!Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_AIR ||
-                event.getHand() != EquipmentSlot.HAND || event.useItemInHand() == Event.Result.DENY) return;
+        if (!Bukkit.isPrimaryThread() || event.getHand() != EquipmentSlot.HAND ||
+                event.useItemInHand() == Event.Result.DENY) return;
+        StaffTerrain surface = null;
+        if (event.getAction() != Action.RIGHT_CLICK_AIR) {
+            if (event.getAction() != Action.RIGHT_CLICK_BLOCK ||
+                    event.useInteractedBlock() == Event.Result.DENY) return;
+            surface = StaffTerrain.capture(event.getClickedBlock());
+            if (surface == null) return;
+        }
         ItemStack held = event.getItem();
         if (held == null || held.getAmount() < 1 || held.getAmount() > held.getMaxStackSize() ||
                 !template.isSimilar(held)) return;
@@ -39,9 +46,11 @@ public final class WaterStaffListener implements Listener {
             ItemStack expected = held.clone();
             Player player = event.getPlayer();
             if (!eligible(player) || !expected.equals(player.getInventory().getItemInMainHand()) ||
+                    !StaffTerrain.current(surface, player) ||
                     !player.hasPermission("slimeworks.staff.water.use") ||
                     !Research.canPlayerUse(player, ID, false)) return;
-            if (!eligible(player) || !expected.equals(player.getInventory().getItemInMainHand())) return;
+            if (!eligible(player) || !expected.equals(player.getInventory().getItemInMainHand()) ||
+                    !StaffTerrain.current(surface, player)) return;
             if (player.getFireTicks() > 0) player.setFireTicks(0);
         } finally {
             active = false;

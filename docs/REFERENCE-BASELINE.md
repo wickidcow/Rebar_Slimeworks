@@ -76,9 +76,14 @@ Observable behavior and station: https://github.com/Slimefun/Slimefun4/wiki/Elem
 Ingredient references: https://slimefun.page/item/124-elemental-staff and
 https://slimefun.page/item/126-elemental-staff-water . Owner mapping IDs
 2200133 and 2200135, STICK. Exact base and Water recipe layouts, one-item
-yields, permission and main-hand air-only/self-only restrictions are independent
+yields, permission and main-hand/self-only restrictions are independent
 Slimeworks decisions. Water Staff clears present fire without a status effect
-or consumption; the base is a component. No copied implementation.
+or consumption; the base is a component. Like the Wind Staff it permits a
+main-hand click on ordinary Stone, Cobblestone, Dirt or Grass Block as a
+fallback for vanilla-predicted air denial. Both event denial channels and
+loaded, unchanged terrain in the player's world are required for block use.
+No copied implementation. Existing item lore is intentionally retained for
+strict template compatibility; the guide explains the additional controls.
 
 ### Lava Crystal and Fire Staff
 

@@ -224,6 +224,7 @@ final class MagicalUtilityNativeChecks {
                 fixture.lastOpened == fixture.ender,
                 "Guard not released or native Ender Chest contents changed");
         checkWaterStaff(items);
+        checkWaterBlockFallback(world, table, items);
         checkWindStaff(items);
         checkWindBlockFallback(world, table, items);
         logger.info("SLIMEWORKS_NATIVE_MAGICAL_UTILITY_PASS (native consumable data, three recipes, guarded Ender Chest, Water and Wind Staff use, real block fallback)");
@@ -294,6 +295,91 @@ final class MagicalUtilityNativeChecks {
         fixture.mode = GameMode.ADVENTURE;
         use.onInteract(fixture.event(Action.RIGHT_CLICK_AIR, EquipmentSlot.HAND, staff));
         check(fixture.fireTicks == 0 && fixture.fireWrites == 3, "Guard not released");
+    }
+
+    private static void checkWaterBlockFallback(World world, Block surface, SlimeworksItems items) {
+        var staff = items.waterStaff();
+        var fixture = new ChestAccess(staff);
+        fixture.world = world;
+        var use = new com.wickidcow.slimeworks.WaterStaffListener(items);
+        var previous = surface.getState();
+        try {
+            for (Material type : List.of(Material.STONE, Material.COBBLESTONE, Material.DIRT, Material.GRASS_BLOCK)) {
+                surface.setType(type, false);
+                fixture.fireTicks = 80;
+                int writes = fixture.fireWrites;
+                var click = fixture.blockEvent(surface, staff);
+                use.onInteract(click);
+                check(click.useItemInHand() == Event.Result.DENY &&
+                        click.useInteractedBlock() == Event.Result.DENY &&
+                        fixture.fireTicks == 0 && fixture.fireWrites == writes + 1 &&
+                        fixture.hand.equals(staff) && surface.getType() == type,
+                        "Water Staff fallback did not extinguish exactly once: " + type);
+                use.onInteract(fixture.blockEvent(surface, staff));
+                check(fixture.fireWrites == writes + 1, "Dry Water Staff fallback mutated fire");
+            }
+            fixture.fireTicks = 60;
+            int writes = fixture.fireWrites;
+            surface.setType(Material.CHEST, false);
+            var container = fixture.blockEvent(surface, staff);
+            use.onInteract(container);
+            check(container.useItemInHand() == Event.Result.DEFAULT &&
+                    container.useInteractedBlock() == Event.Result.DEFAULT,
+                    "Water Staff consumed unrelated chest interaction");
+            surface.setType(Material.STONE, false);
+            var blockDenied = fixture.blockEvent(surface, staff);
+            blockDenied.setUseInteractedBlock(Event.Result.DENY);
+            use.onInteract(blockDenied);
+            var itemDenied = fixture.blockEvent(surface, staff);
+            itemDenied.setUseItemInHand(Event.Result.DENY);
+            use.onInteract(itemDenied);
+            fixture.permission = false;
+            use.onInteract(fixture.blockEvent(surface, staff));
+            fixture.permission = true;
+            var offhand = new PlayerInteractEvent(fixture.player, Action.RIGHT_CLICK_BLOCK,
+                    staff.clone(), surface, BlockFace.UP, EquipmentSlot.OFF_HAND);
+            offhand.setUseInteractedBlock(Event.Result.DEFAULT);
+            offhand.setUseItemInHand(Event.Result.DEFAULT);
+            use.onInteract(offhand);
+            check(offhand.useItemInHand() == Event.Result.DEFAULT &&
+                    fixture.fireTicks == 60 && fixture.fireWrites == writes,
+                    "Denied, unrelated, or offhand Water Staff use extinguished");
+            var fake = ItemStack.of(Material.STICK);
+            fake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:staff_elemental_water"));
+            fixture.hand = fake;
+            var spoofed = fixture.blockEvent(surface, fake);
+            use.onInteract(spoofed);
+            check(spoofed.useItemInHand() == Event.Result.DEFAULT &&
+                    fixture.fireWrites == writes, "Visual-only Water Staff accepted");
+            fixture.hand = staff.clone();
+            fixture.onPermission = () -> surface.setType(Material.DIRT, false);
+            var replaced = fixture.blockEvent(surface, staff);
+            use.onInteract(replaced);
+            fixture.onPermission = () -> {};
+            check(replaced.useItemInHand() == Event.Result.DENY &&
+                    fixture.fireTicks == 60 && fixture.fireWrites == writes,
+                    "Permission callback changed Water Staff surface");
+            fixture.onPermission = () -> fixture.world = null;
+            use.onInteract(fixture.blockEvent(surface, staff));
+            fixture.onPermission = () -> {};
+            fixture.world = world;
+            check(fixture.fireTicks == 60 && fixture.fireWrites == writes,
+                    "Water Staff extinguished after player world changed");
+            fixture.onPermission = () -> { throw new IllegalStateException("Injected permission failure"); };
+            var failure = fixture.blockEvent(surface, staff);
+            boolean threw = false;
+            try { use.onInteract(failure); }
+            catch (IllegalStateException expected) { threw = true; }
+            fixture.onPermission = () -> {};
+            check(threw && failure.useItemInHand() == Event.Result.DENY &&
+                    fixture.fireTicks == 60 && fixture.fireWrites == writes,
+                    "Water Staff authorization failure mutated fire or lost cancellation");
+            use.onInteract(fixture.blockEvent(surface, staff));
+            check(fixture.fireTicks == 0 && fixture.fireWrites == writes + 1 &&
+                    fixture.hand.equals(staff), "Water Staff guard did not recover");
+        } finally {
+            check(previous.update(true, false), "Could not restore Water Staff test surface");
+        }
     }
 
     private static void checkWindStaff(SlimeworksItems items) {

@@ -770,8 +770,8 @@ public final class SlimeworksGuide {
                 notes.add("The base staff has no active magical effect");
             }
             if (recipe.id().equals("craft_staff_elemental_water")) {
-                notes.add("Hold in the main hand and right-click air to extinguish existing fire");
-                notes.add("Reusable; does not grant fire resistance or affect other entities");
+                notes.add("Main-hand right-click air when allowed, or plain stone, cobblestone, dirt or grass block");
+                notes.add("Extinguishes existing fire; reusable, no fire resistance or effect on others");
                 notes.add("Requires permission and an authentic staff");
             }
             if (recipe.id().equals("craft_staff_elemental_wind")) {
