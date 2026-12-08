@@ -853,7 +853,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.necroticSkull(), magicWorkbenchPages.get("craft_necrotic_skull"));
                 group.addPage(items.magicalGlass(), magicWorkbenchPages.get("craft_magical_glass"));
                 for (var ritual : altarRecipes)
-                    if (!ritual.id().startsWith("ritual_rainbow_") && !ritual.id().equals("ritual_elytra_scale") && !ritual.id().equals("ritual_elytra") && !ritual.id().equals("ritual_infused_elytra"))
+                    if (!ritual.id().startsWith("ritual_rainbow_") && !ritual.id().equals("ritual_elytra_scale") && !ritual.id().equals("ritual_elytra") && !ritual.id().equals("ritual_infused_elytra") && !ritual.id().equals("ritual_soulbound_elytra"))
                         group.addPage(ritual.result(), altarPages.get(ritual.id()));
             }
             if (cat.id().equals("magical_gadgets")) {
@@ -866,6 +866,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.elytraScale(), altarPages.get("ritual_elytra_scale"));
                 group.addPage(items.elytra(), altarPages.get("ritual_elytra"));
                 group.addPage(items.infusedElytra(), altarPages.get("ritual_infused_elytra"));
+                group.addPage(items.soulboundElytra(), altarPages.get("ritual_soulbound_elytra"));
                 for (RainbowFamily family : RainbowFamily.values())
                     group.addPage(items.rainbowBlock(family), altarPages.get("ritual_" + family.key().getKey()));
                 if (rainbowShapes != null)

@@ -179,6 +179,39 @@ final class AdvancedRuneNativeChecks {
                 nativeBound.target().getEnchantments().equals(nativeArmor.getEnchantments()),
                 "Binding changed native armor identity or stats");
 
+        var boundElytra = items.soulboundElytra();
+        var infusedElytra = items.infusedElytra();
+        check(AdvancedRuneListener.isBound(boundElytra) && !AdvancedRuneListener.isBound(infusedElytra) &&
+                listener.apply(boundElytra, items.soulboundRune()).status() == Status.ALREADY_BOUND,
+                "Crafted Soulbound Elytra does not share rune binding");
+        var wingDrops = new ArrayList<>(List.of(boundElytra, boundElytra, boundElytra.clone(),
+                infusedElytra, ItemStack.of(Material.ELYTRA)));
+        var wingKeep = new ArrayList<ItemStack>();
+        AdvancedRuneListener.retainBoundDrops(wingDrops, wingKeep);
+        AdvancedRuneListener.retainBoundDrops(wingDrops, wingKeep);
+        check(wingKeep.size() == 2 && wingKeep.getFirst() == boundElytra &&
+                wingKeep.stream().allMatch(AdvancedRuneListener::isBound) &&
+                wingDrops.size() == 2 && wingDrops.getFirst() == infusedElytra,
+                "Soulbound wing death transfer lost or duplicated items");
+        var repairedWing = boundElytra.clone();
+        repairedWing.editMeta(meta -> meta.displayName(Component.text("Renamed Soulbound Elytra")));
+        var membrane = ItemStack.of(Material.PHANTOM_MEMBRANE);
+        var plainBoundWing = listener.apply(ItemStack.of(Material.ELYTRA), items.soulboundRune()).target();
+        var wrongModelWing = repairedWing.clone();
+        wrongModelWing.setData(DataComponentTypes.ITEM_MODEL, Key.key("minecraft:elytra"));
+        var wrongAssetWing = repairedWing.clone();
+        wrongAssetWing.setData(DataComponentTypes.EQUIPPABLE,
+                ItemStack.of(Material.ELYTRA).getData(DataComponentTypes.EQUIPPABLE));
+        check(AdvancedRuneListener.allowsAnvilResult(boundElytra, membrane, repairedWing) &&
+                AdvancedRuneListener.allowsGrindstoneResult(boundElytra, null, repairedWing) &&
+                !AdvancedRuneListener.allowsAnvilResult(boundElytra, membrane, plainBoundWing) &&
+                !AdvancedRuneListener.allowsAnvilResult(plainBoundWing, membrane, boundElytra) &&
+                !AdvancedRuneListener.allowsAnvilResult(boundElytra, membrane, wrongModelWing) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(boundElytra, null, wrongAssetWing) &&
+                !AdvancedRuneListener.allowsGrindstoneResult(boundElytra, null, plainBoundWing) &&
+                !AdvancedRuneListener.allowsCraftingResult(new ItemStack[]{boundElytra, ItemStack.of(Material.ELYTRA)}, ItemStack.of(Material.ELYTRA)),
+                "Soulbound Elytra station conservation failed");
+
         var hand = new Hands(sword, runes);
         PlayerSwapHandItemsEvent event = hand.event();
         listener.onSwap(event);

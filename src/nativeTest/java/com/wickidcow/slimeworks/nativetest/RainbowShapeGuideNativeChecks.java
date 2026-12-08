@@ -29,11 +29,12 @@ final class RainbowShapeGuideNativeChecks {
         var gadgets = page(core, 12);
         check(gadgets.getKey().equals(key("category_magical_gadgets")),
                 "Wrong Magical Gadgets category key: " + gadgets.getKey());
-        check(buttons(gadgets).size() == 34,
-                "Expected existing 33 gadgets and one shape catalog, got " + buttons(gadgets).size());
+        check(buttons(gadgets).size() == 35,
+                "Expected existing 34 gadgets and one shape catalog, got " + buttons(gadgets).size());
         check(page(gadgets, 7).getKey().equals(key("ritual_elytra")), "Preview Elytra guide missing");
         check(page(gadgets, 8).getKey().equals(key("ritual_infused_elytra")), "Preview Infused Elytra guide missing");
-        var shapes = page(gadgets, 33);
+        check(page(gadgets, 9).getKey().equals(key("ritual_soulbound_elytra")), "Preview Soulbound Elytra guide missing");
+        var shapes = page(gadgets, 34);
         check(shapes.getKey().equals(key("rainbow_shapes")) && buttons(shapes).size() == 8,
                 "Missing eight native shape categories");
         var machine = page(page(core, 2), 0);
@@ -103,10 +104,11 @@ final class RainbowShapeGuideNativeChecks {
         }
         var ordinary = new SlimeworksGuide(addon, items);
         var ordinaryGadgets = page(page(ordinary.landingPage(), 0), 12);
-        check(buttons(ordinaryGadgets).size() == 33 &&
+        check(buttons(ordinaryGadgets).size() == 34 &&
                 page(ordinaryGadgets, 6).getKey().equals(key("ritual_elytra_scale")) &&
                 page(ordinaryGadgets, 7).getKey().equals(key("ritual_elytra")) &&
                 page(ordinaryGadgets, 8).getKey().equals(key("ritual_infused_elytra")) &&
+                page(ordinaryGadgets, 9).getKey().equals(key("ritual_soulbound_elytra")) &&
                 buttons(ordinaryGadgets).stream().filter(PageButton.class::isInstance)
                         .map(PageButton.class::cast).noneMatch(b -> b.getPage().getKey().equals(key("rainbow_shapes"))) &&
                 installed.equals(RebarGuide.getRootPage().getButtons()),

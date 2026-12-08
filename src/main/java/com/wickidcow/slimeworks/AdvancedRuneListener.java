@@ -39,6 +39,7 @@ import java.util.function.IntUnaryOperator;
 public final class AdvancedRuneListener implements Listener {
     private static final NamespacedKey SOULBOUND = new NamespacedKey("slimeworks", "soulbound_schema");
     private static final NamespacedKey ITEM_SCHEMA = new NamespacedKey("slimeworks", "item_schema_version");
+    private static final NamespacedKey SOULBOUND_ELYTRA = new NamespacedKey("slimeworks", "soulbound_elytra");
     private static final Component BOUND_LORE = Component.text("Soulbound", NamedTextColor.GOLD);
     // Only entered on Paper's primary thread; shared across listener instances.
     private static boolean swapping;
@@ -86,7 +87,8 @@ public final class AdvancedRuneListener implements Listener {
      * a sacrifice, overwrite unknown schema data, or manufacture a new marker.
      */
     public static boolean allowsAnvilResult(ItemStack primary, ItemStack sacrifice, ItemStack result) {
-        if (hasBindingMarker(sacrifice)) return false;
+        if (hasBindingMarker(sacrifice) || nativeSoulboundElytra(sacrifice) ||
+                !preservesSoulboundElytra(primary, result)) return false;
         if (!hasBindingMarker(primary)) return !hasBindingMarker(result);
         return isBound(primary) && isBound(result) &&
                 primary.getType() == result.getType() &&
@@ -120,12 +122,14 @@ public final class AdvancedRuneListener implements Listener {
     public static boolean allowsGrindstoneResult(ItemStack upper, ItemStack lower, ItemStack result) {
         boolean upperMarked = hasBindingMarker(upper);
         boolean lowerMarked = hasBindingMarker(lower);
-        if (!upperMarked && !lowerMarked) return !hasBindingMarker(result);
+        if (nativeSoulboundElytra(upper) && !upperMarked || nativeSoulboundElytra(lower) && !lowerMarked)
+            return false;
+        if (!upperMarked && !lowerMarked) return !hasBindingMarker(result) && !nativeSoulboundElytra(result);
         if (upperMarked && lowerMarked) return false;
         ItemStack marked = upperMarked ? upper : lower;
         ItemStack other = upperMarked ? lower : upper;
         if (other != null && !other.getType().isAir()) return false;
-        return isBound(marked) && isBound(result) &&
+        return isBound(marked) && isBound(result) && preservesSoulboundElytra(marked, result) &&
                 marked.getType() == result.getType() &&
                 !result.containsEnchantment(Enchantment.VANISHING_CURSE);
     }
@@ -238,6 +242,46 @@ public final class AdvancedRuneListener implements Listener {
                 inventory.getItem(2), event.getCurrentItem())) event.setCancelled(true);
     }
 
+    private static boolean nativeSoulboundElytra(ItemStack item) {
+        return item != null && item.getType() == Material.ELYTRA &&
+                io.github.pylonmc.rebar.item.RebarItem.isRebarItem(item, SOULBOUND_ELYTRA);
+    }
+
+    // Native repair/rename/disenchant may change durability and enchantments,
+    // but may never manufacture, strip or exchange the crafted wing identity.
+    private static boolean preservesSoulboundElytra(ItemStack before, ItemStack after) {
+        boolean input = nativeSoulboundElytra(before), output = nativeSoulboundElytra(after);
+        if (!input && !output) return true;
+        return input && output && canonicalWingIdentity(before) && canonicalWingIdentity(after) &&
+                Objects.equals(before.getData(DataComponentTypes.EQUIPPABLE), after.getData(DataComponentTypes.EQUIPPABLE));
+    }
+
+    private static boolean canonicalWingIdentity(ItemStack item) {
+        var pdc = item.getPersistentDataContainer();
+        var model = net.kyori.adventure.key.Key.key(SOULBOUND_ELYTRA.toString());
+        var equipment = item.getData(DataComponentTypes.EQUIPPABLE);
+        return isBound(item) && pdc.has(ITEM_SCHEMA, PersistentDataType.INTEGER) &&
+                Integer.valueOf(1).equals(pdc.get(ITEM_SCHEMA, PersistentDataType.INTEGER)) &&
+                model.equals(item.getData(DataComponentTypes.ITEM_MODEL)) &&
+                equipment != null && model.equals(equipment.assetId()) &&
+                item.hasData(DataComponentTypes.GLIDER);
+    }
+
+    /** Shared by the rune and the independently crafted Soulbound Elytra.
+     * Only use on a private, fresh item or cloned transaction proposal. */
+    static boolean markSoulbound(ItemStack target) {
+        if (!eligibleEquipment(target) || hasBindingMarker(target) ||
+                target.containsEnchantment(Enchantment.VANISHING_CURSE)) return false;
+        target.editMeta(meta -> {
+            meta.getPersistentDataContainer().set(SOULBOUND, PersistentDataType.INTEGER, 1);
+            var lore = meta.lore();
+            var lines = lore == null ? new ArrayList<Component>() : new ArrayList<>(lore);
+            if (!lines.contains(BOUND_LORE)) lines.add(BOUND_LORE);
+            meta.lore(lines);
+        });
+        return isBound(target);
+    }
+
     private static boolean eligibleEquipment(ItemStack item) {
         return item != null && !item.getType().isAir() && item.getAmount() == 1 &&
                 item.getMaxStackSize() == 1 && item.getData(DataComponentTypes.MAX_DAMAGE) != null;
@@ -260,14 +304,7 @@ public final class AdvancedRuneListener implements Listener {
             if (hasBindingMarker(target))
                 return rejected(Status.INVALID_TARGET);
             if (target.containsEnchantment(Enchantment.VANISHING_CURSE)) return rejected(Status.INVALID_TARGET);
-            next.editMeta(meta -> {
-                meta.getPersistentDataContainer().set(SOULBOUND, PersistentDataType.INTEGER, 1);
-                var lore = meta.lore();
-                var lines = lore == null ? new ArrayList<Component>() : new ArrayList<>(lore);
-                if (!lines.contains(BOUND_LORE)) lines.add(BOUND_LORE);
-                meta.lore(lines);
-            });
-            if (!isBound(next)) return rejected(Status.INVALID_TARGET);
+            if (!markSoulbound(next)) return rejected(Status.INVALID_TARGET);
         } else {
             var choices = available(target);
             if (choices.isEmpty()) return rejected(Status.NO_ENCHANTMENT);

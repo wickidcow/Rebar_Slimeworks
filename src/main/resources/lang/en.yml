@@ -515,6 +515,12 @@ item:
       <arrow> Gliding wings infused with Mending I
       <arrow> Repairs through ordinary Minecraft experience
 
+  soulbound_elytra:
+    name: "Soulbound Elytra"
+    lore: |-
+      <arrow> Gliding wings with Mending I and Soulbound
+      <arrow> Kept on death when present in normal death drops
+
   rainbow_wool:
     name: "Rainbow Wool"
 

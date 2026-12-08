@@ -43,6 +43,11 @@ public final class RitualGuideNotes {
                 notes.add("Comes with Mending I; native experience repairs durability");
                 notes.add("Normal gliding; no built-in death protection");
             }
+            case "ritual_soulbound_elytra" -> {
+                notes.add("Requires a pristine Infused Elytra and an authentic Soulbound Rune");
+                notes.add("Retains Mending I and the original Soulbound death-drop protection");
+                notes.add("No extra item is created on death; native gliding and durability");
+            }
             case "ritual_infernal_bonemeal" -> {
                 notes.add("Right-click immature Nether Wart with this item in your main hand");
                 notes.add("Consumes one meal for one growth stage; mature crops and denied growth cost nothing");

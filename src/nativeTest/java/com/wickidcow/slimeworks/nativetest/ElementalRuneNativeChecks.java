@@ -34,7 +34,7 @@ final class ElementalRuneNativeChecks {
         var machine = new AncientAltarSupport(items, logger);
         var catalog = AncientAltarRecipes.catalog(items).stream()
                 .filter(recipe -> !recipe.id().startsWith("ritual_rainbow_")).toList();
-        check(catalog.size() == 16, "Expected sixteen non-rainbow altar rituals");
+        check(catalog.size() == 17, "Expected seventeen non-rainbow altar rituals");
         var byId = new LinkedHashMap<String, AncientAltarRecipes.Ritual>();
         for (var recipe : catalog) check(byId.put(recipe.id(), recipe) == null, "Duplicate altar recipe");
 
@@ -49,7 +49,8 @@ final class ElementalRuneNativeChecks {
                 Map.entry("skull", items.necroticSkull()), Map.entry("essence", items.essenceOfAfterlife()),
                 Map.entry("glass", items.magicalGlass()), Map.entry("lightning", items.lightningRune()),
                 Map.entry("plate", items.reinforcedPlate()), Map.entry("scale", items.elytraScale()),
-                Map.entry("enchantment", items.enchantmentRune()), Map.entry("elytra", items.elytra()));
+                Map.entry("enchantment", items.enchantmentRune()), Map.entry("elytra", items.elytra()),
+                Map.entry("soulbound", items.soulboundRune()), Map.entry("infused", items.infusedElytra()));
         String[][] fixtures = {
                 {"blank_rune","1","STONE m1 STONE m1 OBSIDIAN m1 STONE m1 STONE"},
                 {"ancient_rune_air","4","FEATHER m1 FEATHER GHAST_TEAR blank GHAST_TEAR FEATHER m1 FEATHER"},
@@ -66,7 +67,8 @@ final class ElementalRuneNativeChecks {
                 {"infernal_bonemeal","8","NETHER_WART earth NETHER_WART m2 BONE_MEAL m2 NETHER_WART BLAZE_POWDER NETHER_WART"},
                 {"elytra_scale","1","e3 PHANTOM_MEMBRANE e3 air FEATHER air e3 PHANTOM_MEMBRANE e3"},
                 {"elytra","1","air scale air scale LEATHER_CHESTPLATE scale air scale air"},
-                {"infused_elytra","1","m3 enchantment m3 glass elytra glass m3 air m3"}
+                {"infused_elytra","1","m3 enchantment m3 glass elytra glass m3 air m3"},
+                {"soulbound_elytra","1","e3 soulbound e3 glass infused glass e3 PHANTOM_MEMBRANE e3"}
         };
         for (String[] fixture : fixtures) {
             var recipe = byId.get("ritual_" + fixture[0]);
@@ -200,7 +202,7 @@ final class ElementalRuneNativeChecks {
                 deposit(bank, "blank_rune", storage.getItem(0));
             }
             // Soulbound consumes two separately produced Essence outputs.
-            for (var recipe : catalog.subList(1, catalog.size() - 2)) {
+            for (var recipe : catalog.subList(1, catalog.size() - 3)) {
                 if (recipe.id().equals("ritual_ancient_rune_soulbound")) {
                     check(bank.get("essence_of_afterlife").equals(items.essenceOfAfterlife()), "Missing first Essence");
                     craftFromBank(byId.get("ritual_essence_of_afterlife"), bank, inventories, storage, altar, machine, fixture, items);
@@ -255,6 +257,42 @@ final class ElementalRuneNativeChecks {
                     Key.key("slimeworks:infused_elytra").equals(equipment.assetId()) &&
                     equipment.toBuilder().assetId(ordinary.assetId()).build().equals(ordinary),
                     "Infused Elytra lost native equipment properties, Mending or ingredient conservation");
+
+            var boundRecipe = byId.get("ritual_soulbound_elytra");
+            craftFromBank(boundRecipe, bank, inventories, storage, altar, machine, fixture, items);
+            var boundWings = bank.get("soulbound_elytra");
+            var boundEquipment = boundWings.getData(DataComponentTypes.EQUIPPABLE);
+            check(!bank.containsKey("infused_elytra") && !bank.containsKey("ancient_rune_soulbound") &&
+                    boundWings.equals(items.soulboundElytra()) &&
+                    com.wickidcow.slimeworks.AdvancedRuneListener.isBound(boundWings) &&
+                    boundWings.getEnchantments().equals(wings.getEnchantments()) &&
+                    boundWings.hasData(DataComponentTypes.GLIDER) && boundEquipment != null &&
+                    Key.key("slimeworks:soulbound_elytra").equals(boundEquipment.assetId()) &&
+                    boundEquipment.toBuilder().assetId(ordinary.assetId()).build().equals(ordinary),
+                    "Soulbound Elytra lost binding, Mending, equipment properties or ingredient conservation");
+
+            var counterfeitInfused = ItemStack.of(Material.ELYTRA);
+            counterfeitInfused.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:infused_elytra"));
+            var damagedInfused = items.infusedElytra();
+            damagedInfused.setData(DataComponentTypes.DAMAGE, 1);
+            var prebound = new com.wickidcow.slimeworks.AdvancedRuneListener(items, size -> 0)
+                    .apply(items.infusedElytra(), items.soulboundRune()).target();
+            for (ItemStack invalid : List.of(items.elytra(), counterfeitInfused, damagedInfused, prebound, boundWings)) {
+                grid = boundRecipe.grid(); grid[4] = invalid;
+                load(grid, inventories, storage);
+                before = snapshots(inventories); playerBefore = snapshot(storage);
+                check(machine.ritual(altar, fixture.player, grid[4]) == Status.INPUT_MISSING &&
+                        same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                        "Soulbound Elytra accepted noncanonical catalyst");
+            }
+            grid = boundRecipe.grid();
+            load(grid, inventories, storage);
+            for (int slot = 0; slot < 36; slot++) if (slot != 4) storage.setItem(slot, ItemStack.of(Material.DIRT, 64));
+            check(machine.ritual(altar, fixture.player, grid[4]) == Status.CRAFTED &&
+                    items.soulboundElytra().equals(storage.getItem(4)), "Bound upgrade failed with full storage");
+            for (Inventory inventory : inventories) check(inventory.isEmpty(), "Bound upgrade retained an ingredient");
+            for (int slot = 0; slot < 36; slot++) if (slot != 4)
+                check(ItemStack.of(Material.DIRT, 64).equals(storage.getItem(slot)), "Bound upgrade changed unrelated storage");
 
             // Refuse vanilla, visual-only, damaged, renamed, enchanted and future-schema catalysts.
             var counterfeit = ItemStack.of(Material.ELYTRA);
@@ -409,7 +447,8 @@ final class ElementalRuneNativeChecks {
             ItemStack input = actual[i];
             if (!RebarItem.isRebarItem(input) ||
                     (input.getType() != Material.FIREWORK_STAR && !input.isSimilar(items.essenceOfAfterlife()) &&
-                            !input.isSimilar(items.elytraScale()) && !input.isSimilar(items.elytra()))) continue;
+                            !input.isSimilar(items.elytraScale()) && !input.isSimilar(items.elytra()) &&
+                            !input.isSimilar(items.infusedElytra()))) continue;
             String id = input.getData(DataComponentTypes.ITEM_MODEL).value();
             ItemStack available = bank.get(id);
             check(available != null && available.getAmount() > 0 && available.isSimilar(input),

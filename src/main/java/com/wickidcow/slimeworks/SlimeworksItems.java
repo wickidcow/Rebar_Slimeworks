@@ -110,7 +110,7 @@ public final class SlimeworksItems {
     private final ItemStack christmasCookie;
     private final ItemStack kelpCookie, monsterJerky, fortuneCookie, dietCookie;
     private final Map<JerkyRecipes.Kind, ItemStack> jerky = new EnumMap<>(JerkyRecipes.Kind.class);
-    private final ItemStack infernalBonemeal, elytraScale, elytra, infusedElytra;
+    private final ItemStack infernalBonemeal, elytraScale, elytra, infusedElytra, soulboundElytra;
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -268,6 +268,12 @@ public final class SlimeworksItems {
                 this.infusedElytra.getData(DataComponentTypes.EQUIPPABLE), "Missing Elytra EQUIPPABLE");
         this.infusedElytra.setData(DataComponentTypes.EQUIPPABLE,
                 nativeEquipment.toBuilder().assetId(Key.key("slimeworks:infused_elytra")).build());
+        this.soulboundElytra = createTemplate(Material.ELYTRA, new NamespacedKey(plugin, "soulbound_elytra"));
+        this.soulboundElytra.editMeta(meta -> meta.addEnchant(org.bukkit.enchantments.Enchantment.MENDING, 1, false));
+        this.soulboundElytra.setData(DataComponentTypes.EQUIPPABLE,
+                nativeEquipment.toBuilder().assetId(Key.key("slimeworks:soulbound_elytra")).build());
+        if (!AdvancedRuneListener.markSoulbound(this.soulboundElytra))
+            throw new IllegalStateException("Cannot bind crafted Soulbound Elytra");
         // Modern native item components own consumption and the potion effect.
         // There is no custom inventory debit or scheduled speed refresh.
         this.magicSugar.setData(DataComponentTypes.FOOD,
@@ -421,6 +427,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, elytraScale);
         RebarItem.register(RebarItem.class, elytra);
         RebarItem.register(RebarItem.class, infusedElytra);
+        RebarItem.register(RebarItem.class, soulboundElytra);
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -652,6 +659,7 @@ public final class SlimeworksItems {
     public ItemStack elytraScale() { return elytraScale.clone(); }
     public ItemStack elytra() { return elytra.clone(); }
     public ItemStack infusedElytra() { return infusedElytra.clone(); }
+    public ItemStack soulboundElytra() { return soulboundElytra.clone(); }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();

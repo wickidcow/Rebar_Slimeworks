@@ -86,6 +86,7 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("elytra_scale"));
         expectedItemIds.add(key("elytra"));
         expectedItemIds.add(key("infused_elytra"));
+        expectedItemIds.add(key("soulbound_elytra"));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
 
@@ -383,7 +384,7 @@ final class GuideGraphChecks {
         check(lumpCrafting.getKey().equals(key("lump_crafting")) &&
                 buttons(lumpCrafting).size() == 4, "All four upgrades must be reachable");
         GuidePage gadgets = ((PageButton) categories.get(12)).getPage();
-        check(buttons(gadgets).size() == 33, "Magical gadget acquisition guide entries missing");
+        check(buttons(gadgets).size() == 34, "Magical gadget acquisition guide entries missing");
         GuidePage backpack = ((PageButton) buttons(gadgets).get(4)).getPage();
         check(backpack == ((PageButton) buttons(magicWorkbenchCatalog).get(6)).getPage() &&
                 backpack.getKey().equals(key("craft_ender_backpack")), "Ender Backpack recipe link mismatch");
@@ -435,8 +436,8 @@ final class GuideGraphChecks {
         check(altar.getKey().equals(key("ancient_altar")), "Ancient Altar structure page missing");
         check(altar.getGui(null).getItem(6, 5) instanceof PageButton, "Missing altar ritual catalog");
         GuidePage rituals = ((PageButton) altar.getGui(null).getItem(6, 5)).getPage();
-        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 40,
-                "All forty altar rituals must be reachable");
+        check(rituals.getKey().equals(key("ancient_altar_recipes")) && buttons(rituals).size() == 41,
+                "All forty-one altar rituals must be reachable");
         var ritualIds = List.of("blank_rune", "ancient_rune_air", "ancient_rune_earth",
                 "ancient_rune_fire", "ancient_rune_water", "ancient_rune_ender",
                 "ancient_rune_lightning", "ancient_rune_rainbow", "essence_of_afterlife", "ancient_rune_soulbound", "ancient_rune_enchantment", "synthetic_shulker_shell", "infernal_bonemeal");
@@ -463,10 +464,15 @@ final class GuideGraphChecks {
                 infused.getKey().equals(key("ritual_infused_elytra")) &&
                 infused.getGui(null).getItem(7, 5) instanceof PageButton infusedStation &&
                 infusedStation.getPage() == altar, "Shared Infused Elytra ritual page missing");
+        GuidePage soulboundElytra = ((PageButton) buttons(gadgets).get(9)).getPage();
+        check(soulboundElytra == ((PageButton) buttons(rituals).get(16)).getPage() &&
+                soulboundElytra.getKey().equals(key("ritual_soulbound_elytra")) &&
+                soulboundElytra.getGui(null).getItem(7, 5) instanceof PageButton boundStation &&
+                boundStation.getPage() == altar, "Shared Soulbound Elytra ritual page missing");
         int rainbowIndex = 0;
         for (var family : com.wickidcow.slimeworks.RainbowFamily.values()) {
-            GuidePage rainbow = ((PageButton) buttons(gadgets).get(9 + rainbowIndex)).getPage();
-            check(rainbow == ((PageButton) buttons(rituals).get(16 + rainbowIndex)).getPage() &&
+            GuidePage rainbow = ((PageButton) buttons(gadgets).get(10 + rainbowIndex)).getPage();
+            check(rainbow == ((PageButton) buttons(rituals).get(17 + rainbowIndex)).getPage() &&
                     rainbow.getKey().equals(key("ritual_" + family.key().getKey())) &&
                     rainbow.getGui(null).getItem(7, 5) instanceof PageButton station &&
                     station.getPage() == altar, "Missing shared rainbow ritual: " + family);
@@ -558,7 +564,7 @@ final class GuideGraphChecks {
                 case "miscellaneous_items" -> 10;
                 case "technical_components" -> 12;
                 case "magic_items" -> 23;
-                case "magical_gadgets" -> 33; // Nine utilities/components and twenty-four rainbow blocks.
+                case "magical_gadgets" -> 34; // Ten utilities/components and twenty-four rainbow blocks.
                 case "food" -> 12; // Two original foods, six salted jerkies, four specialty foods.
                 case "resources" -> 7;
                 default -> 0;

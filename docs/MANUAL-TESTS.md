@@ -374,3 +374,14 @@ art, glide, take ordinary durability damage and collect XP to verify native
 Mending I, including the broken model threshold. Check anvil, equip/swap,
 disconnect and relog; no death-retention behavior is claimed. Repeat without
 the pack to verify functional vanilla fallback.
+
+### Soulbound Elytra
+Use the Ancient Altar guide to upgrade a canonical Infused Elytra with the
+Soulbound Rune, four Ender Lump III, two Magical Glass and Phantom Membrane.
+Confirm exact debit and one bound Mending wing. Reject damaged, disguised,
+already-bound or changed catalysts without debit. On a disposable server,
+test death with keepInventory false (exactly one retained wing, no duplicate
+drop) and true (native inventory unchanged). Test worn and carried variants,
+ordinary Infused wings, repeated death/reconnect, repairs/renames, grindstone
+and other plugin death hooks. Confirm client normal/broken/worn appearance;
+synthetic fixtures do not replace these actual client tests.

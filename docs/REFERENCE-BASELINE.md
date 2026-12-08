@@ -59,3 +59,10 @@ native-ID requirement and rejection of modified catalysts are independently
 chosen Slimeworks policy. Implementation uses the original project-native
 ritual transaction and Paper 26.3 Equippable builder (asset ID only), not
 the historical plugin implementation. No claim of exact recipe parity.
+
+### Soulbound Elytra
+Public observable feature: https://github.com/Slimefun/Slimefun4/wiki/Elytras
+identifies the Soulbound Elytra as kept on death. Slimeworks independently
+chooses to preserve Mending from the Infused Elytra and use the shared
+current binding marker. The exact ring and strict pristine catalyst policy
+are independent balance choices. No separate respawn inventory restoration.
