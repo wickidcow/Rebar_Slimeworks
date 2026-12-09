@@ -15,8 +15,8 @@ import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 /**
- * Single explicitly selected hostile target; no target discovery, lightning
- * entity, ignition, scheduler or installed interaction handler. Paper only.
+ * Single precisely aimed hostile target; no lightning entity, ignition,
+ * scheduler or installed interaction handler. Paper only.
  */
 public final class StormStaffDamage {
     public static final double DAMAGE = 5.0;
@@ -52,8 +52,29 @@ public final class StormStaffDamage {
                 center.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4);
     }
 
+    /** Resolve one candidate from the live aim; the transaction revalidates it. */
+    public StormStaffCharge.Status attemptAimed(Player player) {
+        if (!Bukkit.isPrimaryThread() || active || player == null) return StormStaffCharge.Status.DENIED;
+        try {
+            if (!player.isOnline() || player.isDead() || player.isInsideVehicle() ||
+                    (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE) ||
+                    !player.hasPermission(StormStaffAuthorization.PERMISSION) ||
+                    StormStaffAuthorization.uniqueLiveProvider() == null ||
+                    charge.remaining(player.getInventory().getItemInMainHand()) < 1)
+                return StormStaffCharge.Status.DENIED;
+            var eye = player.getEyeLocation();
+            var center = StormStaffTarget.resolve(eye, eye.getDirection());
+            var victim = StormStaffTarget.resolveVictim(player, center);
+            return victim == null ? StormStaffCharge.Status.DENIED : attempt(player, victim, center);
+        } catch (RuntimeException failure) {
+            logger.warning("Storm Staff aim failed: " + failure);
+            return StormStaffCharge.Status.DENIED;
+        }
+    }
+
     /**
-     * The caller supplies one explicit candidate and the exact block aim.
+     * The caller supplies one explicit candidate and the exact block aim;
+     * both must still match the native ray before and after debit.
      * SPENT means one charge was debited and native damage was dispatched,
      * not that health necessarily decreased. No refund once dispatch starts:
      * cancellation, damage modifiers or another listener may have side effects.
@@ -77,7 +98,8 @@ public final class StormStaffDamage {
             var victimAt = victim.getLocation().clone();
             var mode = player.getGameMode();
             var provider = StormStaffAuthorization.uniqueLiveProvider();
-            if (provider == null) return StormStaffCharge.Status.DENIED;
+            if (provider == null || StormStaffTarget.resolveVictim(player, center) != victim)
+                return StormStaffCharge.Status.DENIED;
 
             // Use the same provider registration and exact pose on both sides
             // of debit. No policy is cached across interactions.
@@ -88,7 +110,8 @@ public final class StormStaffDamage {
                     StormStaffAuthorization.allowsDamage(player, victim, center, logger) &&
                     research.test(player) &&
                     StormStaffAuthorization.uniqueLiveProvider() == provider &&
-                    stable(player, inventory, slot, position, eye, mode, victim, victimAt, center);
+                    stable(player, inventory, slot, position, eye, mode, victim, victimAt, center) &&
+                    StormStaffTarget.resolveVictim(player, center) == victim;
 
             if (!confirm.getAsBoolean()) return StormStaffCharge.Status.DENIED;
             if (!before.equals(inventory.getItem(slot))) return StormStaffCharge.Status.CHANGED;

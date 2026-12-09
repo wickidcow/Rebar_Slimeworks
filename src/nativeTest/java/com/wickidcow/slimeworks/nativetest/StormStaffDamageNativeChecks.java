@@ -63,6 +63,10 @@ final class StormStaffDamageNativeChecks {
                 });
         Zombie victim = null;
         Cow source = null;
+        Cow occluder = null;
+        Zombie nearer = null;
+        org.bukkit.block.Block obstruction = center.clone().add(0,5,0).getBlock();
+        boolean obstructionPlaced = false;
         final class Probe implements Listener {
             Zombie subject;
             Cow attacker;
@@ -98,6 +102,18 @@ final class StormStaffDamageNativeChecks {
             Bukkit.getPluginManager().registerEvents(probe, harness);
             Zombie actual = victim;
             Cow actualSource = source;
+            check(StormStaffTarget.resolveVictim(player, center) == actual, "Direct aim missed hostile target");
+            occluder = world.spawn(center.clone().add(0,4,0), Cow.class, c -> { c.setAI(false); c.setGravity(false); });
+            check(StormStaffTarget.resolveVictim(player, center) == null, "Ray passed through passive mob");
+            occluder.remove(); occluder = null;
+            nearer = world.spawn(center.clone().add(0,4,0), Zombie.class, z -> { z.setAI(false); z.setGravity(false); });
+            check(StormStaffTarget.resolveVictim(player, center) == null, "Ray skipped nearer out-of-impact hostile");
+            nearer.remove(); nearer = null;
+            check(obstruction.getType().isAir(), "Aim fixture would overwrite existing block");
+            obstruction.setType(Material.STONE, false); obstructionPlaced = true;
+            check(StormStaffTarget.resolveVictim(player, center) == null, "Stale block aim accepted through wall");
+            obstruction.setType(Material.AIR, false); obstructionPlaced = false;
+            check(StormStaffTarget.resolveVictim(player, center) == actual, "Aim did not recover after obstruction");
             // Synthetic player cannot be used as a native damage source; exercise
             // the exact same transaction with a real disposable entity as source.
             StormStaffDamage cast = new StormStaffDamage(charge, logger, p -> researched[0], (v,p) -> {
@@ -143,11 +159,25 @@ final class StormStaffDamageNativeChecks {
                         "Victim policy withdrawal during debit not refunded");
                 allowVictim[0] = true;
             }
+            // A provider or another callback can introduce an intervening mob during debit.
+            var blocker = world.spawn(center.clone().add(3,4,0), Cow.class, c -> { c.setAI(false); c.setGravity(false); });
+            occluder = blocker;
+            for (int uses : new int[]{8,1}) {
+                var before = template.clone();
+                before.editMeta(meta -> meta.getPersistentDataContainer().set(
+                        new NamespacedKey("slimeworks","storm_staff_uses_remaining"), PersistentDataType.INTEGER, uses));
+                slots.storage.setItem(4, before);
+                slots.afterWrite = () -> check(blocker.teleport(center.clone().add(0,4,0)), "Blocker teleport failed");
+                check(attempt.get() == Status.CHANGED && before.equals(slots.current()) && dispatches[0] == 0,
+                        "Occlusion introduced during debit did not refund");
+                check(blocker.teleport(center.clone().add(3,4,0)), "Blocker reset failed");
+            }
+            blocker.remove(); occluder = null;
             slots.storage.setItem(4, template.clone());
             slots.afterWrite = () -> {
                 check(attempt.get() == Status.DENIED, "Recursive cast admitted");
             };
-            check(attempt.get() == Status.SPENT && charge.remaining(slots.current()) == 7 &&
+            check(cast.attemptAimed(player) == Status.SPENT && charge.remaining(slots.current()) == 7 &&
                     dispatches[0] == 1 && probe.events == 1 && victim.getHealth() < health,
                     "Approved debit did not dispatch exactly one native damage");
             check(source.isValid() && source.getFireTicks() <= 0 && victim.getFireTicks() <= 0,
@@ -167,11 +197,15 @@ final class StormStaffDamageNativeChecks {
             check(fault.attempt(player, victim, center) == Status.RECONCILIATION_REQUIRED &&
                     charge.remaining(slots.current()) == 5, "Uncertain effect manufactured a refund");
             check(victimChecks[0] > 0, "Effect-specific provider never invoked");
+            logger.info("SLIMEWORKS_NATIVE_STORM_AIM_PASS (direct hostile ray, passive/nearer occlusion, stale block and mid-debit occlusion refund)");
             logger.info("SLIMEWORKS_NATIVE_STORM_DAMAGE_PASS (single target, distinct area/victim approval, pre-effect refund, native damage and cancellation, uncertain effect conservation)");
         } finally {
             HandlerList.unregisterAll(probe);
             for (var provider : List.of(areaOnly,approval))
                 services.unregister(StormStaffProtection.class,provider);
+            if (obstructionPlaced) obstruction.setType(Material.AIR, false);
+            if (occluder != null) occluder.remove();
+            if (nearer != null) nearer.remove();
             if (victim != null) victim.remove();
             if (source != null) source.remove();
             slots.storage.clear();
@@ -188,6 +222,7 @@ final class StormStaffDamageNativeChecks {
             player = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
                     new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
                         case "getHeldItemSlot" -> 4;
+                        case "getItemInMainHand" -> storage.getItem(4);
                         case "getItem" -> storage.getItem((int) args[0]);
                         case "setItem" -> {
                             check((int) args[0] == 4, "Unexpected slot write");

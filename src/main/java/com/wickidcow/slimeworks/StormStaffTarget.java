@@ -4,6 +4,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Monster;
+import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 /**
@@ -59,6 +62,29 @@ public final class StormStaffTarget {
                 target.distanceSquared(eye) > (RANGE + 0.01) * (RANGE + 0.01) ||
                 !world.getWorldBorder().isInside(target)) return null;
         return target;
+    }
+
+    /**
+     * One precise, loaded-only entity ray along the already admitted block ray.
+     * A nearer living non-target (including another player) occludes the victim.
+     * No broad nearby-entity collection, no ray expansion and no fallback target.
+     * The native spatial query's cost still depends on local entity density.
+     */
+    public static Monster resolveVictim(Player player, Location expectedTarget) {
+        if (!Bukkit.isPrimaryThread() || player == null || expectedTarget == null) return null;
+        Location eye = player.getEyeLocation();
+        Vector direction = eye.getDirection();
+        Location actual = resolve(eye, direction);
+        if (actual == null || !actual.equals(expectedTarget)) return null;
+        double distance = eye.distance(actual);
+        if (!Double.isFinite(distance) || distance <= 0 || distance > RANGE + 0.01) return null;
+        // The outward face offset must not permit a ray through the hit block.
+        distance = Math.min(RANGE, distance);
+        var hit = eye.getWorld().rayTraceEntities(eye, direction, distance, 0.0,
+                entity -> entity != player && entity instanceof LivingEntity);
+        if (hit == null || !(hit.getHitEntity() instanceof Monster monster) ||
+                !StormStaffDamage.eligible(monster, actual)) return null;
+        return monster;
     }
 
     private static boolean finite(double x, double y, double z) {

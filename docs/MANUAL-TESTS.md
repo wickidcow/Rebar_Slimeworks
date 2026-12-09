@@ -455,3 +455,7 @@ Mandatory ordinary smoke now checks a real-world area with a synthetic player an
 ## Storm Staff controlled damage preflight
 
 The ordinary disposable native fixture checks missing and area-only providers, distinct victim policy, research/permission denial, passive/distant rejection, first/final-charge refunds when provider/research/victim policy withdraw during the debit, reentry, native damage delivery and native cancellation, and no refund after an uncertain dispatch. A synthetic player cannot serve as a CraftBukkit damage source; the test-only seam passes a real disposable Cow to the actual Zombie's native damage method. This is not proof of connected-player source attribution or actual interaction delivery. Native damage cancellation deliberately spends the charge once dispatch starts; check player messaging and protection integration before enabling. No visual bolt or target search in this transaction, no automatic permission or provider.
+
+## Storm Staff aimed transaction
+
+Native fixture stages a real Zombie on the block ray, a closer passive occluder, a nearer hostile outside impact distance, and a temporary solid obstruction. It then introduces a passive occluder during first/final-use inventory writes; require exact refund and no damage dispatch. Positive synthetic-player `attemptAimed` uses the same transaction with a real disposable native source. Still verify actual connected-client aiming, dense mobs, player attribution and station behavior. No client visual effects or production activation yet.
