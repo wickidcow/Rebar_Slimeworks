@@ -1,0 +1,354 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.EnhancedCraftingListener;
+import com.wickidcow.slimeworks.EnhancedCraftingListener.Outcome;
+import com.wickidcow.slimeworks.MagicWorkbenchRecipes;
+import com.wickidcow.slimeworks.OutputChestSupport;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import com.wickidcow.slimeworks.TechnicalCraftingRecipes;
+import io.github.pylonmc.rebar.item.RebarItem;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Chest;
+import org.bukkit.block.Dispenser;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+import java.util.Arrays;
+import java.util.List;
+import java.util.logging.Logger;
+
+final class MagicWorkbenchNativeChecks {
+    private MagicWorkbenchNativeChecks() {}
+
+    static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
+        var permission = Bukkit.getPluginManager().getPermission("slimeworks.magicworkbench.use");
+        check(permission != null && permission.getDefault().getValue(false), "Magic Workbench permission missing");
+        Block table = world.getBlockAt(50, world.getMinHeight() + 57, 50);
+        Block vertical = table.getRelative(BlockFace.DOWN);
+        table.setType(Material.CRAFTING_TABLE, false);
+        var local = new EnhancedCraftingListener(items, logger);
+        var chests = new OutputChestSupport(addon, items);
+        var recipes = MagicWorkbenchRecipes.catalog(items).stream()
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind"))
+                .toList();
+        check(recipes.size() == 7, "Expected seven selected magic recipes");
+        var cover = MagicWorkbenchRecipes.enhanced(items).getFirst();
+        var lava = MagicWorkbenchRecipes.lavaCrystal(items);
+
+        ItemStack m2 = items.lump(false, 2), m3 = items.lump(false, 3), g8 = items.gold(8);
+        assertRecipe(cover, "magical_book_cover", items.magicalBookCover(),
+                null, m2, null, m2, ItemStack.of(Material.BOOK), m2, null, m2, null);
+        assertRecipe(recipes.get(0), "common_talisman", items.commonTalisman(),
+                m2, g8, m2, null, ItemStack.of(Material.EMERALD), null, m2, g8, m2);
+        assertRecipe(recipes.get(1), "necrotic_skull", items.necroticSkull(),
+                m3, null, m3, null, ItemStack.of(Material.WITHER_SKELETON_SKULL), null, m3, null, m3);
+        assertRecipe(recipes.get(2), "diet_cookie", items.dietCookie(),
+                items.elytraScale(), ItemStack.of(Material.COOKIE), null, null, null, null, null, null, null);
+        assertRecipe(recipes.get(3), "staff_elemental", items.elementalStaff(),
+                null, items.magicalBookCover(), m3, null, ItemStack.of(Material.STICK),
+                items.magicalBookCover(), m3, null, null);
+        assertRecipe(recipes.get(4), "staff_elemental_water", items.waterStaff(),
+                items.elementalStaff(), ItemStack.of(Material.LILY_PAD), null, null, m2, null,
+                null, ItemStack.of(Material.LILY_PAD), items.elementalStaff());
+        assertRecipe(recipes.get(5), "staff_elemental_fire", items.fireStaff(),
+                null, items.lavaCrystal(), null, null, items.elementalStaff(), null,
+                null, items.elementalStaff(), null);
+        assertRecipe(recipes.get(6), "staff_elemental_wind", items.windStaff(),
+                items.elementalStaff(), ItemStack.of(Material.FEATHER), null, null, items.lump(true, 3), null,
+                null, ItemStack.of(Material.FEATHER), items.elementalStaff());
+        ItemStack m1 = items.lump(false, 1), blaze = ItemStack.of(Material.BLAZE_POWDER);
+        assertRecipe(lava, "lava_crystal", items.lavaCrystal(),
+                m1, blaze, m1, blaze, items.fireRune(), blaze, m1, blaze, m1);
+        check(items.lavaCrystal().getType() == Material.PLAYER_HEAD &&
+                items.fireStaff().getType() == Material.STICK &&
+                items.fireStaff().getEnchantments().equals(java.util.Map.of(org.bukkit.enchantments.Enchantment.FIRE_ASPECT, 5)) &&
+                items.elementalStaff().getEnchantments().isEmpty() &&
+                items.waterStaff().getEnchantments().isEmpty() &&
+                ItemStack.of(Material.STICK).getEnchantments().isEmpty(),
+                "Fire Staff must have exactly native Fire Aspect V on its mapped carrier");
+        var vanillaCookie = ItemStack.of(Material.COOKIE);
+        var diet = items.dietCookie();
+        var food = diet.getData(DataComponentTypes.FOOD);
+        var vanillaFood = vanillaCookie.getData(DataComponentTypes.FOOD);
+        var consume = diet.getData(DataComponentTypes.CONSUMABLE);
+        var vanillaConsume = vanillaCookie.getData(DataComponentTypes.CONSUMABLE);
+        check(food.canAlwaysEat() && food.nutrition() == vanillaFood.nutrition() &&
+                food.saturation() == vanillaFood.saturation(), "Diet Cookie nutrition/admission incorrect");
+        check(consume.consumeSeconds() == vanillaConsume.consumeSeconds() &&
+                consume.animation() == vanillaConsume.animation() && consume.consumeEffects().size() == 1 &&
+                consume.consumeEffects().getFirst() instanceof
+                        io.papermc.paper.datacomponent.item.consumable.ConsumeEffect.ApplyStatusEffects effect &&
+                effect.probability() == 1f && effect.effects().size() == 1 &&
+                effect.effects().getFirst().getType().equals(org.bukkit.potion.PotionEffectType.LEVITATION) &&
+                effect.effects().getFirst().getDuration() == 60 && effect.effects().getFirst().getAmplifier() == 0,
+                "Diet Cookie native consumption must apply exactly Levitation I for 60 ticks");
+        try {
+            // Independent structure checks in all directions with real block states.
+            for (BlockFace face : List.of(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)) {
+                Block input = table.getRelative(face), shelf = table.getRelative(face.getOppositeFace());
+                input.setType(Material.DISPENSER, false);
+                shelf.setType(Material.BOOKSHELF, false);
+                Inventory inv = ((Dispenser) input.getState()).getInventory();
+                try {
+                    check(input.equals(EnhancedCraftingListener.findMagicDispenser(table)), "Missing orientation: " + face);
+                    inv.setContents(recipes.getFirst().inputs());
+                    check(local.craftMagic(table) == Outcome.CRAFTED && inv.getItem(0).equals(items.commonTalisman()),
+                            "Magic recipe failed at " + face);
+                    shelf.setType(Material.CHISELED_BOOKSHELF, false);
+                    check(local.craftMagic(table) == Outcome.INVALID_STRUCTURE, "Wrong shelf accepted");
+                } finally {
+                    inv.clear();
+                    input.setType(Material.AIR, false);
+                    shelf.setType(Material.AIR, false);
+                }
+            }
+            Block input = table.getRelative(BlockFace.EAST), shelf = table.getRelative(BlockFace.WEST);
+            Block crossInput = table.getRelative(BlockFace.NORTH), crossShelf = table.getRelative(BlockFace.SOUTH);
+            input.setType(Material.DISPENSER, false);
+            shelf.setType(Material.BOOKSHELF, false);
+            Inventory inv = ((Dispenser) input.getState()).getInventory();
+            crossInput.setType(Material.DISPENSER, false);
+            crossShelf.setType(Material.BOOKSHELF, false);
+            Inventory other = ((Dispenser) crossInput.getState()).getInventory();
+            inv.setContents(recipes.get(0).inputs());
+            other.setContents(recipes.get(1).inputs());
+            var before = snapshot(inv);
+            var otherBefore = snapshot(other);
+            check(local.craftMagic(table) == Outcome.INVALID_STRUCTURE &&
+                    Arrays.equals(before, snapshot(inv)) && Arrays.equals(otherBefore, snapshot(other)),
+                    "Ambiguous crossing selected a dispenser");
+            other.clear();
+            crossInput.setType(Material.AIR, false);
+            crossShelf.setType(Material.AIR, false);
+
+            vertical.setType(Material.DISPENSER, false);
+            Inventory ordinary = ((Dispenser) vertical.getState()).getInventory();
+            ItemStack craftedCrystal;
+            try {
+                ordinary.setContents(cover.inputs());
+                check(local.craftMagic(table) == Outcome.INVALID_STRUCTURE && Arrays.equals(before, snapshot(inv)),
+                        "Magic Workbench overrode vertical Enhanced Crafting Table");
+                check(local.craft(table) == Outcome.CRAFTED && ordinary.getItem(0).equals(items.magicalBookCover()),
+                        "Book Cover failed at Enhanced Crafting Table");
+                ordinary.setContents(doubled(lava.inputs()));
+                var lavaBefore = snapshot(ordinary);
+                check(local.craft(table) == Outcome.OUTPUT_BLOCKED && Arrays.equals(lavaBefore, snapshot(ordinary)),
+                        "Full stacked Lava Crystal grid consumed ingredients without result space");
+                ordinary.setContents(lava.inputs());
+                var fakeRune = ItemStack.of(items.fireRune().getType());
+                fakeRune.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:ancient_rune_fire"));
+                ordinary.setItem(4, fakeRune);
+                lavaBefore = snapshot(ordinary);
+                check(local.craft(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(lavaBefore, snapshot(ordinary)),
+                        "Visual-only Fire Rune accepted");
+                ordinary.setContents(lava.inputs());
+                check(local.craft(table) == Outcome.CRAFTED && items.lavaCrystal().equals(ordinary.getItem(0)),
+                        "Actual Lava Crystal craft failed");
+                craftedCrystal = ordinary.getItem(0).clone();
+                for (int slot = 1; slot < 9; slot++) check(ordinary.getItem(slot) == null, "Crystal craft left input");
+                check(local.craft(table) == Outcome.PATTERN_MISMATCH, "Lava Crystal replay produced another crystal");
+                for (var recipe : recipes) {
+                    ordinary.setContents(recipe.inputs());
+                    var ordinaryBefore = snapshot(ordinary);
+                    check(local.craft(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(ordinaryBefore, snapshot(ordinary)),
+                            "Enhanced Crafting Table accepted Magic Workbench recipe: " + recipe.id());
+                }
+            } finally {
+                ordinary.clear();
+                vertical.setType(Material.AIR, false);
+            }
+
+            inv.setContents(cover.inputs());
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
+                    "Magic Workbench accepted Book Cover");
+            inv.setContents(lava.inputs());
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
+                    "Lava Crystal crafted at wrong station");
+            for (var recipe : recipes) {
+                inv.setContents(recipe.inputs());
+                check(local.craftMagic(table) == Outcome.CRAFTED && inv.getItem(0).equals(recipe.output()),
+                        "Incorrect local result: " + recipe.id());
+                for (int i = 1; i < 9; i++) check(inv.getItem(i) == null, "Incorrect magic ingredient debit");
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH, "Magic output duplicated");
+
+                inv.setContents(recipe.inputs());
+                int occupied = 0;
+                while (recipe.grid()[occupied] == null) occupied++;
+                ItemStack fake = ItemStack.of(recipe.inputs()[occupied].getType());
+                fake.setData(DataComponentTypes.ITEM_MODEL, Key.key(recipe.grid()[occupied].id()));
+                inv.setItem(occupied, fake);
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH &&
+                        Arrays.equals(before, snapshot(inv)), "Counterfeit magic ingredient accepted");
+
+                inv.setContents(doubled(recipe.inputs()));
+                int empty = 0;
+                while (recipe.grid()[empty] != null) empty++;
+                inv.setItem(empty, amount(recipe.output(), recipe.output().getMaxStackSize()));
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.OUTPUT_BLOCKED &&
+                        Arrays.equals(before, snapshot(inv)), "Blocked magic recipe debited input");
+                inv.setItem(empty, null);
+                check(local.craftMagic(table) == Outcome.CRAFTED && inv.getItem(empty).equals(recipe.output()),
+                        "Stacked magic recipe failed");
+                check(local.craftMagic(table) == Outcome.CRAFTED &&
+                        inv.getItem(empty).equals(amount(recipe.output(), 2)), "Repeated magic craft did not stack");
+            }
+
+            // The water upgrade consumes two actually produced base staves.
+            var baseStaff = recipes.get(3);
+            var waterStaff = recipes.get(4);
+            inv.setContents(doubled(baseStaff.inputs()));
+            check(local.craftMagic(table) == Outcome.CRAFTED && local.craftMagic(table) == Outcome.CRAFTED,
+                    "Two base Staff crafts failed");
+            var craftedStaves = inv.getItem(0).clone();
+            check(craftedStaves.equals(amount(items.elementalStaff(), 2)), "Wrong base Staff yield");
+            var waterGrid = waterStaff.inputs();
+            waterGrid[0] = amount(craftedStaves, 1);
+            waterGrid[8] = amount(craftedStaves, 1);
+            inv.setContents(waterGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED &&
+                    items.waterStaff().equals(inv.getItem(0)), "Actual Staff upgrade failed");
+            for (int slot = 1; slot < 9; slot++) check(inv.getItem(slot) == null, "Staff upgrade left input");
+            var futureStaff = items.elementalStaff();
+            futureStaff.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks", "item_schema_version"),
+                    org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+            for (var invalid : List.of(ItemStack.of(Material.STICK), futureStaff, items.waterStaff())) {
+                inv.setContents(waterGrid);
+                inv.setItem(8, invalid);
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH &&
+                        Arrays.equals(before, snapshot(inv)), "Invalid second base Staff accepted");
+            }
+
+            // Consume the actual Crystal made above and two newly crafted base Staffs.
+            inv.setContents(doubled(baseStaff.inputs()));
+            check(local.craftMagic(table) == Outcome.CRAFTED && local.craftMagic(table) == Outcome.CRAFTED,
+                    "Fire Staff prerequisites failed");
+            craftedStaves = inv.getItem(0).clone();
+            var fireRecipe = recipes.get(5);
+            var fireGrid = fireRecipe.inputs();
+            fireGrid[1] = craftedCrystal;
+            fireGrid[4] = amount(craftedStaves, 1);
+            fireGrid[7] = amount(craftedStaves, 1);
+            inv.setContents(fireGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.fireStaff().equals(inv.getItem(0)),
+                    "Actual Lava Crystal and Staff progression failed");
+            for (int slot = 1; slot < 9; slot++) check(inv.getItem(slot) == null, "Fire Staff craft left inputs");
+            var counterfeitCrystal = ItemStack.of(Material.PLAYER_HEAD);
+            counterfeitCrystal.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:lava_crystal"));
+            inv.setContents(fireGrid);
+            inv.setItem(1, counterfeitCrystal);
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
+                    "Visual-only Crystal accepted");
+
+            inv.setContents(doubled(baseStaff.inputs()));
+            check(local.craftMagic(table) == Outcome.CRAFTED && local.craftMagic(table) == Outcome.CRAFTED,
+                    "Wind Staff prerequisites failed");
+            craftedStaves = inv.getItem(0).clone();
+            var windGrid = recipes.get(6).inputs();
+            windGrid[0] = amount(craftedStaves, 1);
+            windGrid[8] = amount(craftedStaves, 1);
+            inv.setContents(windGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.windStaff().equals(inv.getItem(0)),
+                    "Actual Wind Staff progression failed");
+            for (int slot = 1; slot < 9; slot++) check(inv.getItem(slot) == null, "Wind Staff left input");
+            var fakeLump = ItemStack.of(items.lump(true, 3).getType());
+            fakeLump.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:ender_lump_3"));
+            inv.setContents(windGrid); inv.setItem(4, fakeLump);
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
+                    "Visual-only Ender Lump accepted");
+
+            var dietRecipe = recipes.get(2);
+            var fakeScale = ItemStack.of(Material.FEATHER);
+            fakeScale.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:elytra_scale"));
+            var futureScale = items.elytraScale();
+            futureScale.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks","item_schema_version"),
+                    org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+            for (var invalid : List.of(ItemStack.of(Material.FEATHER), fakeScale, futureScale)) {
+                inv.setContents(dietRecipe.inputs());
+                inv.setItem(0, invalid);
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH &&
+                        Arrays.equals(before, snapshot(inv)), "Unauthenticated scale accepted");
+            }
+            inv.setContents(dietRecipe.inputs());
+            inv.setItem(1, items.fortuneCookie());
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH &&
+                    Arrays.equals(before, snapshot(inv)), "Native cookie accepted as plain cookie");
+
+            Block chest = input.getRelative(BlockFace.EAST);
+            chest.setType(Material.CHEST, false);
+            Inventory output = ((Chest) chest.getState()).getInventory();
+            try {
+                check(chests.markPlacedBlock(chest, items.outputChest()), "Could not mark magic Output Chest");
+                var routed = new EnhancedCraftingListener(items, logger, chests);
+                for (var recipe : recipes) {
+                    inv.setContents(doubled(recipe.inputs()));
+                    for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.DIRT, 64));
+                    before = snapshot(inv);
+                    var destBefore = snapshot(output);
+                    check(routed.craftMagic(table) == Outcome.OUTPUT_BLOCKED &&
+                            Arrays.equals(before, snapshot(inv)) && Arrays.equals(destBefore, snapshot(output)),
+                            "Full magic destination debited inputs");
+                    output.clear();
+                    check(routed.craftMagic(table) == Outcome.CRAFTED &&
+                            Arrays.equals(recipe.inputs(), snapshot(inv)) &&
+                            output.getItem(0).equals(recipe.output()), "First routed magic craft failed");
+                    check(routed.craftMagic(table) == Outcome.CRAFTED && inv.isEmpty() &&
+                            output.getItem(0).equals(amount(recipe.output(), 2)), "Second routed magic craft failed");
+                    check(routed.craftMagic(table) == Outcome.PATTERN_MISMATCH, "External magic output duplicated");
+                }
+            } finally {
+                output.clear();
+                chest.setType(Material.AIR, false);
+            }
+        } finally {
+            for (BlockFace face : List.of(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.DOWN)) {
+                Block block = table.getRelative(face);
+                if (block.getState() instanceof Dispenser dispenser) dispenser.getInventory().clear();
+                block.setType(Material.AIR, false);
+            }
+            table.setType(Material.AIR, false);
+        }
+        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (nine exact grids, four orientations, station isolation, Crystal and Staff progression, routing and Diet Cookie components)");
+    }
+
+    private static void assertRecipe(TechnicalCraftingRecipes.Recipe recipe, String id,
+                                     ItemStack result, ItemStack... inputs) {
+        check(recipe.id().equals("craft_" + id) && Arrays.equals(recipe.inputs(), inputs) &&
+                recipe.output().equals(result), "Wrong documented grid: " + id);
+        check(RebarItem.isRebarItem(recipe.output(), new NamespacedKey("slimeworks", id)) &&
+                Key.key("slimeworks:" + id).equals(recipe.output().getData(DataComponentTypes.ITEM_MODEL)),
+                "Missing native magical item identity/model");
+    }
+    private static ItemStack amount(ItemStack item, int n) {
+        ItemStack copy = item.clone();
+        copy.setAmount(n);
+        return copy;
+    }
+    private static ItemStack[] doubled(ItemStack[] inputs) {
+        return Arrays.stream(inputs).map(stack -> stack == null ? null : amount(stack, 2 * stack.getAmount()))
+                .toArray(ItemStack[]::new);
+    }
+    private static ItemStack[] snapshot(Inventory inv) {
+        return Arrays.stream(inv.getContents()).map(stack -> stack == null ? null : stack.clone()).toArray(ItemStack[]::new);
+    }
+    private static void check(boolean valid, String reason) {
+        if (!valid) throw new AssertionError(reason);
+    }
+}

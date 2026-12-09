@@ -1,0 +1,99 @@
+package com.wickidcow.slimeworks;
+
+import io.github.pylonmc.rebar.addon.RebarAddon;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.Locale;
+
+/** Standalone native Rebar addon; no Slimefun or Pylon runtime dependency. */
+public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
+    private SlimeworksGuide guide;
+    private RainbowAnimation rainbowAnimation;
+
+    @Override
+    public JavaPlugin getJavaPlugin() {
+        return this;
+    }
+
+    @Override
+    public Material getMaterial() {
+        return Material.SLIME_BLOCK;
+    }
+
+    @Override
+    public Locale getDefaultLanguage() {
+        return Locale.ENGLISH;
+    }
+
+    @Override
+    public NamespacedKey getKey() {
+        return new NamespacedKey(this, "slimeworks");
+    }
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        boolean rainbowPreview = RainbowShapePreview.admit(this);
+        registerWithRebar();
+        SlimeworksItems items = new SlimeworksItems(this);
+        items.register();
+        if (rainbowPreview) items.registerRainbowPreview();
+        rainbowAnimation = new RainbowAnimation(this, getConfig().getInt("rainbow.blocks-per-update", 32),
+                getConfig().getInt("rainbow.color-interval-ticks", 20),
+                getConfig().getInt("rainbow.max-tracked-blocks", 4096), getConfig().getBoolean("rainbow.animate", true));
+        getServer().getPluginManager().registerEvents(rainbowAnimation, this);
+        guide = rainbowPreview ? SlimeworksGuide.forRainbowShapePreview(this, items)
+                : new SlimeworksGuide(this, items);
+        guide.install();
+        OutputChestSupport outputChests = new OutputChestSupport(this, items);
+        getServer().getPluginManager().registerEvents(outputChests, this);
+        getServer().getPluginManager().registerEvents(new AncientAltarSupport(items, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new AdvancedRuneListener(items), this);
+        if (items.villagersRuneEnabled()) {
+            getServer().getPluginManager().registerEvents(new VillagerRuneTransaction(items.villagersRune(), getLogger()), this);
+            getLogger().warning("Villagers Rune opted in: use requires explicit permission and exactly one live VillagerRuneProtection provider; no adapter is bundled.");
+        }
+        getServer().getPluginManager().registerEvents(
+                rainbowPreview ? EnhancedCraftingListener.forRainbowShapePreview(items, getLogger(), outputChests)
+                        : new EnhancedCraftingListener(items, getLogger(), outputChests), this);
+        if (rainbowPreview) {
+            getServer().getPluginManager().registerEvents(new RainbowSlabMergeListener(getLogger()), this);
+            getLogger().warning("RAINBOW PREVIEW ACTIVE: disposable test worlds only. Merges require explicit permission and a live protection provider.");
+        }
+        getServer().getPluginManager().registerEvents(new GoldPanListener(items), this);
+        getServer().getPluginManager().registerEvents(new KnowledgeFlaskListener(items, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new EnderBackpackListener(items), this);
+        getServer().getPluginManager().registerEvents(new WaterStaffListener(items), this);
+        getServer().getPluginManager().registerEvents(new WindStaffListener(items), this);
+        getServer().getPluginManager().registerEvents(new PortableCrafterListener(items), this);
+        getServer().getPluginManager().registerEvents(new MedicalSupplyListener(items, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new HeavyCreamGuard(), this);
+        getServer().getPluginManager().registerEvents(new FortuneCookieListener(items), this);
+        getServer().getPluginManager().registerEvents(new InfernalBonemealListener(items, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new BasicCircuitBoardDrops(items,
+                BasicCircuitBoardDrops.configuredPercent(this)), this);
+        getServer().getPluginManager().registerEvents(new StrangeNetherGooBarter(items,
+                StrangeNetherGooBarter.configuredPercent(this)), this);
+        getServer().getPluginManager().registerEvents(new OreWasherListener(items, outputChests, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new SmelteryListener(items, outputChests, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new JuicerListener(items, outputChests, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new CompressorListener(items, outputChests, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new PressureChamberListener(items, outputChests, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new OreCrusherListener(items, outputChests, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new GrindStoneListener(items, outputChests, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new TableSawListener(outputChests, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new PanningMachineListener(items, outputChests, getLogger()), this);
+        getLogger().info("Slimeworks v" + getPluginMeta().getVersion()
+                + " loaded | Rebar addon | report issues: "
+                + "https://github.com/wickidcow/Rebar_Slimeworks/issues");
+        getLogger().info("Core development: Enhanced Crafting Table, Gold Pan, Sifted Ore, Output Chest, 9 Dusts, Ore Washer, Smeltery, Compressor, Pressure Chamber, Ore Crusher, Grind Stone, Table Saw, Automated Panning Machine, Armor Forge, Magic Workbench and Ancient Altar");
+    }
+
+    @Override
+    public void onDisable() {
+        if (rainbowAnimation != null) rainbowAnimation.close();
+        if (guide != null) guide.uninstall();
+    }
+}

@@ -1,0 +1,289 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.EnhancedCraftingListener;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import io.github.pylonmc.rebar.item.RebarItem;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Dispenser;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.logging.Level;
+
+import static com.wickidcow.slimeworks.EnhancedCraftingListener.Outcome.*;
+
+/** CI-only plugin, NEVER packaged in the user installation JAR. */
+public final class NativeChecks extends JavaPlugin {
+    private static final int FAR_X = 256;
+    private static final int FAR_Z = 256;
+
+    private Path marker() {
+        return getDataFolder().toPath().resolve("native-await-restart.marker");
+    }
+
+    @Override
+    public void onEnable() {
+        Bukkit.getScheduler().runTask(this, () -> {
+            try {
+                JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
+                if (addon != null && addon.getConfig().getBoolean("rainbow.preview-shapes", false)) {
+                    RainbowShapePreviewNativeChecks.run(addon, marker(), getLogger());
+                    return;
+                }
+                if (addon != null && addon.getConfig().getBoolean("villagers-rune.enabled", false)) {
+                    require(!Files.exists(marker()), "Opt-in startup must follow completed default restart");
+                    VillagerJobSiteNativeProbe.verifyOptInStartup(addon, getLogger());
+                    return;
+                }
+                VillagerJobSiteNativeProbe.verifyDisabledStartup(addon);
+                if (Files.isRegularFile(marker())) {
+                    runRestartCheck();
+                    Files.delete(marker());
+                    getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases incl. restart)");
+                } else {
+                    SlimeworksItems items = runFirstBootChecks();
+                    StormStaffImpactNativeChecks.schedule(this, items, () -> HopperTransferChecks.schedule(this, items, () ->
+                            VillagerJobSiteNativeProbe.schedule(this, () -> {
+                        try {
+                            Files.createDirectories(getDataFolder().toPath());
+                            Files.writeString(marker(), "Slimeworks native item persistence v1");
+                            getLogger().info("SLIMEWORKS_NATIVE_PHASE1_PASS (7 cases, restart + hopper passed)");
+                        } catch (Throwable failure) {
+                            getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+                        }
+                    }, failure -> getLogger().log(Level.SEVERE,
+                            "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure)),
+                            failure -> getLogger().log(Level.SEVERE,
+                                    "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure)),
+                            failure -> getLogger().log(Level.SEVERE,
+                                    "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure));
+                }
+            } catch (Throwable failure) {
+                getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+            }
+        });
+    }
+
+    private SlimeworksItems runFirstBootChecks() {
+        JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
+        require(addon != null && addon.isEnabled(), "Slimeworks must be enabled");
+        SlimeworksItems items = new SlimeworksItems(addon);
+        EnhancedCraftingListener station = new EnhancedCraftingListener(items, getLogger());
+        World world = Bukkit.getWorlds().getFirst();
+        int y = world.getMinHeight() + 12;
+        Block top = world.getBlockAt(0, y, 0);
+        Block bottom = top.getRelative(BlockFace.DOWN);
+        top.setType(Material.CRAFTING_TABLE, false);
+        bottom.setType(Material.DROPPER, false);
+        require(station.craft(top) == INVALID_STRUCTURE, "Dropper must not work");
+        bottom.setType(Material.DISPENSER, false);
+        Inventory inventory = ((Dispenser) bottom.getState()).getInventory();
+
+        fill(inventory, 1);
+        require(station.craft(top) == CRAFTED, "Exact six-ingredient recipe");
+        ItemStack result = inventory.getItem(0);
+        require(result != null && result.getAmount() == 1
+                && RebarItem.isRebarItem(result, items.goldPanKey())
+                && result.isSimilar(items.goldPan()), "Correct native Gold Pan and model");
+        for (int i = 1; i < 9; i++) require(empty(inventory.getItem(i)), "Only output remains");
+
+        fill(inventory, 64);
+        require(station.craft(top) == CRAFTED, "Full input stacks with space");
+        for (int i = 0; i < 6; i++) require(inventory.getItem(i).getAmount() == 63, "Consume exactly one");
+        result = inventory.getItem(6);
+        require(result != null && result.getAmount() == 1
+                && result.isSimilar(items.goldPan()), "Output in empty slot");
+        // 64 ingredients must produce exactly 64 Gold Pans, one per successful
+        // click, stacking into the output cell without clearing it first.
+        for (int crafts = 2; crafts <= 64; crafts++) {
+            require(station.craft(top) == CRAFTED,
+                    "Existing Gold Pan output should stack on click " + crafts);
+            ItemStack stack = inventory.getItem(6);
+            require(stack != null && stack.getAmount() == crafts
+                            && RebarItem.isRebarItem(stack, items.goldPanKey())
+                            && stack.isSimilar(items.goldPan()),
+                    "Output identity/quantity mismatch after repeated craft " + crafts);
+            for (int slot = 0; slot < 6; slot++) {
+                ItemStack left = inventory.getItem(slot);
+                int expected = 64 - crafts;
+                require(expected == 0 ? empty(left) :
+                        left != null && left.getAmount() == expected,
+                        "Each craft must consume exactly one ingredient from slot " + slot);
+            }
+        }
+        ItemStack[] before = snapshot(inventory);
+        for (int i = 0; i < 64; i++) {
+            require(station.craft(top) == PATTERN_MISMATCH,
+                    "No free output once the 64 input sets are exhausted");
+        }
+        require(Arrays.equals(before, snapshot(inventory)),
+                "Exhausted ingredients cannot produce extra items");
+
+        // A pre-existing full output stack must not consume a new input batch.
+        fill(inventory, 64);
+        ItemStack fullOutput = items.goldPan();
+        fullOutput.setAmount(64);
+        inventory.setItem(6, fullOutput);
+        before = snapshot(inventory);
+        require(station.craft(top) == OUTPUT_BLOCKED,
+                "A full output stack must block new crafts safely");
+        require(Arrays.equals(before, snapshot(inventory)),
+                "Blocked output must leave every ingredient and output untouched");
+        fullOutput.setAmount(63);
+        inventory.setItem(6, fullOutput);
+        require(station.craft(top) == CRAFTED, "One last output must fit into a stack of 63");
+        require(inventory.getItem(6).getAmount() == 64, "Output must reach exactly 64");
+        for (int i = 0; i < 6; i++) {
+            require(inventory.getItem(i).getAmount() == 63,
+                    "Only one ingredient per slot was consumed on final stack merge");
+        }
+
+        fill(inventory, 2);
+        ItemStack renamed = ItemStack.of(Material.BOWL, 2);
+        renamed.editMeta(meta -> meta.displayName(Component.text("Other plugin bowl")));
+        inventory.setItem(1, renamed);
+        before = snapshot(inventory);
+        require(station.craft(top) == PATTERN_MISMATCH, "Modified bowl rejected");
+        require(Arrays.equals(before, snapshot(inventory)), "Modified ingredient consumes nothing");
+
+        fill(inventory, 2);
+        for (int i = 6; i < 9; i++) inventory.setItem(i, ItemStack.of(Material.DIRT, 64));
+        before = snapshot(inventory);
+        require(station.craft(top) == PATTERN_MISMATCH, "Required-empty slots reject other contents");
+        require(Arrays.equals(before, snapshot(inventory)), "Occupied slots remain unchanged");
+
+        // Display name and client item model alone MUST NOT authenticate native PDC identity.
+        ItemStack cosmeticFake = ItemStack.of(Material.BOWL);
+        cosmeticFake.editMeta(meta -> meta.displayName(Component.text("Gold Pan")));
+        cosmeticFake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:gold_pan"));
+        require(!RebarItem.isRebarItem(cosmeticFake, items.goldPanKey()),
+                "Visual lookalike cannot impersonate a native Slimeworks item");
+
+        // Stage a remote native result. The CI script will stop the WHOLE server,
+        // then restart the same world before the second phase verifies persistence.
+        Block farTop = world.getBlockAt(FAR_X, y, FAR_Z);
+        Block farBottom = farTop.getRelative(BlockFace.DOWN);
+        farTop.setType(Material.CRAFTING_TABLE, false);
+        farBottom.setType(Material.DISPENSER, false);
+        Inventory farInv = ((Dispenser) farBottom.getState()).getInventory();
+        fill(farInv, 1);
+        require(station.craft(farTop) == CRAFTED, "Stage authentic output for server restart");
+        ItemStack staged = farInv.getItem(0);
+        require(staged != null && staged.isSimilar(items.goldPan()),
+                "Expected native output staged in remote chunk");
+
+        inventory.clear();
+        top.setType(Material.AIR, false);
+        bottom.setType(Material.AIR, false);
+
+        SyntheticInteractions.run(world, items, this);
+        getLogger().info("SLIMEWORKS_NATIVE_INTERACTIONS_PASS (synthetic permission and protection tests)");
+        GuideGraphChecks.run();
+        getLogger().info("SLIMEWORKS_NATIVE_GUIDE_PASS (root, 20 categories, Output Chest)");
+        MetalProcessingNativeChecks.run(world, items, addon, getLogger());
+        CompressorNativeChecks.run(world, items, addon, getLogger());
+        CarbonadoNativeChecks.run(world, items, addon, getLogger());
+        AdvancedAlloyNativeChecks.run(world, items, addon, getLogger());
+        OreCrusherNativeChecks.run(world, items, addon, getLogger());
+        GrindStoneNativeChecks.run(world, items, addon, getLogger());
+        SupplementalSmelteryNativeChecks.run(world, items, addon, getLogger());
+        TechnicalNativeChecks.run(world, items, addon, getLogger());
+        CoreComponentNativeChecks.run(world, items, addon, getLogger());
+        MagicWorkbenchNativeChecks.run(world, items, addon, getLogger());
+        KnowledgeFlaskNativeChecks.run(world, items, addon, getLogger());
+        MagicalUtilityNativeChecks.run(world, items, getLogger());
+        StormStaffNativeChecks.run(world, this, getLogger());
+        PortableCrafterNativeChecks.run(world, items, addon, getLogger());
+        MedicalSupplyNativeChecks.run(items, addon, getLogger());
+        DairyAndCanNativeChecks.run(world, items, addon, getLogger());
+        JuicerNativeChecks.run(world, items, addon, getLogger());
+        AdvancedMedicalNativeChecks.run(world, items, addon, getLogger());
+        InfernalBonemealNativeChecks.run(world, items, addon, getLogger());
+        AncientAltarNativeChecks.run(world, items, addon, getLogger());
+        AncientAltarNativeChecks.stageRestart(world, items, getLogger());
+        ElementalRuneNativeChecks.run(world, items, getLogger());
+        RainbowNativeChecks.run(world, items, addon, getLogger());
+        RainbowShapeNativeChecks.run(world, getLogger());
+        RainbowShapeTextureNativeChecks.run(world, addon, getLogger());
+        RainbowNativeChecks.stageRestart(world, items, getLogger());
+        RainbowShapeRestartNativeChecks.stage(world, items, getLogger());
+        AdvancedRuneNativeChecks.run(items, getLogger());
+        VillagerResetNativeProbe.run(world, getLogger());
+        LumpNativeChecks.run(world, items, addon, getLogger());
+        ArmorForgeNativeChecks.run(world, items, addon, getLogger());
+        NetherPanCraftChecks.run(world, items, addon, getLogger());
+        TableSawNativeChecks.run(world, items, addon, getLogger());
+        PanningNativeChecks.run(world, items, addon, getLogger());
+        ExternalCommitChecks.run(getLogger());
+        ElectricityNativeChecks.run(world, getLogger());
+        OutputChestNativeChecks.runFirstBoot(world, items, addon, getLogger());
+        getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS (native marker, routing, full blocking)");
+        StormStaffChargeNativeChecks.run(items, getLogger());
+        return items;
+    }
+
+    private void runRestartCheck() {
+        JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
+        require(addon != null && addon.isEnabled(), "Slimeworks enabled on second boot");
+        SlimeworksItems items = new SlimeworksItems(addon);
+        EnhancedCraftingListener station = new EnhancedCraftingListener(items, getLogger());
+        World world = Bukkit.getWorlds().getFirst();
+        int y = world.getMinHeight() + 12;
+        Block farTop = world.getBlockAt(FAR_X, y, FAR_Z);
+        Block farBottom = farTop.getRelative(BlockFace.DOWN);
+        require(farTop.getType() == Material.CRAFTING_TABLE
+                && farBottom.getType() == Material.DISPENSER,
+                "Enhanced Crafting Table structure saved across full server restart");
+        Inventory inventory = ((Dispenser) farBottom.getState()).getInventory();
+        ItemStack result = inventory.getItem(0);
+        require(result != null && result.getAmount() == 1
+                && result.isSimilar(items.goldPan())
+                && RebarItem.isRebarItem(result, items.goldPanKey()),
+                "Native model, PDC identity and quantity survive the full server restart");
+        require(station.craft(farTop) == PATTERN_MISMATCH,
+                "A server restart cannot duplicate already-crafted contents");
+        inventory.clear();
+        farTop.setType(Material.AIR, false);
+        farBottom.setType(Material.AIR, false);
+
+        OutputChestNativeChecks.runSecondBoot(world, items, addon, getLogger());
+        getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS (PDC and routing)");
+        AncientAltarNativeChecks.verifyRestart(world, items, getLogger());
+        RainbowNativeChecks.verifyRestart(world, items, getLogger());
+        RainbowShapeRestartNativeChecks.verify(world, items, getLogger());
+    }
+
+    private static void fill(Inventory inventory, int amount) {
+        inventory.clear();
+        for (int i = 0; i < 6; i++) {
+            inventory.setItem(i, ItemStack.of(i == 1 ? Material.BOWL : Material.STONE, amount));
+        }
+    }
+
+    private static boolean empty(ItemStack stack) {
+        return stack == null || stack.getType().isAir();
+    }
+
+    private static ItemStack[] snapshot(Inventory inventory) {
+        ItemStack[] contents = inventory.getContents();
+        for (int i = 0; i < contents.length; i++) {
+            if (contents[i] != null) contents[i] = contents[i].clone();
+        }
+        return contents;
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

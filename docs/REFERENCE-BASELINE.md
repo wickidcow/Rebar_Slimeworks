@@ -1,0 +1,140 @@
+# Gameplay reference baseline and fidelity notes
+
+The first milestone uses the Slimefun4 public wiki's January 12, 2025 pages as the reference for the **observable** Enhanced Crafting Table and Gold Pan behavior, plus the Slimefun4 Wiki Gold Pan 3x3 recipe illustration. This is a behavioral specification, not copied implementation code.
+
+- Enhanced Crafting Table: vanilla Crafting Table directly above a vanilla Dispenser (not Dropper); facing of dispenser irrelevant. Right-click table to process dispenser inventory.
+- Input: exact shaped 3x3 arrangement in the dispenser; for this milestone, one validated recipe is registered.
+- The native recipe matcher records required quantities per occupied slot rather than assuming one item per occupied slot. For the **current Gold Pan recipe, every occupied slot still requires exactly one**, as specified by the selected baseline. Multi-quantity recipes are only tested as planner fixtures; they are not registered as new content.
+- Output: goes into Dispenser or a genuinely marked Output Chest beside the machine; Output Chest routing code and native tests are now implemented but require full exact-head CI verification.
+- Gold Pan: five Stone in top-left/top-right and all three positions in middle row, Bowl top-middle; bottom row empty. Output: one native slimeworks:gold_pan.
+- Gold Pan on Gravel: consume one gravel block on authorized interaction; returns Flint 40%, native slimeworks:sifted_ore 35%, Clay Ball 20%, or Iron Nugget 5%.
+- Sifted Ore: identity, drop creation and new Ore Washer handling implemented. Nine equal-probability dusts map to their original Slimefun-style native namespaced models. Lead Dust can now be smelted to native Lead Ingot. Exact-head CI pending.
+
+References (gameplay facts only):
+https://github.com/Slimefun/Slimefun4/wiki/Enhanced-Crafting-Table
+https://github.com/Slimefun/Slimefun4/wiki/Gold-Pan
+https://slimefun-4.fandom.com/wiki/Gold_pan
+https://slimefun-guide.com/tools/gold-pan/
+
+Differences / deliberately limited behavior:
+- No Legacy ID recognition, aliasing, item conversion, or migration.
+- Native Output Chest, nine Metal Dusts and their Smeltery conversions are implemented in this draft branch; real-client and full integration verification remains pending. Other complex alloys and extra washer recipes remain planned.
+- No automated timers or chunk scans: processing happens only in response to a valid player interaction.
+- Currently fail-closed for non-vanilla item metadata in vanilla ingredient slots to avoid consuming other plugins' custom items.
+- A protection-plugin compatibility pass is mandatory before gameplay is labeled verified; a block-break permission event is dispatched before Gold Pan removes gravel.
+
+## Salt washer recipe
+
+Public observable reference: https://slimefun.fandom.com/wiki/Ore_Washer and Slimefun4 RC16 (September 7, 2020) release notes: https://github.com/Slimefun/Slimefun4/blob/experimental/CHANGELOG.md . Two plain Sand produce one Salt. Slimeworks permits split stacks and gives Sifted Ore precedence when both recipes are available. These selection/backpressure rules are independent design decisions, not verified historical behavior.
+
+## Salted Jerky core family
+
+Observable reference: https://github.com/Slimefun/Slimefun4/wiki/Meat-Jerky (January 12, 2025) describes salt plus meat in the Enhanced Crafting Table and replenished saturation. https://cluelesscraft.com/slimefun/food/ lists six cooked proteins including rabbit and cod, one salt and one meat. Owner mapping CSV rows 18–23 identify the six native IDs, model numbers 2200019–2200024, and cooked carriers. Independently chosen exact shaped placement: salt in cell 0, protein in cell 1, other cells empty, one output. Preserve carrier hunger, permit eating at full hunger, use native saturation capped by hunger. No salmon variant in this first implementation; not a claim of historical exact grid or consumption parity.
+
+## Kelp Cookie and Monster Jerky
+
+Observable recipe facts: https://cluelesscraft.com/slimefun/food/ (four dried kelp plus sugar for two cookies; rotten flesh plus salt for jerky), https://slimefun.page/item/33-monster-jerky and https://github.com/Slimefun/Slimefun4/wiki/Monster-Jerky (Hunger removal and Saturation I for 0.25 s). Owner CSV confirms native IDs `slimeworks:kelp_cookie` (2200025, COOKIE) and `slimeworks:monster_jerky` (2200043, ROTTEN_FLESH). Original exact grid choice: kelp in four corners with sugar at center; jerky salt and flesh in first two cells. Cookie keeps vanilla nutrition, jerky keeps vanilla flesh nutrition, replaces its Hunger chance with targeted removal and a five-tick guaranteed saturation effect, and permits eating at full hunger. These are independent native component implementations, not copied implementation or full historical parity claims.
+
+## Fortune Cookie
+
+Observable references: https://github.com/Slimefun/Slimefun4/wiki/Fortune-Cookie (consumption displays a fortune), https://slimefun.page/item/4-fortune-cookie and https://cluelesscraft.com/slimefun/food/ (one paper and one cookie at Enhanced Crafting Table). The owner mapping row 13 defines `slimeworks:fortune_cookie`, 2200014, COOKIE. Original exact grid: paper in cell 0, cookie in cell 1, one result. Native cookie nutrition and use restrictions are unchanged. Independently authored eight English messages, uniformly selected at uncancelled native consumption notification; no copied messages, extra effect or material reward. MONITOR is observational, not proof the engine committed consumption. Diet Cookie's Elytra Scale prerequisite is not bypassed.
+
+## Elytra Scale
+
+Observable public references: https://github.com/Slimefun/Slimefun4/wiki/Elytras (Magical Gadgets crafting component) and https://slimefun.page/item/425-elytra-scale (Ancient Altar; two Phantom Membranes, four Ender Lump III, one Feather, two Air Runes). Owner Slimeworks-Item-ID-Mapping.csv index 419 confirms `slimeworks:elytra_scale`, 2200420, FEATHER. Independently selected layout: Ender Lump III in four corners, membranes north/south, Air Runes west/east, plain feather catalyst at center. Produce one native Scale; the public ingredient list does not establish exact original arrangement or output quantity. Use existing rotational altar matching and delivery to player storage. No flight effect, vanilla feather substitution or recipe bypass. Diet Cookie and the actual Elytra family are future consumers.
+
+## Diet Cookie
+
+Observable references: https://cluelesscraft.com/slimefun/food/ and https://slimefun.page/item/5-diet-cookie specify one cookie and one Elytra Scale at the Magic Workbench and temporary levitation. The owner mapping index 14 specifies `slimeworks:diet_cookie`, 2200015, COOKIE. Original grid: authentic Scale in cell 0, plain Cookie in cell 1, one result. Choose Levitation I for 60 ticks, normal cookie nutrition and permission to eat at full hunger; duration/amplifier, exact layout and yield are independent choices rather than a verified historical Slimefun4 parity claim. Native Paper consumption commits the debit and effect; no synthetic flight, timer or extra listener. No fall-damage immunity.
+
+## Craftable Elytra
+
+Observable references: https://github.com/Slimefun/Slimefun4/wiki/Elytras and https://slimefun.page/item/426-elytra document a normal glider made at the Ancient Altar from four Air Runes, four Elytra Scales and a Leather Chestplate. Owner mapping CSV index 420 specifies `slimeworks:elytra`, 2200421, ELYTRA, vanilla appearance. Original ring: Air Runes in corners, Scales on cardinal pedestals, pristine plain Leather Chestplate as held catalyst; one native output. Existing rotational matcher and transaction deliver it to storage. Uses native Elytra carrier defaults; no custom flight scheduler, enchantment, death-retention, or automatic conversion of vanilla equipment. Exact arrangement, pristine-catalyst rule and native identity are independent choices; live flight and repair compatibility remain unverified. Infused and Soulbound variants remain planned.
+
+### Infused Elytra
+
+Observable reference: https://github.com/Slimefun/Slimefun4/wiki/Elytras
+describes the Infused Elytra as an Elytra with Mending. The exact recipe ring,
+native-ID requirement and rejection of modified catalysts are independently
+chosen Slimeworks policy. Implementation uses the original project-native
+ritual transaction and Paper 26.3 Equippable builder (asset ID only), not
+the historical plugin implementation. No claim of exact recipe parity.
+
+### Soulbound Elytra
+Public observable feature: https://github.com/Slimefun/Slimefun4/wiki/Elytras
+identifies the Soulbound Elytra as kept on death. Slimeworks independently
+chooses to preserve Mending from the Infused Elytra and use the shared
+current binding marker. The exact ring and strict pristine catalyst policy
+are independent balance choices. No separate respawn inventory restoration.
+
+### Juicer and core juices
+
+Observable gameplay: [Juicer wiki](https://github.com/Slimefun/Slimefun4/wiki/Juicer), [Juices wiki](https://github.com/Slimefun/Slimefun4/wiki/Juices), [CCNet Juicer](https://wiki.ccnetmc.com/en/Slimefun/BasicMachines/Juicer). Glass / Nether Brick Fence / upward-facing Dispenser, click fence after loading one plain apple, carrot, melon slice, pumpkin, sweet berries or golden apple; no bottle ingredient. One native corresponding drink, immediate and without electricity; ordinary juices restore six hunger points, golden juice grants Absorption I for 20 seconds. Slimeworks choices: normal hunger gate, 3.6 saturation, one empty bottle on consumption, no brewing conversion, complete Smeltery priority, adjacent marked Output Chest or local capacity. Owner mapping CSV rows 283–288; no imported implementation or asset changes.
+
+### Elemental Staff and Water Staff
+Observable behavior and station: https://github.com/Slimefun/Slimefun4/wiki/Elemental-Staves .
+Ingredient references: https://slimefun.page/item/124-elemental-staff and
+https://slimefun.page/item/126-elemental-staff-water . Owner mapping IDs
+2200133 and 2200135, STICK. Exact base and Water recipe layouts, one-item
+yields, permission and main-hand/self-only restrictions are independent
+Slimeworks decisions. Water Staff clears present fire without a status effect
+or consumption; the base is a component. Like the Wind Staff it permits a
+main-hand click on ordinary Stone, Cobblestone, Dirt or Grass Block as a
+fallback for vanilla-predicted air denial. Both event denial channels and
+loaded, unchanged terrain in the player's world are required for block use.
+No copied implementation. Existing item lore is intentionally retained for
+strict template compatibility; the guide explains the additional controls.
+
+### Lava Crystal and Fire Staff
+
+Public observable references: https://github.com/Slimefun/Slimefun4/wiki/Magical-Items and https://slimefun.page/item/151-lava-crystal (four Magic Lump I, four Blaze Powder and Fire Rune at Enhanced Crafting Table); https://slimefun.furryrefuge.com/item/STAFF_ELEMENTAL_FIRE (Crystal plus two base staves at Magic Workbench); https://github.com/Slimefun/Slimefun4/wiki/Elemental-Staves (Fire Aspect V stick). Verified current owner pack mapping 2200159 and 2200160 and carriers. Exact grid and yields are independent choices; native enchantment only. No custom combat implementation or asset changes.
+
+### Wind Staff
+
+Observable behavior: https://github.com/Slimefun/Slimefun4/wiki/Elemental-Staves and https://slimefun.page/item/125-elemental-staff-wind (two Elemental Staves, one Ender Lump III, two feathers at Magic Workbench; forward launch for one hunger point). Owner mapping CSV index 133 gives 2200134, STICK. Independent grid: base staves in cells 0 and 8, feathers in 1 and 7, native Ender Lump III in 4. One result. For multiplayer safety use fixed 2 blocks/tick replacement velocity, 10-tick native namespaced cooldown, survival/adventure only, no vehicle, clamp saturation to remaining food, cancellable hunger proposal and strict revalidation. Air events pre-denied by vanilla or a plugin cannot be distinguished safely; do not override DENY. An explicitly allowed main-hand click on plain Stone, Cobblestone, Dirt or Grass Block is a conservative fallback, not historical parity. No fall immunity, teleport, world scan, chunk ticket or scheduler. A subsequent native velocity/anti-cheat cancellation can still leave hunger spent; no automatic refund. Connected-client delivery remains unverified.
+
+Wind fallback hardening: the terrain click is a world/chunk/material snapshot, not a generic permission bypass. Exact material and loaded chunk are rechecked around synchronous callbacks; changes to an identical material are indistinguishable. Hunger and cooldown are revalidated before applying movement. No speculative post-debit refund.
+
+### Totem of Undying
+
+Public behavior: https://github.com/Slimefun/Slimefun4/wiki/Totem-of-Undying describes an Ancient Altar recipe for the ordinary vanilla Totem, not a custom Slimefun item. https://cluelesscraft.com/slimefun/magical-items/ documents Essence of Afterlife as a prerequisite. The exact ring was not verified from a public recipe image; the independently chosen balance is four plain Gold Blocks in corners, two Magical Lump III on north/south, two plain Emeralds on east/west, and authentic Essence of Afterlife as held catalyst. One vanilla Totem of Undying. Only the ritual key is custom (`slimeworks:ritual_totem_of_undying`); no custom mapping, item registration, resurrection listener or vanilla-item migration. Uses normal Minecraft held-totem behavior, not a new death mechanic.
+
+### Trident
+
+Public gameplay references: https://wiki.ccnetmc.com/en/Slimefun/Magic describes ordinary Tridents as Ancient Altar outputs; https://slimefun.page/item/429--trident lists two Nautilus Shells, two Magical Lump III, two Water Staves, one Reinforced Alloy Ingot, a Diamond Sword and a Nether Star. Slimeworks independently arranges the ring as Shell / Lump III / Shell, Staff / Nether Star / Staff, Alloy / Lump III / Diamond Sword. The plain Nether Star is the held catalyst; every input must match its current pristine template. One plain vanilla Trident, no custom item ID, mapping, enchantment, projectile, combat handler or tick task. The ingredient arrangement and catalyst are independent balance decisions, not historical grid parity.
+
+### Strange Nether Goo
+
+Observable acquisition: https://github.com/Slimefun/Slimefun4/wiki/Magical-Items and https://slimefun-guide.com/magical-items/strange-nether-goo/ (piglin barter reward, future Villagers Rune ingredient). Available owner Slimeworks-Item-ID-Mapping.csv index 533 specifies 2200534, PURPLE_DYE, slimeworks:strange_nether_goo. The exact historical odds are not established. Slimeworks chooses a configurable 5% **bonus** rather than replacing vanilla loot, preserves the existing outcome, requires one unmodified Gold Ingot, skips empty or over-16-stack outcomes and avoids adding a second authentic Goo. Uses Paper's cancellable PiglinBarterEvent (https://javadocs.papermc.io/paper/26.3/org/bukkit/event/entity/PiglinBarterEvent.html); no separate entity drops or timer. Direct dye interactions and dispenser activation guarded for native identity, not vanilla purple dye. Native 2x2/3x3 crafting and the redstone Crafter reserve genuine Goo (including unknown-schema copies), rejecting both ingredient consumption and unregistered output proposals. Model-only lookalikes and ordinary dye are not native identity and remain outside this guard. Later plugin overrides, connected-player crafting, real redstone delivery, actual barter delivery and client rendering remain unverified. No Villagers Rune yet.
+
+### Ancient Rune (Villagers) — planned, not registered
+
+Public observable gameplay: https://github.com/Slimefun/Slimefun4/wiki/Ancient-Runes (right-click a villager to reset profession and trades) and https://cluelesscraft.com/slimefun/magical-items/ (two each Crying Obsidian, Strange Nether Goo, Magical Lump III, Magical Glass; Fire Rune catalyst; three outputs). The available owner Slimeworks-Item-ID-Mapping.csv row 542 reserves `slimeworks:ancient_rune_villagers`, model 2200543, FIREWORK_STAR, `assets/slimeworks/items/ancient_rune_villagers.json`. Exact layout and use policy still to be decided. Paper 26.3 public API references: https://javadocs.papermc.io/paper/26.3/org/bukkit/entity/Villager.html and https://javadocs.papermc.io/paper/26.3/org/bukkit/inventory/Merchant.html and https://javadocs.papermc.io/paper/26.3/org/bukkit/entity/memory/MemoryKey.html . Merchant#setRecipes does not update active selected trades. Erasing a JOB_SITE memory does not establish release of the underlying POI reservation; do not do that speculatively. Mandatory native preflight tests explicit API resets only on an isolated villager without job-site memories, with no active trading and AI disabled. No production activation or guide entry yet; job acquisition and protection compatibility are unverified.
+
+The native AI follow-up fixture (CI only) uses an enclosed temporary platform, a real composter during working hours, and a previously employed villager reset without clearing POI memories. It requires natural FARMER acquisition and the exact JOB_SITE location with new offers. Public references: https://minecraft.wiki/w/Villager and https://javadocs.papermc.io/paper/26.3/org/bukkit/entity/memory/MemoryKey.html . Verification is pending; no claim about freeing an existing POI, real player interactions, or production Rune registration.
+
+The conservative `VillagerCareerReset` primitive now models only the subset of reset behavior for eligible, unmarked, employed villagers without job-site memories. It checks entity thread ownership (https://javadocs.papermc.io/paper/26.3/org/bukkit/Bukkit.html), active trading, age, AI, profession and common management markers. This is deliberately narrower than unrestricted right-click resets: no claimed/potential job-site mutation and no promise of NPC or claim detection. The Rune is still unregistered. Public API setters are not atomic; protection and item consumption remain separate release gates.
+
+### Opt-in Villagers Rune gameplay
+
+The independently chosen ring places two Crying Obsidian in northwest/southeast, two native Goo in north/south, two Magical Lump III in northeast/southwest, two Magical Glass east/west, and an authentic Fire Rune held at center; three native outputs. Startup opt-in `villagers-rune.enabled: true` admits the mapped item, Ancient Altar recipe, Magic Items page and main-hand interaction. Default false: no registry entry, recipe, or guide entry. Every reset requires explicit `slimeworks.runes.villagers.use` (default false), Rebar research admission, exactly one live approving `VillagerRuneProtection` service, and the existing conservative career policy. No claim/NPC adapter bundled; opt-in alone cannot authorize reset. A server-specific bridge must consult all applicable claim, NPC and entity-edit policy and refuse unknown decisions. No POI memory clearing, entity replacement, scheduler, or speculative refund after partial reset. Research/provider withdrawal during a debit must abort and refund only the attributable slot state. Existing Runes should be removed from a persistent world before disabling registration; no automatic migration. Exact layout, restrictive admission and optional exposure are independent implementation decisions.
+
+### Elemental Staff (Storm) — implementation preflight, not registered
+
+Public observable behavior: https://github.com/Slimefun/Slimefun4/wiki/Elemental-Staves (aimed lightning; eight uses before breaking). The accessible owner Slimeworks-Item-ID-Mapping.csv row index 160 specifies `slimeworks:staff_elemental_storm`, 2200161, STICK, `assets/slimeworks/items/staff_elemental_storm.json`. No original implementation code consulted. Paper public APIs: https://javadocs.papermc.io/paper/26.3/org/bukkit/World.html and https://javadocs.papermc.io/paper/26.3/org/bukkit/event/weather/LightningStrikeEvent.html . Slimeworks independently chooses a 24-block solid-block ray with eight-block preflight margin around the full ray, at most sixteen chunk checks and strict height/border admission. This is a conservative target policy, not historical targeting parity. Native world ray traces may load chunks; check all relevant rectangle chunks before calling. No strike listener, damage, recipe, registration or charge state yet. Disposable integration probe removes admitted and cancelled native bolts before a game tick; it cannot establish damage/fire protection. Future activation requires a safe impact-area policy and verified eight-use consumption.
+
+### Storm Staff finite-use charge preflight
+
+The independent state contract uses `slimeworks:storm_staff_uses_remaining` INTEGER 1–8 plus current item schema and registered native identity. A fresh mapped Stick has maximum stack size 1 and eight uses, with no vanilla MAX_DAMAGE component. Compare the entire canonical template after normalizing only the charge value; malformed, missing, zero, out-of-range, modified, stacked and future-schema items are not automatically repaired or recharged. Each verified single-slot debit decrements once; the eighth removes the item. Reserve native and charge-marked items in existing anvil/grindstone/smithing/crafting/Crafter gates and exclude them from advanced rune enhancement. The debit primitive is not a strike authorization or gameplay listener. Only an attributable pre-effect slot state is refundable; unknown edits require reconciliation. No rollback after a strike is attempted is implemented. Paper API references: https://javadocs.papermc.io/paper/26.3/org/bukkit/inventory/ItemStack.html and https://javadocs.papermc.io/paper/26.3/io/papermc/paper/datacomponent/DataComponentTypes.html . No production registry, recipe or guide entry yet.
+
+### Storm Staff impact authorization preflight
+
+Use an immutable world UUID and target-centered ±8-block volume, checking full height/border bounds and at most four loaded chunks, with no block/entity enumeration. Require exactly one live read-only `StormStaffProtection` service and explicit `slimeworks.staff.storm.use` permission check; no permission declaration or provider is installed until activation. Re-resolve the exact target and volume after provider calls; refuse changed pose/mode/permission/provider, absent/ambiguous decisions, reentry and exceptions. This volume is a conservative preflight policy, **not** a bound on native lightning effects. Native lightning can cause secondary world/entity changes; use the separate `World.strikeLightningEffect` API as the candidate visual primitive (https://javadocs.papermc.io/paper/26.3/org/bukkit/World.html). A ticking disposable comparison tests the visual bolt against a real damage control. Controlled, independently authorized damage and any transformation/fire policy remain a separate decision before activation. No damaging listener, recipe, guide or production registration.
+
+### Storm Staff controlled damage transaction (unregistered)
+
+The pinned Paper public `Damageable.damage(double, Entity)` API (https://jd.papermc.io/paper/26.3/org/bukkit/entity/Damageable.html) supplies native attributed damage rather than a direct health setter or unrestricted lightning. Independent conservative policy: one explicitly selected `Monster` at most three blocks from the exact loaded aim, no players/passive targets, no mounted/passenger targets, no target search or automatic area damage. Nominal 5 HP damage, subject to native modifiers and cancellation, not historical damage parity. Require the same unique live provider to explicitly allow both the ±8-block area and the particular victim (`canDamage` defaults false for existing area-only bridges), current research and permission. Exact pose/target/selected-slot revalidation before and after charge debit; callback rejection refunds only attributable pre-effect state. Hold reentry guard through effect dispatch. Once damage is attempted, do not manufacture a refund after cancellation/exception or foreign edits: the public damage method returns void and callbacks may already have acted. SPENT denotes dispatch and debit, not actual health loss. No lightning visual, production listener, recipe or registration in this transaction; target acquisition and any visual-world side effects still need proof before activation.
+
+### Storm Staff precise target admission
+
+Use a zero-expansion native entity ray limited to the previously admitted block collision distance (maximum 24 blocks). Exclude only the caster and non-living entities; the first living entity must be an eligible Monster within 3 blocks of the block impact. A passive mob, other player or nearer out-of-impact hostile prevents casting rather than being skipped. Re-resolve the block and victim before authorization and after each authorization/debit callback phase; never substitute a different victim. The Paper native spatial query is distance-bounded but may inspect more candidates in dense areas; no claim of constant CPU cost. See https://jd.papermc.io/paper/26.3/org/bukkit/World.html . Still no registered item, listener or guide. No visual lightning spawned in this helper; prefer a subsequent cosmetic particle/sound implementation to avoid lightning rod, copper or game-event side effects.

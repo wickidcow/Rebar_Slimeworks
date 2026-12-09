@@ -1,0 +1,93 @@
+name: Build and test Slimeworks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slimeworks-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Java 25 / Paper 26.3 / Rebar 0.46.1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.1.0'
+      - name: Test resource-pack verifier
+        run: python -m unittest discover -s scripts/tests -v
+      - name: Unit tests + direct-install JAR and matching resource pack
+        run: gradle --no-daemon clean test installationJar nativeTestJar
+      - name: Resolve versioned direct-install JAR
+        id: jar_filename
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^slimeworks.version=//p' gradle.properties)"
+          test -n "$VERSION"
+          echo "jar=build/libs/Slimeworks-$VERSION.jar" >> "$GITHUB_OUTPUT"
+      - name: Verify the staged pack and its complete item mapping
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACK="build/libs/SlimeworksResourcepack.zip"
+          test -s "$PACK"
+          python3 scripts/stage_installation_pack.py release-assets/SlimeworksResourcepack.zip \
+            release-assets/SlimeworksResourcepack-IE2.zip "$PACK" --check
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          pack = Path("build/libs/SlimeworksResourcepack.zip")
+          with ZipFile(pack) as archive:
+              names = set(archive.namelist())
+              assert {"pack.mcmeta", "pack.png", "CREDITS.md",
+                      "docs/Slimeworks-Item-ID-Mapping.csv"} <= names
+              assert archive.testzip() is None, "Broken resource-pack ZIP"
+              Path("build/Slimeworks-Item-ID-Mapping.csv").write_bytes(
+                  archive.read("docs/Slimeworks-Item-ID-Mapping.csv"))
+          PY
+          python3 scripts/verify_resource_pack.py build/Slimeworks-Item-ID-Mapping.csv "$PACK"
+      - name: Verify package has GPL license and exactly one main plugin descriptor
+        env:
+          PLUGIN_JAR: ${{ steps.jar_filename.outputs.jar }}
+        run: |
+          jar tf "$PLUGIN_JAR" | grep -Fxq META-INF/LICENSE
+          jar tf "$PLUGIN_JAR" | grep -Fxq META-INF/COPYRIGHT.md
+          test "$(jar tf "$PLUGIN_JAR" | grep -Ec '^(paper-plugin[.]yml|plugin[.]yml)')" -eq 1
+          # Native fixture and synthetic interaction classes are CI-only,
+          # never part of the user-installable Slimeworks JAR.
+          if jar tf "$PLUGIN_JAR" | grep -Eq '(nativetest/|NativeChecks|HopperTransferChecks|SyntheticInteractions)'; then
+            echo "::error::Native test-only classes were bundled into the installable JAR"
+            exit 1
+          fi
+      - name: Verify actual Paper, Rebar and dispenser transactions
+        run: bash scripts/native-startup-smoke.sh
+      - name: Upload Slimeworks JAR directly (no outer ZIP)
+        uses: actions/upload-artifact@v7
+        with:
+          name: Slimeworks-JAR
+          path: ${{ steps.jar_filename.outputs.jar }}
+          archive: false
+          if-no-files-found: error
+      - name: Upload Slimeworks resource pack as its own ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          name: Slimeworks-Resourcepack
+          path: build/libs/SlimeworksResourcepack.zip
+          archive: false
+          if-no-files-found: error
