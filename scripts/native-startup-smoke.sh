@@ -109,6 +109,7 @@ fi
 
 run_phase SLIMEWORKS_NATIVE_PHASE1_PASS
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_STORM_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_METALS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_COMPRESSOR_PASS' server.log
@@ -181,6 +182,7 @@ grep -F 'SLIMEWORKS_NATIVE_GUIDE_PASS' server.log
 test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 run_phase SLIMEWORKS_NATIVE_DISPENSER_PASS
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_STORM_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS' server.log
@@ -189,9 +191,12 @@ test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 # The default restart is complete. Reuse downloaded pinned binaries/world;
 # configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
 # Only this disposable server's configuration is changed.
-printf 'villagers-rune:\n  enabled: true\n' > plugins/Slimeworks/config.yml
-run_phase SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS
+printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\n' > plugins/Slimeworks/config.yml
+run_phase SLIMEWORKS_NATIVE_STORM_OPT_IN_PASS
+grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS' server.log
 grep -F 'Villagers Rune opted in:' server.log
+grep -F 'Storm Staff opted in:' server.log
+grep -F 'SLIMEWORKS_NATIVE_STORM_OPT_IN_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 exec 3>&-
 echo "PASS: real dispenser crafts, native item identity, full Paper shutdown and saved-world restart, actual opt-in Rune startup"

@@ -738,6 +738,13 @@ item:
       <arrow> Built-in Fire Aspect V
       <arrow> Uses normal Minecraft melee combat
 
+  staff_elemental_storm:
+    name: "Elemental Staff - Storm"
+    lore: |-
+      <arrow> Eight uses; cannot be repaired or recharged
+      <arrow> Aim at a hostile near a solid surface
+      <arrow> Requires explicit permission and protection approval
+
   staff_elemental_wind:
     name: "Elemental Staff - Wind"
     lore: |-

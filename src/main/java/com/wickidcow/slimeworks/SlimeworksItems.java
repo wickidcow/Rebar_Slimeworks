@@ -95,6 +95,7 @@ public final class SlimeworksItems {
     private final ItemStack enderBackpack;
     private final ItemStack elementalStaff, waterStaff, lavaCrystal, fireStaff, windStaff;
     private final ItemStack strangeNetherGoo, villagersRune;
+    private final boolean stormStaffEnabled;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -127,6 +128,7 @@ public final class SlimeworksItems {
 
     /** Explicit startup admission; native tests can build a detached opt-in catalog. */
     public SlimeworksItems(JavaPlugin plugin, boolean villagersRuneEnabled) {
+        this.stormStaffEnabled = plugin.getConfig().getBoolean("storm-staff.enabled", false);
         this.goldPanKey = new NamespacedKey(plugin, "gold_pan");
         this.siftedOreKey = new NamespacedKey(plugin, "sifted_ore");
         this.outputChestKey = new NamespacedKey(plugin, "output_chest");
@@ -456,6 +458,7 @@ public final class SlimeworksItems {
         if (villagersRuneEnabled()) registerVillagersRune();
         RebarItem.register(RebarItem.class, fireStaff);
         RebarItem.register(RebarItem.class, windStaff);
+        if (stormStaffEnabled()) RebarItem.register(RebarItem.class, stormStaffTemplate());
         RebarItem.register(RebarItem.class, portableCrafter);
         RebarItem.register(RebarItem.class, cloth);
         RebarItem.register(RebarItem.class, reinforcedCloth);
@@ -704,7 +707,8 @@ public final class SlimeworksItems {
     }
     public ItemStack fireStaff() { return fireStaff.clone(); }
     public ItemStack windStaff() { return windStaff.clone(); }
-    /** Unregistered preflight template; no recipe or guide entry yet. */
+    public boolean stormStaffEnabled() { return stormStaffEnabled; }
+    /** Fresh canonical template; registration is gated separately at startup. */
     public ItemStack stormStaffTemplate() {
         return StormStaffCharge.fresh(createTemplate(Material.STICK, StormStaffCharge.ID));
     }

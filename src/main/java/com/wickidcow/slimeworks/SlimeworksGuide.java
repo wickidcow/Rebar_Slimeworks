@@ -906,7 +906,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.necroticSkull(), magicWorkbenchPages.get("craft_necrotic_skull"));
                 group.addPage(items.magicalGlass(), magicWorkbenchPages.get("craft_magical_glass"));
                 for (var ritual : altarRecipes)
-                    if (!ritual.id().startsWith("ritual_rainbow_") && !ritual.id().equals("ritual_elytra_scale") && !ritual.id().equals("ritual_elytra") && !ritual.id().equals("ritual_infused_elytra") && !ritual.id().equals("ritual_soulbound_elytra") && !ritual.id().equals("ritual_totem_of_undying") && !ritual.id().equals("ritual_trident"))
+                    if (!ritual.id().startsWith("ritual_rainbow_") && !ritual.id().equals("ritual_elytra_scale") && !ritual.id().equals("ritual_elytra") && !ritual.id().equals("ritual_infused_elytra") && !ritual.id().equals("ritual_soulbound_elytra") && !ritual.id().equals("ritual_totem_of_undying") && !ritual.id().equals("ritual_trident") && !ritual.id().equals("ritual_staff_elemental_storm"))
                         group.addPage(ritual.result(), altarPages.get(ritual.id()));
                 group.addPage(items.lavaCrystal(), utilityPages.get("craft_lava_crystal"));
                 group.addPage(items.strangeNetherGoo(), gooPage);
@@ -926,6 +926,8 @@ public final class SlimeworksGuide {
                 group.addPage(items.waterStaff(), magicWorkbenchPages.get("craft_staff_elemental_water"));
                 group.addPage(items.fireStaff(), magicWorkbenchPages.get("craft_staff_elemental_fire"));
                 group.addPage(items.windStaff(), magicWorkbenchPages.get("craft_staff_elemental_wind"));
+                if (items.stormStaffEnabled())
+                    group.addPage(items.stormStaffTemplate(), altarPages.get("ritual_staff_elemental_storm"));
                 for (RainbowFamily family : RainbowFamily.values())
                     group.addPage(items.rainbowBlock(family), altarPages.get("ritual_" + family.key().getKey()));
                 group.addPage(Material.TOTEM_OF_UNDYING, altarPages.get("ritual_totem_of_undying"));

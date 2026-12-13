@@ -44,9 +44,11 @@ public final class NativeChecks extends JavaPlugin {
                 if (addon != null && addon.getConfig().getBoolean("villagers-rune.enabled", false)) {
                     require(!Files.exists(marker()), "Opt-in startup must follow completed default restart");
                     VillagerJobSiteNativeProbe.verifyOptInStartup(addon, getLogger());
+                    VillagerJobSiteNativeProbe.verifyStormOptInStartup(addon, getLogger());
                     return;
                 }
                 VillagerJobSiteNativeProbe.verifyDisabledStartup(addon);
+                VillagerJobSiteNativeProbe.verifyStormDisabledStartup(addon);
                 if (Files.isRegularFile(marker())) {
                     runRestartCheck();
                     Files.delete(marker());

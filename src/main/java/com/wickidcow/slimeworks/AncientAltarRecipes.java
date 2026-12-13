@@ -180,6 +180,13 @@ public final class AncientAltarRecipes {
                 shell, m3, shell,
                 staff, vanilla(Material.NETHER_STAR), staff,
                 items.reinforcedAlloy(), m3, vanilla(Material.DIAMOND_SWORD)));
+        if (items.stormStaffEnabled()) {
+            ItemStack lightning = items.lightningRune();
+            rituals.add(ritual("staff_elemental_storm", "Elemental Staff - Storm", items.stormStaffTemplate(), 1,
+                    items.windStaff(), e3, lightning,
+                    lightning, items.magicSugar(), lightning,
+                    lightning, e3, items.waterStaff()));
+        }
         if (items.villagersRuneEnabled()) {
             ItemStack crying = vanilla(Material.CRYING_OBSIDIAN);
             ItemStack goo = items.strangeNetherGoo();

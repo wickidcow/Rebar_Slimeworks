@@ -27,3 +27,9 @@ rainbow:
 # before disabling the registry in a persistent world. Never bypass the provider.
 villagers-rune:
   enabled: false
+
+# Experimental controlled hostile damage; no real lightning entity. Requires
+# explicit permission, Rebar research and a live area/victim protection bridge.
+# Restart to enable; remove outstanding Staves before disabling registration.
+storm-staff:
+  enabled: false

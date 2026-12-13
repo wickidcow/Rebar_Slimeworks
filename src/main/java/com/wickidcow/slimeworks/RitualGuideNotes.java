@@ -25,6 +25,12 @@ public final class RitualGuideNotes {
                 notes.add("Sneak + Swap Hands (F by default); one rune protects that item on death");
                 notes.add("Vanishing-cursed or already-bound items are rejected; protection follows the item");
             }
+            case "ritual_staff_elemental_storm" -> {
+                notes.add("Eight uses; main-hand right-click when allowed, aim at a hostile near a solid face within 24 blocks");
+                notes.add("One hostile, nominal 5 health points of native damage; electric sparks, no lightning entity");
+                notes.add("Requires explicit permission, Rebar research and one live area/victim protection provider");
+                notes.add("No PvP, passive targets or vanilla recharge; native damage cancellation can still spend a charge");
+            }
             case "ritual_ancient_rune_villagers" -> {
                 notes.add("Main-hand right-click eligible employed adult villager; consumes one Rune on reset");
                 notes.add("Requires explicit permission, Rebar research and exactly one live protection provider");

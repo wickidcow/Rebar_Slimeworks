@@ -64,6 +64,57 @@ final class VillagerJobSiteNativeProbe {
         return roots.getFirst().getPage();
     }
 
+
+    static void verifyStormDisabledStartup(JavaPlugin addon) {
+        check(!addon.getConfig().getBoolean("storm-staff.enabled", false), "Expected default-off Storm Staff");
+        check(!RebarRegistry.ITEMS.getKeys().contains(com.wickidcow.slimeworks.StormStaffCharge.ID),
+                "Disabled Storm Staff registered");
+        check(HandlerList.getRegisteredListeners(addon).stream()
+                .noneMatch(l -> l.getListener() instanceof com.wickidcow.slimeworks.StormStaffListener),
+                "Disabled Storm Staff listener registered");
+        var core = Fixture.page(installedLanding(), 0);
+        var gadgets = Fixture.page(core, 12);
+        var altarGuide = Fixture.page(Fixture.page(core, 2), 12);
+        var altarCatalog = ((PageButton) altarGuide.getGui(null).getItem(6, 5)).getPage();
+        var key = new NamespacedKey("slimeworks", "ritual_staff_elemental_storm");
+        for (var parent : List.of(gadgets, altarCatalog))
+            check(((SimpleStaticGuidePage) parent).getButtons().stream()
+                    .filter(PageButton.class::isInstance).map(PageButton.class::cast)
+                    .noneMatch(button -> button.getPage().getKey().equals(key)), "Disabled Staff guide entry");
+        addon.getLogger().info("SLIMEWORKS_NATIVE_STORM_DISABLED_PASS");
+    }
+
+    static void verifyStormOptInStartup(JavaPlugin addon, Logger logger) throws Exception {
+        var items = new SlimeworksItems(addon);
+        var id = com.wickidcow.slimeworks.StormStaffCharge.ID;
+        check(items.stormStaffEnabled() && RebarRegistry.ITEMS.getKeys().contains(id) &&
+                RebarItem.isRebarItem(items.stormStaffTemplate(), id), "Opt-in Storm Staff registry missing");
+        var permission = Bukkit.getPluginManager().getPermission("slimeworks.staff.storm.use");
+        check(permission != null && permission.getDefault() == org.bukkit.permissions.PermissionDefault.FALSE,
+                "Storm permission must be explicit");
+        check(Bukkit.getServicesManager().getRegistrations(com.wickidcow.slimeworks.StormStaffProtection.class).isEmpty(),
+                "Automatic Storm protection provider installed");
+        var listeners = HandlerList.getRegisteredListeners(addon).stream()
+                .map(RegisteredListener::getListener).distinct().toList();
+        var altar = listeners.stream().filter(AncientAltarSupport.class::isInstance)
+                .map(AncientAltarSupport.class::cast).toList();
+        var handlers = Arrays.stream(org.bukkit.event.player.PlayerInteractEvent.getHandlerList().getRegisteredListeners())
+                .filter(l -> l.getPlugin() == addon &&
+                        l.getListener() instanceof com.wickidcow.slimeworks.StormStaffListener).toList();
+        check(altar.size() == 1 && handlers.size() == 1 &&
+                handlers.getFirst().getPriority() == org.bukkit.event.EventPriority.HIGHEST,
+                "Wrong installed Staff handler count or priority");
+        World world = Bukkit.getWorlds().getFirst();
+        world.getChunkAt(0, 0);
+        var fixture = new Fixture(world);
+        try {
+            fixture.verifyStormRecipe(items, altar.getFirst(), installedLanding(), handlers.getFirst());
+        } finally {
+            fixture.cleanup();
+        }
+        logger.info("SLIMEWORKS_NATIVE_STORM_OPT_IN_PASS (installed registry, guide, altar, guarded handler)");
+    }
+
     static void verifyDisabledStartup(JavaPlugin addon) {
         check(addon != null && addon.isEnabled(), "Slimeworks not enabled");
         check(!addon.getConfig().getBoolean("villagers-rune.enabled", false), "Expected default-off boot");
@@ -553,6 +604,121 @@ final class VillagerJobSiteNativeProbe {
                 services.unregister(VillagerRuneProtection.class, changing);
                 services.unregister(VillagerRuneProtection.class, approve);
                 subject.remove();
+            }
+        }
+
+
+        private void verifyStormRecipe(SlimeworksItems items, AncientAltarSupport machine, GuidePage landing,
+                                       RegisteredListener handler) throws Exception {
+            var key = new NamespacedKey("slimeworks", "ritual_staff_elemental_storm");
+            var recipe = AncientAltarRecipes.catalog(items).stream().filter(r -> r.id().equals(key.getKey())).findFirst().orElseThrow();
+            var lightning = items.lightningRune();
+            var e3 = items.lump(true, 3);
+            ItemStack[] expected = {items.windStaff(), e3, lightning, lightning, items.magicSugar(),
+                    lightning, lightning, e3, items.waterStaff()};
+            var template = items.stormStaffTemplate();
+            var charges = new com.wickidcow.slimeworks.StormStaffCharge(template, Bukkit.getLogger());
+            check(Arrays.equals(expected, recipe.grid()) && template.equals(recipe.result()) &&
+                    charges.remaining(template) == 8, "Wrong Storm ritual or starting charge");
+            var core = page(landing, 0);
+            var gadgets = page(core, 12);
+            var altarGuide = page(page(core, 2), 12);
+            var altarCatalog = ((PageButton) altarGuide.getGui(null).getItem(6, 5)).getPage();
+            var guide = findPage(gadgets, key);
+            check(guide == findPage(altarCatalog, key) &&
+                    guide.getGui(null).getItem(7, 5) instanceof PageButton link &&
+                    link.getPage() == altarGuide, "Storm guide not shared with installed altar");
+            int h = y + 6;
+            place(7, h, 7, Material.ENCHANTING_TABLE);
+            Block altar = world.getBlockAt(7, h, 7);
+            check(machine.markPlacedBlock(altar, items.ancientAltar()), "Storm altar mark failed");
+            int[][] offsets = {{-1,-1},{0,-2},{1,-1},{-2,0},{2,0},{-1,1},{0,2},{1,1}};
+            int[] cells = {0,1,2,3,5,6,7,8}, ring = {0,1,2,5,8,7,6,3};
+            var pedestals = new ArrayList<Inventory>();
+            for (int[] offset : offsets) {
+                int x = 7 + offset[0], z = 7 + offset[1];
+                place(x, h, z, Material.DISPENSER);
+                Block block = world.getBlockAt(x, h, z);
+                check(machine.markPlacedBlock(block, items.ancientPedestal()), "Storm pedestal mark failed");
+                pedestals.add(((Dispenser) block.getState()).getInventory());
+            }
+            Inventory storage = Bukkit.createInventory(null, 36);
+            int[] writes = {0};
+            PlayerInventory inventory = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
+                    new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
+                        case "getHeldItemSlot" -> 4;
+                        case "getMaxStackSize" -> 64;
+                        case "getStorageContents" -> storage.getContents();
+                        case "setStorageContents" -> { storage.setContents((ItemStack[]) args[0]); yield null; }
+                        case "getItemInMainHand" -> storage.getItem(4);
+                        case "getItem" -> storage.getItem((int) args[0]);
+                        case "setItem" -> { writes[0]++; throw new AssertionError("Denied Staff debit"); }
+                        default -> throw new AssertionError("Unexpected Storm inventory method: " + method.getName());
+                    });
+            try {
+                for (int shift = 0; shift < 8; shift++) {
+                    var rotated = recipe.grid();
+                    for (int i = 0; i < ring.length; i++)
+                        rotated[ring[(i + shift) % ring.length]] = expected[ring[i]].clone();
+                    storage.clear();
+                    storage.setItem(4, expected[4].clone());
+                    for (int i = 0; i < cells.length; i++) pedestals.get(i).setItem(0, rotated[cells[i]]);
+                    check(machine.ritual(altar, inventory, expected[4]) == AncientAltarSupport.Status.CRAFTED &&
+                            charges.remaining(storage.getItem(0)) == 8 && storage.getItem(4) == null &&
+                            pedestals.stream().allMatch(Inventory::isEmpty), "Storm rotation failed: " + shift);
+                    check(machine.ritual(altar, inventory, expected[4]) == AncientAltarSupport.Status.CHANGED, "Storm replay");
+                }
+                var crafted = storage.getItem(0).clone();
+                storage.clear();
+                storage.setItem(4, expected[4].clone());
+                for (int i = 0; i < cells.length; i++) pedestals.get(i).setItem(0, expected[cells[i]].clone());
+                var fake = ItemStack.of(Material.FIREWORK_STAR);
+                fake.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:ancient_rune_lightning"));
+                pedestals.get(2).setItem(0, fake);
+                check(machine.ritual(altar, inventory, expected[4]) == AncientAltarSupport.Status.INPUT_MISSING &&
+                        fake.equals(pedestals.get(2).getItem(0)) && expected[4].equals(storage.getItem(4)), "Fake Lightning Rune accepted");
+                pedestals.get(2).setItem(0, expected[2].clone());
+                for (int i = 0; i < 36; i++) storage.setItem(i, ItemStack.of(Material.DIRT, 64));
+                var stacked = expected[4].clone(); stacked.setAmount(2);
+                storage.setItem(4, stacked);
+                check(machine.ritual(altar, inventory, stacked) == AncientAltarSupport.Status.OUTPUT_BLOCKED &&
+                        stacked.equals(storage.getItem(4)), "Full storage consumed catalyst");
+                for (int i = 0; i < cells.length; i++)
+                    check(expected[cells[i]].equals(pedestals.get(i).getItem(0)), "Blocked Staff ritual consumed ring");
+                storage.clear(); storage.setItem(4, crafted);
+                var eye = new Location(world, 7.5, h + 5, 7.5);
+                Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
+                        new Class<?>[]{Player.class}, (self, method, args) -> switch (method.getName()) {
+                            case "getInventory" -> inventory;
+                            case "getGameMode" -> GameMode.SURVIVAL;
+                            case "isOnline" -> true;
+                            case "isDead", "isInsideVehicle" -> false;
+                            case "getEyeLocation" -> eye.clone();
+                            case "hasPermission" -> true;
+                            default -> throw new AssertionError("Unexpected Storm player method: " + method.getName());
+                        });
+                var action = org.bukkit.event.block.Action.RIGHT_CLICK_AIR;
+                var denied = new org.bukkit.event.player.PlayerInteractEvent(player, action, crafted, null,
+                        org.bukkit.block.BlockFace.SELF, EquipmentSlot.HAND);
+                denied.setUseItemInHand(org.bukkit.event.Event.Result.ALLOW);
+                handler.callEvent(denied);
+                check(denied.useItemInHand() == org.bukkit.event.Event.Result.DENY &&
+                        crafted.equals(storage.getItem(4)) && writes[0] == 0, "Missing provider did not fail closed");
+                var offhand = new org.bukkit.event.player.PlayerInteractEvent(player, action, crafted, null,
+                        org.bukkit.block.BlockFace.SELF, EquipmentSlot.OFF_HAND);
+                offhand.setUseItemInHand(org.bukkit.event.Event.Result.ALLOW);
+                handler.callEvent(offhand);
+                check(offhand.useItemInHand() == org.bukkit.event.Event.Result.ALLOW && writes[0] == 0, "Offhand changed");
+                var cancelled = new org.bukkit.event.player.PlayerInteractEvent(player, action, crafted, null,
+                        org.bukkit.block.BlockFace.SELF, EquipmentSlot.HAND);
+                cancelled.setCancelled(true);
+                handler.callEvent(cancelled);
+                check(cancelled.useItemInHand() == org.bukkit.event.Event.Result.DENY && writes[0] == 0, "Cancellation overridden");
+            } finally {
+                pedestals.forEach(Inventory::clear);
+                storage.clear();
+                for (int[] offset : offsets) world.getBlockAt(7 + offset[0], h, 7 + offset[1]).setType(Material.AIR, false);
+                altar.setType(Material.AIR, false);
             }
         }
 
