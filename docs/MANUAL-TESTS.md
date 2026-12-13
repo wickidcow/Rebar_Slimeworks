@@ -481,3 +481,15 @@ the chance should remain 75%, not guaranteed. Check permissions, research,
 pre-cancelled damage, ordinary fire/elytra collision, creative/spectator and
 inventory conservation. Synthetic tests prove the deterministic roll boundary,
 not statistical live client results. No protection from other damage causes.
+
+### Firefighter Talismans
+Craft both tier recipes at Magic Workbench, check existing pack visuals,
+and burn on a disposable server with an actual client. Verify exactly one
+item consumed at a burning tick, Fire Resistance I for three minutes, no
+further debit while active, and correct Tier II Ender Chest and offhand use.
+Tier I in Ender Chest alone, direct lava/contact damage, unrelated damage,
+pre-existing resistance, cancelled damage, denied research or permission
+must not spend. Test an actual plugin veto of the potion change event and
+confirm no benefit and exact slot refund; never automatically compensate
+an uncertain dispatch or changed slot. Synthetic regression tests are not
+a substitute for actual server event order or connected-player testing.

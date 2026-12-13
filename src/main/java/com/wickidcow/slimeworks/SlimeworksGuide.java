@@ -803,6 +803,12 @@ public final class SlimeworksGuide {
                 notes.add("Carry in your inventory or Ender Chest; 75% chance to negate fall damage");
                 notes.add("Reusable; does not stack its effect with other Angel Talismans");
             }
+            if (recipe.id().equals("craft_fire_talisman") || recipe.id().equals("craft_ender_fire_talisman")) {
+                notes.add(recipe.id().equals("craft_fire_talisman") ? "Carry in your inventory or offhand" :
+                        "Carry in your inventory, offhand or Ender Chest");
+                notes.add("Consumes one when burning damage triggers Fire Resistance I for 3 minutes");
+                notes.add("Does not spend another while Fire Resistance is already active");
+            }
             if (recipe.id().equals("craft_ender_backpack")) {
                 notes.add("Hold the backpack in main hand and right-click air");
                 notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
@@ -943,10 +949,14 @@ public final class SlimeworksGuide {
                 if (rainbowShapes != null)
                     group.addPage(Material.STONE_SLAB, rainbowShapes);
             }
-            if (cat.id().equals("talismans_tier_i"))
+            if (cat.id().equals("talismans_tier_i")) {
                 group.addPage(items.angelTalisman(), magicWorkbenchPages.get("craft_angel_talisman"));
-            if (cat.id().equals("talismans_tier_ii"))
+                group.addPage(items.fireTalisman(), magicWorkbenchPages.get("craft_fire_talisman"));
+            }
+            if (cat.id().equals("talismans_tier_ii")) {
                 group.addPage(items.enderAngelTalisman(), magicWorkbenchPages.get("craft_ender_angel_talisman"));
+                group.addPage(items.enderFireTalisman(), magicWorkbenchPages.get("craft_ender_fire_talisman"));
+            }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);
                 group.addPage(items.advancedCircuitBoard(), technicalPages.get("craft_advanced_circuit_board"));

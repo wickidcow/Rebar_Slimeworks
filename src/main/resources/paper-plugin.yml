@@ -113,3 +113,7 @@ permissions:
   slimeworks.talismans.angel.use:
     default: true
     description: Receive fall protection from an authentic Angel Talisman
+
+  slimeworks.talismans.firefighter.use:
+    default: true
+    description: Receive fire protection from an authentic Firefighter Talisman

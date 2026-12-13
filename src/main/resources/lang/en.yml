@@ -777,3 +777,15 @@ item:
       <arrow> 75% chance to negate fall damage
       <arrow> Works in your inventory or Ender Chest
       <arrow> Reusable; multiple copies do not stack
+
+  fire_talisman:
+    name: "Talisman of the Firefighter"
+    lore: |-
+      <arrow> Burning damage grants Fire Resistance I for 3 minutes
+      <arrow> Consumes one talisman; carry in your inventory
+
+  ender_fire_talisman:
+    name: "Ender Talisman of the Firefighter"
+    lore: |-
+      <arrow> Burning damage grants Fire Resistance I for 3 minutes
+      <arrow> Consumes one; works in inventory or Ender Chest

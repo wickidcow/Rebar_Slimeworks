@@ -158,3 +158,18 @@ the Tier I recipe adds two Feathers on the north and south edges. Tier I
 checks storage/offhand; Tier II also checks the native Ender Chest. One roll
 per eligible dispatched event, nonconsuming, never combined probability.
 No copied implementation or changes to normal damage causes.
+
+### Firefighter Talismans
+Observable sources: https://github.com/Slimefun/Slimefun4/wiki/Talismans ,
+https://wiki.ccnetmc.com/slimefun/talismans ,
+https://slimefun.page/item/170-talisman-of-the-firefighter and
+https://slimefun.page/item/171-ender-talisman-of-the-firefighter .
+Owner CSV reserves 2200177/2200178 on Emerald. Ingredient lists match the
+public recipes; exact grids and one-item yields are Slimeworks choices.
+Fire Resistance I for three minutes is documented. Trigger specifically on
+positive burning ticks (not lava or contact fire), preserve an existing
+effect, debit one item and cancel the initiating tick on confirmed admission.
+Tier II additionally accepts its own Ender Chest. Native potion admission
+uses LivingEntity.addPotionEffect(PotionEffect) without forcing overrides;
+explicit refusal plus no observed effect permits attributable refund only.
+No assertion of full historical parity or crash-atomic persistence.

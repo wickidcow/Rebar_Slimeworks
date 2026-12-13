@@ -36,9 +36,9 @@ final class MagicWorkbenchNativeChecks {
         var local = new EnhancedCraftingListener(items, logger);
         var chests = new OutputChestSupport(addon, items);
         var recipes = MagicWorkbenchRecipes.catalog(items).stream()
-                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind") || recipe.id().equals("craft_angel_talisman") || recipe.id().equals("craft_ender_angel_talisman"))
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind") || recipe.id().equals("craft_angel_talisman") || recipe.id().equals("craft_ender_angel_talisman") || recipe.id().equals("craft_fire_talisman") || recipe.id().equals("craft_ender_fire_talisman"))
                 .toList();
-        check(recipes.size() == 9, "Expected nine selected magic recipes");
+        check(recipes.size() == 11, "Expected eleven selected magic recipes");
         var cover = MagicWorkbenchRecipes.enhanced(items).getFirst();
         var lava = MagicWorkbenchRecipes.lavaCrystal(items);
 
@@ -68,6 +68,10 @@ final class MagicWorkbenchNativeChecks {
                 m3, feather, m3, null, items.commonTalisman(), null, m3, feather, m3);
         assertRecipe(recipes.get(8), "ender_angel_talisman", items.enderAngelTalisman(),
                 ender3, null, ender3, null, items.angelTalisman(), null, ender3, null, ender3);
+        assertRecipe(recipes.get(9), "fire_talisman", items.fireTalisman(),
+                m3, items.lavaCrystal(), m3, null, items.commonTalisman(), null, m3, items.lavaCrystal(), m3);
+        assertRecipe(recipes.get(10), "ender_fire_talisman", items.enderFireTalisman(),
+                ender3, null, ender3, null, items.fireTalisman(), null, ender3, null, ender3);
         ItemStack m1 = items.lump(false, 1), blaze = ItemStack.of(Material.BLAZE_POWDER);
         assertRecipe(lava, "lava_crystal", items.lavaCrystal(),
                 m1, blaze, m1, blaze, items.fireRune(), blaze, m1, blaze, m1);
@@ -305,6 +309,33 @@ final class MagicWorkbenchNativeChecks {
                         "Invalid Angel Talisman accepted as upgrade input");
             }
 
+            // Native Lava Crystals and a crafted Common Talisman feed the Firefighter upgrade.
+            // Crystal station progression is already verified above; here the Common and Firefighter
+            // outputs are carried between two real Magic Workbench crafts.
+            inv.setContents(recipes.get(0).inputs());
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.commonTalisman().equals(inv.getItem(0)),
+                    "Firefighter Common prerequisite failed");
+            var fireTalismanGrid = recipes.get(9).inputs();
+            fireTalismanGrid[4] = inv.getItem(0).clone();
+            inv.setContents(fireTalismanGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.fireTalisman().equals(inv.getItem(0)),
+                    "Actual Firefighter Talisman progression failed");
+            var enderFireGrid = recipes.get(10).inputs();
+            enderFireGrid[4] = inv.getItem(0).clone();
+            inv.setContents(enderFireGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.enderFireTalisman().equals(inv.getItem(0)),
+                    "Actual Ender Firefighter upgrade failed");
+            for (int slot = 1; slot < 9; slot++) check(inv.getItem(slot) == null, "Ender Firefighter left input");
+            var fakeFire = ItemStack.of(Material.EMERALD);
+            fakeFire.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:fire_talisman"));
+            for (var invalid : List.of(fakeFire, items.angelTalisman(), items.enderFireTalisman())) {
+                inv.setContents(enderFireGrid);
+                inv.setItem(4, invalid);
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
+                        "Invalid Firefighter upgrade catalyst accepted");
+            }
+
             var dietRecipe = recipes.get(2);
             var fakeScale = ItemStack.of(Material.FEATHER);
             fakeScale.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:elytra_scale"));
@@ -359,7 +390,7 @@ final class MagicWorkbenchNativeChecks {
             }
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (nine exact grids, four orientations, station isolation, Crystal and Staff progression, routing and Diet Cookie components)");
+        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (eleven selected recipes, four orientations, station isolation, Staff and Talisman progression, routing and Diet Cookie components)");
     }
 
     private static void assertRecipe(TechnicalCraftingRecipes.Recipe recipe, String id,
