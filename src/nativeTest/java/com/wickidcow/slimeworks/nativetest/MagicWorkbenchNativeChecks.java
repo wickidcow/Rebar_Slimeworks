@@ -328,13 +328,38 @@ final class MagicWorkbenchNativeChecks {
             for (int slot = 1; slot < 9; slot++) check(inv.getItem(slot) == null, "Ender Firefighter left input");
             var fakeFire = ItemStack.of(Material.EMERALD);
             fakeFire.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:fire_talisman"));
-            for (var invalid : List.of(fakeFire, items.angelTalisman(), items.enderFireTalisman())) {
+            var futureFire = items.fireTalisman();
+            futureFire.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks","item_schema_version"),
+                    org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+            for (var invalid : List.of(fakeFire, futureFire, items.commonTalisman(),
+                    ItemStack.of(Material.EMERALD), items.enderFireTalisman(), items.enderAngelTalisman())) {
                 inv.setContents(enderFireGrid);
                 inv.setItem(4, invalid);
                 before = snapshot(inv);
                 check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
-                        "Invalid Firefighter upgrade catalyst accepted");
+                        "Invalid Firefighter upgrade catalyst accepted: " + invalid);
             }
+            // Both Tier II recipes intentionally use the same outer ingredients.
+            // A real Angel in the center is a valid DIFFERENT recipe, not a
+            // counterfeit Firefighter. Require exactly the correct native result.
+            inv.setContents(enderFireGrid);
+            inv.setItem(4, items.angelTalisman());
+            check(local.craftMagic(table) == Outcome.CRAFTED &&
+                    items.enderAngelTalisman().equals(inv.getItem(0)),
+                    "Shared upgrade shape selected the wrong native talisman");
+            for (int slot = 1; slot < 9; slot++)
+                check(inv.getItem(slot) == null, "Angel cross-recipe left inputs");
+            before = snapshot(inv);
+            check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before,snapshot(inv)),
+                    "Cross-recipe output could be replayed");
+            inv.setContents(enderGrid);
+            inv.setItem(4, items.fireTalisman());
+            check(local.craftMagic(table) == Outcome.CRAFTED &&
+                    items.enderFireTalisman().equals(inv.getItem(0)),
+                    "Shared upgrade shape failed reverse native identity selection");
+            for (int slot = 1; slot < 9; slot++)
+                check(inv.getItem(slot) == null, "Firefighter cross-recipe left inputs");
 
             var dietRecipe = recipes.get(2);
             var fakeScale = ItemStack.of(Material.FEATHER);
