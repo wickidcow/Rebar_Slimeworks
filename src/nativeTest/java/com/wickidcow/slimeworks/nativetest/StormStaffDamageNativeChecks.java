@@ -12,6 +12,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Particle;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
@@ -45,7 +46,9 @@ final class StormStaffDamageNativeChecks {
         var charge = new StormStaffCharge(template, logger);
         var slots = new Slots(template);
         boolean[] permitted = {true}, researched = {true}, allowVictim = {true};
-        int[] dispatches = {0}, victimChecks = {0};
+        int[] dispatches = {0}, victimChecks = {0}, feedback = {0};
+        boolean[] failFeedback = {false};
+        Runnable[] permissionHook = {() -> {}}, feedbackHook = {() -> {}};
         var player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
                 new Class<?>[]{Player.class}, (self, method, args) -> switch (method.getName()) {
                     case "getInventory" -> slots.player;
@@ -57,7 +60,21 @@ final class StormStaffDamageNativeChecks {
                     case "getEyeLocation" -> eye.clone();
                     case "hasPermission" -> {
                         check(StormStaffAuthorization.PERMISSION.equals(args[0]), "Unexpected permission");
+                        var hook = permissionHook[0];
+                        permissionHook[0] = () -> {};
+                        hook.run();
                         yield permitted[0];
+                    }
+                    case "spawnParticle" -> {
+                        check(args.length == 7 && args[0] == Particle.ELECTRIC_SPARK &&
+                                center.equals(args[1]) && Integer.valueOf(16).equals(args[2]) &&
+                                Double.valueOf(0.25).equals(args[3]) && Double.valueOf(0.35).equals(args[4]) &&
+                                Double.valueOf(0.25).equals(args[5]) && Double.valueOf(0.02).equals(args[6]),
+                                "Unexpected or unbounded cosmetic burst");
+                        feedback[0]++;
+                        feedbackHook[0].run();
+                        if (failFeedback[0]) throw new IllegalStateException("Injected cosmetic failure");
+                        yield null;
                     }
                     default -> throw new AssertionError("Unexpected damage player method: " + method.getName());
                 });
@@ -139,7 +156,7 @@ final class StormStaffDamageNativeChecks {
             permitted[0] = true;
             check(cast.attempt(player, source, center) == Status.DENIED, "Passive target admitted");
             check(cast.attempt(player, victim, center.clone().add(4,0,0)) == Status.DENIED, "Distant candidate admitted");
-            check(slots.writes == 0 && dispatches[0] == 0 && victim.getHealth() == health,
+            check(slots.writes == 0 && dispatches[0] == 0 && feedback[0] == 0 && victim.getHealth() == health,
                     "Denied preflight changed inventory or health");
             for (int uses : new int[]{8,1}) {
                 var before = template.clone();
@@ -174,11 +191,27 @@ final class StormStaffDamageNativeChecks {
             }
             blocker.remove(); occluder = null;
             slots.storage.setItem(4, template.clone());
+            int writesBefore = slots.writes;
+            // Aim entry claims the same guard before invoking permission hooks.
+            permissionHook[0] = () -> {
+                check(cast.attemptAimed(player) == Status.DENIED && attempt.get() == Status.DENIED,
+                        "Permission callback reentered cast");
+                slots.storage.setItem(4, ItemStack.of(Material.DIAMOND));
+            };
+            check(cast.attemptAimed(player) == Status.CHANGED &&
+                    ItemStack.of(Material.DIAMOND).equals(slots.current()) &&
+                    slots.writes == writesBefore && dispatches[0] == 0 && feedback[0] == 0,
+                    "Aim permission callback changed the held item but cast continued");
+            slots.storage.setItem(4, template.clone());
+            permissionHook[0] = () -> check(cast.attemptAimed(player) == Status.DENIED &&
+                    attempt.get() == Status.DENIED, "Nested initial authorization admitted");
+            feedbackHook[0] = () -> check(cast.attemptAimed(player) == Status.DENIED &&
+                    attempt.get() == Status.DENIED, "Cosmetic callback reentered cast");
             slots.afterWrite = () -> {
                 check(attempt.get() == Status.DENIED, "Recursive cast admitted");
             };
             check(cast.attemptAimed(player) == Status.SPENT && charge.remaining(slots.current()) == 7 &&
-                    dispatches[0] == 1 && probe.events == 1 && victim.getHealth() < health,
+                    dispatches[0] == 1 && probe.events == 1 && feedback[0] == 1 && victim.getHealth() < health,
                     "Approved debit did not dispatch exactly one native damage");
             check(source.isValid() && source.getFireTicks() <= 0 && victim.getFireTicks() <= 0,
                     "Direct damage fixture ignited a subject");
@@ -188,15 +221,30 @@ final class StormStaffDamageNativeChecks {
             health = victim.getHealth();
             probe.cancel = true;
             check(attempt.get() == Status.SPENT && charge.remaining(slots.current()) == 6 &&
-                    dispatches[0] == 2 && probe.events == 2 && victim.getHealth() == health,
+                    dispatches[0] == 2 && probe.events == 2 && feedback[0] == 2 && victim.getHealth() == health,
                     "Native cancellation was bypassed or refunded after dispatch");
             probe.cancel = false;
             var fault = new StormStaffDamage(charge, logger, p -> true, (v,p) -> {
                 throw new IllegalStateException("Uncertain post-dispatch fixture");
             });
             check(fault.attempt(player, victim, center) == Status.RECONCILIATION_REQUIRED &&
-                    charge.remaining(slots.current()) == 5, "Uncertain effect manufactured a refund");
+                    charge.remaining(slots.current()) == 5 && feedback[0] == 2,
+                    "Uncertain effect manufactured a refund or displayed successful dispatch");
+            // Presentation failure on the final charge cannot restore the staff.
+            var last = template.clone();
+            last.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks","storm_staff_uses_remaining"), PersistentDataType.INTEGER, 1));
+            slots.storage.setItem(4, last);
+            failFeedback[0] = true;
+            victim.setNoDamageTicks(0);
+            probe.cancel = true;
+            check(cast.attemptAimed(player) == Status.SPENT && slots.current() == null &&
+                    dispatches[0] == 3 && probe.events == 3 && feedback[0] == 3,
+                    "Cosmetic failure refunded or changed a completed final charge");
+            check(cast.attemptAimed(player) == Status.INVALID && feedback[0] == 3,
+                    "Final-charge replay produced cosmetic feedback");
             check(victimChecks[0] > 0, "Effect-specific provider never invoked");
+            logger.info("SLIMEWORKS_NATIVE_STORM_FEEDBACK_PASS (bounded player-only particle dispatch, denied/uncertain silence, recursive aim and final-charge cosmetic failure conservation)");
             logger.info("SLIMEWORKS_NATIVE_STORM_AIM_PASS (direct hostile ray, passive/nearer occlusion, stale block and mid-debit occlusion refund)");
             logger.info("SLIMEWORKS_NATIVE_STORM_DAMAGE_PASS (single target, distinct area/victim approval, pre-effect refund, native damage and cancellation, uncertain effect conservation)");
         } finally {

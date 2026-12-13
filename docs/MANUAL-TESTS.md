@@ -459,3 +459,6 @@ The ordinary disposable native fixture checks missing and area-only providers, d
 ## Storm Staff aimed transaction
 
 Native fixture stages a real Zombie on the block ray, a closer passive occluder, a nearer hostile outside impact distance, and a temporary solid obstruction. It then introduces a passive occluder during first/final-use inventory writes; require exact refund and no damage dispatch. Positive synthetic-player `attemptAimed` uses the same transaction with a real disposable native source. Still verify actual connected-client aiming, dense mobs, player attribution and station behavior. No client visual effects or production activation yet.
+
+### Storm Staff cosmetic feedback (pre-activation fixture)
+On the disposable test server, use the native fixture to verify one exact player-only spark request after confirmed debit and dispatch, no request after denied or uncertain dispatch, and no refund or retry after a presentation exception. Test both initial permission and presentation callback reentry. The proxy fixture checks API arguments, not actual network delivery. After a separately approved opt-in startup is implemented, verify particle visibility on a connected client, including cancelled damage, final-use removal and disconnect/world-change behavior.

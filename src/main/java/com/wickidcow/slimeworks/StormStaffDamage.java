@@ -4,6 +4,7 @@ import io.github.pylonmc.rebar.item.research.Research;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Particle;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
@@ -55,20 +56,33 @@ public final class StormStaffDamage {
     /** Resolve one candidate from the live aim; the transaction revalidates it. */
     public StormStaffCharge.Status attemptAimed(Player player) {
         if (!Bukkit.isPrimaryThread() || active || player == null) return StormStaffCharge.Status.DENIED;
+        // Acquire before permission callbacks, not just before the debit.
+        active = true;
         try {
             if (!player.isOnline() || player.isDead() || player.isInsideVehicle() ||
-                    (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE) ||
-                    !player.hasPermission(StormStaffAuthorization.PERMISSION) ||
-                    StormStaffAuthorization.uniqueLiveProvider() == null ||
-                    charge.remaining(player.getInventory().getItemInMainHand()) < 1)
+                    (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE))
                 return StormStaffCharge.Status.DENIED;
-            var eye = player.getEyeLocation();
+            var inventory = player.getInventory();
+            int slot = inventory.getHeldItemSlot();
+            if (slot < 0 || slot > 8) return StormStaffCharge.Status.INVALID;
+            var held = inventory.getItem(slot);
+            if (charge.remaining(held) < 1) return StormStaffCharge.Status.INVALID;
+            var expected = held.clone();
+            var eye = player.getEyeLocation().clone();
+            if (!player.hasPermission(StormStaffAuthorization.PERMISSION) ||
+                    StormStaffAuthorization.uniqueLiveProvider() == null)
+                return StormStaffCharge.Status.DENIED;
             var center = StormStaffTarget.resolve(eye, eye.getDirection());
             var victim = StormStaffTarget.resolveVictim(player, center);
-            return victim == null ? StormStaffCharge.Status.DENIED : attempt(player, victim, center);
+            if (inventory != player.getInventory() || inventory.getHeldItemSlot() != slot ||
+                    !expected.equals(inventory.getItem(slot)) || !eye.equals(player.getEyeLocation()))
+                return StormStaffCharge.Status.CHANGED;
+            return victim == null ? StormStaffCharge.Status.DENIED : attemptLocked(player, victim, center);
         } catch (RuntimeException failure) {
             logger.warning("Storm Staff aim failed: " + failure);
             return StormStaffCharge.Status.DENIED;
+        } finally {
+            active = false;
         }
     }
 
@@ -84,6 +98,15 @@ public final class StormStaffDamage {
                 !(candidate instanceof Monster victim) || expectedTarget == null)
             return StormStaffCharge.Status.DENIED;
         active = true;
+        try {
+            return attemptLocked(player, victim, expectedTarget);
+        } finally {
+            active = false;
+        }
+    }
+
+    // Both entry points hold the same primary-thread guard throughout.
+    private StormStaffCharge.Status attemptLocked(Player player, Monster victim, Location expectedTarget) {
         try {
             var center = expectedTarget.clone();
             var inventory = player.getInventory();
@@ -115,12 +138,27 @@ public final class StormStaffDamage {
 
             if (!confirm.getAsBoolean()) return StormStaffCharge.Status.DENIED;
             if (!before.equals(inventory.getItem(slot))) return StormStaffCharge.Status.CHANGED;
-            return charge.debitThen(inventory, slot, before, confirm, () -> damage.accept(victim, player));
+            var result = charge.debitThen(inventory, slot, before, confirm, () -> damage.accept(victim, player));
+            if (result == StormStaffCharge.Status.SPENT) showFeedback(player, center);
+            return result;
         } catch (RuntimeException failure) {
             logger.warning("Storm Staff damage preflight failed: " + failure);
             return StormStaffCharge.Status.DENIED;
-        } finally {
-            active = false;
+        }
+    }
+
+    /** One player-only cosmetic packet burst after a confirmed debit and dispatch.
+     * Not a lightning entity, not a world particle broadcast, and not hit confirmation.
+     * A cosmetic failure cannot change a completed transaction or grant a refund.
+     */
+    private void showFeedback(Player player, Location center) {
+        try {
+            if (!player.isOnline() || player.isDead() || !player.getWorld().equals(center.getWorld()) ||
+                    !center.getWorld().isChunkLoaded(center.getBlockX() >> 4, center.getBlockZ() >> 4) ||
+                    player.getLocation().distanceSquared(center) > 32.0 * 32.0) return;
+            player.spawnParticle(Particle.ELECTRIC_SPARK, center.clone(), 16, 0.25, 0.35, 0.25, 0.02);
+        } catch (RuntimeException ignored) {
+            // Best-effort presentation only. No retry, refund or noisy log loop.
         }
     }
 

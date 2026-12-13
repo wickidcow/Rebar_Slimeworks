@@ -138,3 +138,7 @@ The pinned Paper public `Damageable.damage(double, Entity)` API (https://jd.pape
 ### Storm Staff precise target admission
 
 Use a zero-expansion native entity ray limited to the previously admitted block collision distance (maximum 24 blocks). Exclude only the caster and non-living entities; the first living entity must be an eligible Monster within 3 blocks of the block impact. A passive mob, other player or nearer out-of-impact hostile prevents casting rather than being skipped. Re-resolve the block and victim before authorization and after each authorization/debit callback phase; never substitute a different victim. The Paper native spatial query is distance-bounded but may inspect more candidates in dense areas; no claim of constant CPU cost. See https://jd.papermc.io/paper/26.3/org/bukkit/World.html . Still no registered item, listener or guide. No visual lightning spawned in this helper; prefer a subsequent cosmetic particle/sound implementation to avoid lightning rod, copper or game-event side effects.
+
+### Storm Staff cosmetic feedback
+Paper 26.3 Player.spawnParticle API: https://jd.papermc.io/paper/26.3/org/bukkit/entity/Player.html .
+Independent Slimeworks choice: one 16-particle electric-spark burst to the caster only, after charge debit and damage dispatch are confirmed. No actual lightning entity (including effect-only lightning), world broadcast or extra damage. Feedback indicates dispatch, not successful health reduction. Presentation exceptions never alter the committed charge.
