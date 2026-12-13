@@ -150,6 +150,45 @@ final class AngelTalismanNativeChecks {
             check(!stale.isCancelled() && rolls[0] == ++last, "Stale roll cancelled damage");
             onRoll[0] = () -> {};
             f.storage.setItem(0,angel);
+            var unchangedStorage = f.storage.getContents();
+            var unchangedEnder = f.ender.getContents();
+
+            onRoll[0] = () -> f.permission = false;
+            var revokedPermission = fall(f.player,6);
+            listener.onDamage(revokedPermission);
+            check(!revokedPermission.isCancelled() && rolls[0] == ++last,
+                    "Permission withdrawn during roll still prevented fall damage");
+            f.permission = true;
+            onRoll[0] = () -> angelResearch[0] = false;
+            var revokedResearch = fall(f.player,6);
+            listener.onDamage(revokedResearch);
+            check(!revokedResearch.isCancelled() && rolls[0] == ++last,
+                    "Research withdrawn during roll still prevented fall damage");
+            angelResearch[0] = true;
+            onRoll[0] = () -> {};
+            onResearch[0] = () -> { throw new IllegalStateException("synthetic research failure"); };
+            var brokenResearch = fall(f.player,6);
+            listener.onDamage(brokenResearch);
+            check(!brokenResearch.isCancelled() && rolls[0] == last,
+                    "Research failure granted protection or rolled");
+            onResearch[0] = () -> {};
+            onRoll[0] = () -> { throw new IllegalStateException("synthetic roll failure"); };
+            var brokenRoll = fall(f.player,6);
+            listener.onDamage(brokenRoll);
+            check(!brokenRoll.isCancelled() && rolls[0] == ++last,
+                    "Roll failure granted protection or retried");
+            onRoll[0] = () -> onResearch[0] = () -> {
+                throw new IllegalStateException("synthetic final research failure");
+            };
+            var brokenRecheck = fall(f.player,6);
+            listener.onDamage(brokenRecheck);
+            check(!brokenRecheck.isCancelled() && rolls[0] == ++last,
+                    "Final research failure granted protection or retried");
+            onResearch[0] = () -> {};
+            onRoll[0] = () -> {};
+            check(Arrays.equals(unchangedStorage,f.storage.getContents()) &&
+                    Arrays.equals(unchangedEnder,f.ender.getContents()) && f.offhand.getType().isAir(),
+                    "Failed authorization changed inventory");
             var recovery = fall(f.player,6);
             listener.onDamage(recovery);
             check(recovery.isCancelled() && rolls[0] == ++last, "Guard did not release");
@@ -157,7 +196,7 @@ final class AngelTalismanNativeChecks {
             f.storage.clear();
             f.ender.clear();
         }
-        logger.info("SLIMEWORKS_NATIVE_ANGEL_TALISMAN_PASS (75/100 exact rolls, tier possession, no stacking or consumption, guarded authorization)");
+        logger.info("SLIMEWORKS_NATIVE_ANGEL_TALISMAN_PASS (75/100 exact rolls, tier possession, no stacking or consumption, guarded authorization, revocation and fault recovery)");
     }
 
     private static final class Fixture {

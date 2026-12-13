@@ -25,6 +25,7 @@ public final class AngelTalismanListener implements Listener {
     private final ItemStack angel, ender;
     private final BiPredicate<Player, NamespacedKey> research;
     private final IntSupplier roll;
+    private boolean admissionFailureReported; // Bound repeated callback failure logging to one warning per listener.
 
     public AngelTalismanListener(SlimeworksItems items) {
         this(items, (p,id) -> Research.canPlayerUse(p,id,false),
@@ -55,9 +56,10 @@ public final class AngelTalismanListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDamage(EntityDamageEvent event) {
         if (!Bukkit.isPrimaryThread() || active || event.getCause() != EntityDamageEvent.DamageCause.FALL ||
-                !(event.getEntity() instanceof Player player) || !eligible(player,event)) return;
+                !(event.getEntity() instanceof Player player)) return;
         active = true;
         try {
+            if (!eligible(player,event)) return;
             var inventory = player.getInventory();
             var storage = inventory.getStorageContents();
             if (storage.length != 36) return;
@@ -83,8 +85,19 @@ public final class AngelTalismanListener implements Listener {
             // One roll per eligible damage dispatch regardless of item count,
             // stack size or simultaneous possession of both tiers.
             int chance = roll.getAsInt();
-            if (chance >= 0 && chance < 75 && eligible(player,event) && candidate.unchanged(player))
+            if (chance < 0 || chance >= 75 || !eligible(player,event) || !candidate.unchanged(player)) return;
+            // No cancellation on withdrawn permission/research, even if a callback
+            // during the chance decision changed admission. Keep the original item.
+            if (player.hasPermission(PERMISSION) && research.test(player,candidate.id()) &&
+                    player.hasPermission(PERMISSION) && eligible(player,event) && candidate.unchanged(player))
                 event.setCancelled(true);
+        } catch (RuntimeException failure) {
+            // Read-only admission: never retry, grant protection, or touch inventory on failure.
+            if (!admissionFailureReported) {
+                admissionFailureReported = true;
+                Bukkit.getLogger().warning("Slimeworks Angel Talisman admission failed; no protection granted "
+                        + "(first failure this startup): " + failure.getClass().getSimpleName());
+            }
         } finally {
             active = false;
         }
