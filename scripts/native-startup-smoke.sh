@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI-only: boot real Paper 26.3/Rebar against a disposable world, including default restart and explicit Rune opt-in.
+# CI-only: boot real Paper 26.3/Rebar against a disposable world, including default and opt-in restarts.
 # Tests dispenser crafting, authoritative native PDC identity, and restart survival.
 set -euo pipefail
 ROOT="$(pwd)"
@@ -192,12 +192,17 @@ test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 # configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
 # Only this disposable server's configuration is changed.
 printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\n' > plugins/Slimeworks/config.yml
-run_phase SLIMEWORKS_NATIVE_STORM_OPT_IN_PASS
+run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS' server.log
 grep -F 'Villagers Rune opted in:' server.log
 grep -F 'Storm Staff opted in:' server.log
 grep -F 'SLIMEWORKS_NATIVE_STORM_OPT_IN_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
+test -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
+# Same world, config and installation JAR; verify saved chest before any restaging.
+run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
+test ! -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
+test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 exec 3>&-
-echo "PASS: real dispenser crafts, native item identity, full Paper shutdown and saved-world restart, actual opt-in Rune startup"
+echo "PASS: real dispenser crafts, native item identity, default restart, actual Rune/Storm opt-in startup and saved Storm charge restart"
 echo "NOT VERIFIED: connected-player permissions, claim integrations, arbitrary hopper networks, in-game GUI, client textures"

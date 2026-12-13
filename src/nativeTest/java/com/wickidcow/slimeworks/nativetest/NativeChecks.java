@@ -43,8 +43,25 @@ public final class NativeChecks extends JavaPlugin {
                 }
                 if (addon != null && addon.getConfig().getBoolean("villagers-rune.enabled", false)) {
                     require(!Files.exists(marker()), "Opt-in startup must follow completed default restart");
-                    VillagerJobSiteNativeProbe.verifyOptInStartup(addon, getLogger());
-                    VillagerJobSiteNativeProbe.verifyStormOptInStartup(addon, getLogger());
+                    require(addon.getConfig().getBoolean("storm-staff.enabled", false),
+                            "Expected both opt-ins for the isolated restart fixture");
+                    Path stormMarker = getDataFolder().toPath().resolve("native-storm-await-restart.marker");
+                    require(addon.isEnabled(), "Opt-in Slimeworks must be enabled");
+                    if (Files.isRegularFile(stormMarker)) {
+                        require(Files.readString(stormMarker).equals("Storm Staff chest persistence v1"),
+                                "Unexpected Storm restart fixture version");
+                        StormStaffChargeNativeChecks.verifySavedChest(new SlimeworksItems(addon), getLogger());
+                        Files.delete(stormMarker);
+                        getLogger().info("SLIMEWORKS_NATIVE_STORM_RESTART_PASS (saved chest, exact remaining uses and exhaustion)");
+                    } else {
+                        require(!Files.exists(stormMarker), "Unexpected Storm restart marker");
+                        VillagerJobSiteNativeProbe.verifyOptInStartup(addon, getLogger());
+                        ItemStack crafted = VillagerJobSiteNativeProbe.verifyStormOptInStartup(addon, getLogger());
+                        StormStaffChargeNativeChecks.stageSavedChest(new SlimeworksItems(addon), crafted, getLogger());
+                        Files.createDirectories(getDataFolder().toPath());
+                        Files.writeString(stormMarker, "Storm Staff chest persistence v1");
+                        getLogger().info("SLIMEWORKS_NATIVE_STORM_RESTART_STAGED");
+                    }
                     return;
                 }
                 VillagerJobSiteNativeProbe.verifyDisabledStartup(addon);

@@ -128,6 +128,89 @@ final class StormStaffChargeNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_STORM_CHARGE_PASS (eight debits, NBT, stale replay, invalid schemas, final-slot rollback, transformation gates)");
     }
 
+    // Only the disposable CI world: deliberately keep a real vanilla chest
+    // through a graceful shutdown, not just an in-memory NBT round trip.
+    private static org.bukkit.block.Block savedChestBlock() {
+        var world = Bukkit.getWorlds().getFirst();
+        world.getChunkAt(0, 0);
+        return world.getBlockAt(1, world.getMinHeight() + 140, 1);
+    }
+
+    static void stageSavedChest(SlimeworksItems items, ItemStack crafted, Logger logger) {
+        var template = items.stormStaffTemplate();
+        var charges = new StormStaffCharge(template, logger);
+        check(items.stormStaffEnabled() && RebarRegistry.ITEMS.getKeys().contains(StormStaffCharge.ID)
+                && charges.remaining(crafted) == 8 && crafted.equals(template), "Expected installed altar output");
+        var block = savedChestBlock();
+        check(block.getType().isAir(), "Storm restart fixture would overwrite an existing block");
+        // Test-only copies deliberately exercise different valid charge states.
+        // All spent states are produced through the real charge debit helper.
+        var five = spendTo(charges, crafted, 5);
+        var one = spendTo(charges, crafted, 1);
+        block.setType(Material.CHEST, false);
+        var chest = ((org.bukkit.block.Chest) block.getState()).getBlockInventory();
+        check(chest.isEmpty(), "Expected empty Storm restart chest");
+        chest.setItem(0, five);
+        chest.setItem(9, one);
+        chest.setItem(18, ItemStack.of(Material.STICK, 3));
+        check(five.equals(chest.getItem(0)) && one.equals(chest.getItem(9))
+                && ItemStack.of(Material.STICK, 3).equals(chest.getItem(18)), "Could not stage real chest");
+    }
+
+    static void verifySavedChest(SlimeworksItems items, Logger logger) {
+        check(items.stormStaffEnabled() && RebarRegistry.ITEMS.getKeys().contains(StormStaffCharge.ID),
+                "Storm registry absent after opt-in restart");
+        var template = items.stormStaffTemplate();
+        var charges = new StormStaffCharge(template, logger);
+        var block = savedChestBlock();
+        check(block.getType() == Material.CHEST, "Persisted Storm chest missing");
+        var chest = ((org.bukkit.block.Chest) block.getState()).getBlockInventory();
+        for (int slot = 0; slot < chest.getSize(); slot++) {
+            var expected = switch (slot) {
+                case 0 -> withUses(template, 5);
+                case 9 -> withUses(template, 1);
+                case 18 -> ItemStack.of(Material.STICK, 3);
+                default -> null;
+            };
+            check(java.util.Objects.equals(expected, chest.getItem(slot)), "Restart changed chest slot " + slot);
+        }
+        for (int slot : new int[]{0, 9}) {
+            var restored = chest.getItem(slot).clone();
+            int expected = slot == 0 ? 5 : 1;
+            check(charges.remaining(restored) == expected && StormStaffCharge.reserved(restored),
+                    "Invalid persisted charge identity");
+            // Extract once into the isolated selected-slot fixture, then debit
+            // until exhausted. No second copy remains in the saved chest.
+            chest.setItem(slot, null);
+            var held = new Slots(restored);
+            for (int uses = expected; uses > 0; uses--) {
+                var before = held.current();
+                check(charges.remaining(before) == uses && charges.debit(held.player, 4, before) == Status.SPENT,
+                        "Reloaded staff could not spend charge " + uses);
+                check(charges.debit(held.player, 4, before) == Status.CHANGED, "Reloaded stale snapshot replay");
+            }
+            check(held.current() == null, "Reloaded staff not removed on final use");
+            check(charges.debit(held.player, 4, null) == Status.INVALID, "Empty slot replay");
+        }
+        check(charges.remaining(template) == 8 && ItemStack.of(Material.STICK, 3).equals(chest.getItem(18)),
+                "Restart debit changed canonical staff or unrelated vanilla control");
+        chest.clear();
+        block.setType(Material.AIR, false);
+    }
+
+    private static ItemStack spendTo(StormStaffCharge charges, ItemStack crafted, int remaining) {
+        var held = new Slots(crafted);
+        for (int uses = 8; uses > remaining; uses--) {
+            var before = held.current();
+            check(charges.remaining(before) == uses && charges.debit(held.player, 4, before) == Status.SPENT,
+                    "Could not prepare partial charge through debit");
+        }
+        var partial = held.current();
+        check(charges.remaining(partial) == remaining, "Incorrect staged charge");
+        held.storage.clear();
+        return partial;
+    }
+
     private static ItemStack withUses(ItemStack template, int uses) {
         var copy = template.clone();
         copy.editMeta(meta -> meta.getPersistentDataContainer().set(USES, PersistentDataType.INTEGER, uses));

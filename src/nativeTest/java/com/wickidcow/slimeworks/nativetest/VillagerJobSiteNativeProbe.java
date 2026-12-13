@@ -84,7 +84,7 @@ final class VillagerJobSiteNativeProbe {
         addon.getLogger().info("SLIMEWORKS_NATIVE_STORM_DISABLED_PASS");
     }
 
-    static void verifyStormOptInStartup(JavaPlugin addon, Logger logger) throws Exception {
+    static ItemStack verifyStormOptInStartup(JavaPlugin addon, Logger logger) throws Exception {
         var items = new SlimeworksItems(addon);
         var id = com.wickidcow.slimeworks.StormStaffCharge.ID;
         check(items.stormStaffEnabled() && RebarRegistry.ITEMS.getKeys().contains(id) &&
@@ -107,12 +107,14 @@ final class VillagerJobSiteNativeProbe {
         World world = Bukkit.getWorlds().getFirst();
         world.getChunkAt(0, 0);
         var fixture = new Fixture(world);
+        ItemStack crafted;
         try {
-            fixture.verifyStormRecipe(items, altar.getFirst(), installedLanding(), handlers.getFirst());
+            crafted = fixture.verifyStormRecipe(items, altar.getFirst(), installedLanding(), handlers.getFirst());
         } finally {
             fixture.cleanup();
         }
         logger.info("SLIMEWORKS_NATIVE_STORM_OPT_IN_PASS (installed registry, guide, altar, guarded handler)");
+        return crafted;
     }
 
     static void verifyDisabledStartup(JavaPlugin addon) {
@@ -608,7 +610,7 @@ final class VillagerJobSiteNativeProbe {
         }
 
 
-        private void verifyStormRecipe(SlimeworksItems items, AncientAltarSupport machine, GuidePage landing,
+        private ItemStack verifyStormRecipe(SlimeworksItems items, AncientAltarSupport machine, GuidePage landing,
                                        RegisteredListener handler) throws Exception {
             var key = new NamespacedKey("slimeworks", "ritual_staff_elemental_storm");
             var recipe = AncientAltarRecipes.catalog(items).stream().filter(r -> r.id().equals(key.getKey())).findFirst().orElseThrow();
@@ -714,6 +716,7 @@ final class VillagerJobSiteNativeProbe {
                 cancelled.setCancelled(true);
                 handler.callEvent(cancelled);
                 check(cancelled.useItemInHand() == org.bukkit.event.Event.Result.DENY && writes[0] == 0, "Cancellation overridden");
+                return crafted.clone();
             } finally {
                 pedestals.forEach(Inventory::clear);
                 storage.clear();
