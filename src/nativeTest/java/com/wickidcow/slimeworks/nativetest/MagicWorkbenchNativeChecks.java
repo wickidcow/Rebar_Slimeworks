@@ -36,9 +36,9 @@ final class MagicWorkbenchNativeChecks {
         var local = new EnhancedCraftingListener(items, logger);
         var chests = new OutputChestSupport(addon, items);
         var recipes = MagicWorkbenchRecipes.catalog(items).stream()
-                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind"))
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind") || recipe.id().equals("craft_angel_talisman") || recipe.id().equals("craft_ender_angel_talisman"))
                 .toList();
-        check(recipes.size() == 7, "Expected seven selected magic recipes");
+        check(recipes.size() == 9, "Expected nine selected magic recipes");
         var cover = MagicWorkbenchRecipes.enhanced(items).getFirst();
         var lava = MagicWorkbenchRecipes.lavaCrystal(items);
 
@@ -63,6 +63,11 @@ final class MagicWorkbenchNativeChecks {
         assertRecipe(recipes.get(6), "staff_elemental_wind", items.windStaff(),
                 items.elementalStaff(), ItemStack.of(Material.FEATHER), null, null, items.lump(true, 3), null,
                 null, ItemStack.of(Material.FEATHER), items.elementalStaff());
+        ItemStack feather = ItemStack.of(Material.FEATHER), ender3 = items.lump(true, 3);
+        assertRecipe(recipes.get(7), "angel_talisman", items.angelTalisman(),
+                m3, feather, m3, null, items.commonTalisman(), null, m3, feather, m3);
+        assertRecipe(recipes.get(8), "ender_angel_talisman", items.enderAngelTalisman(),
+                ender3, null, ender3, null, items.angelTalisman(), null, ender3, null, ender3);
         ItemStack m1 = items.lump(false, 1), blaze = ItemStack.of(Material.BLAZE_POWDER);
         assertRecipe(lava, "lava_crystal", items.lavaCrystal(),
                 m1, blaze, m1, blaze, items.fireRune(), blaze, m1, blaze, m1);
@@ -270,6 +275,35 @@ final class MagicWorkbenchNativeChecks {
             before = snapshot(inv);
             check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
                     "Visual-only Ender Lump accepted");
+
+            // Exercise the authentic Common -> Angel -> Ender progression.
+            inv.setContents(recipes.get(0).inputs());
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.commonTalisman().equals(inv.getItem(0)),
+                    "Common Talisman prerequisite failed");
+            var angelGrid = recipes.get(7).inputs();
+            angelGrid[4] = inv.getItem(0).clone();
+            inv.setContents(angelGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.angelTalisman().equals(inv.getItem(0)),
+                    "Actual Common Talisman upgrade failed");
+            var enderGrid = recipes.get(8).inputs();
+            enderGrid[4] = inv.getItem(0).clone();
+            inv.setContents(enderGrid);
+            check(local.craftMagic(table) == Outcome.CRAFTED && items.enderAngelTalisman().equals(inv.getItem(0)),
+                    "Actual Angel Talisman upgrade failed");
+            for (int slot = 1; slot < 9; slot++) check(inv.getItem(slot) == null, "Ender Talisman left inputs");
+            var counterfeitAngel = ItemStack.of(Material.EMERALD);
+            counterfeitAngel.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:angel_talisman"));
+            var futureAngel = items.angelTalisman();
+            futureAngel.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks","item_schema_version"),
+                    org.bukkit.persistence.PersistentDataType.INTEGER, 2));
+            for (var invalid : List.of(counterfeitAngel, futureAngel, items.enderAngelTalisman(), items.commonTalisman())) {
+                inv.setContents(enderGrid);
+                inv.setItem(4, invalid);
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before, snapshot(inv)),
+                        "Invalid Angel Talisman accepted as upgrade input");
+            }
 
             var dietRecipe = recipes.get(2);
             var fakeScale = ItemStack.of(Material.FEATHER);

@@ -764,3 +764,16 @@ item:
       <arrow> Main-hand right-click an eligible adult villager
       <arrow> Resets career and trades; consumes one Rune
       <arrow> Explicit permission and protection provider required
+
+  angel_talisman:
+    name: "Talisman of the Angel"
+    lore: |-
+      <arrow> 75% chance to negate fall damage while carried
+      <arrow> Reusable; multiple copies do not stack
+
+  ender_angel_talisman:
+    name: "Ender Talisman of the Angel"
+    lore: |-
+      <arrow> 75% chance to negate fall damage
+      <arrow> Works in your inventory or Ender Chest
+      <arrow> Reusable; multiple copies do not stack

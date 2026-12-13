@@ -470,3 +470,14 @@ Default off: no registry, guide entry or installed listener. On an isolated serv
 ### Storm Staff saved-world chest gate
 
 The ordinary CI smoke stages two test copies of the actual altar-crafted Staff at five and one remaining uses via the real charge debit helper, alongside three ordinary sticks in a disposable vanilla chest. It then shuts down normally and boots a fourth JVM with the same world, JAR and opt-in configuration. The required restart marker checks exact chest slots, native identity, charge counts, extraction and exhaustion using synthetic selected-slot inventory, stale replay, and the unrelated sticks. The fixture is removed before the final shutdown. This gate is pending exact-head CI; it is not a connected-player inventory save, actual cast, forced-crash recovery, or permission/provider verification.
+
+### Angel Talismans
+Craft the Common -> Angel -> Ender progression at Magic Workbench; verify
+the exact grids, matching model IDs and both tier pages. On a disposable
+server with real clients, perform repeated ordinary falls with Tier I in
+storage/offhand, then in Ender Chest alone (should not work). Test Tier II
+in inventory and Ender Chest, multiple copies and both tiers simultaneously;
+the chance should remain 75%, not guaranteed. Check permissions, research,
+pre-cancelled damage, ordinary fire/elytra collision, creative/spectator and
+inventory conservation. Synthetic tests prove the deterministic roll boundary,
+not statistical live client results. No protection from other damage causes.

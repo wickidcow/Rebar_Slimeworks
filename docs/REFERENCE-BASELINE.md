@@ -146,3 +146,15 @@ Independent Slimeworks choice: one 16-particle electric-spark burst to the caste
 ### Experimental Storm Staff ritual and activation
 
 The specific public acquisition recipe at https://slimefun.page/item/152-elemental-staff-storm lists Ancient Altar, Wind Staff, Water Staff, two Ender Lump III, four Lightning Runes and Magic Sugar. The more general wiki https://github.com/Slimefun/Slimefun4/wiki/Elemental-Staves describes Magic Workbench broadly; use the specific recipe reference. Independent clockwise ring layout (NW,N,NE,E,SE,S,SW,W): Wind Staff, Ender Lump III, Lightning Rune, Lightning Rune, Water Staff, Ender Lump III, Lightning Rune, Lightning Rune; Magic Sugar held at center. One eight-charge output. Default-off `storm-staff.enabled` controls actual registration, altar recipe, guide and listener. Only allowed main-hand right clicks; block clicks restricted to existing plain terrain whitelist. Prior item/block denials honored. Requires permission, research and unique live protection provider. No real lightning, only the existing bounded hostile damage and cosmetic dispatch. A cancelled damage event may spend a charge. No provider adapter shipped. Exact connected-client right-click-air admission (including native predicted denial) remains to be verified; do not override denied item interactions to force it.
+
+### Angel Talismans (Tier I and II)
+Observable gameplay: https://github.com/Slimefun/Slimefun4/wiki/Talismans
+(75% nonconsuming chance to negate fall damage, Magic Workbench), and recipe
+ingredients at https://slimefun.page/item/168-talisman-of-the-angel and
+https://slimefun.page/item/169-ender-talisman-of-the-angel . Owner CSV verifies
+2200175/2200176 and native Emerald carriers. Independent grids use the center
+Common Talisman or Angel and four appropriate tier-III lumps at corners;
+the Tier I recipe adds two Feathers on the north and south edges. Tier I
+checks storage/offhand; Tier II also checks the native Ender Chest. One roll
+per eligible dispatched event, nonconsuming, never combined probability.
+No copied implementation or changes to normal damage causes.

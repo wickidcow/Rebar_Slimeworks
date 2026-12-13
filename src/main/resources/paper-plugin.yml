@@ -109,3 +109,7 @@ permissions:
   slimeworks.runes.villagers.use:
     default: false
     description: Reset an eligible villager using one authentic Rune and an approving protection provider
+
+  slimeworks.talismans.angel.use:
+    default: true
+    description: Receive fall protection from an authentic Angel Talisman

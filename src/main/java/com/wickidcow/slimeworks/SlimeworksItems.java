@@ -72,7 +72,7 @@ public final class SlimeworksItems {
     private final ItemStack coolingUnit;
     private final ItemStack chain;
     private final ItemStack magicalBookCover;
-    private final ItemStack commonTalisman;
+    private final ItemStack commonTalisman, angelTalisman, enderAngelTalisman;
     private final ItemStack necroticSkull;
     private final ItemStack flaskOfKnowledge;
     private final ItemStack filledFlask;
@@ -187,6 +187,8 @@ public final class SlimeworksItems {
         this.chain = createTemplate(Material.STRING, new NamespacedKey(plugin, "chain"));
         this.magicalBookCover = createTemplate(Material.PAPER, new NamespacedKey(plugin, "magical_book_cover"));
         this.commonTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "common_talisman"));
+        this.angelTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "angel_talisman"));
+        this.enderAngelTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "ender_angel_talisman"));
         this.necroticSkull = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "necrotic_skull"));
         this.flaskOfKnowledge = createTemplate(Material.GLASS_BOTTLE, new NamespacedKey(plugin, "flask_of_knowledge"));
         // The owner pack maps the empty flask but has no filled-flask definition.
@@ -428,6 +430,8 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, chain);
         RebarItem.register(RebarItem.class, magicalBookCover);
         RebarItem.register(RebarItem.class, commonTalisman);
+        RebarItem.register(RebarItem.class, angelTalisman);
+        RebarItem.register(RebarItem.class, enderAngelTalisman);
         RebarItem.register(RebarItem.class, necroticSkull);
         RebarItem.register(RebarItem.class, flaskOfKnowledge);
         RebarItem.register(RebarItem.class, filledFlask);
@@ -639,6 +643,8 @@ public final class SlimeworksItems {
     public ItemStack magicalBookCover() { return magicalBookCover.clone(); }
 
     public ItemStack commonTalisman() { return commonTalisman.clone(); }
+    public ItemStack angelTalisman() { return angelTalisman.clone(); }
+    public ItemStack enderAngelTalisman() { return enderAngelTalisman.clone(); }
 
     public ItemStack necroticSkull() { return necroticSkull.clone(); }
 

@@ -795,6 +795,14 @@ public final class SlimeworksGuide {
                 notes.add("Built-in Fire Aspect V; ordinary Minecraft melee combat");
                 notes.add("No right-click projectile or custom ignition handler");
             }
+            if (recipe.id().equals("craft_angel_talisman")) {
+                notes.add("Carry in your inventory; 75% chance to negate ordinary fall damage");
+                notes.add("Reusable; additional copies do not increase the chance");
+            }
+            if (recipe.id().equals("craft_ender_angel_talisman")) {
+                notes.add("Carry in your inventory or Ender Chest; 75% chance to negate fall damage");
+                notes.add("Reusable; does not stack its effect with other Angel Talismans");
+            }
             if (recipe.id().equals("craft_ender_backpack")) {
                 notes.add("Hold the backpack in main hand and right-click air");
                 notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
@@ -935,6 +943,10 @@ public final class SlimeworksGuide {
                 if (rainbowShapes != null)
                     group.addPage(Material.STONE_SLAB, rainbowShapes);
             }
+            if (cat.id().equals("talismans_tier_i"))
+                group.addPage(items.angelTalisman(), magicWorkbenchPages.get("craft_angel_talisman"));
+            if (cat.id().equals("talismans_tier_ii"))
+                group.addPage(items.enderAngelTalisman(), magicWorkbenchPages.get("craft_ender_angel_talisman"));
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);
                 group.addPage(items.advancedCircuitBoard(), technicalPages.get("craft_advanced_circuit_board"));
