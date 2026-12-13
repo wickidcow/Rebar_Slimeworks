@@ -28,6 +28,7 @@ class RitualGuideNotesTest {
                 Map.entry("totem_of_undying", 1),
                 Map.entry("trident", 1),
                 Map.entry("ancient_rune_villagers", 3),
+                Map.entry("staff_elemental_storm", 1),
                 Map.entry("rainbow_wool", 8),
                 Map.entry("rainbow_glass", 8),
                 Map.entry("rainbow_glass_pane", 8),
@@ -77,6 +78,19 @@ class RitualGuideNotesTest {
         assertTrue(bound.stream().anyMatch(s -> s.contains("Vanishing")));
         assertTrue(enchant.stream().anyMatch(s -> s.contains("gains a level")));
         assertTrue(enchant.stream().anyMatch(s -> s.contains("conflicts")));
+    }
+
+    @Test
+    void stormStaffKeepsActivationAndConservationInstructionsWithinLimit() {
+        var notes = RitualGuideNotes.forRecipe("ritual_staff_elemental_storm", 1);
+        assertEquals(RecipeViewDefinition.MAX_NOTES, notes.size());
+        var text = String.join(" ", notes);
+        for (String required : java.util.List.of("Eight uses", "no vanilla recharge",
+                "Main-hand right-click", "24 blocks", "solid face", "nominal 5 health points",
+                "no lightning entity", "PvP", "passive targets", "Explicit permission",
+                "Rebar research", "area/victim protection provider", "cancelled damage can spend a charge")) {
+            assertTrue(text.contains(required), required);
+        }
     }
 
     @Test
