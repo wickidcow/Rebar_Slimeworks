@@ -117,3 +117,11 @@ permissions:
   slimeworks.talismans.firefighter.use:
     default: true
     description: Receive fire protection from an authentic Firefighter Talisman
+
+  slimeworks.talismans.waterbreather.use:
+    default: true
+    description: Receive water breathing from an authentic Water Breather Talisman
+
+  slimeworks.talismans.lavawalker.use:
+    default: true
+    description: Receive lava protection from an authentic Lava Walker Talisman

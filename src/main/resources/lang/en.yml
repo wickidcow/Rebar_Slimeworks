@@ -789,3 +789,27 @@ item:
     lore: |-
       <arrow> Burning damage grants Fire Resistance I for 3 minutes
       <arrow> Consumes one; works in inventory or Ender Chest
+
+  water_talisman:
+    name: "Talisman of the Water Breather"
+    lore: |-
+      <arrow> Drowning damage grants Water Breathing I for 3 minutes
+      <arrow> Consumes one talisman; carry in your inventory
+
+  ender_water_talisman:
+    name: "Ender Talisman of the Water Breather"
+    lore: |-
+      <arrow> Drowning damage grants Water Breathing I for 3 minutes
+      <arrow> Consumes one; works in inventory or Ender Chest
+
+  lava_talisman:
+    name: "Talisman of the Lava Walker"
+    lore: |-
+      <arrow> Lava damage grants Fire Resistance I for 3 minutes
+      <arrow> Consumes one talisman; carry in your inventory
+
+  ender_lava_talisman:
+    name: "Ender Talisman of the Lava Walker"
+    lore: |-
+      <arrow> Lava damage grants Fire Resistance I for 3 minutes
+      <arrow> Consumes one; works in inventory or Ender Chest

@@ -48,16 +48,18 @@ public final class EnhancedCraftingListener implements Listener {
             COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID,
             COMPRESSED_CARBON_ID, "minecraft:flint", COMPRESSED_CARBON_ID,
             COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID, COMPRESSED_CARBON_ID);
-    private record Recipe(GridPattern pattern, ItemStack output, int milkReturnMask) {
+    private record Recipe(GridPattern pattern, ItemStack output, int bucketReturnMask) {
         Recipe(GridPattern pattern, ItemStack output) {
-            this(pattern, output, milkReturns(pattern));
+            this(pattern, output, bucketReturns(pattern));
         }
-        private static int milkReturns(GridPattern pattern) {
+        private static int bucketReturns(GridPattern pattern) {
             int mask = 0;
             for (int i = 0; i < 9; i++) {
-                if ("minecraft:milk_bucket".equals(pattern.at(i))) {
+                String id = pattern.at(i);
+                if ("minecraft:milk_bucket".equals(id) || "minecraft:water_bucket".equals(id) ||
+                        "minecraft:lava_bucket".equals(id)) {
                     if (pattern.requiredAmountAt(i) != 1)
-                        throw new IllegalArgumentException("A milk bucket slot must consume exactly one");
+                        throw new IllegalArgumentException("A filled bucket slot must consume exactly one");
                     mask |= 1 << i;
                 }
             }
@@ -346,7 +348,7 @@ public final class EnhancedCraftingListener implements Listener {
                 ? null : outputChests.findNearby(bottom);
         CraftingTransaction.Plan plan = null;
         ItemStack result = null;
-        int milkReturnMask = 0;
+        int bucketReturnMask = 0;
         for (Recipe recipe : candidates) {
             CraftingTransaction.Slot[] slots = new CraftingTransaction.Slot[9];
             for (int i = 0; i < 9; i++) {
@@ -358,7 +360,7 @@ public final class EnhancedCraftingListener implements Listener {
             }
             CraftingTransaction.Plan candidate = external == null
                     ? CraftingTransaction.plan(recipe.pattern(), slots,
-                            recipe.output().getAmount(), recipe.output().getMaxStackSize(), recipe.milkReturnMask())
+                            recipe.output().getAmount(), recipe.output().getMaxStackSize(), recipe.bucketReturnMask())
                     : CraftingTransaction.planForExternalOutput(recipe.pattern(), slots);
             if (candidate.status() == CraftingTransaction.Status.PATTERN_MISMATCH) continue;
             if (candidate.status() != CraftingTransaction.Status.READY) {
@@ -371,7 +373,7 @@ public final class EnhancedCraftingListener implements Listener {
             }
             plan = candidate;
             result = recipe.output().clone();
-            milkReturnMask = recipe.milkReturnMask();
+            bucketReturnMask = recipe.bucketReturnMask();
             break;
         }
         if (plan == null) return Outcome.PATTERN_MISMATCH;
@@ -379,11 +381,14 @@ public final class EnhancedCraftingListener implements Listener {
         ItemStack[] after = cloneContents(before);
         for (int i = 0; i < 9; i++) {
             int remaining = plan.remainingAt(i);
-            if ((milkReturnMask & (1 << i)) != 0) {
-                // Filled milk buckets are nonstackable. Preserve the container
-                // in its original input cell in both local and routed crafts.
+            if ((bucketReturnMask & (1 << i)) != 0) {
+                // Only the three explicitly supported plain filled buckets
+                // return a container. Preserve it in the exact input cell.
                 if (remaining != 0 || before[i] == null || before[i].getAmount() != 1 ||
-                        !before[i].isSimilar(ItemStack.of(Material.MILK_BUCKET)))
+                        !(before[i].getType() == Material.MILK_BUCKET ||
+                          before[i].getType() == Material.WATER_BUCKET ||
+                          before[i].getType() == Material.LAVA_BUCKET) ||
+                        !before[i].isSimilar(ItemStack.of(before[i].getType())))
                     return Outcome.INVALID_INVENTORY;
                 after[i] = ItemStack.of(Material.BUCKET);
             } else if (remaining == 0) {

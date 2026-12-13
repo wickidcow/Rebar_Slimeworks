@@ -97,6 +97,10 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("ender_angel_talisman"));
         expectedItemIds.add(key("fire_talisman"));
         expectedItemIds.add(key("ender_fire_talisman"));
+        expectedItemIds.add(key("water_talisman"));
+        expectedItemIds.add(key("ender_water_talisman"));
+        expectedItemIds.add(key("lava_talisman"));
+        expectedItemIds.add(key("ender_lava_talisman"));
         expectedItemIds.add(key("strange_nether_goo"));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
@@ -384,7 +388,7 @@ final class GuideGraphChecks {
         check(magicWorkbench.getGui(null).getItem(4, 4) instanceof PageButton, "Missing Magic Workbench catalog");
         GuidePage magicWorkbenchCatalog = ((PageButton) magicWorkbench.getGui(null).getItem(4, 4)).getPage();
         check(magicWorkbenchCatalog.getKey().equals(key("magic_workbench_recipes")) &&
-                buttons(magicWorkbenchCatalog).size() == 16, "Expected sixteen Magic Workbench recipes");
+                buttons(magicWorkbenchCatalog).size() == 20, "Expected twenty Magic Workbench recipes");
         GuidePage cover = ((PageButton) buttons(magical).get(6)).getPage();
         check(cover == ((PageButton) buttons(utilityCrafting).get(2)).getPage() &&
                 cover.getKey().equals(key("craft_magical_book_cover")) &&
@@ -503,7 +507,7 @@ final class GuideGraphChecks {
                 boundStation.getPage() == altar, "Shared Soulbound Elytra ritual page missing");
         for (int tier = 0; tier < 2; tier++) {
             var category = ((PageButton) categories.get(14 + tier)).getPage();
-            check(buttons(category).size() == 2, "Expected two working talismans per tier");
+            check(buttons(category).size() == 4, "Expected four working talismans per tier");
             var talisman = ((PageButton) buttons(category).getFirst()).getPage();
             check(talisman == ((PageButton) buttons(magicWorkbenchCatalog).get(12 + tier)).getPage() &&
                     talisman.getKey().equals(key(tier == 0 ? "craft_angel_talisman" : "craft_ender_angel_talisman")) &&
@@ -514,6 +518,16 @@ final class GuideGraphChecks {
                     fire.getKey().equals(key(tier == 0 ? "craft_fire_talisman" : "craft_ender_fire_talisman")) &&
                     fire.getGui(null).getItem(7,5) instanceof PageButton fireStation &&
                     fireStation.getPage() == magicWorkbench, "Shared Firefighter Talisman recipe link missing");
+            var water = ((PageButton) buttons(category).get(2)).getPage();
+            var lava = ((PageButton) buttons(category).get(3)).getPage();
+            check(water == ((PageButton) buttons(magicWorkbenchCatalog).get(16+tier)).getPage() &&
+                    water.getKey().equals(key(tier==0?"craft_water_talisman":"craft_ender_water_talisman")) &&
+                    water.getGui(null).getItem(7,5) instanceof PageButton waterStation &&
+                    waterStation.getPage()==magicWorkbench, "Shared Water Breather recipe missing");
+            check(lava == ((PageButton) buttons(magicWorkbenchCatalog).get(18+tier)).getPage() &&
+                    lava.getKey().equals(key(tier==0?"craft_lava_talisman":"craft_ender_lava_talisman")) &&
+                    lava.getGui(null).getItem(7,5) instanceof PageButton lavaStation &&
+                    lavaStation.getPage()==magicWorkbench, "Shared Lava Walker recipe missing");
         }
         var staffKeys = List.of("craft_staff_elemental", "craft_staff_elemental_water", "craft_staff_elemental_fire", "craft_staff_elemental_wind");
         for (int staffIndex = 0; staffIndex < staffKeys.size(); staffIndex++) {
@@ -631,7 +645,7 @@ final class GuideGraphChecks {
                 case "magical_gadgets" -> 40; // Sixteen utilities/components and twenty-four rainbow blocks.
                 case "food" -> 18; // Two original foods, six jerkies, four specialties, six juices.
                 case "resources" -> 7;
-                case "talismans_tier_i", "talismans_tier_ii" -> 2;
+                case "talismans_tier_i", "talismans_tier_ii" -> 4;
                 default -> 0;
             };
             int actualCount = buttons(category.getPage()).size();

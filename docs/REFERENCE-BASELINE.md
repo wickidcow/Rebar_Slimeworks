@@ -173,3 +173,20 @@ Tier II additionally accepts its own Ender Chest. Native potion admission
 uses LivingEntity.addPotionEffect(PotionEffect) without forcing overrides;
 explicit refusal plus no observed effect permits attributable refund only.
 No assertion of full historical parity or crash-atomic persistence.
+
+### Environmental Talismans: Water Breather and Lava Walker
+Observable gameplay: https://github.com/Slimefun/Slimefun4/wiki/Talismans
+(three minutes of water breathing on drowning; fire resistance on lava contact,
+consumable; Ender tier also works from Ender Chest). Ingredient references:
+https://slimefun.furryrefuge.com/item/WATER_TALISMAN ,
+https://slimefun.furryrefuge.com/item/LAVA_TALISMAN ,
+https://slimefun.furryrefuge.com/item/ENDER_WATER_TALISMAN and
+https://slimefun.furryrefuge.com/item/ENDER_LAVA_TALISMAN .
+The owner CSV reserves water 2200173/2200174 and lava 2200171/2200172, EMERALD.
+These sources display four outputs; Slimeworks retains its independent
+one-output convention and returns the empty bucket in its original cell.
+The independently selected grid and pristine fishing rod policy are documented
+balance choices. Native LAVA and DROWNING damage events, rather than fluid
+contact scans, select exactly one family. Share guarded debit, reauthorization,
+potion admission and attributable refund with Firefighter; existing Fire
+Resistance prevents redundant spending of either fire-protection family.

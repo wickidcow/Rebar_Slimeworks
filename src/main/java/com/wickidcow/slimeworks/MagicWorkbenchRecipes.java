@@ -116,6 +116,22 @@ public final class MagicWorkbenchRecipes {
                 recipe("ender_fire_talisman", "Ender Talisman of the Firefighter", items.enderFireTalisman(),
                         ender3, null, ender3,
                         null, nativeItem("fire_talisman", items.fireTalisman()), null,
+                        ender3, null, ender3),
+                recipe("water_talisman", "Talisman of the Water Breather", items.waterTalisman(),
+                        lump3, null, lump3,
+                        vanilla(Material.WATER_BUCKET), nativeItem("common_talisman", items.commonTalisman()), vanilla(Material.FISHING_ROD),
+                        lump3, null, lump3),
+                recipe("ender_water_talisman", "Ender Talisman of the Water Breather", items.enderWaterTalisman(),
+                        ender3, null, ender3,
+                        null, nativeItem("water_talisman", items.waterTalisman()), null,
+                        ender3, null, ender3),
+                recipe("lava_talisman", "Talisman of the Lava Walker", items.lavaTalisman(),
+                        lump3, null, lump3,
+                        nativeItem("lava_crystal", items.lavaCrystal()), nativeItem("common_talisman", items.commonTalisman()), vanilla(Material.LAVA_BUCKET),
+                        lump3, null, lump3),
+                recipe("ender_lava_talisman", "Ender Talisman of the Lava Walker", items.enderLavaTalisman(),
+                        ender3, null, ender3,
+                        null, nativeItem("lava_talisman", items.lavaTalisman()), null,
                         ender3, null, ender3));
     }
 

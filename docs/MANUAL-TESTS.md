@@ -493,3 +493,17 @@ must not spend. Test an actual plugin veto of the potion change event and
 confirm no benefit and exact slot refund; never automatically compensate
 an uncertain dispatch or changed slot. Synthetic regression tests are not
 a substitute for actual server event order or connected-player testing.
+
+### Water Breather and Lava Walker
+At Magic Workbench craft each normal talisman and upgrade it with Ender Lumps.
+Check the empty bucket remains in its input cell for local and routed output,
+no debit on blocked capacity, no customized bucket or damaged rod acceptance,
+and each of the four Tier II centers selects its correct own output.
+On a disposable server use actual players, ordinary drowning and positive
+lava damage, not artificial health writes. Verify exactly one matching
+talisman consumed and native three-minute protection; test inventory, offhand,
+Tier II Ender Chest, existing effects, other damage causes and actual potion
+event veto. Firefighter and Lava Walker must not consume redundantly while
+Fire Resistance is active. Test denied permission/research, logout/death or
+foreign inventory edits during callbacks; verify no automatic duplicate
+refund. Synthetic fixtures do not prove connected-player timing.

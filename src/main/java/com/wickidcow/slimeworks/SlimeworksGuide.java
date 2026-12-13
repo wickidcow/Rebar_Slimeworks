@@ -809,6 +809,16 @@ public final class SlimeworksGuide {
                 notes.add("Consumes one when burning damage triggers Fire Resistance I for 3 minutes");
                 notes.add("Does not spend another while Fire Resistance is already active");
             }
+            if (recipe.id().equals("craft_water_talisman") || recipe.id().equals("craft_ender_water_talisman") ||
+                    recipe.id().equals("craft_lava_talisman") || recipe.id().equals("craft_ender_lava_talisman")) {
+                boolean ender = recipe.id().startsWith("craft_ender_");
+                boolean water = recipe.id().contains("water_talisman");
+                notes.add(ender ? "Carry in your inventory, offhand or Ender Chest" : "Carry in your inventory or offhand");
+                notes.add(water ? "Drowning damage consumes one for Water Breathing I (3 minutes)" :
+                        "Lava damage consumes one for Fire Resistance I (3 minutes)");
+                notes.add("Does not spend another while the matching potion effect is active");
+                if (!ender) notes.add("The empty bucket remains in its original Dispenser slot");
+            }
             if (recipe.id().equals("craft_ender_backpack")) {
                 notes.add("Hold the backpack in main hand and right-click air");
                 notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
@@ -952,10 +962,14 @@ public final class SlimeworksGuide {
             if (cat.id().equals("talismans_tier_i")) {
                 group.addPage(items.angelTalisman(), magicWorkbenchPages.get("craft_angel_talisman"));
                 group.addPage(items.fireTalisman(), magicWorkbenchPages.get("craft_fire_talisman"));
+                group.addPage(items.waterTalisman(), magicWorkbenchPages.get("craft_water_talisman"));
+                group.addPage(items.lavaTalisman(), magicWorkbenchPages.get("craft_lava_talisman"));
             }
             if (cat.id().equals("talismans_tier_ii")) {
                 group.addPage(items.enderAngelTalisman(), magicWorkbenchPages.get("craft_ender_angel_talisman"));
                 group.addPage(items.enderFireTalisman(), magicWorkbenchPages.get("craft_ender_fire_talisman"));
+                group.addPage(items.enderWaterTalisman(), magicWorkbenchPages.get("craft_ender_water_talisman"));
+                group.addPage(items.enderLavaTalisman(), magicWorkbenchPages.get("craft_ender_lava_talisman"));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);

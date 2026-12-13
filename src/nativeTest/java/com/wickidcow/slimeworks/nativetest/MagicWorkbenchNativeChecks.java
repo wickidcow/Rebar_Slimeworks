@@ -36,9 +36,14 @@ final class MagicWorkbenchNativeChecks {
         var local = new EnhancedCraftingListener(items, logger);
         var chests = new OutputChestSupport(addon, items);
         var recipes = MagicWorkbenchRecipes.catalog(items).stream()
-                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind") || recipe.id().equals("craft_angel_talisman") || recipe.id().equals("craft_ender_angel_talisman") || recipe.id().equals("craft_fire_talisman") || recipe.id().equals("craft_ender_fire_talisman"))
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind") || recipe.id().equals("craft_angel_talisman") || recipe.id().equals("craft_ender_angel_talisman") || recipe.id().equals("craft_fire_talisman") || recipe.id().equals("craft_ender_fire_talisman") || recipe.id().equals("craft_ender_water_talisman") || recipe.id().equals("craft_ender_lava_talisman"))
                 .toList();
-        check(recipes.size() == 11, "Expected eleven selected magic recipes");
+        check(recipes.size() == 13, "Expected thirteen stackable-input magic recipes");
+        var water = MagicWorkbenchRecipes.catalog(items).stream()
+                .filter(recipe -> recipe.id().equals("craft_water_talisman")).findFirst().orElseThrow();
+        var lavaWalker = MagicWorkbenchRecipes.catalog(items).stream()
+                .filter(recipe -> recipe.id().equals("craft_lava_talisman")).findFirst().orElseThrow();
+        var bucketRecipes = List.of(water, lavaWalker);
         var cover = MagicWorkbenchRecipes.enhanced(items).getFirst();
         var lava = MagicWorkbenchRecipes.lavaCrystal(items);
 
@@ -72,6 +77,16 @@ final class MagicWorkbenchNativeChecks {
                 m3, items.lavaCrystal(), m3, null, items.commonTalisman(), null, m3, items.lavaCrystal(), m3);
         assertRecipe(recipes.get(10), "ender_fire_talisman", items.enderFireTalisman(),
                 ender3, null, ender3, null, items.fireTalisman(), null, ender3, null, ender3);
+        assertRecipe(water, "water_talisman", items.waterTalisman(),
+                m3, null, m3, ItemStack.of(Material.WATER_BUCKET), items.commonTalisman(),
+                ItemStack.of(Material.FISHING_ROD), m3, null, m3);
+        assertRecipe(lavaWalker, "lava_talisman", items.lavaTalisman(),
+                m3, null, m3, items.lavaCrystal(), items.commonTalisman(),
+                ItemStack.of(Material.LAVA_BUCKET), m3, null, m3);
+        assertRecipe(recipes.get(11), "ender_water_talisman", items.enderWaterTalisman(),
+                ender3, null, ender3, null, items.waterTalisman(), null, ender3, null, ender3);
+        assertRecipe(recipes.get(12), "ender_lava_talisman", items.enderLavaTalisman(),
+                ender3, null, ender3, null, items.lavaTalisman(), null, ender3, null, ender3);
         ItemStack m1 = items.lump(false, 1), blaze = ItemStack.of(Material.BLAZE_POWDER);
         assertRecipe(lava, "lava_crystal", items.lavaCrystal(),
                 m1, blaze, m1, blaze, items.fireRune(), blaze, m1, blaze, m1);
@@ -163,6 +178,12 @@ final class MagicWorkbenchNativeChecks {
                 craftedCrystal = ordinary.getItem(0).clone();
                 for (int slot = 1; slot < 9; slot++) check(ordinary.getItem(slot) == null, "Crystal craft left input");
                 check(local.craft(table) == Outcome.PATTERN_MISMATCH, "Lava Crystal replay produced another crystal");
+                for (var recipe : bucketRecipes) {
+                    ordinary.setContents(recipe.inputs());
+                    var ordinaryBefore = snapshot(ordinary);
+                    check(local.craft(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(ordinaryBefore,snapshot(ordinary)),
+                            "Enhanced table accepted a bucket talisman");
+                }
                 for (var recipe : recipes) {
                     ordinary.setContents(recipe.inputs());
                     var ordinaryBefore = snapshot(ordinary);
@@ -361,6 +382,83 @@ final class MagicWorkbenchNativeChecks {
             for (int slot = 1; slot < 9; slot++)
                 check(inv.getItem(slot) == null, "Firefighter cross-recipe left inputs");
 
+            // Craft Common -> environmental Tier I -> Tier II with real local inventory
+            // and assert the bucket remainder stays in its original slot.
+            for (int family = 0; family < bucketRecipes.size(); family++) {
+                var recipe = bucketRecipes.get(family);
+                int bucketSlot = family == 0 ? 3 : 5;
+                inv.setContents(recipes.get(0).inputs());
+                check(local.craftMagic(table) == Outcome.CRAFTED && items.commonTalisman().equals(inv.getItem(0)),
+                        "Environmental Common Talisman prerequisite failed");
+                var grid = recipe.inputs();
+                grid[4] = inv.getItem(0).clone();
+                inv.setContents(grid);
+                inv.setItem(1, amount(recipe.output(), recipe.output().getMaxStackSize()));
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.OUTPUT_BLOCKED && Arrays.equals(before,snapshot(inv)),
+                        "Blocked environmental recipe consumed a bucket or ingredient");
+                for (var invalid : List.of(ItemStack.of(Material.BUCKET),
+                        ItemStack.of(family == 0 ? Material.LAVA_BUCKET : Material.WATER_BUCKET))) {
+                    inv.setContents(grid); inv.setItem(bucketSlot,invalid);
+                    before = snapshot(inv);
+                    check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before,snapshot(inv)),
+                            "Incorrect filled bucket was accepted");
+                }
+                var namedBucket = grid[bucketSlot].clone();
+                namedBucket.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Custom bucket")));
+                inv.setContents(grid); inv.setItem(bucketSlot,namedBucket);
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before,snapshot(inv)),
+                        "Customized bucket was consumed");
+                inv.setContents(grid);
+                if (family == 0) {
+                    var damagedRod = grid[5].clone();
+                    damagedRod.setData(DataComponentTypes.DAMAGE,1);
+                    inv.setItem(5,damagedRod);
+                    before = snapshot(inv);
+                    check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before,snapshot(inv)),
+                            "Damaged fishing rod was consumed");
+                    inv.setContents(grid);
+                }
+                check(local.craftMagic(table) == Outcome.CRAFTED && recipe.output().equals(inv.getItem(0)) &&
+                        ItemStack.of(Material.BUCKET).equals(inv.getItem(bucketSlot)),
+                        "Environmental craft lost the output or empty bucket");
+                for (int slot=1; slot<9; slot++) if (slot != bucketSlot)
+                    check(inv.getItem(slot) == null, "Environmental craft left an input");
+                before = snapshot(inv);
+                check(local.craftMagic(table) == Outcome.PATTERN_MISMATCH && Arrays.equals(before,snapshot(inv)),
+                        "Environmental craft replay spent a remainder");
+                var upgrade = recipes.get(11 + family);
+                var upgradeGrid = upgrade.inputs();
+                upgradeGrid[4] = inv.getItem(0).clone();
+                inv.setContents(upgradeGrid);
+                check(local.craftMagic(table) == Outcome.CRAFTED && upgrade.output().equals(inv.getItem(0)),
+                        "Actual environmental Tier II progression failed");
+                for (int slot=1;slot<9;slot++) check(inv.getItem(slot)==null,"Tier II left an input");
+            }
+            // Four recipes share their outer Ender Lump pattern. Each genuine center
+            // must select its own native output, and no model-only or future center may match.
+            var tierOne = List.of(items.angelTalisman(),items.fireTalisman(),items.waterTalisman(),items.lavaTalisman());
+            var tierTwo = List.of(items.enderAngelTalisman(),items.enderFireTalisman(),items.enderWaterTalisman(),items.enderLavaTalisman());
+            for (int type=0;type<tierOne.size();type++) {
+                inv.setContents(enderFireGrid); inv.setItem(4,tierOne.get(type));
+                check(local.craftMagic(table)==Outcome.CRAFTED && tierTwo.get(type).equals(inv.getItem(0)),
+                        "Four-family shared upgrade selected a wrong output");
+                for (int slot=1;slot<9;slot++) check(inv.getItem(slot)==null,"Shared upgrade left input");
+                var modelOnly = ItemStack.of(Material.EMERALD);
+                modelOnly.setData(DataComponentTypes.ITEM_MODEL,tierOne.get(type).getData(DataComponentTypes.ITEM_MODEL));
+                var future = tierOne.get(type).clone();
+                future.editMeta(meta -> meta.getPersistentDataContainer().set(
+                        new NamespacedKey("slimeworks","item_schema_version"),
+                        org.bukkit.persistence.PersistentDataType.INTEGER,2));
+                for (var invalid : List.of(modelOnly,future,tierTwo.get(type))) {
+                    inv.setContents(enderFireGrid); inv.setItem(4,invalid);
+                    before=snapshot(inv);
+                    check(local.craftMagic(table)==Outcome.PATTERN_MISMATCH && Arrays.equals(before,snapshot(inv)),
+                            "Shared environmental recipe accepted invalid catalyst");
+                }
+            }
+
             var dietRecipe = recipes.get(2);
             var fakeScale = ItemStack.of(Material.FEATHER);
             fakeScale.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:elytra_scale"));
@@ -387,6 +485,27 @@ final class MagicWorkbenchNativeChecks {
             try {
                 check(chests.markPlacedBlock(chest, items.outputChest()), "Could not mark magic Output Chest");
                 var routed = new EnhancedCraftingListener(items, logger, chests);
+                for (int family=0; family<bucketRecipes.size(); family++) {
+                    var recipe=bucketRecipes.get(family);
+                    int bucketSlot=family==0?3:5;
+                    inv.setContents(recipe.inputs());
+                    for (int slot=0;slot<output.getSize();slot++) output.setItem(slot,ItemStack.of(Material.DIRT,64));
+                    before=snapshot(inv);
+                    var destBefore=snapshot(output);
+                    check(routed.craftMagic(table)==Outcome.OUTPUT_BLOCKED &&
+                            Arrays.equals(before,snapshot(inv)) && Arrays.equals(destBefore,snapshot(output)),
+                            "Blocked routed bucket craft changed either inventory");
+                    output.clear();
+                    check(routed.craftMagic(table)==Outcome.CRAFTED && recipe.output().equals(output.getItem(0)) &&
+                            ItemStack.of(Material.BUCKET).equals(inv.getItem(bucketSlot)),
+                            "Routed bucket craft lost container or output");
+                    for (int slot=0;slot<9;slot++) if (slot!=bucketSlot)
+                        check(inv.getItem(slot)==null,"Routed bucket craft left an input");
+                    before=snapshot(inv); destBefore=snapshot(output);
+                    check(routed.craftMagic(table)==Outcome.PATTERN_MISMATCH &&
+                            Arrays.equals(before,snapshot(inv)) && Arrays.equals(destBefore,snapshot(output)),
+                            "Routed bucket replay changed inventory");
+                }
                 for (var recipe : recipes) {
                     inv.setContents(doubled(recipe.inputs()));
                     for (int i = 0; i < output.getSize(); i++) output.setItem(i, ItemStack.of(Material.DIRT, 64));
@@ -415,7 +534,7 @@ final class MagicWorkbenchNativeChecks {
             }
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (eleven selected recipes, four orientations, station isolation, Staff and Talisman progression, routing and Diet Cookie components)");
+        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (fifteen selected recipes, exact bucket return, four orientations, Staff and Talisman progression, routing and Diet Cookie components)");
     }
 
     private static void assertRecipe(TechnicalCraftingRecipes.Recipe recipe, String id,
