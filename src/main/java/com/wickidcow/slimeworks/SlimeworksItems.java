@@ -74,6 +74,7 @@ public final class SlimeworksItems {
     private final ItemStack magicalBookCover;
     private final ItemStack commonTalisman, angelTalisman, enderAngelTalisman, fireTalisman, enderFireTalisman;
     private final ItemStack waterTalisman, enderWaterTalisman, lavaTalisman, enderLavaTalisman;
+    private final ItemStack warriorTalisman, enderWarriorTalisman, knightTalisman, enderKnightTalisman;
     private final ItemStack necroticSkull;
     private final ItemStack flaskOfKnowledge;
     private final ItemStack filledFlask;
@@ -196,6 +197,10 @@ public final class SlimeworksItems {
         this.enderWaterTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "ender_water_talisman"));
         this.lavaTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "lava_talisman"));
         this.enderLavaTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "ender_lava_talisman"));
+        this.warriorTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "warrior_talisman"));
+        this.enderWarriorTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "ender_warrior_talisman"));
+        this.knightTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "knight_talisman"));
+        this.enderKnightTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "ender_knight_talisman"));
         this.necroticSkull = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "necrotic_skull"));
         this.flaskOfKnowledge = createTemplate(Material.GLASS_BOTTLE, new NamespacedKey(plugin, "flask_of_knowledge"));
         // The owner pack maps the empty flask but has no filled-flask definition.
@@ -445,6 +450,10 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, enderWaterTalisman);
         RebarItem.register(RebarItem.class, lavaTalisman);
         RebarItem.register(RebarItem.class, enderLavaTalisman);
+        RebarItem.register(RebarItem.class, warriorTalisman);
+        RebarItem.register(RebarItem.class, enderWarriorTalisman);
+        RebarItem.register(RebarItem.class, knightTalisman);
+        RebarItem.register(RebarItem.class, enderKnightTalisman);
         RebarItem.register(RebarItem.class, necroticSkull);
         RebarItem.register(RebarItem.class, flaskOfKnowledge);
         RebarItem.register(RebarItem.class, filledFlask);
@@ -664,6 +673,10 @@ public final class SlimeworksItems {
     public ItemStack enderWaterTalisman() { return enderWaterTalisman.clone(); }
     public ItemStack lavaTalisman() { return lavaTalisman.clone(); }
     public ItemStack enderLavaTalisman() { return enderLavaTalisman.clone(); }
+    public ItemStack warriorTalisman() { return warriorTalisman.clone(); }
+    public ItemStack enderWarriorTalisman() { return enderWarriorTalisman.clone(); }
+    public ItemStack knightTalisman() { return knightTalisman.clone(); }
+    public ItemStack enderKnightTalisman() { return enderKnightTalisman.clone(); }
 
     public ItemStack necroticSkull() { return necroticSkull.clone(); }
 

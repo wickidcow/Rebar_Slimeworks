@@ -132,6 +132,22 @@ public final class MagicWorkbenchRecipes {
                 recipe("ender_lava_talisman", "Ender Talisman of the Lava Walker", items.enderLavaTalisman(),
                         ender3, null, ender3,
                         null, nativeItem("lava_talisman", items.lavaTalisman()), null,
+                        ender3, null, ender3),
+                recipe("warrior_talisman", "Talisman of the Warrior", items.warriorTalisman(),
+                        lump3, nativeItem("reinforced_alloy_ingot", items.reinforcedAlloy()), lump3,
+                        null, nativeItem("common_talisman", items.commonTalisman()), null,
+                        lump3, nativeItem("reinforced_alloy_ingot", items.reinforcedAlloy()), lump3),
+                recipe("ender_warrior_talisman", "Ender Talisman of the Warrior", items.enderWarriorTalisman(),
+                        ender3, null, ender3,
+                        null, nativeItem("warrior_talisman", items.warriorTalisman()), null,
+                        ender3, null, ender3),
+                recipe("knight_talisman", "Talisman of the Knight", items.knightTalisman(),
+                        lump3, nativeItem("gilded_iron", items.gildedIron()), lump3,
+                        null, nativeItem("warrior_talisman", items.warriorTalisman()), null,
+                        lump3, nativeItem("gilded_iron", items.gildedIron()), lump3),
+                recipe("ender_knight_talisman", "Ender Talisman of the Knight", items.enderKnightTalisman(),
+                        ender3, null, ender3,
+                        null, nativeItem("knight_talisman", items.knightTalisman()), null,
                         ender3, null, ender3));
     }
 

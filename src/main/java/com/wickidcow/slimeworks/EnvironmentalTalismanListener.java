@@ -16,11 +16,14 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
 import java.util.Map;
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntSupplier;
 import java.util.Objects;
 import java.util.function.BiPredicate;
 import java.util.logging.Logger;
 
-/** Shared event-only consumable protection. Paper primary thread; no tick scans. */
+/** Shared event-only environmental and combat consumables. Paper primary thread; no tick scans. */
 public final class EnvironmentalTalismanListener implements Listener {
     public static final int DURATION = 3600;
     // Single guard across all families and listener instances.
@@ -28,13 +31,25 @@ public final class EnvironmentalTalismanListener implements Listener {
     public enum Family {
         FIRE(EntityDamageEvent.DamageCause.FIRE_TICK,"firefighter","fire_talisman",PotionEffectType.FIRE_RESISTANCE),
         WATER(EntityDamageEvent.DamageCause.DROWNING,"waterbreather","water_talisman",PotionEffectType.WATER_BREATHING),
-        LAVA(EntityDamageEvent.DamageCause.LAVA,"lavawalker","lava_talisman",PotionEffectType.FIRE_RESISTANCE);
+        LAVA(EntityDamageEvent.DamageCause.LAVA,"lavawalker","lava_talisman",PotionEffectType.FIRE_RESISTANCE),
+        WARRIOR(EntityDamageEvent.DamageCause.ENTITY_ATTACK,"warrior","warrior_talisman",PotionEffectType.STRENGTH,3600,2,100,false),
+        KNIGHT(EntityDamageEvent.DamageCause.ENTITY_ATTACK,"knight","knight_talisman",PotionEffectType.REGENERATION,100,3,30,false);
         private final EntityDamageEvent.DamageCause cause;
         private final String permission;
         private final NamespacedKey ordinary, ender;
         private final PotionEffectType effect;
+        private final int duration, amplifier, chance;
+        private final boolean cancelsDamage;
         Family(EntityDamageEvent.DamageCause cause,String name,String id,PotionEffectType effect) {
+            this(cause,name,id,effect,DURATION,0,100,true);
+        }
+        Family(EntityDamageEvent.DamageCause cause,String name,String id,PotionEffectType effect,
+               int duration,int amplifier,int chance,boolean cancelsDamage) {
             this.cause=cause;
+            this.duration=duration;
+            this.amplifier=amplifier;
+            this.chance=chance;
+            this.cancelsDamage=cancelsDamage;
             this.permission="slimeworks.talismans."+name+".use";
             this.ordinary=new NamespacedKey("slimeworks",id);
             this.ender=new NamespacedKey("slimeworks","ender_"+id);
@@ -45,11 +60,22 @@ public final class EnvironmentalTalismanListener implements Listener {
         public NamespacedKey ordinaryId() { return ordinary; }
         public NamespacedKey enderId() { return ender; }
         public PotionEffectType effect() { return effect; }
+        public int duration() { return duration; }
+        public int amplifier() { return amplifier; }
+        public int chance() { return chance; }
+        public boolean cancelsDamage() { return cancelsDamage; }
+        boolean accepts(EntityDamageEvent.DamageCause actual) {
+            if (cancelsDamage) return actual==cause;
+            return actual==EntityDamageEvent.DamageCause.ENTITY_ATTACK ||
+                    actual==EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK ||
+                    actual==EntityDamageEvent.DamageCause.PROJECTILE;
+        }
     }
     private record Supply(Family family,ItemStack ordinary,ItemStack ender) {}
-    private final Map<EntityDamageEvent.DamageCause,Supply> supplies;
+    private final Map<EntityDamageEvent.DamageCause,List<Supply>> supplies;
     private final Logger logger;
     private final BiPredicate<Player,NamespacedKey> research;
+    private final IntSupplier roll;
 
     public EnvironmentalTalismanListener(SlimeworksItems items,Logger logger) {
         this(items,logger,(p,id)->Research.canPlayerUse(p,id,false));
@@ -58,12 +84,24 @@ public final class EnvironmentalTalismanListener implements Listener {
     /** Deterministic research seam for disposable native fixtures. */
     public EnvironmentalTalismanListener(SlimeworksItems items,Logger logger,
                                            BiPredicate<Player,NamespacedKey> research) {
+        this(items,logger,research,()->ThreadLocalRandom.current().nextInt(100));
+    }
+
+    /** Deterministic chance seam for the disposable native fixture. */
+    public EnvironmentalTalismanListener(SlimeworksItems items,Logger logger,
+                                           BiPredicate<Player,NamespacedKey> research,IntSupplier roll) {
+        var combat=List.of(new Supply(Family.WARRIOR,items.warriorTalisman(),items.enderWarriorTalisman()),
+                new Supply(Family.KNIGHT,items.knightTalisman(),items.enderKnightTalisman()));
         supplies=Map.of(
-                Family.FIRE.cause(),new Supply(Family.FIRE,items.fireTalisman(),items.enderFireTalisman()),
-                Family.WATER.cause(),new Supply(Family.WATER,items.waterTalisman(),items.enderWaterTalisman()),
-                Family.LAVA.cause(),new Supply(Family.LAVA,items.lavaTalisman(),items.enderLavaTalisman()));
+                Family.FIRE.cause(),List.of(new Supply(Family.FIRE,items.fireTalisman(),items.enderFireTalisman())),
+                Family.WATER.cause(),List.of(new Supply(Family.WATER,items.waterTalisman(),items.enderWaterTalisman())),
+                Family.LAVA.cause(),List.of(new Supply(Family.LAVA,items.lavaTalisman(),items.enderLavaTalisman())),
+                EntityDamageEvent.DamageCause.ENTITY_ATTACK,combat,
+                EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK,combat,
+                EntityDamageEvent.DamageCause.PROJECTILE,combat);
         this.logger=Objects.requireNonNull(logger);
         this.research=Objects.requireNonNull(research);
+        this.roll=Objects.requireNonNull(roll);
     }
 
     private enum Area { STORAGE,OFFHAND,ENDER_CHEST }
@@ -85,17 +123,27 @@ public final class EnvironmentalTalismanListener implements Listener {
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
     public void onDamage(EntityDamageEvent event) {
         if (!Bukkit.isPrimaryThread() || active || !(event.getEntity() instanceof Player player)) return;
-        Supply supply=supplies.get(event.getCause());
-        if (supply==null) return;
+        var triggered=supplies.get(event.getCause());
+        if (triggered==null) return;
         active=true;
         try {
-            Family family=supply.family();
-            if (!eligible(player,event,family)) return;
-            // Capture exact candidate snapshots before authorization callbacks.
-            Possession candidate=choose(player,event,supply);
-            if (candidate==null || !authorized(player,event,family,candidate) ||
-                    !candidate.current(player) || !same(candidate.before(),candidate.read())) return;
-            spend(player,event,family,candidate);
+            for (Supply supply:triggered) {
+                Family family=supply.family();
+                if (!eligible(player,event,family)) continue;
+                // Capture exact candidate snapshots before authorization callbacks.
+                Possession candidate=choose(player,event,supply);
+                if (candidate==null || !authorized(player,event,family,candidate) ||
+                        !candidate.current(player) || !same(candidate.before(),candidate.read())) continue;
+                if (family.chance()<100) {
+                    int value=roll.getAsInt();
+                    if (value<0 || value>=family.chance()) continue;
+                    if (!authorized(player,event,family,candidate) || !candidate.current(player) ||
+                            !same(candidate.before(),candidate.read())) continue;
+                }
+                // A failed or uncertain debit/effect stops this dispatch rather
+                // than attempting another family over potentially changed state.
+                if (!spend(player,event,family,candidate)) return;
+            }
         } catch (RuntimeException failure) {
             logger.warning("Environmental Talisman authorization failed: "+failure);
         } finally {
@@ -134,7 +182,7 @@ public final class EnvironmentalTalismanListener implements Listener {
                 eligible(player,event,family);
     }
 
-    private void spend(Player player,EntityDamageEvent event,Family family,Possession candidate) {
+    private boolean spend(Player player,EntityDamageEvent event,Family family,Possession candidate) {
         ItemStack after=candidate.before().getAmount()==1?null:
                 candidate.before().asQuantity(candidate.before().getAmount()-1);
         boolean effectStarted=false;
@@ -144,23 +192,23 @@ public final class EnvironmentalTalismanListener implements Listener {
                     !authorized(player,event,family,candidate) ||
                     !candidate.current(player) || !same(after,candidate.read())) {
                 refund(player,candidate,after);
-                return;
+                return false;
             }
             effectStarted=true;
-            boolean applied=player.addPotionEffect(new PotionEffect(family.effect(),DURATION,0));
+            boolean applied=player.addPotionEffect(new PotionEffect(family.effect(),family.duration(),family.amplifier()));
             var observed=player.getPotionEffect(family.effect());
             if (!applied && observed==null) {
                 // An explicit native rejection with no observed effect is
                 // refundable only to the same attributable inventory slot.
                 refund(player,candidate,after);
-                return;
+                return false;
             }
             if (applied && observed!=null && observed.getDuration()!=0 && player.isOnline() && !player.isDead() &&
                     candidate.current(player) && same(after,candidate.read())) {
-                // Native effect now owns subsequent protection; do not
-                // mutate health, air supply, fire ticks or future damage.
-                event.setCancelled(true);
-                return;
+                // Environmental effects protect the initiating tick.
+                // Combat buffs never cancel, reduce or replace the hit.
+                if (family.cancelsDamage()) event.setCancelled(true);
+                return true;
             }
             uncertain("native effect/debit not confirmed");
         } catch (RuntimeException failure) {
@@ -168,6 +216,7 @@ public final class EnvironmentalTalismanListener implements Listener {
             if (effectStarted) uncertain("effect dispatch may have acted");
             else refund(player,candidate,after);
         }
+        return false;
     }
 
     private void refund(Player player,Possession candidate,ItemStack after) {
@@ -213,7 +262,7 @@ public final class EnvironmentalTalismanListener implements Listener {
     }
 
     private static boolean eligible(Player player,EntityDamageEvent event,Family family) {
-        return !event.isCancelled() && event.getCause()==family.cause() &&
+        return !event.isCancelled() && family.accepts(event.getCause()) &&
                 Double.isFinite(event.getFinalDamage()) && event.getFinalDamage()>0 &&
                 player.isOnline() && !player.isDead() &&
                 (player.getGameMode()==GameMode.SURVIVAL || player.getGameMode()==GameMode.ADVENTURE) &&

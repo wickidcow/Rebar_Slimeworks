@@ -819,6 +819,15 @@ public final class SlimeworksGuide {
                 notes.add("Does not spend another while the matching potion effect is active");
                 if (!ender) notes.add("The empty bucket remains in its original Dispenser slot");
             }
+            if (recipe.id().equals("craft_warrior_talisman") || recipe.id().equals("craft_ender_warrior_talisman") ||
+                    recipe.id().equals("craft_knight_talisman") || recipe.id().equals("craft_ender_knight_talisman")) {
+                boolean ender = recipe.id().startsWith("craft_ender_");
+                boolean warrior = recipe.id().contains("warrior_talisman");
+                notes.add(ender ? "Carry in your inventory, offhand or Ender Chest" : "Carry in your inventory or offhand");
+                notes.add(warrior ? "A combat hit consumes one for Strength III (3 minutes)" :
+                        "A combat hit has a 30% chance to consume one for Regeneration IV (5 seconds)");
+                notes.add("Does not cancel the hit or spend another while the matching effect is active");
+            }
             if (recipe.id().equals("craft_ender_backpack")) {
                 notes.add("Hold the backpack in main hand and right-click air");
                 notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
@@ -964,12 +973,16 @@ public final class SlimeworksGuide {
                 group.addPage(items.fireTalisman(), magicWorkbenchPages.get("craft_fire_talisman"));
                 group.addPage(items.waterTalisman(), magicWorkbenchPages.get("craft_water_talisman"));
                 group.addPage(items.lavaTalisman(), magicWorkbenchPages.get("craft_lava_talisman"));
+                group.addPage(items.warriorTalisman(), magicWorkbenchPages.get("craft_warrior_talisman"));
+                group.addPage(items.knightTalisman(), magicWorkbenchPages.get("craft_knight_talisman"));
             }
             if (cat.id().equals("talismans_tier_ii")) {
                 group.addPage(items.enderAngelTalisman(), magicWorkbenchPages.get("craft_ender_angel_talisman"));
                 group.addPage(items.enderFireTalisman(), magicWorkbenchPages.get("craft_ender_fire_talisman"));
                 group.addPage(items.enderWaterTalisman(), magicWorkbenchPages.get("craft_ender_water_talisman"));
                 group.addPage(items.enderLavaTalisman(), magicWorkbenchPages.get("craft_ender_lava_talisman"));
+                group.addPage(items.enderWarriorTalisman(), magicWorkbenchPages.get("craft_ender_warrior_talisman"));
+                group.addPage(items.enderKnightTalisman(), magicWorkbenchPages.get("craft_ender_knight_talisman"));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);

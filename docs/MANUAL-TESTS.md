@@ -507,3 +507,16 @@ event veto. Firefighter and Lava Walker must not consume redundantly while
 Fire Resistance is active. Test denied permission/research, logout/death or
 foreign inventory edits during callbacks; verify no automatic duplicate
 refund. Synthetic fixtures do not prove connected-player timing.
+
+### Warrior and Knight Talismans
+Craft Common -> Warrior -> Knight and each Ender upgrade at the Magic
+Workbench. Verify exact inputs and corresponding outputs, routed/full-output
+conservation, native identity and guide links. With real clients, test direct
+melee, sweeping and projectile damage in survival/adventure. Warrior grants
+Strength III for three minutes; Knight grants Regeneration IV for five seconds
+on a 30% roll. Neither cancels nor modifies the incoming hit. Verify exact
+single-item debit, both independent effects on one hit, no stacking or repeat
+spend while the effect exists, Ender tier from Ender Chest, denied research,
+permission and pre-cancelled/zero/noncombat damage. Test a real potion veto
+and foreign inventory mutation. Actual connected-player timing, later damage
+event cancellation and lethal hits require manual verification.

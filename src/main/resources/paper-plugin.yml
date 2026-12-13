@@ -125,3 +125,11 @@ permissions:
   slimeworks.talismans.lavawalker.use:
     default: true
     description: Receive lava protection from an authentic Lava Walker Talisman
+
+  slimeworks.talismans.warrior.use:
+    default: true
+    description: Receive strength from an authentic Warrior Talisman
+
+  slimeworks.talismans.knight.use:
+    default: true
+    description: Receive regeneration from an authentic Knight Talisman

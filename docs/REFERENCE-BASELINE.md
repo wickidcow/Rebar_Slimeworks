@@ -190,3 +190,21 @@ balance choices. Native LAVA and DROWNING damage events, rather than fluid
 contact scans, select exactly one family. Share guarded debit, reauthorization,
 potion admission and attributable refund with Firefighter; existing Fire
 Resistance prevents redundant spending of either fire-protection family.
+
+### Warrior and Knight Talismans
+Public gameplay reference: https://github.com/Slimefun/Slimefun4/wiki/Talismans .
+Public ingredient lists: https://slimefun.page/item/176-talisman-of-the-warrior ,
+https://slimefun.page/item/177-ender-talisman-of-the-warrior ,
+https://slimefun.page/item/178-talisman-of-the-knight ,
+https://slimefun.page/item/179-ender-talisman-of-the-knight .
+Owner CSV verifies 2200183–2200186 on Emerald. Warrior uses Common Talisman
+and two Reinforced Alloy Ingots; Knight upgrades Warrior with two Gilded Iron;
+both require four Magical Lump III. The Ender upgrades use four Ender Lump III.
+Original layouts and single-output convention are Slimeworks choices (the
+reference displays four outputs). Strength III for 3 minutes and 30% chance
+of Regeneration IV for 5 seconds follow the public behavior. Limit triggers
+to positive incoming melee, sweeping and projectile damage, preserve incoming
+damage and existing matching effects, allow both distinct buffs on one hit,
+and stop on failed/uncertain debit. Damage event admission occurs before the
+final native hit; a later veto or lethal hit may still consume a talisman.
+No forced potion effect or speculative refund.

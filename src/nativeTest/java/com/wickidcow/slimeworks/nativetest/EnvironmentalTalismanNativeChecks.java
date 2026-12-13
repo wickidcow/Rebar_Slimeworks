@@ -34,6 +34,7 @@ final class EnvironmentalTalismanNativeChecks {
             case FIRE -> DamageType.ON_FIRE;
             case WATER -> DamageType.DROWN;
             case LAVA -> DamageType.LAVA;
+            case WARRIOR,KNIGHT -> DamageType.MOB_ATTACK;
         };
         return new EntityDamageEvent(p,family.cause(),DamageSource.builder(type).build(),damage);
     }
@@ -45,6 +46,7 @@ final class EnvironmentalTalismanNativeChecks {
                 "Expected one installed shared environmental listener");
         for (Family family:Family.values()) runFamily(items,logger,family);
         checkShared(items,logger);
+        checkCombat(items,logger);
     }
 
     @SuppressWarnings("removal")
@@ -57,17 +59,21 @@ final class EnvironmentalTalismanNativeChecks {
         var listener = new EnvironmentalTalismanListener(items,logger,(p,id) -> {
             onResearch[0].run();
             return researched[0];
-        });
-        var other = new EnvironmentalTalismanListener(items,logger,(p,id) -> true);
+        },()->0);
+        var other = new EnvironmentalTalismanListener(items,logger,(p,id) -> true,()->0);
         var fire=switch(family) {
             case FIRE -> items.fireTalisman();
             case WATER -> items.waterTalisman();
             case LAVA -> items.lavaTalisman();
+            case WARRIOR -> items.warriorTalisman();
+            case KNIGHT -> items.knightTalisman();
         };
         var ender=switch(family) {
             case FIRE -> items.enderFireTalisman();
             case WATER -> items.enderWaterTalisman();
             case LAVA -> items.enderLavaTalisman();
+            case WARRIOR -> items.enderWarriorTalisman();
+            case KNIGHT -> items.enderKnightTalisman();
         };
         var fake = ItemStack.of(Material.EMERALD);
         fake.setData(DataComponentTypes.ITEM_MODEL, Key.key(family.ordinaryId().toString()));
@@ -94,10 +100,10 @@ final class EnvironmentalTalismanNativeChecks {
             var burn = damage(f.player,family,2);
             listener.onDamage(burn);
             listener.onDamage(damage(f.player,family,2));
-            check(burn.isCancelled() && f.effectCalls==1 && fire.equals(f.storage.getItem(0)) &&
+            check(burn.isCancelled()==family.cancelsDamage() && f.effectCalls==1 && fire.equals(f.storage.getItem(0)) &&
                     ender.asQuantity(2).equals(f.storage.getItem(1)) && ender.equals(f.ender.getItem(2)) &&
                     ItemStack.of(Material.DIAMOND,7).equals(f.storage.getItem(3)) &&
-                    f.effect != null && f.effect.getDuration()==3600 && f.effect.getAmplifier()==0,
+                    f.effect != null && f.effect.getDuration()==family.duration() && f.effect.getAmplifier()==family.amplifier(),
                     "Stack debit, tier priority, effect or repeat protection failed");
             f.reset(fire);
             f.permission=false;
@@ -134,17 +140,17 @@ final class EnvironmentalTalismanNativeChecks {
             f.ender.setItem(2,ender);
             burn=damage(f.player,family,2);
             listener.onDamage(burn);
-            check(burn.isCancelled() && f.ender.getItem(2)==null && f.effectCalls==1,"Ender final item not consumed");
+            check(burn.isCancelled()==family.cancelsDamage() && f.ender.getItem(2)==null && f.effectCalls==1,"Ender final item not consumed");
             f.reset(null);
             f.offhand=fire.clone();
             burn=damage(f.player,family,2);
             listener.onDamage(burn);
-            check(burn.isCancelled() && empty(f.offhand) && f.effectCalls==1,"Offhand final item not consumed");
+            check(burn.isCancelled()==family.cancelsDamage() && empty(f.offhand) && f.effectCalls==1,"Offhand final item not consumed");
             f.reset(ender);
             f.mode=GameMode.ADVENTURE;
             burn=damage(f.player,family,2);
             listener.onDamage(burn);
-            check(burn.isCancelled() && f.storage.getItem(0)==null,"Carried Ender Talisman failed");
+            check(burn.isCancelled()==family.cancelsDamage() && f.storage.getItem(0)==null,"Carried Ender Talisman failed");
             f.mode=GameMode.SURVIVAL;
 
             for (int count : new int[]{2,1}) {
@@ -197,7 +203,7 @@ final class EnvironmentalTalismanNativeChecks {
             f.onEffect=() -> other.onDamage(nested);
             burn=damage(f.player,family,2);
             listener.onDamage(burn);
-            check(burn.isCancelled() && !nested.isCancelled() && f.effectCalls==1 &&
+            check(burn.isCancelled()==family.cancelsDamage() && !nested.isCancelled() && f.effectCalls==1 &&
                     f.storage.getItem(0)==null,"Final debit or effect callback guard failed");
         } finally {
             f.storage.clear(); f.ender.clear();
@@ -206,6 +212,8 @@ final class EnvironmentalTalismanNativeChecks {
             case FIRE -> "FIREFIGHTER";
             case WATER -> "WATER_BREATHER";
             case LAVA -> "LAVA_WALKER";
+            case WARRIOR -> "WARRIOR";
+            case KNIGHT -> "KNIGHT";
         };
         logger.info("SLIMEWORKS_NATIVE_"+marker+"_TALISMAN_PASS (tier and stack debit, native effect proposal, cancellation/refund and foreign-slot conservation)");
     }
@@ -239,12 +247,84 @@ final class EnvironmentalTalismanNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_ENVIRONMENTAL_TALISMAN_SHARED_PASS (cross-family guard and common resistance)");
     }
 
+    @SuppressWarnings("removal")
+    private static void checkCombat(SlimeworksItems items,Logger logger) {
+        int[] roll={0}, rolls={0};
+        var listener=new EnvironmentalTalismanListener(items,logger,(p,id)->true,()->{ rolls[0]++; return roll[0]; });
+        var f=new Fixture(null);
+        var warrior=items.warriorTalisman();
+        var knight=items.knightTalisman();
+        var enderKnight=items.enderKnightTalisman();
+        try {
+            int success=0;
+            for (int n=0;n<100;n++) {
+                f.reset(knight.asQuantity(3));
+                f.ender.setItem(0,enderKnight.asQuantity(2));
+                roll[0]=n;
+                var hit=damage(f.player,Family.KNIGHT,4);
+                listener.onDamage(hit);
+                check(!hit.isCancelled() && hit.getDamage()==4 && hit.getFinalDamage()==4,
+                        "Combat talisman altered incoming hit");
+                check(enderKnight.asQuantity(2).equals(f.ender.getItem(0)),"Knight rolled again on second tier");
+                if (n<30) {
+                    check(f.effectCalls==1 && knight.asQuantity(2).equals(f.storage.getItem(0)) &&
+                            f.effects.containsKey(PotionEffectType.REGENERATION),"Successful Knight roll did not debit exactly once");
+                    success++;
+                } else check(f.effectCalls==0 && f.writes==0 && knight.asQuantity(3).equals(f.storage.getItem(0)),
+                        "Failed Knight roll spent a talisman");
+            }
+            check(success==30 && rolls[0]==100,"Knight probability or one-roll invariant failed");
+            f.reset(warrior);
+            f.storage.setItem(1,knight);
+            roll[0]=0;
+            var hit=damage(f.player,Family.WARRIOR,4);
+            listener.onDamage(hit);
+            check(!hit.isCancelled() && hit.getDamage()==4 && f.effectCalls==2 &&
+                    f.storage.getItem(0)==null && f.storage.getItem(1)==null &&
+                    f.effects.containsKey(PotionEffectType.STRENGTH) && f.effects.containsKey(PotionEffectType.REGENERATION),
+                    "Independent combat buffs did not both activate without changing damage");
+            f.storage.setItem(0,warrior);
+            f.storage.setItem(1,knight);
+            listener.onDamage(damage(f.player,Family.KNIGHT,4));
+            check(f.effectCalls==2 && warrior.equals(f.storage.getItem(0)) && knight.equals(f.storage.getItem(1)),
+                    "Existing combat effects spent additional items");
+            for (var cause:List.of(EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK,EntityDamageEvent.DamageCause.PROJECTILE)) {
+                f.reset(warrior);
+                var event=new EntityDamageEvent(f.player,cause,DamageSource.builder(
+                        cause==EntityDamageEvent.DamageCause.PROJECTILE?DamageType.ARROW:DamageType.PLAYER_ATTACK).build(),2);
+                listener.onDamage(event);
+                check(!event.isCancelled() && f.effectCalls==1 && f.storage.getItem(0)==null,
+                        "Supported combat hit failed: "+cause);
+            }
+            f.reset(warrior);
+            listener.onDamage(new EntityDamageEvent(f.player,EntityDamageEvent.DamageCause.FALL,
+                    DamageSource.builder(DamageType.FALL).build(),2));
+            check(f.effectCalls==0 && f.writes==0 && warrior.equals(f.storage.getItem(0)),
+                    "Noncombat damage spent Warrior");
+            f.reset(knight);
+            var stale=new EnvironmentalTalismanListener(items,logger,(p,id)->true,()->{
+                f.storage.setItem(0,ItemStack.of(Material.DIAMOND)); return 0;
+            });
+            stale.onDamage(damage(f.player,Family.KNIGHT,2));
+            check(f.effectCalls==0 && f.writes==0 && ItemStack.of(Material.DIAMOND).equals(f.storage.getItem(0)),
+                    "Chance callback changed possession but debited a foreign item");
+            f.reset(warrior);
+            f.storage.setItem(1,knight);
+            f.rejectEffect=true;
+            listener.onDamage(damage(f.player,Family.WARRIOR,2));
+            check(f.effectCalls==1 && warrior.equals(f.storage.getItem(0)) && knight.equals(f.storage.getItem(1)),
+                    "Failed first combat activation did not stop further debit");
+        } finally { f.storage.clear(); f.ender.clear(); }
+        logger.info("SLIMEWORKS_NATIVE_COMBAT_TALISMAN_SHARED_PASS (30/100 exact rolls, one roll per event, independent buffs, unchanged damage, stale chance callback and failure isolation)");
+    }
+
     private static boolean empty(ItemStack item) { return item==null || item.getType().isAir(); }
 
     private static final class Fixture {
         final Inventory storage=Bukkit.createInventory(null,36), ender=Bukkit.createInventory(null,27);
         ItemStack offhand;
         PotionEffect effect;
+        final java.util.Map<PotionEffectType,PotionEffect> effects=new java.util.HashMap<>();
         int effectCalls,writes,fireTicks=60;
         boolean permission=true, online=true, dead, rejectEffect;
         GameMode mode=GameMode.SURVIVAL;
@@ -270,16 +350,20 @@ final class EnvironmentalTalismanNativeChecks {
                 case "getGameMode" -> mode;
                 case "getFireTicks" -> fireTicks;
                 case "getPotionEffect" -> {
-                    yield effect!=null && effect.getType().equals(args[0]) ? effect : null;
+                    yield effects.get(args[0]);
                 }
                 case "addPotionEffect" -> {
                     effectCalls++;
                     var proposed=(PotionEffect)args[0];
-                    check(proposed.getType().equals(family.effect()) &&
-                            proposed.getDuration()==EnvironmentalTalismanListener.DURATION &&
-                            proposed.getAmplifier()==0, "Wrong native potion");
+                    check(java.util.Arrays.stream(Family.values()).anyMatch(expected ->
+                            (family==null || family==expected) && proposed.getType().equals(expected.effect()) &&
+                            proposed.getDuration()==expected.duration() && proposed.getAmplifier()==expected.amplifier()),
+                            "Wrong native potion");
                     onEffect.run();
-                    if (!rejectEffect) effect=proposed;
+                    if (!rejectEffect) {
+                        effect=proposed;
+                        effects.put(proposed.getType(),proposed);
+                    }
                     yield !rejectEffect;
                 }
                 default -> throw new AssertionError("Unexpected player method: "+method.getName());
@@ -294,7 +378,7 @@ final class EnvironmentalTalismanNativeChecks {
         void reset(ItemStack item) {
             storage.clear(); ender.clear(); offhand=null;
             storage.setItem(0,item==null?null:item.clone());
-            effect=null; effectCalls=0; writes=0;
+            effect=null; effects.clear(); effectCalls=0; writes=0;
             rejectEffect=false; afterWrite=() -> {}; onEffect=() -> {};
         }
     }

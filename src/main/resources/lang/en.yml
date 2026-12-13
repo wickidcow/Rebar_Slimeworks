@@ -813,3 +813,27 @@ item:
     lore: |-
       <arrow> Lava damage grants Fire Resistance I for 3 minutes
       <arrow> Consumes one; works in inventory or Ender Chest
+
+  warrior_talisman:
+    name: "Talisman of the Warrior"
+    lore: |-
+      <arrow> Incoming combat hits grant Strength III for 3 minutes
+      <arrow> Consumes one; does not prevent incoming damage
+
+  ender_warrior_talisman:
+    name: "Ender Talisman of the Warrior"
+    lore: |-
+      <arrow> Incoming combat hits grant Strength III for 3 minutes
+      <arrow> Consumes one from inventory or Ender Chest
+
+  knight_talisman:
+    name: "Talisman of the Knight"
+    lore: |-
+      <arrow> 30% chance to grant Regeneration IV for 5 seconds on combat hits
+      <arrow> Consumes one only on successful activation
+
+  ender_knight_talisman:
+    name: "Ender Talisman of the Knight"
+    lore: |-
+      <arrow> 30% chance to grant Regeneration IV for 5 seconds on combat hits
+      <arrow> Works in inventory or Ender Chest
