@@ -299,3 +299,22 @@ proposal. Bounded weak event keys avoid retaining completed events;
 saturation refuses bonuses, not native experience. No world/item/XP
 balance write. This is not proof of actual connected-player pickup or
 full historical XP-source parity.
+
+### Magician Talismans — native enchanting proposal
+Public observable gameplay: https://github.com/Slimefun/Slimefun4/wiki/Talismans
+(80% chance of one extra enchantment, reusable).
+Public recipe reference: https://beyondhorizonsmc.com/wiki/items/magician_talisman
+(Common Talisman, four Ender Lump III and two Enchanting Tables).
+Owner CSV reserves 2200179/2200180, Emerald. Public Paper API:
+https://jd.papermc.io/paper/26.3/org/bukkit/event/enchantment/EnchantItemEvent.html
+and https://jd.papermc.io/paper/26.3/org/bukkit/enchantments/Enchantment.html .
+Use the native enchanting-table registry tag, ordinary minecraft noncursed
+compatible enchantments, one new normal starting level, no existing-level
+changes. Initial scope is unenchanted, damageable, default-model vanilla
+equipment with no custom PDC, not books or custom equipment. Require exact
+table/view, target, lapis, current player level, cost/button/hint and offer
+snapshot; deny stale/invalid proposals. No direct enchant, XP grant/debit,
+lapis write or change to cancellation. Later native/third-party processing
+owns final delivery; connected-player behavior is unverified. One chance
+roll per admitted event instance, bounded weak replay guard. Neither
+Magician nor dependent Wise is exposed until controlled startup activation.

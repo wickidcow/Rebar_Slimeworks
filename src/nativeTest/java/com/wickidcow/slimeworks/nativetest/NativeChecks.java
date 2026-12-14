@@ -259,6 +259,7 @@ public final class NativeChecks extends JavaPlugin {
         StormStaffChargeNativeChecks.run(items, getLogger());
         AnvilTalismanTransactionNativeChecks.run(items, getLogger());
         WiseTalismanAdmissionNativeChecks.run(world,items,getLogger());
+        MagicianTalismanNativeChecks.run(world,items,getLogger());
         return items;
     }
 

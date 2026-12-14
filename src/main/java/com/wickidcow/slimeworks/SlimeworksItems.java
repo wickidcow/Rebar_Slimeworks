@@ -699,6 +699,12 @@ public final class SlimeworksItems {
     public ItemStack enderWiseTalismanTemplate() {
         return createTemplate(Material.EMERALD, WiseTalismanListener.ENDER);
     }
+    public ItemStack magicianTalismanTemplate() {
+        return createTemplate(Material.EMERALD, MagicianTalismanListener.ORDINARY);
+    }
+    public ItemStack enderMagicianTalismanTemplate() {
+        return createTemplate(Material.EMERALD, MagicianTalismanListener.ENDER);
+    }
 
     public boolean anvilTalismansEnabled() { return anvilTalismansEnabled; }
     // Fresh canonical owner-pack templates; registry exposure is startup-gated.

@@ -583,3 +583,14 @@ capacity. Actual connected-client pickups, Mending, XP conversion loops,
 orb merge provenance, Magician acquisition and opt-in/default behavior
 require further validation. Do not register or expose the Wise recipe
 before its authentic prerequisite is implemented.
+
+### Magician Talisman (pre-activation)
+Use the mandatory synthetic native enchantment fixture to verify the
+80/100 proposal boundary, one compatible added starting-level enchantment,
+no conflict, treasure, curse or duplicate, and no changes to the original
+item, lapis, XP level, event cost or cancellation. Check ordinary/offhand
+and Ender Chest possession, permission/research, foreign metadata, changed
+table/view/offer and callback reentry. Before activation, test an actual
+connected player enchanting at a real table, with native lapis and XP
+consumption, cancellation and competing plugins. Do not infer successful
+native delivery from synthetic proposal modification alone.
