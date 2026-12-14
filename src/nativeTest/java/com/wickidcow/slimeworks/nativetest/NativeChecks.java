@@ -188,6 +188,8 @@ public final class NativeChecks extends JavaPlugin {
                     "Only one ingredient per slot was consumed on final stack merge");
         }
 
+        verifyCraftingInventoryLimit(station, top, bottom, inventory, items);
+
         fill(inventory, 2);
         ItemStack renamed = ItemStack.of(Material.BOWL, 2);
         renamed.editMeta(meta -> meta.displayName(Component.text("Other plugin bowl")));
@@ -513,6 +515,65 @@ public final class NativeChecks extends JavaPlugin {
                     }
                     default -> throw new AssertionError("Unexpected precedence block access: " + method.getName());
                 });
+    }
+
+    /** Real dispenser storage with a controlled reported inventory limit.
+     * Paper does not guarantee custom limits survive across wrappers. */
+    private static void verifyCraftingInventoryLimit(EnhancedCraftingListener station, Block top,
+                                                     Block bottom, Inventory actual, SlimeworksItems items) {
+        var limit = new java.util.concurrent.atomic.AtomicInteger(2);
+        Inventory capped = (Inventory) java.lang.reflect.Proxy.newProxyInstance(
+                Inventory.class.getClassLoader(), new Class<?>[]{Inventory.class},
+                (proxy, method, args) -> method.getName().equals("getMaxStackSize")
+                        ? limit.get() : method.invoke(actual, args));
+        Dispenser state = (Dispenser) bottom.getState();
+        Dispenser cappedState = (Dispenser) java.lang.reflect.Proxy.newProxyInstance(
+                Dispenser.class.getClassLoader(), new Class<?>[]{Dispenser.class},
+                (proxy, method, args) -> method.getName().equals("getInventory")
+                        ? capped : method.invoke(state, args));
+        Block cappedBottom = (Block) java.lang.reflect.Proxy.newProxyInstance(
+                Block.class.getClassLoader(), new Class<?>[]{Block.class},
+                (proxy, method, args) -> method.getName().equals("getState")
+                        ? cappedState : method.invoke(bottom, args));
+        Block cappedTop = (Block) java.lang.reflect.Proxy.newProxyInstance(
+                Block.class.getClassLoader(), new Class<?>[]{Block.class},
+                (proxy, method, args) -> method.getName().equals("getRelative")
+                        && args.length == 1 && args[0] == BlockFace.DOWN
+                        ? cappedBottom : method.invoke(top, args));
+
+        fill(actual, 2);
+        ItemStack output = items.goldPan();
+        output.setAmount(2);
+        actual.setItem(6, output);
+        ItemStack[] before = snapshot(actual);
+        require(station.craft(cappedTop) == OUTPUT_BLOCKED,
+                "Inventory-specific cap must block an otherwise mergeable Gold Pan");
+        require(Arrays.equals(before, snapshot(actual)), "Cap-blocked craft must not debit inputs");
+
+        output.setAmount(1);
+        actual.setItem(6, output);
+        require(station.craft(cappedTop) == CRAFTED, "Merge within inventory-specific cap must succeed");
+        require(actual.getItem(6).getAmount() == 2, "Merge must reach but never exceed cap");
+        for (int i = 0; i < 6; i++)
+            require(actual.getItem(i).getAmount() == 1, "Cap-limited merge must debit exactly one");
+
+        fill(actual, 3);
+        before = snapshot(actual);
+        require(station.craft(cappedTop) == INVALID_INVENTORY,
+                "Source stacks above reported inventory cap must be rejected");
+        require(Arrays.equals(before, snapshot(actual)), "Malformed source must remain unchanged");
+
+        fill(actual, 1);
+        limit.set(0);
+        before = snapshot(actual);
+        require(station.craft(cappedTop) == INVALID_INVENTORY,
+                "Nonpositive inventory limit must reject the transaction");
+        require(Arrays.equals(before, snapshot(actual)), "Invalid limit must preserve all ingredients");
+        limit.set(2);
+        require(station.craft(cappedTop) == CRAFTED, "Fresh craft must recover after valid limit returns");
+        require(actual.getItem(0).isSimilar(items.goldPan()) && actual.getItem(0).getAmount() == 1,
+                "Fresh craft must deliver exactly one authentic Gold Pan");
+        for (int i = 1; i < 9; i++) require(empty(actual.getItem(i)), "Only fresh output remains");
     }
 
     private static ItemStack[] snapshot(Inventory inventory) {

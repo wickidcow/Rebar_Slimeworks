@@ -388,12 +388,14 @@ public final class EnhancedCraftingListener implements Listener {
         int bucketReturnMask = 0;
         // Preserve fail-closed malformed-stack handling even if no shape fits.
         // Cache quantities and effective caps once for this immutable snapshot.
+        int inventoryLimit = inventory.getMaxStackSize();
+        if (inventoryLimit < 1) return Outcome.INVALID_INVENTORY;
         int[] amounts = new int[9];
         int[] caps = new int[9];
         for (int i = 0; i < 9; i++) {
             if (ids[i] == null) continue;
             amounts[i] = before[i].getAmount();
-            caps[i] = before[i].getMaxStackSize();
+            caps[i] = Math.min(before[i].getMaxStackSize(), inventoryLimit);
             if (amounts[i] < 1 || caps[i] < 1 || amounts[i] > caps[i])
                 return Outcome.INVALID_INVENTORY;
         }
@@ -421,6 +423,10 @@ public final class EnhancedCraftingListener implements Listener {
                     case READY, PATTERN_MISMATCH -> throw new IllegalStateException("Unexpected plan status");
                 };
             }
+            // A fresh local output cell is also subject to the inventory cap.
+            // The planner's existing-stack merges already respect caps[].
+            if (external == null && recipe.output().getAmount() > inventoryLimit)
+                return Outcome.OUTPUT_BLOCKED;
             plan = candidate;
             result = recipe.output().clone();
             bucketReturnMask = recipe.bucketReturnMask();
@@ -454,9 +460,10 @@ public final class EnhancedCraftingListener implements Listener {
             OutputChestSupport.Delivery delivery =
                     OutputChestSupport.previewInsertion(external.getInventory(), result);
             if (delivery == null) return Outcome.OUTPUT_BLOCKED;
-            if (!Arrays.equals(before, inventory.getContents()) ||
-                    !OutputChestSupport.stillMatches(delivery) ||
-                    !outputChests.routeStillMatches(bottom, route)) {
+            if (!outputChests.routeStillMatches(bottom, route) ||
+                    inventory.getMaxStackSize() != inventoryLimit ||
+                    !Arrays.equals(before, inventory.getContents()) ||
+                    !OutputChestSupport.stillMatches(delivery)) {
                 return Outcome.CHANGED;
             }
             return ExternalInventoryCommit.commit(inventory, before, after, delivery,
@@ -476,6 +483,7 @@ public final class EnhancedCraftingListener implements Listener {
         // thread, but rejects unexpected synchronous inventory changes.
         if (!available(bottom) ||
                 (outputChests != null && !outputChests.routeStillMatches(bottom, route)) ||
+                inventory.getMaxStackSize() != inventoryLimit ||
                 !Arrays.equals(before, inventory.getContents())) {
             return Outcome.CHANGED;
         }
