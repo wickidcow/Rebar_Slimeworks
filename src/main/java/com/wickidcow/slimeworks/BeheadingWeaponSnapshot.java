@@ -10,6 +10,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
@@ -80,6 +81,19 @@ public final class BeheadingWeaponSnapshot {
                             int slot, ItemStack before, int tick, double damage) {
             this.hit = hit; this.player = player; this.inventory = inventory; this.slot = slot;
             this.before = before; this.tick = tick; this.damage = damage;
+        }
+
+        // Do not inspect the held item at death: vanilla may have worn or
+        // broken it. Recheck the exact admitted event and damage instead.
+        private boolean matchesDeath(EntityDeathEvent death) {
+            return Bukkit.isPrimaryThread() &&
+                    Double.compare(hit.getFinalDamage(), damage) == 0 &&
+                    BeheadingDrops.matchesObservedHit(death, hit, tick);
+        }
+
+        BeheadingDrops.Plan captureAuthorizedDrops(EntityDeathEvent death) {
+            if (!matchesDeath(death)) return null;
+            return BeheadingDrops.captureBound(death, player, () -> matchesDeath(death));
         }
 
         /**

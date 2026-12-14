@@ -12,6 +12,7 @@ import org.bukkit.damage.*;
 import org.bukkit.entity.*;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
@@ -164,6 +165,59 @@ final class BeheadingWeaponNativeChecks {
             check(allow.authorize(nested, template) != null && researchCalls[0] == 2 &&
                     template.equals(hand[0]) && slot[0] == 4,
                     "Fresh authorization failed or mutated inventory");
+            // Deliberately synthetic last-damage evidence on a real mob's
+            // interface. This tests composition, not engine weapon provenance.
+            var last = new EntityDamageByEntityEvent[1];
+            var observedMob = (Creeper) Proxy.newProxyInstance(Creeper.class.getClassLoader(),
+                    new Class<?>[]{Creeper.class}, (self, method, args) -> {
+                        if (method.getName().equals("getLastDamageCause")) return last[0];
+                        return method.invoke(mob, args);
+                    });
+            java.util.function.Supplier<EntityDamageByEntityEvent> observedHit = () ->
+                    new EntityDamageByEntityEvent(player, observedMob,
+                            EntityDamageEvent.DamageCause.ENTITY_ATTACK, source, 5);
+            java.util.function.Supplier<EntityDeathEvent> death = () ->
+                    new EntityDeathEvent(observedMob, source,
+                            new java.util.ArrayList<>(java.util.List.of(ItemStack.of(Material.BONE, 2))), 7);
+            var admittedHit = observedHit.get();
+            var admission = allow.authorize(admittedHit, template);
+            check(admission != null, "Missing composed approval");
+            last[0] = admittedHit;
+            var associatedDeath = death.get();
+            // Death must not inspect a replacement held item, or restore the sword.
+            hand[0] = ItemStack.of(Material.AIR);
+            var drops = admission.captureDrops(associatedDeath);
+            check(drops != null && admission.captureDrops(associatedDeath) == null &&
+                    drops.attempt(0) && !drops.attempt(0) &&
+                    associatedDeath.getDrops().equals(java.util.List.of(
+                            ItemStack.of(Material.BONE, 2), ItemStack.of(Material.CREEPER_HEAD))) &&
+                    associatedDeath.getDroppedExp() == 7 && hand[0].getType().isAir(),
+                    "Composed authorized proposal did not conserve loot/XP or replayed");
+            hand[0] = template.clone();
+            var wrongHit = observedHit.get();
+            var wrongAdmission = allow.authorize(wrongHit, template);
+            check(wrongAdmission != null && wrongAdmission.captureDrops(death.get()) == null,
+                    "Earlier exact-tick hit was accepted for a different death");
+            last[0] = wrongHit;
+            check(wrongAdmission.captureDrops(death.get()) == null,
+                    "Rejected association was retried");
+            var staleHit = observedHit.get();
+            var staleAdmission = allow.authorize(staleHit, template);
+            last[0] = staleHit;
+            var staleDeath = death.get();
+            var staleDrops = staleAdmission.captureDrops(staleDeath);
+            check(staleDrops != null, "Missing stale test proposal");
+            last[0] = observedHit.get();
+            check(!staleDrops.attempt(0) && staleDeath.getDrops().size() == 1 &&
+                    staleDeath.getDroppedExp() == 7, "Stale fatal association delivered loot");
+            var cancelledHit = observedHit.get();
+            var cancelledAdmission = allow.authorize(cancelledHit, template);
+            last[0] = cancelledHit;
+            cancelledHit.setCancelled(true);
+            check(cancelledAdmission.captureDrops(death.get()) == null,
+                    "Cancelled admitted hit delivered a proposal");
+            check(template.equals(hand[0]), "Composed proposal changed held inventory");
+            logger.info("SLIMEWORKS_NATIVE_BEHEADING_BOUND_PROPOSAL_PASS (synthetic player/last-hit evidence, one-use approval, stale association and inventory/XP conservation)");
             logger.info("SLIMEWORKS_NATIVE_BEHEADING_AUTHORIZATION_PASS (synthetic player, exact identity, permission/research refusal, callback reentry, stale observation and recovery)");
             logger.info("SLIMEWORKS_NATIVE_BEHEADING_WEAPON_SNAPSHOT_PASS (synthetic player, exact template, spoof, slot swap and final-wear observation)");
         } finally {mob.remove();}

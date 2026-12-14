@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.BooleanSupplier;
 
 /**
  * Experimental death-drop proposal only. No weapon registration, authorization,
@@ -61,8 +62,14 @@ public final class BeheadingDrops {
                 hitSource.getDamageType().equals(deathSource.getDamageType());
     }
 
+    /** Low-level probability fixture only; gameplay must use an admitted hit. */
     public static Plan capture(EntityDeathEvent event, Player attacker) {
-        if (!Bukkit.isPrimaryThread() || active || event == null || attacker == null) return null;
+        return captureBound(event, attacker, () -> true);
+    }
+
+    static Plan captureBound(EntityDeathEvent event, Player attacker, BooleanSupplier association) {
+        if (!Bukkit.isPrimaryThread() || active || event == null || attacker == null ||
+                !association.getAsBoolean()) return null;
         var rule = RULES.get(event.getEntityType());
         if (rule == null || ATTEMPTED.containsKey(event) || ATTEMPTED.size() >= MAX_ATTEMPTS ||
                 !eligible(event, attacker)) return null;
@@ -75,7 +82,7 @@ public final class BeheadingDrops {
                     item.getAmount() < 1 || item.getAmount() > item.getMaxStackSize()) return null;
             snapshot.add(item.clone());
         }
-        return new Plan(event, attacker, rule, drops, List.copyOf(snapshot), event.getDroppedExp());
+        return new Plan(event, attacker, rule, drops, List.copyOf(snapshot), event.getDroppedExp(), association);
     }
 
     private static boolean eligible(EntityDeathEvent event, Player attacker) {
@@ -94,15 +101,16 @@ public final class BeheadingDrops {
         private final Rule rule;
         private final List<ItemStack> drops, before;
         private final int xp;
+        private final BooleanSupplier association;
         private Plan(EntityDeathEvent event, Player attacker, Rule rule, List<ItemStack> drops,
-                     List<ItemStack> before, int xp) {
+                     List<ItemStack> before, int xp, BooleanSupplier association) {
             this.event = event; this.attacker = attacker; this.rule = rule;
-            this.drops = drops; this.before = before; this.xp = xp;
+            this.drops = drops; this.before = before; this.xp = xp; this.association = association;
         }
 
         public boolean isCurrent() {
             return Bukkit.isPrimaryThread() && !ATTEMPTED.containsKey(event) &&
-                    eligible(event, attacker) && event.getDrops() == drops &&
+                    association.getAsBoolean() && eligible(event, attacker) && event.getDrops() == drops &&
                     drops.size() == before.size() && before.equals(drops) && event.getDroppedExp() == xp;
         }
 

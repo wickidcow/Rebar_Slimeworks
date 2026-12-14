@@ -5,6 +5,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Objects;
@@ -37,7 +38,33 @@ public final class BeheadingAuthorization {
         this.logger = Objects.requireNonNull(logger);
     }
 
-    public BeheadingWeaponSnapshot.Observation authorize(EntityDamageByEntityEvent hit, ItemStack canonical) {
+    /**
+     * Opaque one-use bridge from permission/research admission to the exact
+     * observed death. A raw weapon snapshot cannot create this approval.
+     * This is still not proof of the engine's actual weapon; no production
+     * listener may activate Beheading until connected-client evidence exists.
+     */
+    public static final class Approval {
+        private final BeheadingWeaponSnapshot.Observation observation;
+        private boolean used;
+
+        private Approval(BeheadingWeaponSnapshot.Observation observation) {
+            this.observation = observation;
+        }
+
+        public boolean isCurrentAtObservation() {
+            return !used && observation.isCurrentAtObservation();
+        }
+
+        public BeheadingDrops.Plan captureDrops(EntityDeathEvent death) {
+            if (!Bukkit.isPrimaryThread() || used) return null;
+            // A wrong, stale or cancelled death also exhausts the approval.
+            used = true;
+            return observation.captureAuthorizedDrops(death);
+        }
+    }
+
+    public Approval authorize(EntityDamageByEntityEvent hit, ItemStack canonical) {
         if (!Bukkit.isPrimaryThread() || active || hit == null || hit.isCancelled() ||
                 !(hit.getDamager() instanceof Player player)) return null;
         active = true;
@@ -53,7 +80,7 @@ public final class BeheadingAuthorization {
             if (!player.hasPermission(PERMISSION) || !observation.isCurrentAtObservation() ||
                     !research.test(player, BeheadingWeaponSnapshot.ID) ||
                     !player.hasPermission(PERMISSION) || !observation.isCurrentAtObservation()) return null;
-            return observation;
+            return new Approval(observation);
         } catch (RuntimeException failure) {
             if (!warned) {
                 warned = true;
