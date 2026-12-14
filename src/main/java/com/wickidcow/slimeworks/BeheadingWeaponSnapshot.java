@@ -1,6 +1,7 @@
 package com.wickidcow.slimeworks;
 
 import io.github.pylonmc.rebar.item.RebarItem;
+import io.github.pylonmc.rebar.registry.RebarRegistry;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
@@ -27,8 +28,16 @@ public final class BeheadingWeaponSnapshot {
     public static Observation capture(EntityDamageByEntityEvent hit, ItemStack canonical) {
         if (!Bukkit.isPrimaryThread() || hit == null ||
                 !(hit.getDamager() instanceof Player player) || !eligible(hit, player)) return null;
-        var normalized = zeroWear(canonical);
-        if (normalized == null || !RebarItem.isRebarItem(canonical, ID)) return null;
+        // The caller is not an identity authority. A matching pair of altered
+        // stacks must not turn a counterfeit or future schema into a valid hit.
+        var schema = RebarRegistry.ITEMS.get(ID);
+        if (schema == null || canonical == null) return null;
+        var registered = schema.getOriginalTemplate();
+        if (!registered.equals(canonical) || !RebarItem.isRebarItem(registered, ID) ||
+                !(registered.getItemMeta() instanceof Damageable pristine) ||
+                pristine.getDamage() != 0) return null;
+        var normalized = zeroWear(registered);
+        if (normalized == null) return null;
         var inventory = player.getInventory();
         int slot = inventory.getHeldItemSlot();
         if (slot < 0 || slot > 8) return null;

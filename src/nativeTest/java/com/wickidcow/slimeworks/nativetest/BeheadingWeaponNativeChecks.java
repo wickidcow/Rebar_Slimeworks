@@ -84,11 +84,22 @@ final class BeheadingWeaponNativeChecks {
             hand[0] = template.clone();
             hand[0].editMeta(meta -> meta.getPersistentDataContainer().set(schema, PersistentDataType.INTEGER, 2));
             check(BeheadingWeaponSnapshot.capture(hit, template) == null, "Future schema admitted");
+            check(BeheadingWeaponSnapshot.capture(hit, hand[0]) == null,
+                    "Caller-supplied future-schema canonical admitted");
+            hand[0] = template.clone();
+            hand[0].editMeta(meta -> meta.displayName(
+                    net.kyori.adventure.text.Component.text("Counterfeit canonical")));
+            check(BeheadingWeaponSnapshot.capture(hit, hand[0].clone()) == null,
+                    "Caller-supplied renamed canonical admitted");
             hand[0] = template.clone();
             var wear = (Damageable) hand[0].getItemMeta();
             wear.setDamage(Material.IRON_SWORD.getMaxDurability()-1);
             hand[0].setItemMeta(wear);
             var lastUse = hand[0].clone();
+            check(BeheadingWeaponSnapshot.capture(hit, lastUse) == null,
+                    "Worn sword accepted as the pristine registered canonical");
+            check(BeheadingWeaponSnapshot.capture(hit, null) == null,
+                    "Missing canonical accepted");
             var worn = BeheadingWeaponSnapshot.capture(hit, template);
             check(worn != null && worn.isCurrentAtObservation() && lastUse.equals(hand[0]),
                     "Last-use snapshot rejected or mutated");
@@ -116,6 +127,11 @@ final class BeheadingWeaponNativeChecks {
             check(allow.authorize(fresh.get(), template) == null &&
                     permissionCalls[0] == beforePermission && researchCalls[0] == 0,
                     "Counterfeit reached permission/research");
+            hand[0] = template.clone();
+            hand[0].editMeta(meta -> meta.getPersistentDataContainer().set(schema, PersistentDataType.INTEGER, 2));
+            check(allow.authorize(fresh.get(), hand[0].clone()) == null &&
+                    permissionCalls[0] == beforePermission && researchCalls[0] == 0,
+                    "Untrusted canonical reached external authorization");
             hand[0] = template.clone();
             var permissionDenied = fresh.get();
             permitted[0] = false;
