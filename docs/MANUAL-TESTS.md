@@ -544,3 +544,17 @@ Before activation, verify exact inventory/offhand/Ender Chest debit, native
 player event-item identity, cancellation ordering, unsupported tools and
 recovery without ever copying a broken item back into inventory. No
 production recipe or registry entry during this preflight.
+
+### Anvil Talisman exact debit preflight
+Run the disposable native inventory-mirror fixture after the normal
+registration checks. Verify one item consumed from storage/offhand or
+Tier II Ender Chest, a uniquely matching original held tool repaired without
+replacement, and exact preservation of other components and slots. Test
+ambiguous equal items, detached event item, selected-slot changes, native
+damage change/cancellation, denied research or permission, post-write
+failure, foreign slot, replaced inventory, disconnect and recursive use.
+An uncertain repair is not automatically compensated. Test-only late
+registration and synthetic player are not production exposure or live-player
+verification. Before enabling on a real server, validate actual player mining,
+combat and offhand durability events with a disposable world and protection
+plugins.

@@ -239,3 +239,16 @@ rather than replacing an item after a break event. Deliberately exclude
 unsupported custom identities and nonterminal or already broken tools;
 preserve native Soulbound on supported vanilla tools. No live-player
 event guarantee or production activation yet.
+
+### Anvil Talismans — guarded debit preflight
+Paper 26.3 PlayerItemDamageEvent exposes the damage proposal and event item,
+not a hand/slot. Slimeworks conservatively requires a unique exact match
+across storage and offhand in the selected main hand or offhand, with the
+same inventory and selected slot throughout. Debit one genuine permitted,
+researched talisman from the exact original source; recheck live event and
+tool before changing only the event item's DAMAGE component. Observe the
+original held slot after repair before cancelling. Equal stacks alone do not
+establish native reference identity; a detached event item can cause an
+uncertain debit, never an automatic tool copy or talisman refund. Refund
+only attributable pre-repair failures; later plugin changes and crashes are
+not atomic. No production activation in this stage.
