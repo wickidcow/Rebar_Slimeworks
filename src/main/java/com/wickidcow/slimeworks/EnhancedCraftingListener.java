@@ -103,8 +103,29 @@ public final class EnhancedCraftingListener implements Listener {
         return new EnhancedCraftingListener(items, logger, outputChests, true);
     }
 
+    /**
+     * Disposable native test only. A Beheading recipe is NOT part of the
+     * installed guide/registry or the ordinary listener. This constructor
+     * exercises the real dispenser transaction while player-provenance
+     * verification keeps Beheading unimplemented in production.
+     */
+    public static EnhancedCraftingListener forBeheadingCraftValidation(
+            SlimeworksItems items, Logger logger, OutputChestSupport outputChests,
+            ItemStack testOnlyRegisteredSword) {
+        return new EnhancedCraftingListener(items, logger, outputChests, false,
+                BeheadingCraftingRecipe.candidate(items, testOnlyRegisteredSword));
+    }
+
     private EnhancedCraftingListener(SlimeworksItems items, Logger logger,
                                      OutputChestSupport outputChests, boolean shapeValidation) {
+        this(items, logger, outputChests, shapeValidation, null);
+    }
+
+    private EnhancedCraftingListener(SlimeworksItems items, Logger logger,
+                                     OutputChestSupport outputChests, boolean shapeValidation,
+                                     TechnicalCraftingRecipes.Recipe testOnlyBeheading) {
+        if (shapeValidation && testOnlyBeheading != null)
+            throw new IllegalArgumentException("Unrelated experimental catalogs cannot be combined");
         this.items = Objects.requireNonNull(items);
         this.compressedCarbon = items.compressedCarbon();
         var catalog = new java.util.ArrayList<Recipe>();
@@ -127,6 +148,7 @@ public final class EnhancedCraftingListener implements Listener {
         shaped.addAll(LumpRecipes.upgrades(items));
         shaped.add(PanningRecipes.netherUpgrade(items));
         if (shapeValidation) shaped.addAll(RainbowShapeRecipes.catalog(items));
+        if (testOnlyBeheading != null) shaped.add(testOnlyBeheading);
         for (var recipe : shaped) {
             catalog.add(new Recipe(recipe.pattern(), recipe.output()));
             for (var ingredient : recipe.grid()) {
