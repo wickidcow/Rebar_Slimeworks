@@ -224,6 +224,7 @@ public final class NativeChecks extends JavaPlugin {
         getLogger().info("SLIMEWORKS_NATIVE_GUIDE_PASS (root, 20 categories, Output Chest)");
         WalkingStickNativeChecks.run(world, items, addon, getLogger());
         VampireBladeNativeChecks.run(world,items,addon,getLogger());
+        BeheadingNativeChecks.run(world,getLogger());
         MetalProcessingNativeChecks.run(world, items, addon, getLogger());
         CompressorNativeChecks.run(world, items, addon, getLogger());
         CarbonadoNativeChecks.run(world, items, addon, getLogger());

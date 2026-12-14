@@ -429,3 +429,6 @@ authorized amount and the live maximum. Invalid/cancelled/changed proposals
 fail closed. Late plugin cancellation after HIGHEST and actual native
 combat outcome remain unverified; connected-player PvP/protection, texture
 and TPS profiling must precede production approval.
+
+### Sword of Beheading — death-drop proposal only
+Observable behavior: https://github.com/Slimefun/Slimefun4/wiki/Sword-of-Beheading documents an Iron Sword with special head-drop chances (Creeper, Skeleton, Zombie 40%; Wither Skeleton 25%; players 70%). https://slimefun.page/item/38-sword-of-beheading lists two Emeralds, two Magical Lump II and a Blaze Rod at Enhanced Crafting Table. This implementation stage independently supports only the four documented mob probabilities. It appends one ordinary head to an existing valid native death proposal, not to the world or inventory; no extra skull when one is already present. Reject named or PDC-marked mobs, indirect sources, cancelled events, stale drops and XP, and lists of eight or more entries. The restricted scope is not historical parity. Native item mapping, fatal-hit weapon provenance, recipe, authorization and installed handler are separate unfinished gates. No player heads, registration or artwork changes.
