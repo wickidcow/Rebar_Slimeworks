@@ -55,11 +55,13 @@ final class GuideGraphChecks {
         var categories = buttons(core);
         check(categories.size() == CORE_ORDER.size(), "All twenty core categories must exist");
         var weapons = buttons(((PageButton) categories.getFirst()).getPage());
-        check(weapons.size() == 2
+        check(weapons.size() == 3
                 && weapons.get(0) instanceof PageButton grandma
                 && grandma.getPage().getKey().equals(key("craft_grandmas_walking_stick"))
                 && weapons.get(1) instanceof PageButton grandpa
-                && grandpa.getPage().getKey().equals(key("craft_grandpas_walking_stick")),
+                && grandpa.getPage().getKey().equals(key("craft_grandpas_walking_stick"))
+                && weapons.get(2) instanceof PageButton vampire
+                && vampire.getPage().getKey().equals(key("craft_blade_of_vampires")),
                 "Weapons must contain two native starter sticks");
         var actualKeys = new ArrayList<String>();
         for (Item icon : categories) {
@@ -102,6 +104,7 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("staff_elemental_wind"));
         expectedItemIds.add(key("grandmas_walking_stick"));
         expectedItemIds.add(key("grandpas_walking_stick"));
+        expectedItemIds.add(key("blade_of_vampires"));
         expectedItemIds.add(key("angel_talisman"));
         expectedItemIds.add(key("ender_angel_talisman"));
         expectedItemIds.add(key("fire_talisman"));
@@ -403,7 +406,12 @@ final class GuideGraphChecks {
         check(magicWorkbench.getGui(null).getItem(4, 4) instanceof PageButton, "Missing Magic Workbench catalog");
         GuidePage magicWorkbenchCatalog = ((PageButton) magicWorkbench.getGui(null).getItem(4, 4)).getPage();
         check(magicWorkbenchCatalog.getKey().equals(key("magic_workbench_recipes")) &&
-                buttons(magicWorkbenchCatalog).size() == 26, "Expected twenty-six Magic Workbench recipes");
+                buttons(magicWorkbenchCatalog).size() == 27, "Expected twenty-seven Magic Workbench recipes");
+        GuidePage bladeRecipe = ((PageButton) buttons(magicWorkbenchCatalog).getLast()).getPage();
+        check(bladeRecipe == ((PageButton) weapons.get(2)).getPage() &&
+                bladeRecipe.getKey().equals(key("craft_blade_of_vampires")) &&
+                bladeRecipe.getGui(null).getItem(7,5) instanceof PageButton bladeStation &&
+                bladeStation.getPage() == magicWorkbench, "Blade recipe must link to Magic Workbench");
         GuidePage cover = ((PageButton) buttons(magical).get(6)).getPage();
         check(cover == ((PageButton) buttons(utilityCrafting).get(2)).getPage() &&
                 cover.getKey().equals(key("craft_magical_book_cover")) &&
@@ -665,7 +673,7 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "weapons" -> 2; // Grandma and Grandpa native core weapons.
+                case "weapons" -> 3; // Two walking sticks and native Blade of Vampires.
                 case "basic_machines" -> 14;
                 case "armor" -> 6;
                 case "tools" -> 2;

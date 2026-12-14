@@ -658,3 +658,17 @@ hopper at the dispenser. Verify that normal PvP protections cancel damage,
 that native Knockback V actually behaves as desired for a connected player,
 and that saved sticks retain PDC, enchantment and models after restart.
 Synthetic native tests alone do not establish player combat behavior.
+
+### Blade of Vampires — connected-player acceptance (pending)
+
+Craft with two plain Wither Skeleton Skulls in the upper corners, one plain
+Blaze Rod in the middle, all other cells empty in a Magic Workbench.
+Verify native GOLDEN_SWORD, Fire Aspect II, Sharpness II, Unbreaking IV,
+correct resource model, one output per complete craft and no consumption
+on a blocked native Output Chest. Try other skulls, renamed/model-only
+ingredients, forged swords, extra enchants, future-schema IDs, damaged
+genuine sword, denied research/permission, full health, creative mode,
+cancelled attacks, sweep/projectile, plugin-regain veto, rapid repeated
+attacks and clean restart. Measure damage, healing and durability with
+real player/mobs and WorldGuard/Towny-like protections; synthetic native
+tests alone are not final delivered damage or a TPS guarantee.

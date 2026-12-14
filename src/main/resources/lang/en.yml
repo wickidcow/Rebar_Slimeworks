@@ -10,6 +10,13 @@ item:
     lore: |-
       <arrow> Three Oak Logs and two Leather in the Enhanced Crafting Table
       <arrow> Native Knockback V, ordinary Minecraft melee combat
+  blade_of_vampires:
+    name: "Blade of Vampires"
+    lore: |-
+      <arrow> Magic Workbench: two Wither Skeleton Skulls and one Blaze Rod
+      <arrow> Fire Aspect II, Sharpness II, Unbreaking IV
+      <arrow> Life Steal: 45% chance to restore up to 2 Hearts on direct melee
+      <arrow> Permission and research are required
   gold_pan:
     name: "Gold Pan"
     lore: |-

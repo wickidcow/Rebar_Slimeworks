@@ -92,6 +92,7 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         }
         getServer().getPluginManager().registerEvents(new EnvironmentalTalismanListener(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(new WindStaffListener(items), this);
+        getServer().getPluginManager().registerEvents(new VampireBladeListener(items,getLogger()), this);
         if (items.stormStaffEnabled()) {
             getServer().getPluginManager().registerEvents(new StormStaffListener(items, getLogger()), this);
             getLogger().warning("Storm Staff opted in: explicit permission, research and one live area/victim protection provider required; no adapter bundled.");

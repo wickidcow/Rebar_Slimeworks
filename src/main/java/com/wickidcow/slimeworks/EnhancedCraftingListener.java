@@ -149,7 +149,10 @@ public final class EnhancedCraftingListener implements Listener {
         }
         this.armorRecipes = List.copyOf(armorCatalog);
         var magicCatalog = new java.util.ArrayList<Recipe>();
-        for (var entry : MagicWorkbenchRecipes.catalog(items)) {
+        var magicSource = new java.util.ArrayList<>(MagicWorkbenchRecipes.catalog(items));
+        // Preserve previous base and optional talisman recipe positions.
+        magicSource.add(VampireBladeRecipes.recipe(items));
+        for (var entry : magicSource) {
             magicCatalog.add(new Recipe(entry.pattern(), entry.output()));
             for (var ingredient : entry.grid()) {
                 if (ingredient != null && ingredient.id().startsWith("slimeworks:")) {

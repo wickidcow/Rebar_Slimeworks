@@ -102,6 +102,10 @@ permissions:
     default: true
     description: Launch yourself using an authentic Slimeworks Wind Staff
 
+  slimeworks.weapons.vampire.use:
+    default: true
+    description: Use Life Steal on an authentic native Blade of Vampires
+
   slimeworks.staff.storm.use:
     default: false
     description: Cast an authentic Storm Staff only with approving area and victim protection

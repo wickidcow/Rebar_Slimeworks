@@ -20,6 +20,7 @@ public final class SlimeworksItems {
     private final NamespacedKey outputChestKey;
     private final NamespacedKey schemaVersionKey;
     private final ItemStack grandmasWalkingStick, grandpasWalkingStick;
+    private final ItemStack bladeOfVampires;
     private final ItemStack goldPan;
     private final ItemStack netherGoldPan;
     private final ItemStack siftedOre;
@@ -151,6 +152,10 @@ public final class SlimeworksItems {
         // Vanilla enchantment powers normal combat; no custom damage listener.
         grandmasWalkingStick.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.KNOCKBACK, 2);
         grandpasWalkingStick.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.KNOCKBACK, 5);
+        this.bladeOfVampires = createTemplate(Material.GOLDEN_SWORD, new NamespacedKey(plugin,"blade_of_vampires"));
+        bladeOfVampires.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.FIRE_ASPECT,2);
+        bladeOfVampires.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.SHARPNESS,2);
+        bladeOfVampires.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.UNBREAKING,4);
         this.goldPan = createTemplate(Material.BOWL, goldPanKey);
         this.netherGoldPan = createTemplate(Material.BOWL, new NamespacedKey(plugin, "nether_gold_pan"));
         this.siftedOre = createTemplate(Material.GUNPOWDER, siftedOreKey);
@@ -408,6 +413,7 @@ public final class SlimeworksItems {
     public void register() {
         RebarItem.register(RebarItem.class, grandmasWalkingStick);
         RebarItem.register(RebarItem.class, grandpasWalkingStick);
+        RebarItem.register(RebarItem.class, bladeOfVampires);
         RebarItem.register(RebarItem.class, goldPan);
         RebarItem.register(RebarItem.class, netherGoldPan);
         RebarItem.register(RebarItem.class, siftedOre);
@@ -575,6 +581,7 @@ public final class SlimeworksItems {
 
     public ItemStack grandmasWalkingStick() {return grandmasWalkingStick.clone();}
     public ItemStack grandpasWalkingStick() {return grandpasWalkingStick.clone();}
+    public ItemStack bladeOfVampires() {return bladeOfVampires.clone();}
     public ItemStack goldPan() {
         return goldPan.clone();
     }

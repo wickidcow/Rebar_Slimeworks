@@ -70,7 +70,7 @@ final class AnvilTalismanTransactionNativeChecks {
         var core=page(roots.getFirst().getPage(),0);
         var magic=page(page(core,2),11);
         var catalog=((PageButton)magic.getGui(null).getItem(4,4)).getPage();
-        check(buttons(catalog).size()==26+(enabled?2:0)+(items.magicianWiseTalismansEnabled()?4:0)+(items.minerTalismansEnabled()?2:0)+(items.remainingTalismansEnabled()?11:0),
+        check(buttons(catalog).size()==27+(enabled?2:0)+(items.magicianWiseTalismansEnabled()?4:0)+(items.minerTalismansEnabled()?2:0)+(items.remainingTalismansEnabled()?11:0),
                 "Wrong Magic Workbench recipe count");
         for(int tier=0;tier<2;tier++) {
             var category=page(core,14+tier);

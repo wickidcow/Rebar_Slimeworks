@@ -213,6 +213,7 @@ grep -F 'SLIMEWORKS_NATIVE_PEDESTAL_HOPPER_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_INTERACTIONS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_GUIDE_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_WALKING_STICKS_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_VAMPIRE_BLADE_PASS' server.log
 test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 run_phase SLIMEWORKS_NATIVE_DISPENSER_PASS
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS' server.log

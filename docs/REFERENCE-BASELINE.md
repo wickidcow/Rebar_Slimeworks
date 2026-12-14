@@ -404,3 +404,28 @@ results and blocked routed output. No recurring tasks, combat listener,
 custom knockback force or entity spawn. Exact connected-player Knockback V
 physics, client models, third-party PvP cancellation and large-server TPS
 remain unverified.
+
+### Blade of Vampires — independently authored native core weapon
+
+Observable Slimefun gameplay documents a Golden Sword with Fire Aspect II,
+Sharpness II, Unbreaking IV, and a 45% chance to regain two Hearts.
+Public ingredient descriptions name two Wither Skeleton Skulls and a Blaze
+Rod at the Magic Workbench. Their exact grid location is not verified
+by those text sources; Slimeworks independently places skulls in the
+top corners and a rod in the center. Owner mapped ID
+`slimeworks:blade_of_vampires`, number 2200237, GOLDEN_SWORD and
+`assets/slimeworks/items/blade_of_vampires.json` already exist in the
+checked-in resource pack. No Slimefun source imported.
+
+The native sword uses Minecraft's ordinary enchantments and damage.
+The event-only Life Steal listener handles at most one 45% chance roll for
+a direct, uncancelled positive-damage melee hit against a living target.
+It requires authentic versioned Rebar item metadata, exact enchantments
+and model, normal vanilla durability only, explicit permission and research.
+A 4096-key weak event replay map and reentrancy guard prevent retries, with
+no scheduler or chunk/world scan. Successful admission sends a cancellable
+Paper EntityRegainHealthEvent and caps the committed health at the
+authorized amount and the live maximum. Invalid/cancelled/changed proposals
+fail closed. Late plugin cancellation after HIGHEST and actual native
+combat outcome remain unverified; connected-player PvP/protection, texture
+and TPS profiling must precede production approval.

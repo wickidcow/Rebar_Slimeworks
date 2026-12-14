@@ -783,13 +783,21 @@ public final class SlimeworksGuide {
         NamedPage magicWorkbenchCatalog = page("magic_workbench_recipes", "Magic Workbench Recipes");
         GuidePage magicWorkbenchInfo = new MagicWorkbenchGuidePage(magicWorkbenchCatalog);
         java.util.Map<String, SlimeworksRecipePage> magicWorkbenchPages = new java.util.LinkedHashMap<>();
-        for (var recipe : MagicWorkbenchRecipes.catalog(items)) {
+        var magicSource = new java.util.ArrayList<>(MagicWorkbenchRecipes.catalog(items));
+        magicSource.add(VampireBladeRecipes.recipe(items));
+        for (var recipe : magicSource) {
             var notes = new java.util.ArrayList<>(java.util.List.of("Load the exact 3x3 grid into the adjacent Dispenser",
                             "Bookshelf, Crafting Table and Dispenser in one horizontal line",
                             "Right-click the central Crafting Table",
                             "Produces " + recipe.output().getAmount() + " per click",
                             "A vertical Enhanced Crafting Table takes priority; keep only one valid horizontal orientation",
                             "A native Output Chest next to the Dispenser collects results; blocked output consumes nothing"));
+            if (recipe.id().equals("craft_blade_of_vampires")) {
+                notes.add("Golden Sword: Fire Aspect II, Sharpness II, Unbreaking IV");
+                notes.add("45% chance to heal up to two Hearts on direct eligible melee");
+                notes.add("Cancelled attacks or healing proposals grant no recovery");
+                notes.add("Requires research, permission and authentic native blade");
+            }
             if (recipe.id().equals("craft_diet_cookie")) {
                 notes.add("Eat normally, even at full hunger; grants Levitation I for 3 seconds");
                 notes.add("Normal cookie nutrition; beware falling after the effect ends");
@@ -935,6 +943,7 @@ public final class SlimeworksGuide {
             if (cat.id().equals("weapons")) {
                 group.addPage(items.grandmasWalkingStick(), weaponPages.get("craft_grandmas_walking_stick"));
                 group.addPage(items.grandpasWalkingStick(), weaponPages.get("craft_grandpas_walking_stick"));
+                group.addPage(items.bladeOfVampires(),magicWorkbenchPages.get("craft_blade_of_vampires"));
             }
             if (cat.id().equals("basic_machines")) {
                 group.addPage(Material.CRAFTING_TABLE, workbenchPage);

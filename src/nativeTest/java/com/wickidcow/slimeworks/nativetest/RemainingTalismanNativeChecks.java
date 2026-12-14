@@ -99,7 +99,7 @@ final class RemainingTalismanNativeChecks {
         var catalog=((PageButton)station.getGui(null).getItem(4,4)).getPage();
         int recipeBase=26+(items.anvilTalismansEnabled()?2:0)+(items.magicianWiseTalismansEnabled()?4:0)+(items.minerTalismansEnabled()?2:0);
         int tierBase=7+(items.anvilTalismansEnabled()?1:0)+(items.magicianWiseTalismansEnabled()?2:0)+(items.minerTalismansEnabled()?1:0);
-        check(buttons(catalog).size()==recipeBase+(enabled?11:0),"Wrong workbench count");
+        check(buttons(catalog).size()==recipeBase+1+(enabled?11:0),"Wrong workbench count");
         var eyeKey=new NamespacedKey("slimeworks","craft_magic_eye_of_ender");
         var gadgets=page(core,12);
         check(buttons(gadgets).stream().filter(b->b.getPage().getKey().equals(eyeKey)).count()==(enabled?1:0),"Magic Eye guide gate");
