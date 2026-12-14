@@ -677,3 +677,36 @@ tests alone are not final delivered damage or a TPS guarantee.
 ### Sword of Beheading — native player provenance gate (pending)
 
 The exact owner mapping is `slimeworks:sword_of_beheading`, iron sword, model 2200048. The late native fixture registers a test-only template; it is not a survival item or a production listener. Before activation, use an isolated Paper/Rebar server and a connected survival player. Record event identity, server tick, direct/causing entity match, selected slot, native item identity and durability at damage observation and death (do not record player names or full inventory). Check nonlethal then lethal attacks, swapped sword at a competing plugin callback, one-durability sword breaking on the fatal hit, cancelled damage/death, projectiles and sweep attacks. Require exact fatal observation and actual attack weapon evidence, not the item held at death; refuse ambiguous delivery. Verify no extra skulls, XP or item restoration in the observation-only build. Synthetic fixtures cannot close this gate.
+
+#### Optional connected-client evidence collector (test-only)
+
+Build `nativeTestJar` from this same commit and install its
+`build/native-test/SlimeworksNativeChecks.jar` alongside the normal Slimeworks
+JAR **only in a disposable, isolated server**. Do not use a copied production
+world or real player inventories. Supply these JVM flags before `-jar`:
+
+```
+-Dslimeworks.native.beheadingProbe=true -Dslimeworks.native.beheadingPlayer=<test-player-uuid>
+```
+
+Replace the placeholder with the test account UUID. The probe mode bypasses the
+automatic native world fixtures, registers the test-only mapped template and
+does not enable any skull rewards. Wait for `SLIMEWORKS_BEHEADING_PROBE_READY`.
+Use the documented Rebar admin command `/rb give <test-player> slimeworks:sword_of_beheading 1`.
+Switch to survival and attack ordinary, unnamed mobs with this sword and a
+plain iron sword. Include a nonlethal then lethal attack, a sweep, an indirect
+kill, cancellation, and the final use of a nearly broken genuine sword.
+Use a separately controlled test protection/swap listener for callback cases;
+the probe itself never alters the weapon or event.
+
+Collect only `SLIMEWORKS_BEHEADING_TRACE` lines (no full logs, player names,
+UUIDs or inventory dumps). The probe reports pre-attack, lowest and monitor
+damage, death association, item wear and break callbacks in observed order.
+One attack record is retained; 120 trace lines maximum per boot.
+An exact-hit flag and an observed snapshot are necessary evidence, not proof
+of which item the native engine used. Check the sequence, tick, slot, wear,
+cancellation and hand change together. Missing or conflicting observations
+must remain inconclusive. Death counts and XP are observational only; compare
+actual native drops with the vanilla control. Stop and discard the test world
+and remove the native test plugin/flags afterward. Never distribute the probe
+or test-only sword as production gameplay.

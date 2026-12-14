@@ -36,6 +36,11 @@ public final class NativeChecks extends JavaPlugin {
     public void onEnable() {
         Bukkit.getScheduler().runTask(this, () -> {
             try {
+                // Explicit disposable-server mode. Never run the automated world fixtures here.
+                if (Boolean.getBoolean("slimeworks.native.beheadingProbe")) {
+                    BeheadingConnectedProbe.start(this);
+                    return;
+                }
                 JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
                 if (addon != null && addon.getConfig().getBoolean("rainbow.preview-shapes", false)) {
                     RainbowShapePreviewNativeChecks.run(addon, marker(), getLogger());
