@@ -631,3 +631,18 @@ oversized output, no consumption, no XP change. Tier I works in carried
 storage/offhand; Tier II also in Ender Chest. Repeat with protection and
 drop-modifying plugins; capture native results and last-use tool behavior.
 Remove outstanding Miner items before disabling the experimental gate.
+
+### Consolidated remaining talismans
+On disposable Paper test worlds enable Miner, Magician/Wise and
+remaining-talismans. Check all five ordinary/Ender pairs and Magic Eye,
+unique authentic crafting inputs, blocked/replayed outputs and no
+vanilla fallback for Magic Eye. Test actual connected-player Hunter
+loot with mob equipment/picked-up items, Farmer mature and immature
+crops/seeds, Caveman ore and active Haste, Whirlwind native skeleton
+arrow collision and pickup/replay with claim plugins, Wizard actual
+table output/cost and Fortune IV/V. Verify denied permission/research,
+ordinary vs Ender Chest, cancellation and late plugin modifications.
+Profile dense simultaneous mining/combat and inventory activity with
+Spark before enabling. Native fixtures exercise proposals, not final
+live delivery. Infernal Piglin pair reserved but absent; no invented
+model IDs or addon activation.

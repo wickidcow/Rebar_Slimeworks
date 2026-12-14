@@ -243,6 +243,48 @@ final class MagicianTalismanNativeChecks {
         } finally {f.storage.clear();f.ender.clear();table.setType(Material.AIR,false);}
     }
 
+    static void verifyWizard(SlimeworksItems items,ItemStack first,ItemStack ender,Logger logger) {
+        var world=Bukkit.getWorlds().getFirst();
+        var table=world.getBlockAt(44,world.getMinHeight()+120,44);
+        check(table.getType().isAir(),"Wizard fixture would overwrite a block");
+        table.setType(Material.ENCHANTING_TABLE,false);
+        var f=new Fixture(world,table);
+        var offered=Map.of(Enchantment.EFFICIENCY,3,Enchantment.FORTUNE,2,Enchantment.UNBREAKING,3);
+        int[] roll={0},calls={0};
+        var use=new com.wickidcow.slimeworks.RemainingTalismans(items,logger,(player,id)->true,
+                ()->{calls[0]++;return roll[0];});
+        var other=new com.wickidcow.slimeworks.RemainingTalismans(items,logger,(player,id)->true,
+                ()->{throw new AssertionError("Wizard replay rolled");});
+        try {
+            f.storage.setItem(0,first);
+            var events=new ArrayList<EnchantItemEvent>();
+            for(int value=0;value<100;value++) {
+                roll[0]=value;
+                var event=f.event(new HashMap<>(offered)); events.add(event);
+                use.onEnchant(event);
+                check(Integer.valueOf(4+(value&1)).equals(event.getEnchantsToAdd().get(Enchantment.FORTUNE)) &&
+                        Integer.valueOf(value<40?2:3).equals(event.getEnchantsToAdd().get(Enchantment.UNBREAKING)) &&
+                        Integer.valueOf(3).equals(event.getEnchantsToAdd().get(Enchantment.EFFICIENCY)) &&
+                        event.getExpLevelCost()==12 && !event.isCancelled(),"Wrong Wizard proposal or cost");
+                other.onEnchant(event);
+            }
+            check(calls[0]==100 && first.equals(f.storage.getItem(0)) &&
+                    f.target.getEnchantments().isEmpty() && f.lapis.getAmount()==3 && f.level==30,
+                    "Wizard changed items or native cost");
+            int prior=calls[0];
+            var silk=f.event(new HashMap<>(Map.of(Enchantment.EFFICIENCY,3,Enchantment.SILK_TOUCH,1)));
+            use.onEnchant(silk);
+            check(calls[0]==prior && !silk.getEnchantsToAdd().containsKey(Enchantment.FORTUNE),"Silk Touch conflict admitted");
+            var cancelled=f.event(new HashMap<>(offered));cancelled.setCancelled(true);
+            use.onEnchant(cancelled);check(calls[0]==prior && cancelled.getEnchantsToAdd().equals(offered),"Cancelled Wizard proposal");
+            f.storage.clear();f.ender.setItem(0,ender);
+            var upgrade=f.event(new HashMap<>(offered));use.onEnchant(upgrade);
+            check(calls[0]==prior+1 && upgrade.getEnchantsToAdd().get(Enchantment.FORTUNE)>=4 &&
+                    ender.equals(f.ender.getItem(0)),"Ender Wizard failed");
+            java.lang.ref.Reference.reachabilityFence(events);
+        } finally {f.storage.clear();f.ender.clear();table.setType(Material.AIR,false);}
+    }
+
     private static Map<Enchantment,Integer> boosted() {
         var map=new HashMap<>(OFFER);map.put(Enchantment.UNBREAKING,1);return map;
     }

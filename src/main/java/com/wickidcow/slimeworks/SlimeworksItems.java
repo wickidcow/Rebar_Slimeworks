@@ -102,6 +102,7 @@ public final class SlimeworksItems {
     private final boolean anvilTalismansEnabled;
     private final boolean magicianWiseTalismansEnabled;
     private final boolean minerTalismansEnabled;
+    private final boolean remainingTalismansEnabled;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -138,6 +139,8 @@ public final class SlimeworksItems {
         this.anvilTalismansEnabled = plugin.getConfig().getBoolean("anvil-talismans.enabled", false);
         this.magicianWiseTalismansEnabled = plugin.getConfig().getBoolean("magician-wise-talismans.enabled", false);
         this.minerTalismansEnabled = plugin.getConfig().getBoolean("miner-talismans.enabled", false);
+        this.remainingTalismansEnabled = minerTalismansEnabled && magicianWiseTalismansEnabled &&
+                plugin.getConfig().getBoolean("remaining-talismans.enabled", false);
         this.goldPanKey = new NamespacedKey(plugin, "gold_pan");
         this.siftedOreKey = new NamespacedKey(plugin, "sifted_ore");
         this.outputChestKey = new NamespacedKey(plugin, "output_chest");
@@ -479,6 +482,13 @@ public final class SlimeworksItems {
             RebarItem.register(RebarItem.class, minerTalismanTemplate());
             RebarItem.register(RebarItem.class, enderMinerTalismanTemplate());
         }
+        if (remainingTalismansEnabled()) {
+            RebarItem.register(RebarItem.class, magicEyeTemplate());
+            for (var family:RemainingTalismans.Family.values()) {
+                RebarItem.register(RebarItem.class, remainingTalismanTemplate(family,false));
+                RebarItem.register(RebarItem.class, remainingTalismanTemplate(family,true));
+            }
+        }
         RebarItem.register(RebarItem.class, necroticSkull);
         RebarItem.register(RebarItem.class, flaskOfKnowledge);
         RebarItem.register(RebarItem.class, filledFlask);
@@ -721,6 +731,13 @@ public final class SlimeworksItems {
     }
 
     public boolean minerTalismansEnabled() { return minerTalismansEnabled; }
+    public boolean remainingTalismansEnabled() { return remainingTalismansEnabled; }
+    public ItemStack remainingTalismanTemplate(RemainingTalismans.Family family,boolean ender) {
+        return createTemplate(Material.EMERALD, family.spec().id(ender));
+    }
+    public ItemStack magicEyeTemplate() {
+        return createTemplate(Material.ENDER_EYE, MagicEyeGuard.ID);
+    }
     // Canonical Miner templates; registry exposure is startup-gated.
     public ItemStack minerTalismanTemplate() {
         return createTemplate(Material.EMERALD, MinerTalismanListener.ORDINARY);

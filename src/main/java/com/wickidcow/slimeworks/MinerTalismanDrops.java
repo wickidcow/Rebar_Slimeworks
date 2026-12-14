@@ -37,6 +37,7 @@ public final class MinerTalismanDrops {
             Map.entry(Material.EMERALD_ORE,Material.EMERALD),Map.entry(Material.DEEPSLATE_EMERALD_ORE,Material.EMERALD),
             Map.entry(Material.NETHER_GOLD_ORE,Material.GOLD_NUGGET),Map.entry(Material.NETHER_QUARTZ_ORE,Material.QUARTZ));
     private MinerTalismanDrops() {}
+    static boolean isOre(Material material) {return ORES.containsKey(material);}
 
     private record Snapshot(Player player,World world,Block block,BlockState state,String blockData,
                             PlayerInventory inventory,int selected,ItemStack tool,Item drop,

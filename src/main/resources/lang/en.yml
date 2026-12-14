@@ -892,7 +892,7 @@ item:
       <arrow> Works in inventory or Ender Chest; reusable
       <arrow> Requires explicit permission and research
 
-miner_talisman:
+  miner_talisman:
     name: "Talisman of the Miner"
     lore: |-
       <arrow> Experimental: 20% chance to double eligible ore resource drops
@@ -904,3 +904,79 @@ miner_talisman:
       <arrow> Experimental: 20% chance to double eligible ore resource drops
       <arrow> Works in inventory or Ender Chest; reusable
       <arrow> Requires explicit permission and research
+
+  hunter_talisman:
+    name: "Talisman of the Hunter"
+    lore: |-
+      <arrow> Experimental: 20% chance to double one eligible natural mob resource stack; no equipment or carried items
+      <arrow> Reusable; inventory or offhand
+      <arrow> Explicit permission and research required
+
+  ender_hunter_talisman:
+    name: "Ender Talisman of the Hunter"
+    lore: |-
+      <arrow> Experimental: 20% chance to double one eligible natural mob resource stack; no equipment or carried items
+      <arrow> Reusable; inventory or Ender Chest
+      <arrow> Explicit permission and research required
+
+  farmer_talisman:
+    name: "Talisman of the Farmer"
+    lore: |-
+      <arrow> Experimental: 20% chance to double mature vanilla crop produce; never extra seeds
+      <arrow> Reusable; inventory or offhand
+      <arrow> Explicit permission and research required
+
+  ender_farmer_talisman:
+    name: "Ender Talisman of the Farmer"
+    lore: |-
+      <arrow> Experimental: 20% chance to double mature vanilla crop produce; never extra seeds
+      <arrow> Reusable; inventory or Ender Chest
+      <arrow> Explicit permission and research required
+
+  caveman_talisman:
+    name: "Talisman of the Caveman"
+    lore: |-
+      <arrow> Experimental: 50% chance of Haste II for 30 seconds on eligible ore mining
+      <arrow> Reusable; inventory or offhand
+      <arrow> Explicit permission and research required
+
+  ender_caveman_talisman:
+    name: "Ender Talisman of the Caveman"
+    lore: |-
+      <arrow> Experimental: 50% chance of Haste II for 30 seconds on eligible ore mining
+      <arrow> Reusable; inventory or Ender Chest
+      <arrow> Explicit permission and research required
+
+  whirlwind_talisman:
+    name: "Talisman of the Whirlwind"
+    lore: |-
+      <arrow> Experimental: 60% chance to deflect one eligible hostile-mob arrow; no new projectile
+      <arrow> Reusable; inventory or offhand
+      <arrow> Explicit permission and research required
+
+  ender_whirlwind_talisman:
+    name: "Ender Talisman of the Whirlwind"
+    lore: |-
+      <arrow> Experimental: 60% chance to deflect one eligible hostile-mob arrow; no new projectile
+      <arrow> Reusable; inventory or Ender Chest
+      <arrow> Explicit permission and research required
+
+  wizard_talisman:
+    name: "Talisman of the Wizard"
+    lore: |-
+      <arrow> Experimental: Proposes Fortune IV or V on eligible pickaxes; sometimes lowers another enchantment
+      <arrow> Reusable; inventory or offhand
+      <arrow> Explicit permission and research required
+
+  ender_wizard_talisman:
+    name: "Ender Talisman of the Wizard"
+    lore: |-
+      <arrow> Experimental: Proposes Fortune IV or V on eligible pickaxes; sometimes lowers another enchantment
+      <arrow> Reusable; inventory or Ender Chest
+      <arrow> Explicit permission and research required
+
+  magic_eye_of_ender:
+    name: "Magic Eye of Ender"
+    lore: |-
+      <arrow> Experimental Wizard Talisman component
+      <arrow> Ender Armor ability not yet available

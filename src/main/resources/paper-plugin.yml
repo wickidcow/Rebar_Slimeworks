@@ -153,3 +153,23 @@ permissions:
 slimeworks.talismans.miner.use:
     default: false
     description: Permit experimental doubling of eligible native ore resource drops
+
+  slimeworks.talismans.hunter.use:
+    default: false
+    description: Permit experimental Hunter Talisman activation
+
+  slimeworks.talismans.farmer.use:
+    default: false
+    description: Permit experimental Farmer Talisman activation
+
+  slimeworks.talismans.caveman.use:
+    default: false
+    description: Permit experimental Caveman Talisman activation
+
+  slimeworks.talismans.whirlwind.use:
+    default: false
+    description: Permit experimental Whirlwind Talisman activation
+
+  slimeworks.talismans.wizard.use:
+    default: false
+    description: Permit experimental Wizard Talisman activation

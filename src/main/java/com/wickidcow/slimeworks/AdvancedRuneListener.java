@@ -167,7 +167,7 @@ public final class AdvancedRuneListener implements Listener {
     }
 
     private static boolean reservedCraftingItem(ItemStack item) {
-        return hasBindingMarker(item) || StrangeNetherGooBarter.isGoo(item) || StormStaffCharge.reserved(item);
+        return hasBindingMarker(item) || StrangeNetherGooBarter.isGoo(item) || StormStaffCharge.reserved(item) || MagicEyeGuard.isEye(item);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

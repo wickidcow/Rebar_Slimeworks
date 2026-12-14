@@ -54,3 +54,9 @@ magician-wise-talismans:
 # talismans before disabling their registration in a persistent world.
 miner-talismans:
   enabled: false
+
+# Experimental remaining core pairs; depends on both Miner and Magician/Wise.
+# No automatic permission grants. Test-only until connected-player behavior
+# and representative server performance are measured. Restart to change.
+remaining-talismans:
+  enabled: false

@@ -355,3 +355,33 @@ One output each. Exact layout is an independent choice. Explicit
 `slimeworks.talismans.miner.use` and corresponding research required.
 No gameplay promise beyond the previously tested conservative single-stack
 proposal; actual connected-player mining and later plugin ordering remain open.
+
+### Final core talisman batch
+Observable behavior: https://github.com/Slimefun/Slimefun4/wiki/Talismans ,
+https://slimefun-4.fandom.com/wiki/Talismans and historical Hunter restrictions
+https://wiki.ccnetmc.com/en/Slimefun/Talismans . Public ingredient references:
+https://slimefun.page/item/162-talisman-of-the-hunter ,
+https://slimefun.page/item/160-talisman-of-the-farmer ,
+https://slimefun.page/item/180-talisman-of-the-caveman ,
+https://slimefun.page/item/190-talisman-of-the-whirlwind ,
+https://beyondhorizonsmc.com/wiki/items/wizard_talisman and
+https://beyondhorizonsmc.com/wiki/items/magic_eye_of_ender .
+Independent conservative implementation: native loot proposals, no new drop
+spawns, only whitelisted ordinary stacks; one existing hostile arrow,
+no new projectile or pickup; native Fortune IV/V proposal only. The Haste II
+30-second duration and Wizard's equal IV/V and 40% one-level non-hint drawback
+are explicit provisional balance choices. No native enchanting commit or
+projectile physics parity claim. Shared bounded read-only admission can
+serve future addon pairs without adding a recurring scan.
+
+### Infernal Expansion talisman extension
+Public documented behavior: https://github.com/NotKirzu/InfernalExpansion
+(Piglin Talisman protects against zombified piglin targeting; Ender tier
+works with Ender Chest). Reserve the distinct source identities
+PIGLIN_TALISMAN and ENDER_PIGLIN_TALISMAN under native slimeworks keys.
+Owner-provided donor item-models YAML has zero values for both and the
+reviewed core/expanded packs lack verified model entries. Keep absent from
+core registry/recipe/guide until the addon module and correct textures
+are ready. Use a separate EntityTargetLivingEntityEvent policy with
+shared bounded admission, no world scan or periodic target reset.
+No copy of Infernal Expansion or Slimefun implementation code.

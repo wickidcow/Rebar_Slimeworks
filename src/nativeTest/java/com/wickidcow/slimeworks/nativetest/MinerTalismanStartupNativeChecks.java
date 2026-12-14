@@ -53,11 +53,11 @@ final class MinerTalismanStartupNativeChecks {
         var catalog=((PageButton)station.getGui(null).getItem(4,4)).getPage();
         int base=26+(items.anvilTalismansEnabled()?2:0)+(items.magicianWiseTalismansEnabled()?4:0);
         int tierBase=7+(items.anvilTalismansEnabled()?1:0)+(items.magicianWiseTalismansEnabled()?2:0);
-        check(buttons(catalog).size()==base+(enabled?2:0),"Wrong recipe count");
+        check(buttons(catalog).size()==base+(enabled?2:0)+(items.remainingTalismansEnabled()?11:0),"Wrong recipe count");
         for(int tier=0;tier<2;tier++) {
             var category=page(core,14+tier);
             var key=new NamespacedKey("slimeworks","craft_"+ids.get(tier).getKey());
-            check(buttons(category).size()==tierBase+(enabled?1:0),"Wrong tier count");
+            check(buttons(category).size()==tierBase+(enabled?1:0)+(items.remainingTalismansEnabled()?5:0),"Wrong tier count");
             check(buttons(category).stream().filter(x->x.getPage().getKey().equals(key)).count()==(enabled?1:0) &&
                     buttons(catalog).stream().filter(x->x.getPage().getKey().equals(key)).count()==(enabled?1:0),"Wrong guide admission");
             if(enabled) {

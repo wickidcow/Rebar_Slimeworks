@@ -50,6 +50,7 @@ public final class NativeChecks extends JavaPlugin {
                     AnvilTalismanTransactionNativeChecks.verifyStartup(addon, true);
                     MagicalTalismanStartupNativeChecks.verifyStartup(addon, true);
                     MinerTalismanStartupNativeChecks.verifyStartup(addon, true);
+                    RemainingTalismanNativeChecks.verifyStartup(addon,true);
                     if (Files.isRegularFile(stormMarker)) {
                         require(Files.readString(stormMarker).equals("Storm Staff chest persistence v1"),
                                 "Unexpected Storm restart fixture version");
@@ -61,6 +62,7 @@ public final class NativeChecks extends JavaPlugin {
                         AnvilTalismanTransactionNativeChecks.verifyOptInCrafts(addon, getLogger());
                         MagicalTalismanStartupNativeChecks.verifyOptInCrafts(addon, getLogger());
                         MinerTalismanStartupNativeChecks.verifyOptInCrafts(addon, getLogger());
+                        RemainingTalismanNativeChecks.verifyOptIn(addon,getLogger());
                         VillagerJobSiteNativeProbe.verifyOptInStartup(addon, getLogger());
                         ItemStack crafted = VillagerJobSiteNativeProbe.verifyStormOptInStartup(addon, getLogger());
                         StormStaffChargeNativeChecks.stageSavedChest(new SlimeworksItems(addon), crafted, getLogger());
@@ -75,6 +77,7 @@ public final class NativeChecks extends JavaPlugin {
                 AnvilTalismanTransactionNativeChecks.verifyStartup(addon, false);
                 MagicalTalismanStartupNativeChecks.verifyStartup(addon, false);
                 MinerTalismanStartupNativeChecks.verifyStartup(addon, false);
+                RemainingTalismanNativeChecks.verifyStartup(addon,false);
                 if (Files.isRegularFile(marker())) {
                     runRestartCheck();
                     Files.delete(marker());

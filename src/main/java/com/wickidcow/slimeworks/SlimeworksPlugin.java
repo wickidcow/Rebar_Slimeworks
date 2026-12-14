@@ -77,6 +77,15 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
             getServer().getPluginManager().registerEvents(new WiseTalismanListener(items, getLogger()), this);
             getLogger().warning("Magician/Wise Talismans opted in: experimental enchantment and attributed XP proposals; explicit permissions and research required. Test before granting use.");
         }
+        // Keep the component guard even when its registry is disabled.
+        getServer().getPluginManager().registerEvents(new MagicEyeGuard(), this);
+        if (items.remainingTalismansEnabled()) {
+            getServer().getPluginManager().registerEvents(new RemainingTalismans(items,getLogger()), this);
+            getLogger().warning("Remaining Talismans opted in: experimental native proposals; explicit permissions and research required.");
+        } else if (getConfig().getBoolean("remaining-talismans.enabled",false)) {
+            getLogger().warning("Remaining Talismans disabled: enable miner-talismans and magician-wise-talismans first.");
+        }
+        // Caveman sees the original ore drop before the Miner bonus.
         if (items.minerTalismansEnabled()) {
             getServer().getPluginManager().registerEvents(new MinerTalismanListener(items, getLogger()), this);
             getLogger().warning("Miner Talismans opted in: experimental native ore-drop bonus; explicit permission and research required. Test before granting use.");

@@ -14,6 +14,20 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$TMP/plugins"
+# Catch indentation/duplicate item-key regressions before the expensive boots.
+python3 - "$ROOT/src/main/resources/lang/en.yml" <<'PY'
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+keys = []
+for line in text.splitlines():
+    match = re.fullmatch(r"( *)([a-z0-9_]+):\s*", line)
+    if match and (match.group(2).endswith("_talisman") or match.group(2) == "magic_eye_of_ender"):
+        assert len(match.group(1)) == 2, "Misindented talisman key: " + line
+        keys.append(match.group(2))
+assert len(keys) == len(set(keys)), "Duplicate talisman language keys"
+assert len(keys) >= 33, "Missing core talisman language keys"
+PY
 curl -fL --retry 3 --max-time 80 \
     https://github.com/pylonmc/rebar/releases/download/0.46.1-26.3/rebar-0.46.1-26.3.jar \
     -o "$TMP/plugins/rebar-0.46.1-26.3.jar"
@@ -113,6 +127,7 @@ grep -F 'SLIMEWORKS_NATIVE_STORM_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MINER_DISABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_REMAINING_TALISMANS_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_METALS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_COMPRESSOR_PASS' server.log
@@ -204,6 +219,7 @@ grep -F 'SLIMEWORKS_NATIVE_STORM_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MINER_DISABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_REMAINING_TALISMANS_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS' server.log
@@ -212,7 +228,7 @@ test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 # The default restart is complete. Reuse downloaded pinned binaries/world;
 # configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
 # Only this disposable server's configuration is changed.
-printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
+printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\nremaining-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS' server.log
 grep -F 'Villagers Rune opted in:' server.log
@@ -222,10 +238,13 @@ grep -F 'Anvil Talismans opted in:' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MINER_ENABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_REMAINING_TALISMANS_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_OPT_IN_PASS' server.log
 grep -F 'Magician/Wise Talismans opted in:' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_OPT_IN_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MINER_OPT_IN_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_REMAINING_TALISMANS_OPT_IN_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_REMAINING_TALISMANS_EFFECTS_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 test -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
 # Same world, config and installation JAR; verify saved chest before any restaging.
@@ -233,6 +252,7 @@ run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MINER_ENABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_REMAINING_TALISMANS_ENABLED_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 exec 3>&-

@@ -200,6 +200,37 @@ public final class MagicWorkbenchRecipes {
                     null, nativeItem("miner_talisman", items.minerTalismanTemplate()), null,
                     ender3, null, ender3));
         }
+        if (items.remainingTalismansEnabled()) {
+            var common=nativeItem("common_talisman",items.commonTalisman());
+            var pearl=vanilla(Material.ENDER_PEARL);
+            var wind=nativeItem("staff_elemental_wind",items.windStaff());
+            var eye=nativeItem("magic_eye_of_ender",items.magicEyeTemplate());
+            recipes.add(recipe("magic_eye_of_ender","Magic Eye of Ender",items.magicEyeTemplate(),
+                    ender2,pearl,ender2,pearl,vanilla(Material.ENDER_EYE),pearl,ender2,pearl,ender2));
+            for (var family:RemainingTalismans.Family.values()) {
+                String id=family.spec().ordinary().getKey();
+                Ingredient[] grid=switch(family) {
+                    case HUNTER -> new Ingredient[]{lump3,null,lump3,
+                            nativeItem("monster_jerky",items.monsterJerky()),common,
+                            nativeItem("synthetic_sapphire",items.syntheticSapphire()),lump3,null,lump3};
+                    case FARMER -> new Ingredient[]{lump3,vanilla(Material.DIAMOND_HOE),lump3,
+                            null,common,null,lump3,vanilla(Material.DIAMOND_HOE),lump3};
+                    case CAVEMAN -> new Ingredient[]{lump3,null,lump3,
+                            nativeItem("ancient_rune_earth",items.earthRune()),
+                            nativeItem("miner_talisman",items.minerTalismanTemplate()),
+                            vanilla(Material.GOLDEN_PICKAXE),lump3,null,lump3};
+                    case WHIRLWIND -> new Ingredient[]{lump3,null,lump3,wind,
+                            nativeItem("traveller_talisman",items.travellerTalisman()),wind,lump3,null,lump3};
+                    case WIZARD -> new Ingredient[]{ender3,null,ender3,eye,
+                            nativeItem("magician_talisman",items.magicianTalismanTemplate()),eye,ender3,null,ender3};
+                };
+                var ordinary=items.remainingTalismanTemplate(family,false);
+                recipes.add(recipe(id,"Talisman of the "+family.title(),ordinary,grid));
+                recipes.add(recipe(family.spec().ender().getKey(),"Ender Talisman of the "+family.title(),
+                        items.remainingTalismanTemplate(family,true),ender3,null,ender3,
+                        null,nativeItem(id,ordinary),null,ender3,null,ender3));
+            }
+        }
         return List.copyOf(recipes);
     }
 

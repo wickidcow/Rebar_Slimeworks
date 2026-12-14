@@ -69,6 +69,44 @@ public final class MagicianTalismanEnchantment {
         return choices.isEmpty()?null:new Plan(this,event,before,choices);
     }
 
+    /** Wizard reuses the exact native offer checks, independently of Magician. */
+    public Plan planWizard(EnchantItemEvent event) {
+        if(!Bukkit.isPrimaryThread() || event==null) return null;
+        var before=snapshot(event);
+        if(before==null || !before.target().getType().name().endsWith("_PICKAXE") ||
+                !permitted.contains(Enchantment.FORTUNE) || !Enchantment.FORTUNE.canEnchantItem(before.target()) ||
+                before.proposal().keySet().stream().anyMatch(e->!e.equals(Enchantment.FORTUNE) &&
+                        conflict(e,Enchantment.FORTUNE))) return null;
+        return new Plan(this,event,before,List.of());
+    }
+
+    /** Independent Fortune IV/V balance, occasional single-level drawback. */
+    public boolean applyWizard(Plan plan,int roll) {
+        if(!Bukkit.isPrimaryThread() || plan==null || plan.owner!=this ||
+                plan.attempted || !plan.choices.isEmpty()) return false;
+        plan.attempted=true;
+        if(roll<0 || roll>=100 || !current(plan)) return false;
+        var proposal=plan.event.getEnchantsToAdd();
+        if(!plan.before.proposal().equals(proposal)) return false;
+        int fortune=4+(roll&1);
+        Enchantment drawback=null;
+        if(roll<40) {
+            for(var enchant:tableEnchantments) {
+                Integer level=plan.before.proposal().get(enchant);
+                if(!enchant.equals(Enchantment.FORTUNE) && !enchant.equals(plan.before.hint()) &&
+                        level!=null && level>enchant.getStartLevel()) {drawback=enchant;break;}
+            }
+        }
+        // Only native event proposal: never mutate the actual tool or costs.
+        proposal.put(Enchantment.FORTUNE,fortune);
+        if(!Integer.valueOf(fortune).equals(proposal.get(Enchantment.FORTUNE))) return false;
+        if(drawback!=null) {
+            int old=plan.before.proposal().get(drawback);
+            if(Integer.valueOf(old).equals(proposal.get(drawback))) proposal.put(drawback,old-1);
+        }
+        return true;
+    }
+
     public boolean isCurrent(Plan plan) {
         return Bukkit.isPrimaryThread() && plan!=null && plan.owner==this &&
                 !plan.attempted && current(plan);
