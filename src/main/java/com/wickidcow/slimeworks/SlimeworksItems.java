@@ -714,6 +714,14 @@ public final class SlimeworksItems {
         return createTemplate(Material.EMERALD, MagicianTalismanListener.ENDER);
     }
 
+    // Reserved Miner templates; startup exposure awaits native validation.
+    public ItemStack minerTalismanTemplate() {
+        return createTemplate(Material.EMERALD, MinerTalismanListener.ORDINARY);
+    }
+    public ItemStack enderMinerTalismanTemplate() {
+        return createTemplate(Material.EMERALD, MinerTalismanListener.ENDER);
+    }
+
     public boolean anvilTalismansEnabled() { return anvilTalismansEnabled; }
     // Fresh canonical owner-pack templates; registry exposure is startup-gated.
     public ItemStack anvilTalismanTemplate() {

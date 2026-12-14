@@ -608,3 +608,14 @@ talismans. Check Mending, merged/foreign/unsupported XP, cancellation and
 other plugins. Synthetic tests only verify event proposals and installed
 handler denial, not final live delivery. Remove outstanding items before
 disabling their registry in a persistent world.
+
+### Miner Talisman (pre-activation)
+Verify the required disposable native fixture: 18 ore mappings and
+20/100 rolls, exact existing entity update, Fortune-sized outputs,
+Silk Touch/Ancient Debris exclusions, cancelled events, wrong and mixed
+drops, stack capacity, stale tool and drop state, both tiers, and replay.
+Before enabling, test actual connected-player mining and native captured
+drops, last-use tool break, claims and competing drop plugins. Check that
+no ore block, additional drop entity, inventory grant or XP bonus is
+created. Single-stack initial policy is deliberately narrower than
+historical behavior.

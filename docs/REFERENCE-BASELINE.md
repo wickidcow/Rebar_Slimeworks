@@ -331,3 +331,18 @@ per craft; exact layouts independently chosen. Permissions
 both default false. Research and the already tested strict admission policies
 remain required. Both are reusable. No live player commit or full gameplay
 parity claim, and no asset change.
+
+### Miner Talismans — native resource proposal
+Public behavior: https://github.com/Slimefun/Slimefun4/wiki/Talismans
+(20% chance, reusable). Public ingredients:
+https://slimefun.page/item/158-talisman-of-the-miner (Synthetic Sapphire,
+Sifted Ore, Common Talisman, four Magical Lump III).
+Use the existing computed drop via Paper BlockDropItemEvent
+(https://jd.papermc.io/paper/26.3/org/bukkit/event/block/BlockDropItemEvent.html).
+Independent conservative scope: one exact plain resource stack from
+supported vanilla ores; no extra spawn or repeated loot calculation,
+no ore-block bonus including Silk Touch and Ancient Debris, preserve
+Fortune if the doubled result fits. No natural-placement provenance
+guarantee. Exact tool, state, entity and possession rechecks, bounded
+event replay guard. Native captured-drop and connected-player delivery
+remain unverified. No registry or guide exposure in this stage.
