@@ -361,6 +361,15 @@ final class OutputChestNativeChecks {
         Block placed = world.getBlockAt(FIRST_X + 4, y, FIRST_Z + 4);
         BlockFace[] facings = {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST};
         Player player = proxyPlayer();
+        var marker = new org.bukkit.NamespacedKey("slimeworks", "output_chest_block_schema");
+        require(!world.isChunkLoaded(62500, 62500), "Merge boundary fixture must be unloaded");
+        Block unknown = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getWorld" -> world;
+                    case "getX", "getZ" -> 1000000;
+                    default -> throw new AssertionError("Unloaded merge partner accessed: " + method.getName());
+                });
+        require(!chests.markPlacedBlock(unknown, items.outputChest()), "Unloaded chest marking accepted");
         for (int i = 0; i < facings.length; i++) {
             for (var type : List.of(org.bukkit.block.data.type.Chest.Type.LEFT,
                     org.bukkit.block.data.type.Chest.Type.RIGHT)) {
@@ -381,6 +390,35 @@ final class OutputChestNativeChecks {
                             ItemStack.of(Material.CHEST), player, true);
                     chests.onPlace(ordinary);
                     require(!ordinary.isCancelled(), "Ordinary double chest placement must remain allowed");
+                    // Simulate a cross-chunk merge partner that cannot be inspected.
+                    BlockFace partnerFace = facings[(i +
+                            (type == org.bukkit.block.data.type.Chest.Type.LEFT ? 1 : 3)) % 4];
+                    Block boundary = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                            new Class<?>[]{Block.class}, (proxy, method, args) -> {
+                                if (method.getName().equals("getRelative") && args.length == 1 &&
+                                        args[0] == partnerFace) return unknown;
+                                return method.invoke(placed, args);
+                            });
+                    BlockPlaceEvent uncertain = new BlockPlaceEvent(boundary, placed.getState(), partner,
+                            ItemStack.of(Material.CHEST), player, true);
+                    chests.onPlace(uncertain);
+                    require(uncertain.isCancelled(), "Unknown merge partner must reject: " + facings[i] + "/" + type);
+                    require(!world.isChunkLoaded(62500, 62500), "Merge guard loaded the unknown chunk");
+                    // An unsupported marker is not a routable chest, but its
+                    // identity must remain protected against vanilla merging.
+                    Chest future = (Chest) partner.getState();
+                    future.getPersistentDataContainer().set(marker,
+                            org.bukkit.persistence.PersistentDataType.INTEGER, 2);
+                    require(future.update(false, false), "Stage future merge marker");
+                    BlockPlaceEvent futureMerge = new BlockPlaceEvent(placed, placed.getState(), partner,
+                            ItemStack.of(Material.CHEST), player, true);
+                    chests.onPlace(futureMerge);
+                    require(futureMerge.isCancelled(), "Unsupported marker must reject merging");
+                    future = (Chest) partner.getState();
+                    require(Integer.valueOf(2).equals(future.getPersistentDataContainer().get(marker,
+                            org.bukkit.persistence.PersistentDataType.INTEGER)), "Future marker modified");
+                    future.getPersistentDataContainer().remove(marker);
+                    require(future.update(false, false), "Restore clean merge partner");
                     require(chests.markPlacedBlock(partner, items.outputChest()),
                             "Could not stage native single chest for merge protection");
                     BlockPlaceEvent merge = new BlockPlaceEvent(placed, placed.getState(), partner,

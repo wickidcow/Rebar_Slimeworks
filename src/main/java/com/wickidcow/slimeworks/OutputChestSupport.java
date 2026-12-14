@@ -1,6 +1,7 @@
 package com.wickidcow.slimeworks;
 
 import io.github.pylonmc.rebar.item.RebarItem;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
@@ -54,7 +55,7 @@ public final class OutputChestSupport implements Listener {
      * Slimeworks Output Chest. Exposed for native server verification.
      */
     public boolean markPlacedBlock(Block placed, ItemStack placedItem) {
-        if (placed == null || placed.getType() != Material.CHEST ||
+        if (!SingleInputMachine.available(placed) || placed.getType() != Material.CHEST ||
                 placedItem == null || !template.isSimilar(placedItem) ||
                 placedItem.getAmount() < 1 || placedItem.getAmount() > template.getMaxStackSize()) {
             return false;
@@ -73,8 +74,12 @@ public final class OutputChestSupport implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
-        if (!event.canBuild() || event.isCancelled()) return;
+        if (!Bukkit.isPrimaryThread() || !event.canBuild() || event.isCancelled()) return;
         Block placed = event.getBlockPlaced();
+        if (!SingleInputMachine.available(placed)) {
+            event.setCancelled(true);
+            return;
+        }
         if (placed.getType() != Material.CHEST) return;
         boolean nativeItem = RebarItem.isRebarItem(event.getItemInHand(), items.outputChestKey());
         if (!(placed.getBlockData() instanceof org.bukkit.block.data.type.Chest chestData)) {
@@ -84,7 +89,7 @@ public final class OutputChestSupport implements Listener {
         if (chestData.getType() != Type.SINGLE) {
             // A vanilla chest placed second must not disable an existing native
             // Output Chest by joining it into an unsupported double chest.
-            if (nativeItem || joinsNativeChest(placed, chestData)) event.setCancelled(true);
+            if (nativeItem || unsafeMergePartner(placed, chestData)) event.setCancelled(true);
             return;
         }
         if (!nativeItem) return;
@@ -93,7 +98,7 @@ public final class OutputChestSupport implements Listener {
         }
     }
 
-    private boolean joinsNativeChest(Block placed, org.bukkit.block.data.type.Chest data) {
+    private boolean unsafeMergePartner(Block placed, org.bukkit.block.data.type.Chest data) {
         BlockFace clockwise = switch (data.getFacing()) {
             case NORTH -> BlockFace.EAST;
             case EAST -> BlockFace.SOUTH;
@@ -101,12 +106,17 @@ public final class OutputChestSupport implements Listener {
             case WEST -> BlockFace.NORTH;
             default -> null;
         };
-        if (clockwise == null) return false;
+        if (clockwise == null) return true;
         BlockFace direction = data.getType() == Type.LEFT ? clockwise : clockwise.getOppositeFace();
         Block partner = placed.getRelative(direction);
-        if (!placed.getWorld().isChunkLoaded(partner.getX() >> 4, partner.getZ() >> 4)) return false;
-        // The partner can still be SINGLE during tentative placement.
-        return partner.getType() == Material.CHEST && hasNativeMarker(partner.getState());
+        // An unavailable partner may conceal a marked chest. Do not load it
+        // or permit a merge that could disable its native output route.
+        if (!SingleInputMachine.available(partner)) return true;
+        if (partner.getType() != Material.CHEST) return false;
+        // The partner can still be SINGLE during tentative placement. Even
+        // an unsupported marker is owned data; never join it into a double.
+        if (!(partner.getState() instanceof Chest state)) return true;
+        return state.getPersistentDataContainer().has(marker);
     }
 
     /** Preserve the native identity if vanilla drops one chest item. */
