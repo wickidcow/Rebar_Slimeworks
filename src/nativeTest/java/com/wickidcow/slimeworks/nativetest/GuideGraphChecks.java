@@ -54,6 +54,13 @@ final class GuideGraphChecks {
                 "Core page title must be Slimeworks Core");
         var categories = buttons(core);
         check(categories.size() == CORE_ORDER.size(), "All twenty core categories must exist");
+        var weapons = buttons(((PageButton) categories.getFirst()).getPage());
+        check(weapons.size() == 2
+                && weapons.get(0) instanceof PageButton grandma
+                && grandma.getPage().getKey().equals(key("craft_grandmas_walking_stick"))
+                && weapons.get(1) instanceof PageButton grandpa
+                && grandpa.getPage().getKey().equals(key("craft_grandpas_walking_stick")),
+                "Weapons must contain two native starter sticks");
         var actualKeys = new ArrayList<String>();
         for (Item icon : categories) {
             check(icon instanceof PageButton, "Every category icon must lead to a guide page");
@@ -93,6 +100,8 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("lava_crystal"));
         expectedItemIds.add(key("staff_elemental_fire"));
         expectedItemIds.add(key("staff_elemental_wind"));
+        expectedItemIds.add(key("grandmas_walking_stick"));
+        expectedItemIds.add(key("grandpas_walking_stick"));
         expectedItemIds.add(key("angel_talisman"));
         expectedItemIds.add(key("ender_angel_talisman"));
         expectedItemIds.add(key("fire_talisman"));

@@ -146,6 +146,24 @@ public final class SlimeworksGuide {
             technicalCrafting.addPage(recipe.output(), entry);
             technicalPages.put(recipe.id(), entry);
         }
+        // Native starter weapons share the Enhanced Crafting Table, without
+        // introducing any new combat event handler or server-wide task.
+        var weaponPages = new java.util.LinkedHashMap<String, SlimeworksRecipePage>();
+        for (var recipe : WalkingStickRecipes.catalog(items)) {
+            var entry = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
+                    RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE, "Enhanced Crafting Table",
+                    recipe.inputs(), new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    java.util.List.of("Three plain Oak Logs down the middle column",
+                            "Grandpa also requires one plain Leather in each upper corner",
+                            "Right-click the Crafting Table directly above the Dispenser",
+                            recipe.id().equals("craft_grandmas_walking_stick") ?
+                                    "Vanilla Knockback II on a native Slimeworks Stick" :
+                                    "Vanilla Knockback V on a native Slimeworks Stick",
+                            "One output per completed recipe; blocked output consumes nothing")));
+            entry.setStationPage(workbenchPage);
+            weaponPages.put(recipe.id(), entry);
+        }
         java.util.Map<String, SlimeworksRecipePage> utilityPages = new java.util.LinkedHashMap<>();
         var utilityRecipes = new java.util.ArrayList<>(CoreComponentRecipes.utility(items));
         utilityRecipes.addAll(MagicWorkbenchRecipes.enhanced(items));
@@ -914,6 +932,10 @@ public final class SlimeworksGuide {
 
         for (Category cat : CATEGORIES) {
             NamedPage group = page("category_" + cat.id(), cat.title());
+            if (cat.id().equals("weapons")) {
+                group.addPage(items.grandmasWalkingStick(), weaponPages.get("craft_grandmas_walking_stick"));
+                group.addPage(items.grandpasWalkingStick(), weaponPages.get("craft_grandpas_walking_stick"));
+            }
             if (cat.id().equals("basic_machines")) {
                 group.addPage(Material.CRAFTING_TABLE, workbenchPage);
                 group.addPage(items.outputChest(), outputChestPage);

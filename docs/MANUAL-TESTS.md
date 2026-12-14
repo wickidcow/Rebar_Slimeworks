@@ -646,3 +646,15 @@ Profile dense simultaneous mining/combat and inventory activity with
 Spark before enabling. Native fixtures exercise proposals, not final
 live delivery. Infernal Piglin pair reserved but absent; no invented
 model IDs or addon activation.
+
+### Walking Sticks — connected player checks (pending)
+
+On a disposable Paper/Rebar test server, craft Grandma's from three plain
+Oak Logs in the middle column and Grandpa's with two plain Leather in the
+upper corners. Inspect both native models and their Knockback II / V.
+Try mixed wood, renamed or model-only Oak Logs, wrong leather, occupied
+required-empty cells, repeated clicks, a full native Output Chest, and a
+hopper at the dispenser. Verify that normal PvP protections cancel damage,
+that native Knockback V actually behaves as desired for a connected player,
+and that saved sticks retain PDC, enchantment and models after restart.
+Synthetic native tests alone do not establish player combat behavior.

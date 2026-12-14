@@ -1,5 +1,15 @@
 addon: "Slimeworks"
 item:
+  grandmas_walking_stick:
+    name: "Grandma's Walking Stick"
+    lore: |-
+      <arrow> Three plain Oak Logs in the Enhanced Crafting Table
+      <arrow> Native Knockback II, ordinary Minecraft melee combat
+  grandpas_walking_stick:
+    name: "Grandpa's Walking Stick"
+    lore: |-
+      <arrow> Three Oak Logs and two Leather in the Enhanced Crafting Table
+      <arrow> Native Knockback V, ordinary Minecraft melee combat
   gold_pan:
     name: "Gold Pan"
     lore: |-

@@ -385,3 +385,22 @@ core registry/recipe/guide until the addon module and correct textures
 are ready. Use a separate EntityTargetLivingEntityEvent policy with
 shared bounded admission, no world scan or periodic target reset.
 No copy of Infernal Expansion or Slimefun implementation code.
+
+### Native Grandma and Grandpa Walking Sticks (starter Weapons)
+
+Based only on observable public gameplay: the [Walking Sticks overview](https://github.com/Slimefun/Slimefun4/wiki/Walking-Sticks)
+documents Knockback II and V, [Grandpa's recipe](https://slimefun-4.fandom.com/wiki/Grandpas_Walking_Stick)
+documents Leather in the two top corners and three Oak Logs down the middle
+column, while [Grandma's recipe](https://slimefun-guide.com/weapons/grandmas-walking-stick/)
+uses three Oak Logs. The registered `slimeworks:grandmas_walking_stick`
+and `slimeworks:grandpas_walking_stick` identities use their own existing
+owner-pack models, versioned Rebar PDC and vanilla unsafe Knockback enchantment.
+No Legacy implementation code or runtime is imported.
+
+Crafting reuses the existing Enhanced Crafting Table inventory commit,
+exact plain-ingredient identity and native Output Chest routing. Native tests
+cover exact grids, missing/fake/renamed ingredients, no replay, local one-item
+results and blocked routed output. No recurring tasks, combat listener,
+custom knockback force or entity spawn. Exact connected-player Knockback V
+physics, client models, third-party PvP cancellation and large-server TPS
+remain unverified.
