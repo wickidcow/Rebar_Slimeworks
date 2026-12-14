@@ -665,6 +665,7 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
+                case "weapons" -> 2; // Grandma and Grandpa native core weapons.
                 case "basic_machines" -> 14;
                 case "armor" -> 6;
                 case "tools" -> 2;
