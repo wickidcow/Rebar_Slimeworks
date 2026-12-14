@@ -76,6 +76,7 @@ public final class EnvironmentalTalismanListener implements Listener {
     private final Logger logger;
     private final BiPredicate<Player,NamespacedKey> research;
     private final IntSupplier roll;
+    private boolean admissionFailureReported;
 
     public EnvironmentalTalismanListener(SlimeworksItems items,Logger logger) {
         this(items,logger,(p,id)->Research.canPlayerUse(p,id,false));
@@ -145,7 +146,13 @@ public final class EnvironmentalTalismanListener implements Listener {
                 if (!spend(player,event,family,candidate)) return;
             }
         } catch (RuntimeException failure) {
-            logger.warning("Environmental Talisman authorization failed: "+failure);
+            // Only pre-debit admission/chance failures reach this catch. Keep
+            // transaction and reconciliation diagnostics below unsuppressed.
+            if (!admissionFailureReported) {
+                admissionFailureReported=true;
+                logger.warning("Environmental Talisman admission failed (first failure this startup): "
+                        +failure.getClass().getSimpleName());
+            }
         } finally {
             active=false;
         }
@@ -203,7 +210,7 @@ public final class EnvironmentalTalismanListener implements Listener {
                 refund(player,candidate,after);
                 return false;
             }
-            if (applied && observed!=null && observed.getDuration()!=0 && player.isOnline() && !player.isDead() &&
+            if (applied && confirmsEffect(family,observed) && player.isOnline() && !player.isDead() &&
                     candidate.current(player) && same(after,candidate.read())) {
                 // Environmental effects protect the initiating tick.
                 // Combat buffs never cancel, reduce or replace the hit.
@@ -217,6 +224,15 @@ public final class EnvironmentalTalismanListener implements Listener {
             else refund(player,candidate,after);
         }
         return false;
+    }
+
+    // Plugins can adjust native potion proposals. Accept a matching effect
+    // of at least the requested strength with positive or infinite duration;
+    // a weaker/expired observation is uncertain, not an attributable refund.
+    private static boolean confirmsEffect(Family family,PotionEffect observed) {
+        return observed!=null && family.effect().equals(observed.getType()) &&
+                observed.getAmplifier()>=family.amplifier() &&
+                (observed.getDuration()>0 || observed.getDuration()==-1);
     }
 
     private void refund(Player player,Possession candidate,ItemStack after) {

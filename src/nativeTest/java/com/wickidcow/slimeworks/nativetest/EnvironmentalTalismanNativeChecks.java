@@ -47,6 +47,7 @@ final class EnvironmentalTalismanNativeChecks {
         for (Family family:Family.values()) runFamily(items,logger,family);
         checkShared(items,logger);
         checkCombat(items,logger);
+        checkAdmissionFailureBudget(items);
     }
 
     @SuppressWarnings("removal")
@@ -188,6 +189,20 @@ final class EnvironmentalTalismanNativeChecks {
             check(!burn.isCancelled() && f.storage.getItem(0)==null && f.effectCalls==1,
                     "Uncertain dispatched effect was refunded");
             f.reset(fire);
+            f.observedOverride=proposed -> new PotionEffect(proposed.getType(),0,proposed.getAmplifier());
+            burn=damage(f.player,family,2);
+            listener.onDamage(burn);
+            check(!burn.isCancelled() && f.storage.getItem(0)==null && f.effectCalls==1,
+                    "Expired observed effect cancelled damage or refunded uncertain debit");
+            if (family.amplifier()>0) {
+                f.reset(fire);
+                f.observedOverride=proposed -> new PotionEffect(proposed.getType(),proposed.getDuration(),proposed.getAmplifier()-1);
+                burn=damage(f.player,family,2);
+                listener.onDamage(burn);
+                check(!burn.isCancelled() && f.storage.getItem(0)==null && f.effectCalls==1,
+                        "Weaker observed effect refunded uncertain debit");
+            }
+            f.reset(fire);
             var nested=damage(f.player,family,2);
             onResearch[0]=() -> {
                 other.onDamage(nested);
@@ -318,6 +333,55 @@ final class EnvironmentalTalismanNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_COMBAT_TALISMAN_SHARED_PASS (30/100 exact rolls, one roll per event, independent buffs, unchanged damage, stale chance callback and failure isolation)");
     }
 
+    private static void checkAdmissionFailureBudget(SlimeworksItems items) {
+        var f=new Fixture(Family.KNIGHT);
+        var knight=items.knightTalisman();
+        var logger=Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        int[] warnings={0}, researchCalls={0}, rolls={0};
+        var handler=new java.util.logging.Handler() {
+            @Override public void publish(java.util.logging.LogRecord record) {
+                if (record.getLevel().intValue()>=java.util.logging.Level.WARNING.intValue()) warnings[0]++;
+            }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        logger.addHandler(handler);
+        boolean[] failResearch={true}, failRoll={false};
+        var listener=new EnvironmentalTalismanListener(items,logger,(p,id)->{
+            researchCalls[0]++;
+            if (failResearch[0]) throw new IllegalStateException("Research unavailable");
+            return true;
+        },()->{
+            rolls[0]++;
+            if (failRoll[0]) throw new IllegalStateException("Chance unavailable");
+            return 0;
+        });
+        try {
+            f.reset(knight);
+            for(int i=0;i<20;i++) {
+                var event=damage(f.player,Family.KNIGHT,2);
+                listener.onDamage(event);
+                check(!event.isCancelled() && event.getDamage()==2,"Admission failure changed hit");
+            }
+            check(warnings[0]==1 && researchCalls[0]==20 && rolls[0]==0 &&
+                    f.writes==0 && f.effectCalls==0 && knight.equals(f.storage.getItem(0)),
+                    "Repeated research failure did not fail closed with bounded logging");
+            failResearch[0]=false;
+            failRoll[0]=true;
+            for(int i=0;i<20;i++) listener.onDamage(damage(f.player,Family.KNIGHT,2));
+            check(warnings[0]==1 && rolls[0]==20 && f.writes==0 && f.effectCalls==0 &&
+                    knight.equals(f.storage.getItem(0)),"Chance failure spent an item or flooded logs");
+            failRoll[0]=false;
+            listener.onDamage(damage(f.player,Family.KNIGHT,2));
+            check(rolls[0]==21 && f.effectCalls==1 && f.storage.getItem(0)==null,
+                    "Admission guard failed to recover");
+        } finally {
+            logger.removeHandler(handler);
+            f.storage.clear(); f.ender.clear();
+        }
+    }
+
     private static boolean empty(ItemStack item) { return item==null || item.getType().isAir(); }
 
     private static final class Fixture {
@@ -329,6 +393,7 @@ final class EnvironmentalTalismanNativeChecks {
         boolean permission=true, online=true, dead, rejectEffect;
         GameMode mode=GameMode.SURVIVAL;
         Runnable afterWrite=() -> {}, onEffect=() -> {};
+        java.util.function.UnaryOperator<PotionEffect> observedOverride=proposed -> proposed;
         final Player player;
         Fixture(Family family) {
             var inv=(PlayerInventory)Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
@@ -361,8 +426,8 @@ final class EnvironmentalTalismanNativeChecks {
                             "Wrong native potion");
                     onEffect.run();
                     if (!rejectEffect) {
-                        effect=proposed;
-                        effects.put(proposed.getType(),proposed);
+                        effect=observedOverride.apply(proposed);
+                        effects.put(proposed.getType(),effect);
                     }
                     yield !rejectEffect;
                 }
@@ -380,6 +445,7 @@ final class EnvironmentalTalismanNativeChecks {
             storage.setItem(0,item==null?null:item.clone());
             effect=null; effects.clear(); effectCalls=0; writes=0;
             rejectEffect=false; afterWrite=() -> {}; onEffect=() -> {};
+            observedOverride=proposed -> proposed;
         }
     }
 
