@@ -178,6 +178,9 @@ final class OutputChestNativeChecks {
             require(machine.craft(table) == PATTERN_MISMATCH,
                     "Third craft with zero inputs must not create a free Gold Pan");
 
+            // Unknown earlier neighbor must block rather than select the known east chest.
+            checkUnknownRoutes(world, items, chests, machine, table, dispenser, nativeChest, inputs, outputs, log);
+
             // Full adjacent chest must block without silently falling back.
             outputs.clear();
             for (int i = 0; i < outputs.getSize(); i++) {
@@ -257,6 +260,62 @@ final class OutputChestNativeChecks {
             dispenser.setType(Material.AIR, false);
             table.setType(Material.AIR, false);
         }
+    }
+
+    private static void checkUnknownRoutes(World world, SlimeworksItems items,
+                                            OutputChestSupport chests, EnhancedCraftingListener machine,
+                                            Block table, Block dispenser, Block east, Inventory inputs,
+                                            Inventory outputs, Logger log) {
+        // No distant block lookup: the proxy only supplies coordinates to a
+        // real Paper isChunkLoaded query. Any state access is a test failure.
+        require(!world.isChunkLoaded(62500, 62500), "Boundary fixture must be unloaded");
+        Block unknown = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getWorld" -> world;
+                    case "getX", "getZ" -> 1000000;
+                    default -> throw new AssertionError("Unloaded block accessed: " + method.getName());
+                });
+        var unknownFace = new java.util.concurrent.atomic.AtomicReference<>(BlockFace.NORTH);
+        Block anchor = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getRelative") && args.length == 1 &&
+                            args[0] == unknownFace.get()) return unknown;
+                    return method.invoke(dispenser, args);
+                });
+        Block top = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getRelative") && args.length == 1 &&
+                            args[0] == BlockFace.DOWN) return anchor;
+                    return method.invoke(table, args);
+                });
+        fill(inputs, 2);
+        ItemStack[] before = snapshot(inputs), outputBefore = snapshot(outputs);
+        require(!chests.resolveNearby(anchor).resolved(), "Unknown north cannot select east");
+        require(machine.craft(top) == CHANGED, "Unknown route must block shaped crafting");
+        var rolls = new java.util.concurrent.atomic.AtomicInteger();
+        var matchStone = (java.util.function.Predicate<ItemStack>) stack -> stack.isSimilar(ItemStack.of(Material.STONE));
+        var result = ItemStack.of(Material.BOWL);
+        require(com.wickidcow.slimeworks.SingleInputMachine.processRandom(anchor, matchStone,
+                List.of(result), () -> { rolls.incrementAndGet(); return 0; }, chests, log)
+                == com.wickidcow.slimeworks.SingleInputMachine.Status.CHANGED,
+                "Unknown route must block shapeless crafting");
+        require(rolls.get() == 0, "Unknown route must not draw random outcome");
+        require(Arrays.equals(before, snapshot(inputs)) && Arrays.equals(outputBefore, snapshot(outputs)),
+                "Unknown route changed either inventory");
+
+        unknownFace.set(BlockFace.SOUTH);
+        var selected = chests.resolveNearby(anchor);
+        require(selected.resolved() && selected.chest() != null && east.equals(selected.chest().getBlock()),
+                "Unknown lower-priority south cannot override known east");
+        require(chests.routeStillMatches(anchor, selected), "Known earlier route should remain stable");
+        require(com.wickidcow.slimeworks.SingleInputMachine.processRandom(anchor, matchStone,
+                List.of(result), () -> { rolls.incrementAndGet(); unknownFace.set(BlockFace.NORTH); return 0; },
+                chests, log) == com.wickidcow.slimeworks.SingleInputMachine.Status.CHANGED,
+                "Route becoming unknown during roll must block debit and credit");
+        require(rolls.get() == 1 && Arrays.equals(before, snapshot(inputs)) &&
+                Arrays.equals(outputBefore, snapshot(outputs)), "Stale route modified inventories");
+        require(!chests.routeStillMatches(anchor, selected), "Previously selected route must be stale");
+        // Existing positive and local fallback cases continue below.
     }
 
     private static void checkMergePlacement(World world, SlimeworksItems items,

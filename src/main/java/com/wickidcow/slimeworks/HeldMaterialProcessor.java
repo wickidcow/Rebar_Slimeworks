@@ -20,6 +20,7 @@ public final class HeldMaterialProcessor {
     public static Status process(PlayerInventory inventory, ItemStack expectedHand, Block outputAnchor,
                                  List<ItemStack> outcomes, IntSupplier select, BooleanSupplier structure,
                                  OutputChestSupport chests, Logger logger, String context) {
+        if (!SingleInputMachine.available(outputAnchor)) return Status.INVALID_STRUCTURE;
         Objects.requireNonNull(inventory);
         if (expectedHand == null || expectedHand.getType().isAir()) return Status.INPUT_MISSING;
         if (outcomes == null || outcomes.isEmpty() || outcomes.size() > 9) return Status.INVALID_INVENTORY;
@@ -39,7 +40,10 @@ public final class HeldMaterialProcessor {
         if (actual.getAmount() == 1) debited[held] = null;
         else debited[held].setAmount(actual.getAmount() - 1);
 
-        var chest = chests == null ? null : chests.findNearby(outputAnchor);
+        var route = chests == null ? new OutputChestSupport.Route(true, null)
+                : chests.resolveNearby(outputAnchor);
+        if (!route.resolved()) return Status.CHANGED;
+        var chest = route.chest();
         Inventory destination = chest == null ? null : chest.getInventory();
         ItemStack[] outputBefore = destination == null ? debited : copy(destination.getContents());
         int outputLimit = destination == null ? limit : destination.getMaxStackSize();
@@ -49,19 +53,25 @@ public final class HeldMaterialProcessor {
             if (!OutputChestSupport.insertResult(outputBefore, outcome, outputLimit, false))
                 return Status.OUTPUT_BLOCKED;
         }
-        if (!structure.getAsBoolean() || inventory.getHeldItemSlot() != held ||
+        if (!SingleInputMachine.available(outputAnchor) ||
+                !structure.getAsBoolean() ||
+                (chests != null && !chests.routeStillMatches(outputAnchor, route)) ||
+                inventory.getHeldItemSlot() != held ||
                 !Arrays.equals(before, inventory.getStorageContents()) ||
-                (destination != null && (!Arrays.equals(outputBefore, destination.getContents()) ||
-                        !chests.isNativeChest(chest.getBlock().getState())))) return Status.CHANGED;
+                (destination != null && !Arrays.equals(outputBefore, destination.getContents())))
+            return Status.CHANGED;
         int selected = select.getAsInt();
         if (selected < 0 || selected >= outcomes.size()) throw new IllegalStateException("Outcome index out of range");
         ItemStack[] outputAfter = copy(outputBefore);
         if (!OutputChestSupport.insertResult(outputAfter, outcomes.get(selected), outputLimit, true))
             return Status.CHANGED;
-        if (!structure.getAsBoolean() || inventory.getHeldItemSlot() != held ||
+        if (!SingleInputMachine.available(outputAnchor) ||
+                !structure.getAsBoolean() ||
+                (chests != null && !chests.routeStillMatches(outputAnchor, route)) ||
+                inventory.getHeldItemSlot() != held ||
                 !Arrays.equals(before, inventory.getStorageContents()) ||
-                (destination != null && (!Arrays.equals(outputBefore, destination.getContents()) ||
-                        !chests.isNativeChest(chest.getBlock().getState())))) return Status.CHANGED;
+                (destination != null && !Arrays.equals(outputBefore, destination.getContents())))
+            return Status.CHANGED;
         String location = context + " at " + outputAnchor.getLocation();
         if (destination == null) {
             return ExternalInventoryCommit.commitStorageOnly(inventory, before, outputAfter, logger, location)

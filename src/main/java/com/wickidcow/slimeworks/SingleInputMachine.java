@@ -169,7 +169,10 @@ public final class SingleInputMachine {
             else sourceAfter[i].setAmount(remainingBySlot[i]);
         }
 
-        Chest chest = outputChests == null ? null : outputChests.findNearby(dispenserBlock);
+        var route = outputChests == null ? new OutputChestSupport.Route(true, null)
+                : outputChests.resolveNearby(dispenserBlock);
+        if (!route.resolved()) return Status.CHANGED;
+        Chest chest = route.chest();
         Inventory destination = chest == null ? sourceInventory : chest.getInventory();
         ItemStack[] capacitySnapshot = chest == null ? sourceAfter : copy(destination.getContents());
         int limit = destination.getMaxStackSize();
@@ -178,9 +181,14 @@ public final class SingleInputMachine {
             if (!OutputChestSupport.insertResult(capacitySnapshot, candidate, limit, false)) return Status.OUTPUT_BLOCKED;
         }
 
+        if (outputChests != null && !outputChests.routeStillMatches(dispenserBlock, route))
+            return Status.CHANGED;
         int selected = roll.getAsInt();
         if (selected < 0 || selected >= results.size()) return Status.INVALID_INVENTORY;
         ItemStack result = results.get(selected);
+        if (!available(dispenserBlock) ||
+                (outputChests != null && !outputChests.routeStillMatches(dispenserBlock, route)))
+            return Status.CHANGED;
         if (chest != null) {
             OutputChestSupport.Delivery delivery =
                     OutputChestSupport.previewInsertion(destination, result);
@@ -188,7 +196,7 @@ public final class SingleInputMachine {
             if (!Arrays.equals(sourceBefore, sourceInventory.getContents()) ||
                     !Arrays.equals(capacitySnapshot, delivery.before()) ||
                     !OutputChestSupport.stillMatches(delivery) ||
-                    !outputChests.isNativeChest(chest.getBlock().getState())) {
+                    !outputChests.routeStillMatches(dispenserBlock, route)) {
                 return Status.CHANGED;
             }
             return ExternalInventoryCommit.commit(sourceInventory, sourceBefore, sourceAfter,

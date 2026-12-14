@@ -146,19 +146,39 @@ public final class OutputChestSupport implements Listener {
                 && data.getType() == Type.SINGLE;
     }
 
-    /** Deterministic, bounded horizontal search; never force-load a chunk. */
-    public Chest findNearby(Block dispenser) {
-        Objects.requireNonNull(dispenser, "dispenser");
+    /** A resolved route can be local (no chest); an unknown route cannot be used. */
+    public record Route(boolean resolved, Chest chest) {}
+
+    /**
+     * Deterministic N/E/S/W priority. An unavailable earlier neighbor may
+     * hide a native Output Chest; do not fall back to a lower priority route.
+     * Once a native chest is found, later neighbors cannot affect selection.
+     */
+    public Route resolveNearby(Block dispenser) {
+        if (!SingleInputMachine.available(dispenser)) return new Route(false, null);
         for (BlockFace face : SIDES) {
             Block block = dispenser.getRelative(face);
-            if (!dispenser.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)) {
-                continue;
-            }
+            if (!SingleInputMachine.available(block)) return new Route(false, null);
             if (block.getType() != Material.CHEST) continue;
             BlockState state = block.getState();
-            if (isNativeChest(state)) return (Chest) state;
+            if (isNativeChest(state)) return new Route(true, (Chest) state);
         }
-        return null;
+        return new Route(true, null);
+    }
+
+    /** Diagnostic lookup only: null does not distinguish local from unknown. */
+    public Chest findNearby(Block dispenser) {
+        return resolveNearby(dispenser).chest();
+    }
+
+    /** Re-resolve before committing, including when the original route was local. */
+    public boolean routeStillMatches(Block anchor, Route expected) {
+        if (!expected.resolved()) return false;
+        Route current = resolveNearby(anchor);
+        if (!current.resolved()) return false;
+        if (expected.chest() == null || current.chest() == null)
+            return expected.chest() == null && current.chest() == null;
+        return expected.chest().getBlock().equals(current.chest().getBlock());
     }
 
     /**

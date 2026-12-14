@@ -379,8 +379,10 @@ public final class EnhancedCraftingListener implements Listener {
         // Existing output handling remains identical to the original Gold Pan planner.
         String[] ids = new String[9];
         for (int i = 0; i < 9; i++) ids[i] = ingredientId(before[i]);
-        org.bukkit.block.Chest external = outputChests == null
-                ? null : outputChests.findNearby(bottom);
+        var route = outputChests == null ? new OutputChestSupport.Route(true, null)
+                : outputChests.resolveNearby(bottom);
+        if (!route.resolved()) return Outcome.CHANGED;
+        org.bukkit.block.Chest external = route.chest();
         CraftingTransaction.Plan plan = null;
         ItemStack result = null;
         int bucketReturnMask = 0;
@@ -441,7 +443,7 @@ public final class EnhancedCraftingListener implements Listener {
             if (delivery == null) return Outcome.OUTPUT_BLOCKED;
             if (!Arrays.equals(before, inventory.getContents()) ||
                     !OutputChestSupport.stillMatches(delivery) ||
-                    !outputChests.isNativeChest(external.getBlock().getState())) {
+                    !outputChests.routeStillMatches(bottom, route)) {
                 return Outcome.CHANGED;
             }
             return ExternalInventoryCommit.commit(inventory, before, after, delivery,
@@ -459,7 +461,9 @@ public final class EnhancedCraftingListener implements Listener {
 
         // Recheck the snapshot after planning. This is still the same server
         // thread, but rejects unexpected synchronous inventory changes.
-        if (!Arrays.equals(before, inventory.getContents())) {
+        if (!available(bottom) ||
+                (outputChests != null && !outputChests.routeStillMatches(bottom, route)) ||
+                !Arrays.equals(before, inventory.getContents())) {
             return Outcome.CHANGED;
         }
 
