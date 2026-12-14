@@ -43,7 +43,7 @@ final class VampireBladeNativeChecks {
                 "Incorrect Blade model, schema or enchantments");
         craft(world,items,addon,logger);
         combat(world,items,logger);
-        logger.info("SLIMEWORKS_NATIVE_VAMPIRE_BLADE_PASS (one native sword, Magic Workbench, 45/100 rolls, cap, forged/worn item, permission, callback veto and replay)");
+        logger.info("SLIMEWORKS_NATIVE_VAMPIRE_BLADE_PASS (one native sword, Magic Workbench, 45/100 rolls, cap, forged/worn item, guarded permission, terminal research refusal, callback veto and replay)");
     }
 
     private static void craft(World world,SlimeworksItems items,JavaPlugin addon,Logger logger) {
@@ -178,6 +178,44 @@ final class VampireBladeNativeChecks {
             use.onDamage(hit(f.player,pig,5));
             check(f.hp==10 && rolls[0]==before+2,"Unresearched blade healed");
             f.researched=true;
+            // Denied/throwing/stale research is terminal for the captured genuine hit,
+            // even if a second instance has different research or probability callbacks.
+            int refusedRolls=rolls[0],refusedRegains=regains[0];
+            var deniedResearch=hit(f.player,pig,5);
+            f.researched=false;
+            use.onDamage(deniedResearch);
+            f.researched=true;
+            duplicate.onDamage(deniedResearch);
+            var throwingResearch=hit(f.player,pig,5);
+            researchHook[0]=()->{throw new IllegalStateException("Research unavailable");};
+            use.onDamage(throwingResearch);
+            researchHook[0]=()->{};
+            duplicate.onDamage(throwingResearch);
+            var staleResearch=hit(f.player,pig,5);
+            researchHook[0]=()->f.hand=ItemStack.of(Material.DIRT);
+            use.onDamage(staleResearch);
+            researchHook[0]=()->{};f.hand=items.bladeOfVampires();
+            duplicate.onDamage(staleResearch);
+            check(f.hp==10 && rolls[0]==refusedRolls && regains[0]==refusedRegains,
+                    "Research refusal retried a genuine hit or awarded healing");
+            // Initial permission lookup is also an external callback. It must be
+            // inside the guard and failure boundary, before any inventory read.
+            f.invReads=0;
+            f.permissionHook=()->{throw new IllegalStateException("Permission unavailable");};
+            use.onDamage(hit(f.player,pig,5));
+            check(f.invReads==0 && rolls[0]==refusedRolls && f.hp==10,
+                    "Failing permission inspected held items or healed");
+            var nestedPermission=hit(f.player,pig,5);
+            f.permissionHook=()->{
+                f.permissionHook=()->{};
+                duplicate.onDamage(nestedPermission);
+            };
+            // Refuse at research so this case does not perturb the earlier roll counts.
+            f.researched=false;
+            use.onDamage(hit(f.player,pig,5));
+            f.researched=true;
+            check(f.hp==10 && rolls[0]==refusedRolls && regains[0]==refusedRegains,
+                    "Initial permission callback escaped the shared guard");
             var cancelled=hit(f.player,pig,5);cancelled.setCancelled(true);
             use.onDamage(cancelled);
             use.onDamage(hit(f.player,pig,0));
@@ -222,6 +260,7 @@ final class VampireBladeNativeChecks {
         double hp=10,max=20;
         int slot=4,invReads;
         boolean allowed=true,researched=true,online=true,dead;
+        Runnable permissionHook=()->{};
         GameMode gameMode=GameMode.SURVIVAL;
         Fixture(World world,ItemStack blade) {
             hand=blade.clone();
@@ -238,7 +277,7 @@ final class VampireBladeNativeChecks {
                     });
             player=(Player)Proxy.newProxyInstance(Player.class.getClassLoader(),
                     new Class<?>[]{Player.class},(self,method,args)->switch(method.getName()){
-                        case "hasPermission" -> allowed;
+                        case "hasPermission" -> {permissionHook.run();yield allowed;}
                         case "getInventory" -> inv;
                         case "getWorld" -> world;
                         case "isOnline" -> online;

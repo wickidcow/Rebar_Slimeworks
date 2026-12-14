@@ -63,14 +63,18 @@ public final class VampireBladeListener implements Listener {
     public void onDamage(EntityDamageByEntityEvent event) {
         if(!Bukkit.isPrimaryThread() || active || event==null || event.isCancelled() ||
                 event.getCause()!=EntityDamageEvent.DamageCause.ENTITY_ATTACK ||
-                !(event.getDamager() instanceof Player attacker) ||
-                !attacker.hasPermission(PERMISSION)) return;
+                !(event.getDamager() instanceof Player attacker)) return;
         active=true;
         try {
-            if(attempted.containsKey(event)) return;
+            // Guard permission-provider callbacks too; denied hits never inspect held items.
+            if(attempted.containsKey(event) || !attacker.hasPermission(PERMISSION) ||
+                    attempted.size()>=MAX_ATTEMPTS) return;
             var state=snapshot(event,attacker);
-            if(state==null || !authorized(event,state) || attempted.size()>=MAX_ATTEMPTS) return;
+            if(state==null) return;
+            // Claim a genuine eligible proposal before external research. A denial,
+            // exception or stale result must not permit a retry via another listener.
             attempted.put(event,Boolean.TRUE);
+            if(!authorized(event,state)) return;
             int chance=roll.getAsInt();
             if(chance<0 || chance>=CHANCE || !authorized(event,state)) return;
             double request=Math.min(4.0,state.maximum()-state.health());
