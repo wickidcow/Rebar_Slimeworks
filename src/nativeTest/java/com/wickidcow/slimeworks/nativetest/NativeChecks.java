@@ -286,7 +286,7 @@ public final class NativeChecks extends JavaPlugin {
     private void runRestartCheck() {
         JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
         require(addon != null && addon.isEnabled(), "Slimeworks enabled on second boot");
-        require(io.github.pylonmc.rebar.registry.RebarRegistry.ITEMS.get(BeheadingWeaponSnapshot.ID) == null,
+        require(io.github.pylonmc.rebar.registry.RebarRegistry.ITEMS.get(com.wickidcow.slimeworks.BeheadingWeaponSnapshot.ID) == null,
                 "Unfinished Beheading Sword registered in ordinary restart");
         SlimeworksItems items = new SlimeworksItems(addon);
         EnhancedCraftingListener station = new EnhancedCraftingListener(items, getLogger());
