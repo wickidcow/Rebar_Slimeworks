@@ -33,8 +33,10 @@ import static com.wickidcow.slimeworks.EnhancedCraftingListener.Outcome.*;
  * world never runs machine tick scans or force-loads chunks in production.
  */
 final class OutputChestNativeChecks {
-    private static final int FIRST_X = 32, FIRST_Z = 32;
-    private static final int SAVED_X = 288, SAVED_Z = 288;
+    // Positive and restart fixtures must not depend on incidental neighbor loading.
+    // The explicit unknown-neighbor proxy below still exercises the boundary.
+    private static final int FIRST_X = 34, FIRST_Z = 34;
+    private static final int SAVED_X = 290, SAVED_Z = 290;
 
     private OutputChestNativeChecks() {}
 
@@ -315,6 +317,42 @@ final class OutputChestNativeChecks {
         require(rolls.get() == 1 && Arrays.equals(before, snapshot(inputs)) &&
                 Arrays.equals(outputBefore, snapshot(outputs)), "Stale route modified inventories");
         require(!chests.routeStillMatches(anchor, selected), "Previously selected route must be stale");
+        // The held-material path uses the same route contract, but debits player storage.
+        Inventory storage = org.bukkit.Bukkit.createInventory(null, 36);
+        var player = TableSawNativeChecks.storageProxy(storage);
+        storage.setItem(4, ItemStack.of(Material.GRAVEL, 2));
+        ItemStack[] heldBefore = snapshot(storage);
+        var heldRolls = new java.util.concurrent.atomic.AtomicInteger();
+        var reward = ItemStack.of(Material.FLINT);
+        var heldStatus = com.wickidcow.slimeworks.HeldMaterialProcessor.process(player,
+                storage.getItem(4).clone(), anchor, List.of(reward),
+                () -> { heldRolls.incrementAndGet(); return 0; }, () -> true, chests, log, "held boundary fixture");
+        require(heldStatus == com.wickidcow.slimeworks.HeldMaterialProcessor.Status.CHANGED &&
+                heldRolls.get() == 0 && Arrays.equals(heldBefore, snapshot(storage)) &&
+                Arrays.equals(outputBefore, snapshot(outputs)), "Unknown held route drew or changed inventory");
+        unknownFace.set(BlockFace.SOUTH);
+        heldStatus = com.wickidcow.slimeworks.HeldMaterialProcessor.process(player,
+                storage.getItem(4).clone(), anchor, List.of(reward),
+                () -> { heldRolls.incrementAndGet(); unknownFace.set(BlockFace.NORTH); return 0; },
+                () -> true, chests, log, "held boundary fixture");
+        require(heldStatus == com.wickidcow.slimeworks.HeldMaterialProcessor.Status.CHANGED &&
+                heldRolls.get() == 1 && Arrays.equals(heldBefore, snapshot(storage)) &&
+                Arrays.equals(outputBefore, snapshot(outputs)), "Stale held route changed inventory");
+        // A fresh operation may recover when the earlier neighbor is known again.
+        unknownFace.set(BlockFace.SOUTH);
+        heldStatus = com.wickidcow.slimeworks.HeldMaterialProcessor.process(player,
+                storage.getItem(4).clone(), anchor, List.of(reward),
+                () -> { heldRolls.incrementAndGet(); return 0; }, () -> true, chests, log, "held boundary fixture");
+        ItemStack[] expectedStorage = heldBefore.clone();
+        expectedStorage[4] = ItemStack.of(Material.GRAVEL);
+        ItemStack[] expectedOutput = outputBefore.clone();
+        require(expectedOutput[1] == null, "Expected empty second chest slot for recovery");
+        expectedOutput[1] = reward;
+        require(heldStatus == com.wickidcow.slimeworks.HeldMaterialProcessor.Status.CRAFTED &&
+                heldRolls.get() == 2 && Arrays.equals(expectedStorage, snapshot(storage)) &&
+                Arrays.equals(expectedOutput, snapshot(outputs)) && Arrays.equals(before, snapshot(inputs)),
+                "Fresh held operation must debit one gravel and deliver one flint only");
+        storage.clear();
         // Existing positive and local fallback cases continue below.
     }
 

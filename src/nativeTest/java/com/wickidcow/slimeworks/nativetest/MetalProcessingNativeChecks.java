@@ -65,7 +65,8 @@ final class MetalProcessingNativeChecks {
     private static void testWasher(World world, SlimeworksItems items,
                                    OutputChestSupport chests, Logger logger) {
         int y = world.getMinHeight() + 38;
-        Block fence = world.getBlockAt(48, y, 48);
+        // Positive routing fixture: all horizontal neighbors share the loaded anchor chunk.
+        Block fence = world.getBlockAt(50, y, 50);
         Block top = fence.getRelative(BlockFace.UP);
         Block bottom = fence.getRelative(BlockFace.DOWN);
         top.setType(Material.DISPENSER, false);
@@ -248,7 +249,8 @@ final class MetalProcessingNativeChecks {
     private static void testSmeltery(World world, SlimeworksItems items,
                                     OutputChestSupport chests, Logger logger) {
         int y = world.getMinHeight() + 40;
-        Block fence = world.getBlockAt(64, y, 64);
+        // Keep the supports and all output-route candidates inside the loaded chunk.
+        Block fence = world.getBlockAt(66, y, 66);
         Block dispenserBlock = fence.getRelative(BlockFace.DOWN);
         Block fire = dispenserBlock.getRelative(BlockFace.DOWN);
         Block netherrack = fire.getRelative(BlockFace.DOWN);
