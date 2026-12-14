@@ -65,6 +65,26 @@ public final class GridPattern {
         return candidate != null && candidate.length == 9 && Arrays.equals(slots, candidate);
     }
 
+    /**
+     * Cheap necessary condition for the transactional planner. A single
+     * occupied required-empty cell might contain an authentic prior result;
+     * only the caller's full metadata comparison can establish that.
+     * Counts, output identity and capacity are deliberately not decided here.
+     */
+    public boolean mayMatchWithOneExtra(String[] candidate) {
+        if (candidate == null || candidate.length != 9) return false;
+        boolean extra = false;
+        for (int i = 0; i < 9; i++) {
+            if (slots[i] != null) {
+                if (!slots[i].equals(candidate[i])) return false;
+            } else if (candidate[i] != null) {
+                if (extra) return false;
+                extra = true;
+            }
+        }
+        return true;
+    }
+
     public String at(int slot) {
         if (slot < 0 || slot >= 9) throw new IndexOutOfBoundsException(slot);
         return slots[slot];

@@ -18,6 +18,52 @@ class GridPatternTest {
     }
 
     @Test
+    void shapePrefilterNeverAuthorizesThePossibleExtraCell() {
+        GridPattern p = new GridPattern(S, B, S, S, S, S, null, null, null);
+        String output = "slimeworks:gold_pan";
+        assertTrue(p.mayMatchWithOneExtra(new String[]{S, B, S, S, S, S, null, null, null}));
+        for (int i = 6; i < 9; i++) {
+            String[] actual = {S, B, S, S, S, S, null, null, null};
+            actual[i] = output;
+            assertTrue(p.mayMatchWithOneExtra(actual));
+            actual[i] = "invalid:custom_ingredient";
+            assertTrue(p.mayMatchWithOneExtra(actual), "Only full planner may reject counterfeit output");
+        }
+        assertFalse(p.mayMatchWithOneExtra(new String[]{S, B, S, S, S, S, output, output, null}));
+        assertFalse(p.mayMatchWithOneExtra(new String[]{S, B, S, S, S, output, null, null, null}));
+        assertFalse(p.mayMatchWithOneExtra(new String[]{S, null, S, S, S, S, output, null, null}));
+        assertFalse(p.mayMatchWithOneExtra(null));
+        assertFalse(p.mayMatchWithOneExtra(new String[8]));
+        assertFalse(new GridPattern(S,S,S,S,S,S,S,S,S)
+                .mayMatchWithOneExtra(new String[]{S,S,S,S,S,S,S,S,output}));
+    }
+
+    @Test
+    void shapePrefilterAgreesWithBothFullPlannersForValidStackSnapshots() {
+        GridPattern p = new GridPattern(S, B, S, S, S, S, null, null, null);
+        String output = "slimeworks:gold_pan";
+        // Enumerate all 4^9 grids of plain stone, bowl, exact result and empty.
+        // Valid quantities are intentional: malformed snapshots are checked
+        // separately before production prefiltering.
+        String[] alphabet = {null, S, B, output};
+        String[] actual = new String[9];
+        CraftingTransaction.Slot[] slots = new CraftingTransaction.Slot[9];
+        for (int encoded = 0; encoded < (1 << 18); encoded++) {
+            for (int i = 0; i < 9; i++) {
+                String id = alphabet[(encoded >> (2 * i)) & 3];
+                actual[i] = id;
+                slots[i] = new CraftingTransaction.Slot(id, id == null ? 0 : 1, 64, output.equals(id));
+            }
+            if (!p.mayMatchWithOneExtra(actual)) {
+                assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH,
+                        CraftingTransaction.plan(p, slots, 1, 64).status());
+                assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH,
+                        CraftingTransaction.planForExternalOutput(p, slots).status());
+            }
+        }
+    }
+
+    @Test
     void emptyIngredientPatternCannotProduceFreeItems() {
         assertThrows(IllegalArgumentException.class, () ->
                 new GridPattern(null, null, null, null, null, null, null, null, null));

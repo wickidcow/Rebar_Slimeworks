@@ -375,8 +375,8 @@ public final class EnhancedCraftingListener implements Listener {
             return Outcome.INVALID_INVENTORY;
         }
 
-        // Resolve exact identities once; compare result similarity per recipe.
-        // Existing output handling remains identical to the original Gold Pan planner.
+        // Resolve exact identities once. Reject incompatible grid shapes
+        // before allocating per-recipe slots or comparing output metadata.
         String[] ids = new String[9];
         for (int i = 0; i < 9; i++) ids[i] = ingredientId(before[i]);
         var route = outputChests == null ? new OutputChestSupport.Route(true, null)
@@ -386,14 +386,27 @@ public final class EnhancedCraftingListener implements Listener {
         CraftingTransaction.Plan plan = null;
         ItemStack result = null;
         int bucketReturnMask = 0;
+        // Preserve fail-closed malformed-stack handling even if no shape fits.
+        // Cache quantities and effective caps once for this immutable snapshot.
+        int[] amounts = new int[9];
+        int[] caps = new int[9];
+        for (int i = 0; i < 9; i++) {
+            if (ids[i] == null) continue;
+            amounts[i] = before[i].getAmount();
+            caps[i] = before[i].getMaxStackSize();
+            if (amounts[i] < 1 || caps[i] < 1 || amounts[i] > caps[i])
+                return Outcome.INVALID_INVENTORY;
+        }
         for (Recipe recipe : candidates) {
+            if (!recipe.pattern().mayMatchWithOneExtra(ids)) continue;
             CraftingTransaction.Slot[] slots = new CraftingTransaction.Slot[9];
             for (int i = 0; i < 9; i++) {
                 ItemStack current = before[i];
                 slots[i] = ids[i] == null
                         ? new CraftingTransaction.Slot(null, 0, 0, false)
-                        : new CraftingTransaction.Slot(ids[i], current.getAmount(),
-                                current.getMaxStackSize(), current.isSimilar(recipe.output()));
+                        : new CraftingTransaction.Slot(ids[i], amounts[i], caps[i],
+                                current.getType() == recipe.output().getType()
+                                        && current.isSimilar(recipe.output()));
             }
             CraftingTransaction.Plan candidate = external == null
                     ? CraftingTransaction.plan(recipe.pattern(), slots,
