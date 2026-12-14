@@ -96,7 +96,8 @@ final class WalkingStickNativeChecks {
                 for (var recipe:recipes) {
                     inv.setContents(doubled(recipe.inputs()));
                     for(int slot=0;slot<chest.getSize();slot++)chest.setItem(slot,ItemStack.of(Material.DIRT,64));
-                    var before=snapshot(inv),dest=snapshot(chest);
+                    var before=snapshot(inv);
+                    var dest=snapshot(chest);
                     require(routed.craft(table)==EnhancedCraftingListener.Outcome.OUTPUT_BLOCKED
                             && Arrays.equals(before,snapshot(inv)) && Arrays.equals(dest,snapshot(chest)),
                             "Blocked weapon output debited input");
