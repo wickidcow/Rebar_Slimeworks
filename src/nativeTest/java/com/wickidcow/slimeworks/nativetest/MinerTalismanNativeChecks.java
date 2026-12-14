@@ -196,7 +196,10 @@ final class MinerTalismanNativeChecks {
         var f=new Fixture(world,block);
         try {
             f.storage.setItem(0,first);f.permission=false;
-            registered.callEvent(f.event());
+            // Repeated denied mining events must not inspect the player's
+            // held tool/storage, even if a genuine talisman is present.
+            for(int denied=0;denied<256;denied++) registered.callEvent(f.event());
+            check(f.inventoryReads==0,"Denied Miner events scanned inventory or tool");
             check(f.drop.getItemStack().getAmount()==3 && first.equals(f.storage.getItem(0)),
                     "Installed handler granted denied bonus");
             f.permission=true;
@@ -221,6 +224,7 @@ final class MinerTalismanNativeChecks {
         final Block block;BlockState state;final Item drop;
         ItemStack offhand=ItemStack.of(Material.AIR);
         int selected=4;boolean permission=true,online=true,dead;
+        int inventoryReads;
         GameMode mode=GameMode.SURVIVAL;
         final Player player;
         Fixture(World world,Block block) {
@@ -236,7 +240,7 @@ final class MinerTalismanNativeChecks {
             });
             player=(Player)Proxy.newProxyInstance(Player.class.getClassLoader(),new Class<?>[]{Player.class},
                     (self,method,args)->switch(method.getName()) {
-                case "getInventory" -> inv;
+                case "getInventory" -> {inventoryReads++;yield inv;}
                 case "getEnderChest" -> ender;
                 case "hasPermission" -> permission;
                 case "isOnline" -> online;

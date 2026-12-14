@@ -222,9 +222,13 @@ final class MagicianTalismanNativeChecks {
                     .findFirst().orElseThrow();
             f.storage.setItem(0,first);
             f.permission=false;
-            var denied=f.event();
-            handler.callEvent(denied);
-            check(denied.getEnchantsToAdd().equals(OFFER) && first.equals(f.storage.getItem(0)),
+            for(int denied=0;denied<256;denied++) {
+                var event=f.event();handler.callEvent(event);
+                check(event.getEnchantsToAdd().equals(OFFER),"Denied Magician offer changed");
+            }
+            check(f.inventoryReads==0 && f.levelReads==0,
+                    "Denied Magician events inspected inventory or enchantment level");
+            check(first.equals(f.storage.getItem(0)),
                     "Installed Magician handler bypassed permission");
             f.permission=true;
             var cancelled=f.event(); cancelled.setCancelled(true);
@@ -297,6 +301,7 @@ final class MagicianTalismanNativeChecks {
         ItemStack target=ItemStack.of(Material.DIAMOND_PICKAXE),lapis=ItemStack.of(Material.LAPIS_LAZULI,3),offhand=ItemStack.of(Material.AIR);
         int level=30;
         boolean permission=true,online=true,dead;
+        int inventoryReads,levelReads;
         GameMode mode=GameMode.SURVIVAL;
         final Player player; final InventoryView view;
         Fixture(World world,Block table) {
@@ -310,14 +315,14 @@ final class MagicianTalismanNativeChecks {
             });
             player=(Player)Proxy.newProxyInstance(Player.class.getClassLoader(),new Class<?>[]{Player.class},
                     (self,method,args)->switch(method.getName()) {
-                case "getInventory" -> inv;
+                case "getInventory" -> {inventoryReads++;yield inv;}
                 case "getEnderChest" -> ender;
                 case "hasPermission" -> permission;
                 case "isOnline" -> online;
                 case "isDead" -> dead;
                 case "getGameMode" -> mode;
                 case "getWorld" -> world;
-                case "getLevel" -> level;
+                case "getLevel" -> {levelReads++;yield level;}
                 default -> throw new AssertionError("Unexpected player access: "+method.getName());
             });
             var top=(Inventory)Proxy.newProxyInstance(Inventory.class.getClassLoader(),new Class<?>[]{Inventory.class},

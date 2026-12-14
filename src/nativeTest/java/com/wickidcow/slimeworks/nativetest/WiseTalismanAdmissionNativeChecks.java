@@ -205,8 +205,13 @@ final class WiseTalismanAdmissionNativeChecks {
                     .filter(l->l.getPlugin()==addon && l.getListener() instanceof WiseTalismanListener)
                     .findFirst().orElseThrow();
             f.storage.setItem(0,first); f.permission=false;
-            var denied=f.event(); handler.callEvent(denied);
-            check(denied.getAmount()==7 && first.equals(f.storage.getItem(0)),
+            for(int n=0;n<256;n++) {
+                var denied=f.event();handler.callEvent(denied);
+                check(denied.getAmount()==7,"Denied Wise event changed native XP proposal");
+            }
+            check(f.inventoryReads==0 && f.balanceReads==0,
+                    "Denied Wise events scanned inventory or calculated total XP");
+            check(first.equals(f.storage.getItem(0)),
                     "Installed Wise handler bypassed permission");
             f.permission=true;
             var use=new WiseTalismanListener(items,logger,(p,id)->true,()->0);
@@ -227,6 +232,7 @@ final class WiseTalismanAdmissionNativeChecks {
         ExperienceOrb.SpawnReason reason=ExperienceOrb.SpawnReason.BLOCK_BREAK;
         int balance=100,orbAmount=20,count=1;
         boolean permission=true,online=true,dead;
+        int inventoryReads,balanceReads;
         GameMode mode=GameMode.SURVIVAL;
         final Player player;
         final ExperienceOrb orb;
@@ -240,7 +246,7 @@ final class WiseTalismanAdmissionNativeChecks {
             });
             player=(Player)Proxy.newProxyInstance(Player.class.getClassLoader(),new Class<?>[]{Player.class},
                     (self,method,args)->switch(method.getName()) {
-                case "getInventory" -> inv;
+                case "getInventory" -> {inventoryReads++;yield inv;}
                 case "getEnderChest" -> ender;
                 case "hasPermission" -> permission;
                 case "isOnline" -> online;
@@ -248,7 +254,7 @@ final class WiseTalismanAdmissionNativeChecks {
                 case "getGameMode" -> mode;
                 case "getWorld" -> world;
                 case "getUniqueId" -> id;
-                case "calculateTotalExperiencePoints" -> balance;
+                case "calculateTotalExperiencePoints" -> {balanceReads++;yield balance;}
                 default -> throw new AssertionError("Unexpected player access: "+method.getName());
             });
             orb=(ExperienceOrb)Proxy.newProxyInstance(ExperienceOrb.class.getClassLoader(),new Class<?>[]{ExperienceOrb.class},

@@ -66,9 +66,13 @@ public final class WiseTalismanListener implements Listener {
         active=true;
         try {
             if(attempts.containsKey(event)) return;
+            var player=event.getPlayer();
+            // Most players cannot use experimental Wise Talismans. Avoid
+            // the attributed-orb and total-XP snapshot for denied players.
+            // Keep the native snapshot before any research callbacks.
+            if(player==null || !player.hasPermission(PERMISSION)) return;
             var plan=WiseTalismanExperience.plan(event);
             if(plan==null) return;
-            var player=event.getPlayer();
             var candidate=choose(player);
             if(candidate==null || !authorized(player,plan,candidate)) return;
             if(attempts.size()>=MAX_TRACKED_ATTEMPTS) return;

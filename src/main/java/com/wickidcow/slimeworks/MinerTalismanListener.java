@@ -66,9 +66,13 @@ public final class MinerTalismanListener implements Listener {
         active=true;
         try {
             if(attempts.containsKey(event)) return;
+            var player=event.getPlayer();
+            // Permissions default to false. Denied players must not pay
+            // for native drop snapshots, tool metadata or inventory scans.
+            // Authorization still checks permission after callbacks.
+            if(player==null || !player.hasPermission(PERMISSION)) return;
             var plan=MinerTalismanDrops.plan(event);
             if(plan==null) return;
-            var player=event.getPlayer();
             var candidate=choose(player);
             if(candidate==null || !authorized(player,plan,candidate)) return;
             if(attempts.size()>=MAX_TRACKED_ATTEMPTS) return;

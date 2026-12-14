@@ -69,9 +69,13 @@ public final class MagicianTalismanListener implements Listener {
         active=true;
         try {
             if(attempts.containsKey(event)) return;
+            var player=event.getEnchanter();
+            // Enchantment-registry offer analysis is unnecessary for
+            // denied players. Preserve later independent authorization
+            // and the snapshot-before-research ordering.
+            if(player==null || !player.hasPermission(PERMISSION)) return;
             var plan=enchantments.plan(event);
             if(plan==null) return;
-            var player=event.getEnchanter();
             var candidate=possess(player);
             if(candidate==null || !authorized(player,plan,candidate) || attempts.size()>=MAX_TRACKED_ATTEMPTS) return;
             attempts.put(event,Boolean.TRUE);
