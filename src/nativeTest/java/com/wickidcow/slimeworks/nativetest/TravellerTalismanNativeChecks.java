@@ -88,7 +88,15 @@ final class TravellerTalismanNativeChecks {
             var denied=f.start();
             denied.setCancelled(true);
             use.onSprint(denied);
-            f.permission=false; use.onSprint(f.start()); f.permission=true;
+            f.permission=false;
+            f.inventoryReads=0; f.enderReads=0; f.potionQueries=0;
+            for(int n=0;n<256;n++) {
+                var deniedSprint=f.start(); use.onSprint(deniedSprint);
+                check(!deniedSprint.isCancelled(),"Denied Traveller changed native sprint event");
+            }
+            check(f.inventoryReads==0 && f.enderReads==0 && f.potionQueries==0,
+                    "Denied Traveller scanned storage/Ender Chest or checked potion status");
+            f.permission=true;
             f.online=false; use.onSprint(f.start()); f.online=true;
             f.dead=true; use.onSprint(f.start()); f.dead=false;
             f.mode=GameMode.CREATIVE; use.onSprint(f.start());
@@ -165,7 +173,7 @@ final class TravellerTalismanNativeChecks {
         final Inventory storage=Bukkit.createInventory(null,36),ender=Bukkit.createInventory(null,27);
         ItemStack offhand=ItemStack.of(Material.AIR);
         PotionEffect effect;
-        int calls;
+        int calls,inventoryReads,enderReads,potionQueries;
         boolean permission=true,online=true,dead,reject;
         GameMode mode=GameMode.SURVIVAL;
         Runnable onEffect=()->{};
@@ -180,13 +188,13 @@ final class TravellerTalismanNativeChecks {
                     });
             player=(Player)Proxy.newProxyInstance(Player.class.getClassLoader(),new Class<?>[]{Player.class},
                     (self,method,args)->switch(method.getName()) {
-                        case "getInventory" -> inv;
-                        case "getEnderChest" -> ender;
+                        case "getInventory" -> {inventoryReads++;yield inv;}
+                        case "getEnderChest" -> {enderReads++;yield ender;}
                         case "hasPermission" -> permission;
                         case "isOnline" -> online;
                         case "isDead" -> dead;
                         case "getGameMode" -> mode;
-                        case "getPotionEffect" -> {check(PotionEffectType.SPEED.equals(args[0]),"Wrong effect query");yield effect;}
+                        case "getPotionEffect" -> {potionQueries++;check(PotionEffectType.SPEED.equals(args[0]),"Wrong effect query");yield effect;}
                         case "addPotionEffect" -> {
                             calls++;
                             var proposed=(PotionEffect)args[0];

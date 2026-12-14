@@ -108,7 +108,13 @@ final class EnvironmentalTalismanNativeChecks {
                     "Stack debit, tier priority, effect or repeat protection failed");
             f.reset(fire);
             f.permission=false;
-            listener.onDamage(damage(f.player,family,2));
+            for(int n=0;n<256;n++) {
+                var deniedDamage=damage(f.player,family,2); listener.onDamage(deniedDamage);
+                check(!deniedDamage.isCancelled(),"Denied environmental Talisman cancelled damage");
+            }
+            check(f.inventoryReads==0 && f.enderReads==0 && f.potionReads==0 &&
+                    f.effectCalls==0 && f.writes==0,
+                    "Denied environmental Talisman scanned storage/Ender Chest or potion status: "+family);
             f.permission=true;
             researched[0]=false;
             listener.onDamage(damage(f.player,family,2));
@@ -390,6 +396,7 @@ final class EnvironmentalTalismanNativeChecks {
         PotionEffect effect;
         final java.util.Map<PotionEffectType,PotionEffect> effects=new java.util.HashMap<>();
         int effectCalls,writes,fireTicks=60;
+        int inventoryReads,enderReads,potionReads;
         boolean permission=true, online=true, dead, rejectEffect;
         GameMode mode=GameMode.SURVIVAL;
         Runnable afterWrite=() -> {}, onEffect=() -> {};
@@ -407,14 +414,15 @@ final class EnvironmentalTalismanNativeChecks {
             });
             player=(Player)Proxy.newProxyInstance(Player.class.getClassLoader(),
                     new Class<?>[]{Player.class},(self,method,args)->switch(method.getName()) {
-                case "getInventory" -> inv;
-                case "getEnderChest" -> ender;
+                case "getInventory" -> {inventoryReads++;yield inv;}
+                case "getEnderChest" -> {enderReads++;yield ender;}
                 case "hasPermission" -> permission;
                 case "isOnline" -> online;
                 case "isDead" -> dead;
                 case "getGameMode" -> mode;
                 case "getFireTicks" -> fireTicks;
                 case "getPotionEffect" -> {
+                    potionReads++;
                     yield effects.get(args[0]);
                 }
                 case "addPotionEffect" -> {
@@ -444,6 +452,7 @@ final class EnvironmentalTalismanNativeChecks {
             storage.clear(); ender.clear(); offhand=null;
             storage.setItem(0,item==null?null:item.clone());
             effect=null; effects.clear(); effectCalls=0; writes=0;
+            inventoryReads=0; enderReads=0; potionReads=0;
             rejectEffect=false; afterWrite=() -> {}; onEffect=() -> {};
             observedOverride=proposed -> proposed;
         }

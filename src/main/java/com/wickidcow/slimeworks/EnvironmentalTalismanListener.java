@@ -130,7 +130,9 @@ public final class EnvironmentalTalismanListener implements Listener {
         try {
             for (Supply supply:triggered) {
                 Family family=supply.family();
-                if (!eligible(player,event,family)) continue;
+                // Always-installed: skip inventory and potion queries for
+                // denied families. Post-callback/debit authorization remains.
+                if (!player.hasPermission(family.permission()) || !eligible(player,event,family)) continue;
                 // Capture exact candidate snapshots before authorization callbacks.
                 Possession candidate=choose(player,event,supply);
                 if (candidate==null || !authorized(player,event,family,candidate) ||

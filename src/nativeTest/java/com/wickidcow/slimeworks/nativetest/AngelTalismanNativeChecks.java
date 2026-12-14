@@ -88,7 +88,14 @@ final class AngelTalismanNativeChecks {
             rollValue[0] = 0;
             int last = rolls[0];
             f.permission = false;
-            listener.onDamage(fall(f.player,6));
+            f.inventoryReads=0; f.enderReads=0;
+            for(int n=0;n<256;n++) {
+                var deniedFall=fall(f.player,6);
+                listener.onDamage(deniedFall);
+                check(!deniedFall.isCancelled(),"Denied Angel Talisman cancelled fall damage");
+            }
+            check(f.inventoryReads==0 && f.enderReads==0 && rolls[0]==last,
+                    "Denied Angel Talisman scanned storage/Ender Chest or rolled");
             f.permission = true;
             f.online = false;
             listener.onDamage(fall(f.player,6));
@@ -203,6 +210,7 @@ final class AngelTalismanNativeChecks {
         final Inventory storage = Bukkit.createInventory(null,36);
         final Inventory ender = Bukkit.createInventory(null,27);
         ItemStack offhand = ItemStack.of(Material.AIR);
+        int inventoryReads,enderReads;
         boolean permission = true, online = true, dead;
         GameMode mode = GameMode.SURVIVAL;
         final Player player;
@@ -216,8 +224,8 @@ final class AngelTalismanNativeChecks {
                     });
             player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
                     new Class<?>[]{Player.class}, (self, method, args) -> switch(method.getName()) {
-                        case "getInventory" -> inv;
-                        case "getEnderChest" -> ender;
+                        case "getInventory" -> {inventoryReads++;yield inv;}
+                        case "getEnderChest" -> {enderReads++;yield ender;}
                         case "hasPermission" -> permission;
                         case "isOnline" -> online;
                         case "isDead" -> dead;

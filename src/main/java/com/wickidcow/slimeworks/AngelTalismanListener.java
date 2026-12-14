@@ -59,7 +59,9 @@ public final class AngelTalismanListener implements Listener {
                 !(event.getEntity() instanceof Player player)) return;
         active = true;
         try {
-            if (!eligible(player,event)) return;
+            // Denied falls must not scan storage/Ender Chest. Preserve the
+            // independent later permission and research checks.
+            if (!player.hasPermission(PERMISSION) || !eligible(player,event)) return;
             var inventory = player.getInventory();
             var storage = inventory.getStorageContents();
             if (storage.length != 36) return;

@@ -59,7 +59,9 @@ public final class TravellerTalismanListener implements Listener {
         active=true;
         try {
             Player player=event.getPlayer();
-            if (!eligible(player,event)) return;
+            // Sprint toggles can be frequent; reject denied players before
+            // potion status and inventory reads, then revalidate callbacks.
+            if (!player.hasPermission(PERMISSION) || !eligible(player,event)) return;
             var inventory=player.getInventory();
             var storage=inventory.getStorageContents();
             if (storage.length!=36) return;

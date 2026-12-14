@@ -9,6 +9,10 @@ Folia, all protection plugins, or production player workloads have passed.
 * Miner, Wise and Magician are separately opt-in and their permissions default
   to false. Their listener now rejects an unpermitted player **before**
   expensive native drop/orb/enchantment offer snapshots or inventory reads.
+* Always-installed Angel, Traveller and shared Firefighter/Water Breather/
+  Lava Walker/Warrior/Knight listeners now reject denied permissions before
+  storage, Ender Chest or potion-status reads. Post-callback permission,
+  research and debit verification remain in effect.
 * On an eligible player, native event snapshots are still captured **before**
   research callbacks and are checked again after those callbacks, the
   probability roll and before the only permitted event-proposal mutation.
@@ -28,6 +32,10 @@ The installed native handler fixtures dispatch 256 **denied** events per
 family for Miner, Wise and Magician with a genuine talisman present. They
 assert zero player-inventory reads; Wise additionally asserts zero total-XP
 balance reads; Magician additionally asserts zero enchantment-level reads.
+The Angel, Traveller and all five environmental/combat family fixtures
+also dispatch 256 denied events each with authentic items present, requiring
+zero storage and Ender Chest reads. Traveller and environmental additionally
+require zero potion-status reads. Positive-path tests still run.
 Existing positive fixtures still exercise the exact native craft, eligible
 probability boundaries, mutation conservation, stale-plan denial, callback
 revocation, reentry and replay.
