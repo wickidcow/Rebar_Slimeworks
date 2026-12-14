@@ -102,6 +102,7 @@ public final class BeheadingDrops {
         private final List<ItemStack> drops, before;
         private final int xp;
         private final BooleanSupplier association;
+        private boolean spent;
         private Plan(EntityDeathEvent event, Player attacker, Rule rule, List<ItemStack> drops,
                      List<ItemStack> before, int xp, BooleanSupplier association) {
             this.event = event; this.attacker = attacker; this.rule = rule;
@@ -109,22 +110,31 @@ public final class BeheadingDrops {
         }
 
         public boolean isCurrent() {
-            return Bukkit.isPrimaryThread() && !ATTEMPTED.containsKey(event) &&
-                    association.getAsBoolean() && eligible(event, attacker) && event.getDrops() == drops &&
+            return Bukkit.isPrimaryThread() && !spent && !ATTEMPTED.containsKey(event) &&
+                    matchesState();
+        }
+
+        private boolean matchesState() {
+            return association.getAsBoolean() && eligible(event, attacker) && event.getDrops() == drops &&
                     drops.size() == before.size() && before.equals(drops) && event.getDroppedExp() == xp;
         }
 
         /**
-         * One attempt per retained event, including misses and uncertain writes.
+         * One attempt per retained event, including stale state, misses and uncertain writes.
          * Only append a plain native head to the existing death event. Do not
          * retry an exception or spawn a fallback item. Caller handles failures.
          */
         public boolean attempt(int roll) {
-            if (!Bukkit.isPrimaryThread() || active) return false;
+            if (!Bukkit.isPrimaryThread() || active || spent) return false;
+            spent = true;
             active = true;
             try {
-                if (ATTEMPTED.size() >= MAX_ATTEMPTS || !isCurrent()) return false;
+                if (ATTEMPTED.size() >= MAX_ATTEMPTS || ATTEMPTED.containsKey(event)) return false;
+                // A previously captured proposal is terminal even if a later
+                // callback changed its state and then restored it. Claim before
+                // revalidation so another plan cannot retry the same death.
                 ATTEMPTED.put(event, Boolean.TRUE);
+                if (!matchesState()) return false;
                 if (roll < 0 || roll >= rule.chance()) return false;
                 var head = ItemStack.of(rule.head());
                 drops.add(head);

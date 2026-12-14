@@ -68,14 +68,32 @@ final class BeheadingNativeChecks {
                         "Indirect kill admitted");
                 var stale = event(mob, melee, ItemStack.of(Material.BONE, 2));
                 var plan = BeheadingDrops.capture(stale, player);
-                check(plan != null, "Missing stale proposal");
+                var staleDuplicate = BeheadingDrops.capture(stale, player);
+                check(plan != null && staleDuplicate != null, "Missing stale proposal");
                 stale.getDrops().getFirst().setAmount(3);
                 check(!plan.attempt(0) && stale.getDrops().size() == 1 &&
                         stale.getDrops().getFirst().getAmount() == 3, "Stale drop overwritten");
+                stale.getDrops().getFirst().setAmount(2);
+                check(!plan.isCurrent() && !plan.attempt(0) && !staleDuplicate.attempt(0) &&
+                        BeheadingDrops.capture(stale, player) == null &&
+                        stale.getDrops().equals(List.of(ItemStack.of(Material.BONE, 2))) &&
+                        stale.getDroppedExp() == 7, "Restored stale drop replayed");
                 var changedXp = event(mob, melee);
                 plan = BeheadingDrops.capture(changedXp, player);
                 changedXp.setDroppedExp(9);
                 check(!plan.attempt(0) && changedXp.getDrops().isEmpty(), "Stale XP admitted");
+                changedXp.setDroppedExp(7);
+                check(!plan.attempt(0) && BeheadingDrops.capture(changedXp, player) == null &&
+                        changedXp.getDrops().isEmpty(), "Restored XP replayed");
+                var lateVeto = event(mob, melee);
+                var vetoPlan = BeheadingDrops.capture(lateVeto, player);
+                check(vetoPlan != null, "Missing late-veto proposal");
+                lateVeto.setCancelled(true);
+                check(!vetoPlan.attempt(0), "Late veto admitted");
+                lateVeto.setCancelled(false);
+                check(!vetoPlan.attempt(0) && BeheadingDrops.capture(lateVeto, player) == null &&
+                        lateVeto.getDrops().isEmpty() && lateVeto.getDroppedExp() == 7,
+                        "Restored cancellation replayed");
                 var full = event(mob, melee);
                 for (int i=0;i<8;i++) full.getDrops().add(ItemStack.of(Material.BONE));
                 check(BeheadingDrops.capture(full, player) == null, "Unbounded drop list");

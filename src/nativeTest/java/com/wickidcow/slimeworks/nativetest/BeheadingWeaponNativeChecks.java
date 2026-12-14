@@ -226,6 +226,10 @@ final class BeheadingWeaponNativeChecks {
             last[0] = observedHit.get();
             check(!staleDrops.attempt(0) && staleDeath.getDrops().size() == 1 &&
                     staleDeath.getDroppedExp() == 7, "Stale fatal association delivered loot");
+            last[0] = staleHit;
+            check(!staleDrops.isCurrent() && !staleDrops.attempt(0) &&
+                    staleDeath.getDrops().size() == 1 && staleDeath.getDroppedExp() == 7,
+                    "Restored fatal association replayed");
             var cancelledHit = observedHit.get();
             var cancelledAdmission = allow.authorize(cancelledHit, template);
             last[0] = cancelledHit;
