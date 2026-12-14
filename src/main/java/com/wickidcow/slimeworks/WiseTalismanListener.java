@@ -20,7 +20,7 @@ import java.util.function.BiPredicate;
 import java.util.function.IntSupplier;
 import java.util.logging.Logger;
 
-/** Unregistered Wise admission, using the existing native experience proposal only. */
+/** Opt-in Wise admission, using the existing native experience proposal only. */
 public final class WiseTalismanListener implements Listener {
     public static final NamespacedKey ORDINARY=new NamespacedKey("slimeworks","wise_talisman");
     public static final NamespacedKey ENDER=new NamespacedKey("slimeworks","ender_wise_talisman");

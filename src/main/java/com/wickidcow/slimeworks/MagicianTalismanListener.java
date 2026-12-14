@@ -21,7 +21,7 @@ import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 import java.util.logging.Logger;
 
-/** Unregistered nonconsuming enchant-table bonus; never edits equipment directly. */
+/** Opt-in nonconsuming enchant-table bonus; never edits equipment directly. */
 public final class MagicianTalismanListener implements Listener {
     public static final NamespacedKey ORDINARY=new NamespacedKey("slimeworks","magician_talisman");
     public static final NamespacedKey ENDER=new NamespacedKey("slimeworks","ender_magician_talisman");

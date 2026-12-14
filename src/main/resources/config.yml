@@ -40,3 +40,11 @@ storm-staff:
 # disabling registration in a persistent world.
 anvil-talismans:
   enabled: false
+
+# Experimental enchantment and natural XP bonuses; test only until native
+# connected-player enchanting/pickup and plugin ordering are verified.
+# Wise needs Magician as an ingredient, so both families share admission.
+# Explicit permissions and research required. Restart to enable; remove
+# outstanding items before disabling their registration in persistent worlds.
+magician-wise-talismans:
+  enabled: false

@@ -168,6 +168,28 @@ public final class MagicWorkbenchRecipes {
                     null, nativeItem("anvil_talisman", items.anvilTalismanTemplate()), null,
                     ender3, null, ender3));
         }
+        if (items.magicianWiseTalismansEnabled()) {
+            Ingredient magician = nativeItem("magician_talisman", items.magicianTalismanTemplate());
+            Ingredient glass = nativeItem("magical_glass", items.magicalGlass());
+            Ingredient flask = nativeItem("flask_of_knowledge", items.flaskOfKnowledge());
+            Ingredient table = vanilla(Material.ENCHANTING_TABLE);
+            recipes.add(recipe("magician_talisman", "Talisman of the Magician", items.magicianTalismanTemplate(),
+                    ender3, table, ender3,
+                    null, nativeItem("common_talisman", items.commonTalisman()), null,
+                    ender3, table, ender3));
+            recipes.add(recipe("ender_magician_talisman", "Ender Talisman of the Magician", items.enderMagicianTalismanTemplate(),
+                    ender3, null, ender3,
+                    null, magician, null,
+                    ender3, null, ender3));
+            recipes.add(recipe("wise_talisman", "Talisman of the Wise", items.wiseTalismanTemplate(),
+                    lump3, glass, lump3,
+                    flask, magician, flask,
+                    lump3, glass, lump3));
+            recipes.add(recipe("ender_wise_talisman", "Ender Talisman of the Wise", items.enderWiseTalismanTemplate(),
+                    ender3, null, ender3,
+                    null, nativeItem("wise_talisman", items.wiseTalismanTemplate()), null,
+                    ender3, null, ender3));
+        }
         return List.copyOf(recipes);
     }
 

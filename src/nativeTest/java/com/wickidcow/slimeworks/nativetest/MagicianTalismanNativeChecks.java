@@ -208,6 +208,41 @@ final class MagicianTalismanNativeChecks {
         }
         logger.info("SLIMEWORKS_NATIVE_MAGICIAN_ADMISSION_PASS (80/100 exact proposals, compatible table enchantments, tier identity, no item/cost mutation, stale admission and replay)");
     }
+    /** Actual registered handler denial, then positive seam with each actual crafted output. */
+    static void verifyInstalledUse(org.bukkit.plugin.java.JavaPlugin addon,SlimeworksItems items,
+                                   ItemStack first,ItemStack ender,Logger logger) throws Exception {
+        var world=Bukkit.getWorlds().getFirst();
+        var table=world.getBlockAt(44,world.getMinHeight()+120,44);
+        check(table.getType().isAir(),"Opt-in Magician fixture would overwrite a block");
+        table.setType(Material.ENCHANTING_TABLE,false);
+        var f=new Fixture(world,table);
+        try {
+            var handler=Arrays.stream(EnchantItemEvent.getHandlerList().getRegisteredListeners())
+                    .filter(l->l.getPlugin()==addon && l.getListener() instanceof MagicianTalismanListener)
+                    .findFirst().orElseThrow();
+            f.storage.setItem(0,first);
+            f.permission=false;
+            var denied=f.event();
+            handler.callEvent(denied);
+            check(denied.getEnchantsToAdd().equals(OFFER) && first.equals(f.storage.getItem(0)),
+                    "Installed Magician handler bypassed permission");
+            f.permission=true;
+            var cancelled=f.event(); cancelled.setCancelled(true);
+            handler.callEvent(cancelled);
+            check(cancelled.isCancelled() && cancelled.getEnchantsToAdd().equals(OFFER) &&
+                    first.equals(f.storage.getItem(0)),"Installed Magician handler modified cancelled proposal");
+            var use=new MagicianTalismanListener(items,logger,(p,id)->true,()->0,bound->0);
+            var event=f.event(); use.onEnchant(event);
+            check(event.getEnchantsToAdd().equals(boosted()) && first.equals(f.storage.getItem(0)),
+                    "Actual crafted Magician failed positive seam");
+            f.storage.clear(); f.ender.setItem(2,ender);
+            event=f.event(); use.onEnchant(event);
+            check(event.getEnchantsToAdd().equals(boosted()) && ender.equals(f.ender.getItem(2)) &&
+                    f.target.getEnchantments().isEmpty() && f.lapis.getAmount()==3 && f.level==30,
+                    "Actual crafted Ender Magician failed positive seam");
+        } finally {f.storage.clear();f.ender.clear();table.setType(Material.AIR,false);}
+    }
+
     private static Map<Enchantment,Integer> boosted() {
         var map=new HashMap<>(OFFER);map.put(Enchantment.UNBREAKING,1);return map;
     }

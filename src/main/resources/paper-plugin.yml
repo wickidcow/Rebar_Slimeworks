@@ -141,3 +141,11 @@ permissions:
   slimeworks.talismans.anvil.use:
     default: false
     description: Permit experimental pre-break repair with an authentic Anvil Talisman
+
+  slimeworks.talismans.magician.use:
+    default: false
+    description: Permit experimental extra compatible enchanting-table enchantment
+
+  slimeworks.talismans.wise.use:
+    default: false
+    description: Permit experimental doubling of eligible attributed experience

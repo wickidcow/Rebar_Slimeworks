@@ -318,3 +318,16 @@ lapis write or change to cancellation. Later native/third-party processing
 owns final delivery; connected-player behavior is unverified. One chance
 roll per admitted event instance, bounded weak replay guard. Neither
 Magician nor dependent Wise is exposed until controlled startup activation.
+
+### Magician and Wise — experimental startup integration
+The shared `magician-wise-talismans.enabled: true` gate is default off.
+Magic Workbench Magician: four Ender Lump III corners, two Enchanting Tables
+top/bottom center, Common Talisman center. Wise: four Magical Lump III corners,
+two Magical Glass top/bottom center, two empty Flasks of Knowledge left/right
+center, genuine Magician center. Ender variants use the existing four Ender
+Lump III upgrade shape and their corresponding ordinary item. One result
+per craft; exact layouts independently chosen. Permissions
+`slimeworks.talismans.magician.use` and `slimeworks.talismans.wise.use`
+both default false. Research and the already tested strict admission policies
+remain required. Both are reusable. No live player commit or full gameplay
+parity claim, and no asset change.

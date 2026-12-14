@@ -594,3 +594,17 @@ table/view/offer and callback reentry. Before activation, test an actual
 connected player enchanting at a real table, with native lapis and XP
 consumption, cancellation and competing plugins. Do not infer successful
 native delivery from synthetic proposal modification alone.
+
+### Experimental Magician/Wise startup
+On a disposable server restart with `magician-wise-talismans.enabled: true`.
+Check both families in the registry and both guide categories; the default
+configuration must omit them. Craft Common -> Magician -> Wise and both Ender
+upgrades; confirm full-grid and full-chest rejection, exact identity and one
+output. Explicitly grant each permission and admit research only for tests.
+Use actual connected-player enchanting and natural attributed XP pickups;
+verify one extra compatible enchantment or eligible doubled XP, no repeat
+roll, correct native lapis/XP debit, no direct equipment/XP grant, and unchanged
+talismans. Check Mending, merged/foreign/unsupported XP, cancellation and
+other plugins. Synthetic tests only verify event proposals and installed
+handler denial, not final live delivery. Remove outstanding items before
+disabling their registry in a persistent world.

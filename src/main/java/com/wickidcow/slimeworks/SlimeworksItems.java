@@ -100,6 +100,7 @@ public final class SlimeworksItems {
     private final ItemStack strangeNetherGoo, villagersRune;
     private final boolean stormStaffEnabled;
     private final boolean anvilTalismansEnabled;
+    private final boolean magicianWiseTalismansEnabled;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -134,6 +135,7 @@ public final class SlimeworksItems {
     public SlimeworksItems(JavaPlugin plugin, boolean villagersRuneEnabled) {
         this.stormStaffEnabled = plugin.getConfig().getBoolean("storm-staff.enabled", false);
         this.anvilTalismansEnabled = plugin.getConfig().getBoolean("anvil-talismans.enabled", false);
+        this.magicianWiseTalismansEnabled = plugin.getConfig().getBoolean("magician-wise-talismans.enabled", false);
         this.goldPanKey = new NamespacedKey(plugin, "gold_pan");
         this.siftedOreKey = new NamespacedKey(plugin, "sifted_ore");
         this.outputChestKey = new NamespacedKey(plugin, "output_chest");
@@ -465,6 +467,12 @@ public final class SlimeworksItems {
             RebarItem.register(RebarItem.class, anvilTalismanTemplate());
             RebarItem.register(RebarItem.class, enderAnvilTalismanTemplate());
         }
+        if (magicianWiseTalismansEnabled()) {
+            RebarItem.register(RebarItem.class, magicianTalismanTemplate());
+            RebarItem.register(RebarItem.class, enderMagicianTalismanTemplate());
+            RebarItem.register(RebarItem.class, wiseTalismanTemplate());
+            RebarItem.register(RebarItem.class, enderWiseTalismanTemplate());
+        }
         RebarItem.register(RebarItem.class, necroticSkull);
         RebarItem.register(RebarItem.class, flaskOfKnowledge);
         RebarItem.register(RebarItem.class, filledFlask);
@@ -691,8 +699,8 @@ public final class SlimeworksItems {
     public ItemStack travellerTalisman() { return travellerTalisman.clone(); }
     public ItemStack enderTravellerTalisman() { return enderTravellerTalisman.clone(); }
 
-    // Reserved native identities; Wise crafting needs the Magician Talisman.
-    // No production registration or guide exposure yet.
+    public boolean magicianWiseTalismansEnabled() { return magicianWiseTalismansEnabled; }
+    // Canonical mapped templates. Both families share a startup gate.
     public ItemStack wiseTalismanTemplate() {
         return createTemplate(Material.EMERALD, WiseTalismanListener.ORDINARY);
     }

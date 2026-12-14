@@ -863,3 +863,31 @@ item:
       <arrow> Experimental: repairs a supported tool before it breaks
       <arrow> Consumes one from inventory or Ender Chest
       <arrow> Requires explicit permission and research
+
+  magician_talisman:
+    name: "Talisman of the Magician"
+    lore: |-
+      <arrow> Experimental: 80% chance of one extra compatible enchantment
+      <arrow> Eligible unenchanted vanilla equipment only
+      <arrow> Reusable; requires explicit permission and research
+
+  ender_magician_talisman:
+    name: "Ender Talisman of the Magician"
+    lore: |-
+      <arrow> Experimental: 80% chance of one extra compatible enchantment
+      <arrow> Works in inventory or Ender Chest; reusable
+      <arrow> Requires explicit permission and research
+
+  wise_talisman:
+    name: "Talisman of the Wise"
+    lore: |-
+      <arrow> Experimental: 20% chance to double eligible experience
+      <arrow> Attributed single-count natural orbs only
+      <arrow> Reusable; requires explicit permission and research
+
+  ender_wise_talisman:
+    name: "Ender Talisman of the Wise"
+    lore: |-
+      <arrow> Experimental: 20% chance to double eligible experience
+      <arrow> Works in inventory or Ender Chest; reusable
+      <arrow> Requires explicit permission and research

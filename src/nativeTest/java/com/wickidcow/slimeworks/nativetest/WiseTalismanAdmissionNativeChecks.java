@@ -196,6 +196,30 @@ final class WiseTalismanAdmissionNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_WISE_ADMISSION_PASS (native tier identity, 20/100 rolls, source/slot revalidation, bounded weak replay guard, callback faults)");
     }
 
+    /** Actual registered handler denial, then positive seam with each actual crafted output. */
+    static void verifyInstalledUse(org.bukkit.plugin.java.JavaPlugin addon,SlimeworksItems items,
+                                   ItemStack first,ItemStack ender,Logger logger) throws Exception {
+        var f=new Fixture(Bukkit.getWorlds().getFirst());
+        try {
+            var handler=Arrays.stream(PlayerExpChangeEvent.getHandlerList().getRegisteredListeners())
+                    .filter(l->l.getPlugin()==addon && l.getListener() instanceof WiseTalismanListener)
+                    .findFirst().orElseThrow();
+            f.storage.setItem(0,first); f.permission=false;
+            var denied=f.event(); handler.callEvent(denied);
+            check(denied.getAmount()==7 && first.equals(f.storage.getItem(0)),
+                    "Installed Wise handler bypassed permission");
+            f.permission=true;
+            var use=new WiseTalismanListener(items,logger,(p,id)->true,()->0);
+            var event=f.event(); use.onExperience(event);
+            check(event.getAmount()==14 && first.equals(f.storage.getItem(0)),
+                    "Actual crafted Wise failed positive seam");
+            f.storage.clear(); f.ender.setItem(2,ender);
+            event=f.event(); use.onExperience(event);
+            check(event.getAmount()==14 && ender.equals(f.ender.getItem(2)) && f.balance==100 &&
+                    f.orbAmount==20,"Actual crafted Ender Wise failed positive seam");
+        } finally {f.storage.clear();f.ender.clear();}
+    }
+
     private static final class Fixture {
         final Inventory storage=Bukkit.createInventory(null,36),ender=Bukkit.createInventory(null,27);
         ItemStack offhand=ItemStack.of(Material.AIR);
