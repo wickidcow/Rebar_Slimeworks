@@ -67,6 +67,7 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         getServer().getPluginManager().registerEvents(new EnderBackpackListener(items), this);
         getServer().getPluginManager().registerEvents(new WaterStaffListener(items), this);
         getServer().getPluginManager().registerEvents(new AngelTalismanListener(items), this);
+        getServer().getPluginManager().registerEvents(new TravellerTalismanListener(items), this);
         getServer().getPluginManager().registerEvents(new EnvironmentalTalismanListener(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(new WindStaffListener(items), this);
         if (items.stormStaffEnabled()) {

@@ -208,3 +208,15 @@ damage and existing matching effects, allow both distinct buffs on one hit,
 and stop on failed/uncertain debit. Damage event admission occurs before the
 final native hit; a later veto or lethal hit may still consume a talisman.
 No forced potion effect or speculative refund.
+
+### Traveller Talismans
+Observable behavior: https://github.com/Slimefun/Slimefun4/wiki/Talismans .
+Public recipe ingredients: https://slimefun.furryrefuge.com/item/TRAVELLER_TALISMAN
+and https://slimefun.furryrefuge.com/item/ENDER_TRAVELLER_TALISMAN .
+Owner mapping verifies 2200181/2200182, EMERALD. Slimeworks chooses exact
+four-corner Lump III layouts with the two Wind Staves and Angel at center row,
+and the corresponding Ender upgrade, one output. 60% nonconsuming Speed I
+for three minutes on a positive sprint-start proposal; no existing Speed
+replacement, one roll regardless of item count. Paper PlayerToggleSprintEvent
+and native potion admission; never alter sprint cancellation. Later handlers
+can still veto the actual sprint. No historical grid or live-client parity claim.

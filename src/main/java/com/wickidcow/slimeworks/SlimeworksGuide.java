@@ -828,6 +828,12 @@ public final class SlimeworksGuide {
                         "A combat hit has a 30% chance to consume one for Regeneration IV (5 seconds)");
                 notes.add("Does not cancel the hit or spend another while the matching effect is active");
             }
+            if (recipe.id().equals("craft_traveller_talisman") || recipe.id().equals("craft_ender_traveller_talisman")) {
+                notes.add(recipe.id().startsWith("craft_ender_") ? "Carry in inventory, offhand or Ender Chest" :
+                        "Carry in inventory or offhand");
+                notes.add("60% chance of Speed I for 3 minutes when starting to sprint");
+                notes.add("Reusable; one roll per start, no replacement of an existing Speed effect");
+            }
             if (recipe.id().equals("craft_ender_backpack")) {
                 notes.add("Hold the backpack in main hand and right-click air");
                 notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
@@ -975,6 +981,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.lavaTalisman(), magicWorkbenchPages.get("craft_lava_talisman"));
                 group.addPage(items.warriorTalisman(), magicWorkbenchPages.get("craft_warrior_talisman"));
                 group.addPage(items.knightTalisman(), magicWorkbenchPages.get("craft_knight_talisman"));
+                group.addPage(items.travellerTalisman(), magicWorkbenchPages.get("craft_traveller_talisman"));
             }
             if (cat.id().equals("talismans_tier_ii")) {
                 group.addPage(items.enderAngelTalisman(), magicWorkbenchPages.get("craft_ender_angel_talisman"));
@@ -983,6 +990,7 @@ public final class SlimeworksGuide {
                 group.addPage(items.enderLavaTalisman(), magicWorkbenchPages.get("craft_ender_lava_talisman"));
                 group.addPage(items.enderWarriorTalisman(), magicWorkbenchPages.get("craft_ender_warrior_talisman"));
                 group.addPage(items.enderKnightTalisman(), magicWorkbenchPages.get("craft_ender_knight_talisman"));
+                group.addPage(items.enderTravellerTalisman(), magicWorkbenchPages.get("craft_ender_traveller_talisman"));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);

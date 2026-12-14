@@ -520,3 +520,14 @@ spend while the effect exists, Ender tier from Ender Chest, denied research,
 permission and pre-cancelled/zero/noncombat damage. Test a real potion veto
 and foreign inventory mutation. Actual connected-player timing, later damage
 event cancellation and lethal hits require manual verification.
+
+### Traveller Talismans
+Craft the Angel and two Wind Staves, then Traveller and its Ender upgrade
+at Magic Workbench. Verify exact ingredient debit, routed output, identity
+and matching guide pages. On a disposable server with an actual client,
+begin and stop sprinting with each tier in inventory/offhand and Tier II in
+Ender Chest. Confirm nonconsuming Speed I for three minutes on successful
+60% rolls, one chance per start, no refresh or replacement of existing Speed.
+Test cancelled sprint and potion events, denied permission/research,
+reentry and inventory changes. Synthetic deterministic rolls do not prove
+live movement timing or client rendering. No periodic movement scan.

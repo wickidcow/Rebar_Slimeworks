@@ -837,3 +837,15 @@ item:
     lore: |-
       <arrow> 30% chance to grant Regeneration IV for 5 seconds on combat hits
       <arrow> Works in inventory or Ender Chest
+
+  traveller_talisman:
+    name: "Talisman of the Traveller"
+    lore: |-
+      <arrow> 60% chance of Speed I for 3 minutes when starting to sprint
+      <arrow> Reusable; carry in your inventory or offhand
+
+  ender_traveller_talisman:
+    name: "Ender Talisman of the Traveller"
+    lore: |-
+      <arrow> 60% chance of Speed I for 3 minutes when starting to sprint
+      <arrow> Reusable; works in inventory or Ender Chest

@@ -148,6 +148,15 @@ public final class MagicWorkbenchRecipes {
                 recipe("ender_knight_talisman", "Ender Talisman of the Knight", items.enderKnightTalisman(),
                         ender3, null, ender3,
                         null, nativeItem("knight_talisman", items.knightTalisman()), null,
+                        ender3, null, ender3),
+                recipe("traveller_talisman", "Talisman of the Traveller", items.travellerTalisman(),
+                        lump3, null, lump3,
+                        nativeItem("staff_elemental_wind", items.windStaff()), nativeItem("angel_talisman", items.angelTalisman()),
+                        nativeItem("staff_elemental_wind", items.windStaff()),
+                        lump3, null, lump3),
+                recipe("ender_traveller_talisman", "Ender Talisman of the Traveller", items.enderTravellerTalisman(),
+                        ender3, null, ender3,
+                        null, nativeItem("traveller_talisman", items.travellerTalisman()), null,
                         ender3, null, ender3));
     }
 

@@ -36,9 +36,9 @@ final class MagicWorkbenchNativeChecks {
         var local = new EnhancedCraftingListener(items, logger);
         var chests = new OutputChestSupport(addon, items);
         var recipes = MagicWorkbenchRecipes.catalog(items).stream()
-                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind") || recipe.id().equals("craft_angel_talisman") || recipe.id().equals("craft_ender_angel_talisman") || recipe.id().equals("craft_fire_talisman") || recipe.id().equals("craft_ender_fire_talisman") || recipe.id().equals("craft_ender_water_talisman") || recipe.id().equals("craft_ender_lava_talisman") || recipe.id().equals("craft_warrior_talisman") || recipe.id().equals("craft_ender_warrior_talisman") || recipe.id().equals("craft_knight_talisman") || recipe.id().equals("craft_ender_knight_talisman"))
+                .filter(recipe -> recipe.id().equals("craft_common_talisman") || recipe.id().equals("craft_necrotic_skull") || recipe.id().equals("craft_diet_cookie") || recipe.id().equals("craft_staff_elemental") || recipe.id().equals("craft_staff_elemental_water") || recipe.id().equals("craft_staff_elemental_fire") || recipe.id().equals("craft_staff_elemental_wind") || recipe.id().equals("craft_angel_talisman") || recipe.id().equals("craft_ender_angel_talisman") || recipe.id().equals("craft_fire_talisman") || recipe.id().equals("craft_ender_fire_talisman") || recipe.id().equals("craft_ender_water_talisman") || recipe.id().equals("craft_ender_lava_talisman") || recipe.id().equals("craft_warrior_talisman") || recipe.id().equals("craft_ender_warrior_talisman") || recipe.id().equals("craft_knight_talisman") || recipe.id().equals("craft_ender_knight_talisman") || recipe.id().equals("craft_traveller_talisman") || recipe.id().equals("craft_ender_traveller_talisman"))
                 .toList();
-        check(recipes.size() == 17, "Expected seventeen stackable-input magic recipes");
+        check(recipes.size() == 19, "Expected nineteen stackable-input magic recipes");
         var water = MagicWorkbenchRecipes.catalog(items).stream()
                 .filter(recipe -> recipe.id().equals("craft_water_talisman")).findFirst().orElseThrow();
         var lavaWalker = MagicWorkbenchRecipes.catalog(items).stream()
@@ -95,6 +95,10 @@ final class MagicWorkbenchNativeChecks {
                 m3, items.gildedIron(), m3, null, items.warriorTalisman(), null, m3, items.gildedIron(), m3);
         assertRecipe(recipes.get(16), "ender_knight_talisman", items.enderKnightTalisman(),
                 ender3, null, ender3, null, items.knightTalisman(), null, ender3, null, ender3);
+        assertRecipe(recipes.get(17), "traveller_talisman", items.travellerTalisman(),
+                m3, null, m3, items.windStaff(), items.angelTalisman(), items.windStaff(), m3, null, m3);
+        assertRecipe(recipes.get(18), "ender_traveller_talisman", items.enderTravellerTalisman(),
+                ender3, null, ender3, null, items.travellerTalisman(), null, ender3, null, ender3);
         ItemStack m1 = items.lump(false, 1), blaze = ItemStack.of(Material.BLAZE_POWDER);
         assertRecipe(lava, "lava_crystal", items.lavaCrystal(),
                 m1, blaze, m1, blaze, items.fireRune(), blaze, m1, blaze, m1);
@@ -464,16 +468,51 @@ final class MagicWorkbenchNativeChecks {
             check(local.craftMagic(table)==Outcome.CRAFTED && items.enderKnightTalisman().equals(inv.getItem(0)),
                     "Authentic Ender Knight craft failed");
             for (int slot=1;slot<9;slot++) check(inv.getItem(slot)==null,"Knight upgrade left inputs");
-            // Six recipes share their outer Ender Lump pattern. Each genuine center
+            // Carry actual earlier outputs through the Traveller progression.
+            inv.setContents(recipes.get(0).inputs());
+            check(local.craftMagic(table)==Outcome.CRAFTED && items.commonTalisman().equals(inv.getItem(0)),
+                    "Traveller Common prerequisite failed");
+            var travellerAngelGrid=recipes.get(7).inputs();
+            travellerAngelGrid[4]=inv.getItem(0).clone();
+            inv.setContents(travellerAngelGrid);
+            check(local.craftMagic(table)==Outcome.CRAFTED && items.angelTalisman().equals(inv.getItem(0)),
+                    "Traveller Angel prerequisite failed");
+            var craftedAngel=inv.getItem(0).clone();
+            var winds=recipes.get(6).inputs();
+            inv.setContents(doubled(winds));
+            check(local.craftMagic(table)==Outcome.CRAFTED && local.craftMagic(table)==Outcome.CRAFTED &&
+                    amount(items.windStaff(),2).equals(inv.getItem(2)),
+                    "Traveller Wind Staff prerequisites failed");
+            var craftedWind=inv.getItem(2).asQuantity(1);
+            var travellerGrid=recipes.get(17).inputs();
+            travellerGrid[3]=craftedWind.clone();
+            travellerGrid[4]=craftedAngel;
+            travellerGrid[5]=craftedWind.clone();
+            for (var invalid:List.of(ItemStack.of(Material.STICK),items.waterStaff(),items.elementalStaff())) {
+                inv.setContents(travellerGrid); inv.setItem(3,invalid);
+                before=snapshot(inv);
+                check(local.craftMagic(table)==Outcome.PATTERN_MISMATCH && Arrays.equals(before,snapshot(inv)),
+                        "Wrong staff accepted as Traveller ingredient");
+            }
+            inv.setContents(travellerGrid);
+            check(local.craftMagic(table)==Outcome.CRAFTED && items.travellerTalisman().equals(inv.getItem(0)),
+                    "Authentic Traveller craft failed");
+            var enderTravellerGrid=recipes.get(18).inputs();
+            enderTravellerGrid[4]=inv.getItem(0).clone();
+            inv.setContents(enderTravellerGrid);
+            check(local.craftMagic(table)==Outcome.CRAFTED && items.enderTravellerTalisman().equals(inv.getItem(0)),
+                    "Authentic Ender Traveller craft failed");
+            for (int slot=1;slot<9;slot++) check(inv.getItem(slot)==null,"Traveller upgrade left inputs");
+            // Seven recipes share their outer Ender Lump pattern. Each genuine center
             // must select its own native output, and no model-only or future center may match.
             var tierOne = List.of(items.angelTalisman(),items.fireTalisman(),items.waterTalisman(),items.lavaTalisman(),
-                    items.warriorTalisman(),items.knightTalisman());
+                    items.warriorTalisman(),items.knightTalisman(),items.travellerTalisman());
             var tierTwo = List.of(items.enderAngelTalisman(),items.enderFireTalisman(),items.enderWaterTalisman(),items.enderLavaTalisman(),
-                    items.enderWarriorTalisman(),items.enderKnightTalisman());
+                    items.enderWarriorTalisman(),items.enderKnightTalisman(),items.enderTravellerTalisman());
             for (int type=0;type<tierOne.size();type++) {
                 inv.setContents(enderFireGrid); inv.setItem(4,tierOne.get(type));
                 check(local.craftMagic(table)==Outcome.CRAFTED && tierTwo.get(type).equals(inv.getItem(0)),
-                        "Six-family shared upgrade selected a wrong output");
+                        "Seven-family shared upgrade selected a wrong output");
                 for (int slot=1;slot<9;slot++) check(inv.getItem(slot)==null,"Shared upgrade left input");
                 var modelOnly = ItemStack.of(Material.EMERALD);
                 modelOnly.setData(DataComponentTypes.ITEM_MODEL,tierOne.get(type).getData(DataComponentTypes.ITEM_MODEL));
@@ -564,7 +603,7 @@ final class MagicWorkbenchNativeChecks {
             }
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (nineteen selected recipes, exact bucket return, four orientations, Staff and Talisman progression, routing and Diet Cookie components)");
+        logger.info("SLIMEWORKS_NATIVE_MAGIC_WORKBENCH_PASS (twenty-one selected recipes, exact bucket return, four orientations, Staff and Talisman progression, routing and Diet Cookie components)");
     }
 
     private static void assertRecipe(TechnicalCraftingRecipes.Recipe recipe, String id,

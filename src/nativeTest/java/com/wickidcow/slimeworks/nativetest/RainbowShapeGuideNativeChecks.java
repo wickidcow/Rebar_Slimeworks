@@ -59,7 +59,7 @@ final class RainbowShapeGuideNativeChecks {
                     "Preview juice page missing or duplicated");
         var magic = page(page(core, 2), 11);
         var magicCatalog = ((PageButton) magic.getGui(null).getItem(4,4)).getPage();
-        check(magic.getKey().equals(key("magic_workbench")) && buttons(magicCatalog).size() == 24 &&
+        check(magic.getKey().equals(key("magic_workbench")) && buttons(magicCatalog).size() == 26 &&
                 page(food,11) == page(magicCatalog,7) &&
                 page(food,11).getKey().equals(key("craft_diet_cookie")),
                 "Preview Diet Cookie must reuse the Magic Workbench recipe page");
@@ -70,7 +70,7 @@ final class RainbowShapeGuideNativeChecks {
                 page(gadgets,12).getKey().equals(key("craft_staff_elemental_fire")) &&
                 page(gadgets,13) == page(magicCatalog,11) &&
                 page(gadgets,13).getKey().equals(key("craft_staff_elemental_wind")), "Preview Staff pages missing");
-        check(buttons(page(core,14)).size() == 6 && buttons(page(core,15)).size() == 6 &&
+        check(buttons(page(core,14)).size() == 7 && buttons(page(core,15)).size() == 7 &&
                 page(page(core,14),0) == page(magicCatalog,12) &&
                 page(page(core,15),0) == page(magicCatalog,13) &&
                 page(magicCatalog,12).getKey().equals(key("craft_angel_talisman")) &&
@@ -94,7 +94,11 @@ final class RainbowShapeGuideNativeChecks {
                 page(magicCatalog,20).getKey().equals(key("craft_warrior_talisman")) &&
                 page(magicCatalog,21).getKey().equals(key("craft_ender_warrior_talisman")) &&
                 page(magicCatalog,22).getKey().equals(key("craft_knight_talisman")) &&
-                page(magicCatalog,23).getKey().equals(key("craft_ender_knight_talisman")),
+                page(magicCatalog,23).getKey().equals(key("craft_ender_knight_talisman")) &&
+                page(page(core,14),6)==page(magicCatalog,24) &&
+                page(page(core,15),6)==page(magicCatalog,25) &&
+                page(magicCatalog,24).getKey().equals(key("craft_traveller_talisman")) &&
+                page(magicCatalog,25).getKey().equals(key("craft_ender_traveller_talisman")),
                 "Preview talisman guide pages missing");
         check(page(page(core,9),23) == page(utility,27) &&
                 page(utility,27).getKey().equals(key("craft_lava_crystal")), "Preview Crystal page missing");

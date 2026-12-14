@@ -133,3 +133,7 @@ permissions:
   slimeworks.talismans.knight.use:
     default: true
     description: Receive regeneration from an authentic Knight Talisman
+
+  slimeworks.talismans.traveller.use:
+    default: true
+    description: Receive speed from an authentic Traveller Talisman

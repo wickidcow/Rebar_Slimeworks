@@ -223,6 +223,7 @@ public final class NativeChecks extends JavaPlugin {
         KnowledgeFlaskNativeChecks.run(world, items, addon, getLogger());
         MagicalUtilityNativeChecks.run(world, items, getLogger());
         AngelTalismanNativeChecks.run(items, addon, getLogger());
+        TravellerTalismanNativeChecks.run(items, addon, getLogger());
         EnvironmentalTalismanNativeChecks.run(items, addon, getLogger());
         StormStaffNativeChecks.run(world, this, getLogger());
         PortableCrafterNativeChecks.run(world, items, addon, getLogger());
