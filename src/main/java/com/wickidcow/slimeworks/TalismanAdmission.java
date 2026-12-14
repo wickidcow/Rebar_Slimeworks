@@ -32,8 +32,11 @@ public final class TalismanAdmission {
     public record Spec(NamespacedKey ordinary,NamespacedKey ender,String permission,int chance) {
         public Spec {
             Objects.requireNonNull(ordinary);Objects.requireNonNull(ender);Objects.requireNonNull(permission);
-            if(ordinary.equals(ender) || permission.isBlank() || chance<1 || chance>100)
-                throw new IllegalArgumentException("Invalid talisman pair");
+            if(ordinary.equals(ender) || !"slimeworks".equals(ordinary.getNamespace()) ||
+                    !"slimeworks".equals(ender.getNamespace()) ||
+                    !permission.startsWith("slimeworks.") || permission.length()=="slimeworks.".length() ||
+                    chance<1 || chance>100)
+                throw new IllegalArgumentException("Invalid native talisman pair");
         }
         public NamespacedKey id(boolean upgraded){return upgraded?ender:ordinary;}
     }
@@ -100,14 +103,18 @@ public final class TalismanAdmission {
             if(selection==null) return false;
             var plan=prepare.get();
             if(plan==null) return false;
+            // Claim the eligible proposal before calling external research code.
+            // A denied, stale or throwing authorization cannot become a second
+            // attempt through another listener instance for this same proposal.
+            // Cheap unrelated/no-possession/invalid-plan events are not retained.
+            attempts.computeIfAbsent(eventKey,key->new HashSet<>()).add(spec.ordinary());
             var candidate=choose(player,supply,selection);
             if(candidate==null || !authorized(spec,player,plan,candidate)) return false;
-            attempts.computeIfAbsent(eventKey,key->new HashSet<>()).add(spec.ordinary());
             int value=roll.getAsInt();
             if(value<0 || value>=spec.chance() || !authorized(spec,player,plan,candidate)) return false;
             return plan.apply().test(value);
         } catch(RuntimeException failure) {
-            if(!reported) {reported=true;logger.warning("Slimeworks supplemental talisman admission failed (first startup failure): "+
+            if(!reported) {reported=true;logger.warning("Slimeworks supplemental talisman admission failed (first runtime failure): "+
                     failure.getClass().getSimpleName());}
             return false;
         } finally {active=false;}

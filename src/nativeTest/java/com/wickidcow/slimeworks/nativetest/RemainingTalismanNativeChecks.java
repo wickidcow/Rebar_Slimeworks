@@ -282,6 +282,46 @@ final class RemainingTalismanNativeChecks {
                 check(!generic.attempt(family.spec(),new Object(),f.player,()->{throw new AssertionError("Denied prepared");}),"Permission denied");
                 f.permission=true;
             }
+            // The public addon admission boundary must not authorize Legacy or
+            // foreign keys, even when a module supplies otherwise valid metadata.
+            var spec=Family.HUNTER.spec();
+            for(var invalid:List.of(
+                    new NamespacedKey[]{new NamespacedKey("slimefun","hunter_talisman"),spec.ender()},
+                    new NamespacedKey[]{spec.ordinary(),new NamespacedKey("rebar","ender_hunter_talisman")})) {
+                boolean refused=false;
+                try {new TalismanAdmission.Spec(invalid[0],invalid[1],spec.permission(),20);}
+                catch(IllegalArgumentException expected){refused=true;}
+                check(refused,"Foreign talisman namespace admitted");
+            }
+            boolean foreignPermissionRefused=false;
+            try {new TalismanAdmission.Spec(spec.ordinary(),spec.ender(),"slimefun.talismans.hunter.use",20);}
+            catch(IllegalArgumentException expected){foreignPermissionRefused=true;}
+            check(foreignPermissionRefused,"Foreign permission admitted");
+
+            f.storage.clear();f.ender.clear();
+            var hunter=crafted.get(Family.HUNTER)[0];
+            f.storage.setItem(0,hunter);
+            int[] researchCalls={0},chanceCalls={0},applies={0};
+            var plan=new TalismanAdmission.Plan(()->true,v->{applies[0]++;return true;});
+            var denied=new TalismanAdmission(supplies,(p,id)->{researchCalls[0]++;return false;},
+                    ()->{chanceCalls[0]++;return 0;},logger);
+            var failed=new TalismanAdmission(supplies,(p,id)->{throw new IllegalStateException("fixture");},
+                    ()->{chanceCalls[0]++;return 0;},logger);
+            var stale=new TalismanAdmission(supplies,(p,id)->{f.storage.setItem(0,ItemStack.of(Material.DIRT));return true;},
+                    ()->{chanceCalls[0]++;return 0;},logger);
+            var retry=new TalismanAdmission(supplies,(p,id)->true,()->{chanceCalls[0]++;return 0;},logger);
+            for(var admission:List.of(denied,failed,stale)) {
+                f.storage.setItem(0,hunter);
+                var key=new Object();retained.add(key);
+                check(!admission.attempt(spec,key,f.player,()->plan),"Denied/fault/stale research applied");
+                f.storage.setItem(0,hunter);
+                check(!retry.attempt(spec,key,f.player,()->plan),"Research denial/fault/stale proposal replayed");
+            }
+            check(researchCalls[0]==1 && chanceCalls[0]==0 && applies[0]==0,
+                    "Denied research consumed a chance or applied an effect");
+            check(retry.attempt(spec,new Object(),f.player,()->plan) && chanceCalls[0]==1 && applies[0]==1 &&
+                    hunter.equals(f.storage.getItem(0)),"Fresh proposal did not recover after refusal");
+
             f.storage.clear();f.ender.clear();
             // Farmer: existing crop item only; seeds unchanged.
             f.storage.setItem(0,crafted.get(Family.FARMER)[0]);
