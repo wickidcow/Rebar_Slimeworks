@@ -150,7 +150,7 @@ permissions:
     default: false
     description: Permit experimental doubling of eligible attributed experience
 
-slimeworks.talismans.miner.use:
+  slimeworks.talismans.miner.use:
     default: false
     description: Permit experimental doubling of eligible native ore resource drops
 
