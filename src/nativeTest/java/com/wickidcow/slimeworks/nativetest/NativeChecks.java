@@ -273,6 +273,7 @@ public final class NativeChecks extends JavaPlugin {
         WiseTalismanAdmissionNativeChecks.run(world,items,getLogger());
         MagicianTalismanNativeChecks.run(world,items,getLogger());
         MinerTalismanNativeChecks.run(world,items,getLogger());
+        BeheadingWeaponNativeChecks.run(world,getLogger());
         return items;
     }
 

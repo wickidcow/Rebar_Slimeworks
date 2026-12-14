@@ -672,3 +672,8 @@ cancelled attacks, sweep/projectile, plugin-regain veto, rapid repeated
 attacks and clean restart. Measure damage, healing and durability with
 real player/mobs and WorldGuard/Towny-like protections; synthetic native
 tests alone are not final delivered damage or a TPS guarantee.
+
+
+### Sword of Beheading — native player provenance gate (pending)
+
+The exact owner mapping is `slimeworks:sword_of_beheading`, iron sword, model 2200048. The late native fixture registers a test-only template; it is not a survival item or a production listener. Before activation, use an isolated Paper/Rebar server and a connected survival player. Record event identity, server tick, direct/causing entity match, selected slot, native item identity and durability at damage observation and death (do not record player names or full inventory). Check nonlethal then lethal attacks, swapped sword at a competing plugin callback, one-durability sword breaking on the fatal hit, cancelled damage/death, projectiles and sweep attacks. Require exact fatal observation and actual attack weapon evidence, not the item held at death; refuse ambiguous delivery. Verify no extra skulls, XP or item restoration in the observation-only build. Synthetic fixtures cannot close this gate.
