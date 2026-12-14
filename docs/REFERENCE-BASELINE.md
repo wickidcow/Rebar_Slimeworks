@@ -442,3 +442,11 @@ must both be checked. The native test does not substitute a mob's weapon
 for evidence of a real player's sword at the moment of attack. No production
 weapon-attribution cache or listener is installed; require further
 connected-player evidence before enabling head drops.
+
+The stateless observed-hit association guard cross-checks the exact event,
+current tick, victim, direct and causing attacker, damage type, cancellation
+and positive finite final damage. The native fixture now also rejects an
+earlier nonlethal hit from the same attacker in the same tick. This guard is
+not weapon attribution or authorization; no production listener calls it.
+A connected-player weapon snapshot and final-durability evidence remain
+separate prerequisites.

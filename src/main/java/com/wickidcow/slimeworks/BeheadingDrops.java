@@ -6,6 +6,7 @@ import org.bukkit.Material;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.inventory.ItemStack;
 
@@ -31,6 +32,34 @@ public final class BeheadingDrops {
     // Primary-thread only. Never evict a still-live event to make room.
     private static final WeakHashMap<EntityDeathEvent, Boolean> ATTEMPTED = new WeakHashMap<>();
     private static boolean active;
+
+    /**
+     * Association prerequisite, not proof of weapon identity or authorization.
+     * The caller must retain the observed hit and its tick from damage dispatch;
+     * reading only the victim's last damage at death is insufficient.
+     * No state is retained by this method. The generic direct attacker check
+     * permits a real-entity pipeline fixture; gameplay must additionally require
+     * a Player and an authentic captured weapon before calling capture().
+     */
+    public static boolean matchesObservedHit(EntityDeathEvent death,
+                                             EntityDamageByEntityEvent hit, int observedTick) {
+        if (!Bukkit.isPrimaryThread() || death == null || hit == null ||
+                death.isCancelled() || hit.isCancelled() ||
+                observedTick != Bukkit.getCurrentTick() ||
+                hit.getEntity() != death.getEntity() ||
+                death.getEntity().getLastDamageCause() != hit) return false;
+        double finalDamage = hit.getFinalDamage();
+        if (!Double.isFinite(finalDamage) || finalDamage <= 0) return false;
+        var attacker = hit.getDamager();
+        var hitSource = hit.getDamageSource();
+        var deathSource = death.getDamageSource();
+        return attacker.getWorld() == death.getEntity().getWorld() &&
+                hitSource.getDirectEntity() == attacker &&
+                hitSource.getCausingEntity() == attacker &&
+                deathSource.getDirectEntity() == attacker &&
+                deathSource.getCausingEntity() == attacker &&
+                hitSource.getDamageType().equals(deathSource.getDamageType());
+    }
 
     public static Plan capture(EntityDeathEvent event, Player attacker) {
         if (!Bukkit.isPrimaryThread() || active || event == null || attacker == null) return null;

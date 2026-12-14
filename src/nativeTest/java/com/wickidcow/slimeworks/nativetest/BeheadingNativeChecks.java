@@ -113,7 +113,8 @@ final class BeheadingNativeChecks {
             int damageEvents, deathEvents;
             EntityDamageByEntityEvent observed;
             EntityDamageByEntityEvent cancelledHit;
-            boolean lastHitMatches, sourceMatches, sameTick;
+            EntityDamageByEntityEvent earlierHit;
+            boolean lastHitMatches, sourceMatches, sameTick, associationGuard;
             int hitTick;
 
             @EventHandler(priority = EventPriority.HIGHEST)
@@ -148,6 +149,14 @@ final class BeheadingNativeChecks {
                         observed != null &&
                         source.getDamageType().equals(observed.getDamageSource().getDamageType());
                 sameTick = observed != null && Bukkit.getCurrentTick() == hitTick;
+                // Earlier nonlethal damage by the same attacker in the same tick
+                // must not be mistaken for the fatal hit, even with matching source.
+                associationGuard = earlierHit != null && earlierHit != observed &&
+                        BeheadingDrops.matchesObservedHit(death, observed, hitTick) &&
+                        !BeheadingDrops.matchesObservedHit(death, earlierHit, hitTick) &&
+                        !BeheadingDrops.matchesObservedHit(death, cancelledHit, hitTick) &&
+                        !BeheadingDrops.matchesObservedHit(death, observed, hitTick - 1) &&
+                        !BeheadingDrops.matchesObservedHit(death, null, hitTick);
             }
         };
         try {
@@ -161,12 +170,20 @@ final class BeheadingNativeChecks {
             listener.cancel = false;
             // Explicitly clear vanilla invulnerability before the next fixture hit.
             victim.setNoDamageTicks(0);
+            victim.damage(2.0, attacker);
+            check(listener.damageEvents == 2 && listener.deathEvents == 0 &&
+                    listener.observed != null && victim.getHealth() < initial && !victim.isDead(),
+                    "Real native nonlethal hit did not damage the victim");
+            listener.earlierHit = listener.observed;
+            int earlierTick = listener.hitTick;
+            victim.setNoDamageTicks(0);
             victim.damage(100.0, attacker);
-            check(listener.damageEvents == 2 && listener.deathEvents == 1,
+            check(listener.damageEvents == 3 && listener.deathEvents == 1,
                     "Real Paper lethal damage did not dispatch exactly one death");
-            check(listener.lastHitMatches && listener.sourceMatches && listener.sameTick,
+            check(listener.lastHitMatches && listener.sourceMatches && listener.sameTick &&
+                    earlierTick == listener.hitTick && listener.associationGuard,
                     "Native fatal damage/death association unavailable; do not activate Beheading");
-            logger.info("SLIMEWORKS_NATIVE_BEHEADING_DAMAGE_ORDER_PASS (real mob damage, cancellation, exact last damage event, direct source and same-tick death)");
+            logger.info("SLIMEWORKS_NATIVE_BEHEADING_DAMAGE_ORDER_PASS (real mob damage, cancellation, exact last damage event, direct source, stale hit/tick rejection and same-tick death)");
         } finally {
             HandlerList.unregisterAll(listener);
             victim.remove();
