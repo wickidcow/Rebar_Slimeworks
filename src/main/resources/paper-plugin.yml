@@ -137,3 +137,7 @@ permissions:
   slimeworks.talismans.traveller.use:
     default: true
     description: Receive speed from an authentic Traveller Talisman
+
+  slimeworks.talismans.anvil.use:
+    default: false
+    description: Permit experimental pre-break repair with an authentic Anvil Talisman

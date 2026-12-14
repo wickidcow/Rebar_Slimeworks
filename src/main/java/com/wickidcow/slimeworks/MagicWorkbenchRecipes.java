@@ -52,7 +52,7 @@ public final class MagicWorkbenchRecipes {
         Ingredient lily = vanilla(Material.LILY_PAD);
         Ingredient ender3 = nativeItem("ender_lump_3", items.lump(true, 3));
         Ingredient feather = vanilla(Material.FEATHER);
-        return List.of(
+        var recipes = new java.util.ArrayList<>(List.of(
                 recipe("common_talisman", "Common Talisman", items.commonTalisman(),
                         lump2, gold8, lump2,
                         null, vanilla(Material.EMERALD), null,
@@ -157,7 +157,18 @@ public final class MagicWorkbenchRecipes {
                 recipe("ender_traveller_talisman", "Ender Talisman of the Traveller", items.enderTravellerTalisman(),
                         ender3, null, ender3,
                         null, nativeItem("traveller_talisman", items.travellerTalisman()), null,
-                        ender3, null, ender3));
+                        ender3, null, ender3)));
+        if (items.anvilTalismansEnabled()) {
+            recipes.add(recipe("anvil_talisman", "Talisman of the Anvil", items.anvilTalismanTemplate(),
+                    lump3, vanilla(Material.ANVIL), lump3,
+                    null, nativeItem("common_talisman", items.commonTalisman()), null,
+                    lump3, vanilla(Material.ANVIL), lump3));
+            recipes.add(recipe("ender_anvil_talisman", "Ender Talisman of the Anvil", items.enderAnvilTalismanTemplate(),
+                    ender3, null, ender3,
+                    null, nativeItem("anvil_talisman", items.anvilTalismanTemplate()), null,
+                    ender3, null, ender3));
+        }
+        return List.copyOf(recipes);
     }
 
     private static ItemStack amount(ItemStack stack, int count) {

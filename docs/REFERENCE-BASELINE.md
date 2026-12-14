@@ -252,3 +252,14 @@ establish native reference identity; a detached event item can cause an
 uncertain debit, never an automatic tool copy or talisman refund. Refund
 only attributable pre-repair failures; later plugin changes and crashes are
 not atomic. No production activation in this stage.
+
+### Anvil Talismans — experimental startup option
+The pinned implementation exposes the two existing mapped Emerald templates
+only with `anvil-talismans.enabled: true` at startup. Independent ordinary
+grid uses four Magical Lump III in corners, two plain Anvils top and bottom
+center, Common Talisman center. Ender upgrade uses four Ender Lump III around
+the ordinary item. One result, no added textures. Explicit
+`slimeworks.talismans.anvil.use` permission (default false) and matching
+research required. No armor, Elytra or unknown custom equipment; unique
+held-tool identification and original event item only. Actual connected
+player event identity and later plugin ordering remain unverified.

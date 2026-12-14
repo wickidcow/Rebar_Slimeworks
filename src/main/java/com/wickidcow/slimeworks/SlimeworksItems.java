@@ -99,6 +99,7 @@ public final class SlimeworksItems {
     private final ItemStack elementalStaff, waterStaff, lavaCrystal, fireStaff, windStaff;
     private final ItemStack strangeNetherGoo, villagersRune;
     private final boolean stormStaffEnabled;
+    private final boolean anvilTalismansEnabled;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -132,6 +133,7 @@ public final class SlimeworksItems {
     /** Explicit startup admission; native tests can build a detached opt-in catalog. */
     public SlimeworksItems(JavaPlugin plugin, boolean villagersRuneEnabled) {
         this.stormStaffEnabled = plugin.getConfig().getBoolean("storm-staff.enabled", false);
+        this.anvilTalismansEnabled = plugin.getConfig().getBoolean("anvil-talismans.enabled", false);
         this.goldPanKey = new NamespacedKey(plugin, "gold_pan");
         this.siftedOreKey = new NamespacedKey(plugin, "sifted_ore");
         this.outputChestKey = new NamespacedKey(plugin, "output_chest");
@@ -459,6 +461,10 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, enderKnightTalisman);
         RebarItem.register(RebarItem.class, travellerTalisman);
         RebarItem.register(RebarItem.class, enderTravellerTalisman);
+        if (anvilTalismansEnabled()) {
+            RebarItem.register(RebarItem.class, anvilTalismanTemplate());
+            RebarItem.register(RebarItem.class, enderAnvilTalismanTemplate());
+        }
         RebarItem.register(RebarItem.class, necroticSkull);
         RebarItem.register(RebarItem.class, flaskOfKnowledge);
         RebarItem.register(RebarItem.class, filledFlask);
@@ -685,8 +691,8 @@ public final class SlimeworksItems {
     public ItemStack travellerTalisman() { return travellerTalisman.clone(); }
     public ItemStack enderTravellerTalisman() { return enderTravellerTalisman.clone(); }
 
-    // Reserved owner-pack identities only. Do not register or expose these
-    // as playable items until the native pre-break debit/repair gate passes.
+    public boolean anvilTalismansEnabled() { return anvilTalismansEnabled; }
+    // Fresh canonical owner-pack templates; registry exposure is startup-gated.
     public ItemStack anvilTalismanTemplate() {
         return createTemplate(Material.EMERALD, AnvilTalismanRepair.ORDINARY);
     }

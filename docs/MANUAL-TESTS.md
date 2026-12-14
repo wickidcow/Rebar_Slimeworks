@@ -558,3 +558,16 @@ registration and synthetic player are not production exposure or live-player
 verification. Before enabling on a real server, validate actual player mining,
 combat and offhand durability events with a disposable world and protection
 plugins.
+
+### Experimental Anvil startup
+Test in a disposable world. Default configuration must not register either
+item, recipe, page or listener. Set `anvil-talismans.enabled: true` before
+restart, explicitly grant `slimeworks.talismans.anvil.use` and admit research
+for the desired tier; do not enable this on production before connected-client
+checks. Verify the two shared recipe pages, exact blocked-output conservation,
+and corresponding crafted items. Damage a supported vanilla tool in each hand
+until terminal wear and verify the original metadata, exact one-item debit
+and cancellation. Repeat with competing plugin event cancellation, held-slot
+changes and duplicate worn tools. Synthetic native tests do not establish
+the real connected-player pipeline. Remove outstanding Anvil Talismans
+before disabling registration in any persistent world.

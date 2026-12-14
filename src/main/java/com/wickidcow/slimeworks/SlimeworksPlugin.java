@@ -68,6 +68,10 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         getServer().getPluginManager().registerEvents(new WaterStaffListener(items), this);
         getServer().getPluginManager().registerEvents(new AngelTalismanListener(items), this);
         getServer().getPluginManager().registerEvents(new TravellerTalismanListener(items), this);
+        if (items.anvilTalismansEnabled()) {
+            getServer().getPluginManager().registerEvents(new AnvilTalismanTransaction(items, getLogger()), this);
+            getLogger().warning("Anvil Talismans opted in: experimental pre-break repair; explicit permission and research required. Test with your server's plugins before granting use.");
+        }
         getServer().getPluginManager().registerEvents(new EnvironmentalTalismanListener(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(new WindStaffListener(items), this);
         if (items.stormStaffEnabled()) {

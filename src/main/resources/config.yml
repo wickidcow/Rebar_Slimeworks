@@ -33,3 +33,10 @@ villagers-rune:
 # Restart to enable; remove outstanding Staves before disabling registration.
 storm-staff:
   enabled: false
+
+# Experimental pre-break tool repair; test only until connected-player
+# durability and plugin ordering are verified. Requires explicit permission
+# and Rebar research. Restart to enable. Remove outstanding talismans before
+# disabling registration in a persistent world.
+anvil-talismans:
+  enabled: false

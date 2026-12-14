@@ -5,6 +5,14 @@ import com.wickidcow.slimeworks.AnvilTalismanRepair;
 import com.wickidcow.slimeworks.AnvilTalismanTransaction;
 import com.wickidcow.slimeworks.AnvilTalismanTransaction.Status;
 import com.wickidcow.slimeworks.SlimeworksItems;
+import com.wickidcow.slimeworks.EnhancedCraftingListener;
+import com.wickidcow.slimeworks.EnhancedCraftingListener.Outcome;
+import com.wickidcow.slimeworks.MagicWorkbenchRecipes;
+import com.wickidcow.slimeworks.OutputChestSupport;
+import io.github.pylonmc.rebar.guide.button.PageButton;
+import io.github.pylonmc.rebar.content.guide.RebarGuide;
+import io.github.pylonmc.rebar.guide.pages.base.GuidePage;
+import io.github.pylonmc.rebar.guide.pages.base.SimpleStaticGuidePage;
 import io.github.pylonmc.rebar.item.RebarItem;
 import io.github.pylonmc.rebar.registry.RebarRegistry;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -15,6 +23,13 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Chest;
+import org.bukkit.block.Dispenser;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.plugin.RegisteredListener;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerItemDamageEvent;
 import org.bukkit.inventory.Inventory;
@@ -23,12 +38,204 @@ import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.lang.reflect.Proxy;
+import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Logger;
 
 /** Late disposable fixture using native inventory mirrors, not a connected player. */
 final class AnvilTalismanTransactionNativeChecks {
     private AnvilTalismanTransactionNativeChecks() {}
+
+    // Same installed configuration and JAR on each ordinary/opt-in boot.
+    // Do not rely on temporary test registration to prove startup activation.
+    static void verifyStartup(JavaPlugin addon,boolean enabled) {
+        check(addon!=null && addon.isEnabled(),"Expected installed Slimeworks");
+        var items=new SlimeworksItems(addon);
+        check(items.anvilTalismansEnabled()==enabled,"Wrong Anvil startup setting");
+        var keys=RebarRegistry.ITEMS.getKeys();
+        check(keys.contains(AnvilTalismanRepair.ORDINARY)==enabled &&
+                keys.contains(AnvilTalismanRepair.ENDER)==enabled,"Wrong Anvil registry admission");
+        var handlers=Arrays.stream(PlayerItemDamageEvent.getHandlerList().getRegisteredListeners())
+                .filter(l->l.getPlugin()==addon && l.getListener() instanceof AnvilTalismanTransaction).toList();
+        check(handlers.size()==(enabled?1:0),"Wrong installed Anvil listener count");
+        if(enabled) check(handlers.getFirst().getPriority()==EventPriority.HIGHEST,
+                "Wrong Anvil damage listener priority");
+        var permission=Bukkit.getPluginManager().getPermission(AnvilTalismanTransaction.PERMISSION);
+        check(permission!=null && permission.getDefault()==org.bukkit.permissions.PermissionDefault.FALSE,
+                "Anvil permission must be explicitly granted");
+        var roots=RebarGuide.getRootPage().getButtons().stream()
+                .filter(PageButton.class::isInstance).map(PageButton.class::cast)
+                .filter(b->b.getPage().getKey().getNamespace().equals("slimeworks")).toList();
+        check(roots.size()==1,"Expected one installed Slimeworks root");
+        var core=page(roots.getFirst().getPage(),0);
+        var magic=page(page(core,2),11);
+        var catalog=((PageButton)magic.getGui(null).getItem(4,4)).getPage();
+        check(buttons(catalog).size()==(enabled?28:26),"Wrong Magic Workbench recipe count");
+        for(int tier=0;tier<2;tier++) {
+            var category=page(core,14+tier);
+            check(buttons(category).size()==(enabled?8:7),"Wrong installed Talisman tier count");
+            var key=new NamespacedKey("slimeworks",tier==0?"craft_anvil_talisman":"craft_ender_anvil_talisman");
+            check(buttons(catalog).stream().filter(b->b.getPage().getKey().equals(key)).count()==(enabled?1:0) &&
+                    buttons(category).stream().filter(b->b.getPage().getKey().equals(key)).count()==(enabled?1:0),
+                    "Anvil guide entry missing or leaked");
+            if(enabled) {
+                var entry=page(category,7);
+                check(entry==page(catalog,26+tier) && entry.getKey().equals(key) &&
+                        entry.getGui(null).getItem(7,5) instanceof PageButton station && station.getPage()==magic,
+                        "Anvil guide and station do not share exact recipe page");
+            }
+        }
+        check(MagicWorkbenchRecipes.catalog(items).stream().filter(recipe->
+                recipe.id().equals("craft_anvil_talisman") || recipe.id().equals("craft_ender_anvil_talisman"))
+                .count()==(enabled?2:0),"Anvil recipe registration did not follow config");
+        addon.getLogger().info(enabled?"SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS":"SLIMEWORKS_NATIVE_ANVIL_DISABLED_PASS");
+    }
+
+    private static List<PageButton> buttons(GuidePage parent) {
+        return ((SimpleStaticGuidePage)parent).getButtons().stream()
+                .filter(PageButton.class::isInstance).map(PageButton.class::cast).toList();
+    }
+
+    private static GuidePage page(GuidePage parent,int index) {
+        return buttons(parent).get(index).getPage();
+    }
+
+    static void verifyOptInCrafts(JavaPlugin addon,Logger logger) throws Exception {
+        var items=new SlimeworksItems(addon);
+        check(items.anvilTalismansEnabled(),"Anvil opt-in not enabled");
+        var first=items.anvilTalismanTemplate();
+        var second=items.enderAnvilTalismanTemplate();
+        check(RebarItem.isRebarItem(first,AnvilTalismanRepair.ORDINARY) &&
+                RebarItem.isRebarItem(second,AnvilTalismanRepair.ENDER),"Installed Anvil identity missing");
+        var installed=HandlerList.getRegisteredListeners(addon).stream()
+                .map(RegisteredListener::getListener).distinct().toList();
+        var stations=installed.stream().filter(EnhancedCraftingListener.class::isInstance)
+                .map(EnhancedCraftingListener.class::cast).toList();
+        var chests=installed.stream().filter(OutputChestSupport.class::isInstance)
+                .map(OutputChestSupport.class::cast).toList();
+        check(stations.size()==1 && chests.size()==1,"Expected installed station and output chest support");
+        var station=stations.getFirst();
+        var recipes=MagicWorkbenchRecipes.catalog(items);
+        var ordinary=recipes.get(26);
+        var upgrade=recipes.get(27);
+        var m3=items.lump(false,3);
+        var e3=items.lump(true,3);
+        check(ordinary.id().equals("craft_anvil_talisman") && ordinary.output().equals(first) &&
+                Arrays.equals(ordinary.inputs(),new ItemStack[]{m3,ItemStack.of(Material.ANVIL),m3,null,
+                        items.commonTalisman(),null,m3,ItemStack.of(Material.ANVIL),m3}),"Wrong ordinary Anvil grid");
+        check(upgrade.id().equals("craft_ender_anvil_talisman") && upgrade.output().equals(second) &&
+                Arrays.equals(upgrade.inputs(),new ItemStack[]{e3,null,e3,null,first,null,e3,null,e3}),
+                "Wrong Ender Anvil grid");
+        var world=Bukkit.getWorlds().getFirst();
+        var table=world.getBlockAt(40,world.getMinHeight()+115,40);
+        var shelf=table.getRelative(BlockFace.WEST);
+        var dispenser=table.getRelative(BlockFace.EAST);
+        var chest=dispenser.getRelative(BlockFace.EAST);
+        for(var block:List.of(table,shelf,dispenser,chest))
+            check(block.getType().isAir(),"Anvil fixture would overwrite a block");
+        ItemStack craftedFirst,craftedSecond;
+        try {
+            table.setType(Material.CRAFTING_TABLE,false);
+            shelf.setType(Material.BOOKSHELF,false);
+            dispenser.setType(Material.DISPENSER,false);
+            var input=((Dispenser)dispenser.getState()).getInventory();
+            input.setContents(recipes.getFirst().inputs());
+            check(station.craftMagic(table)==Outcome.CRAFTED &&
+                    items.commonTalisman().equals(input.getItem(0)),"Installed Common craft failed");
+            var grid=ordinary.inputs();
+            grid[4]=input.getItem(0).clone();
+            input.setContents(grid);
+            input.setItem(3,first.asQuantity(first.getMaxStackSize()));
+            var before=snapshot(input);
+            check(station.craftMagic(table)==Outcome.OUTPUT_BLOCKED &&
+                    Arrays.equals(before,input.getContents()),"Full Anvil output consumed inputs");
+            input.setContents(grid);
+            check(station.craftMagic(table)==Outcome.CRAFTED && first.equals(input.getItem(0)),
+                    "Installed ordinary Anvil craft failed");
+            craftedFirst=input.getItem(0).clone();
+            for(int slot=1;slot<9;slot++) check(input.getItem(slot)==null,"Anvil craft left an input");
+            check(station.craftMagic(table)==Outcome.PATTERN_MISMATCH,"Anvil output replay");
+            var enderGrid=upgrade.inputs();
+            enderGrid[4]=craftedFirst.clone();
+            var fake=ItemStack.of(Material.EMERALD);
+            fake.setData(DataComponentTypes.ITEM_MODEL,Key.key(AnvilTalismanRepair.ORDINARY.toString()));
+            input.setContents(enderGrid);
+            input.setItem(4,fake);
+            before=snapshot(input);
+            check(station.craftMagic(table)==Outcome.PATTERN_MISMATCH &&
+                    Arrays.equals(before,input.getContents()),"Model-only Anvil upgraded");
+            chest.setType(Material.CHEST,false);
+            check(chests.getFirst().markPlacedBlock(chest,items.outputChest()),"Anvil fixture Output Chest not marked");
+            var output=((Chest)chest.getState()).getInventory();
+            input.setContents(enderGrid);
+            for(int slot=0;slot<output.getSize();slot++) output.setItem(slot,ItemStack.of(Material.DIRT,64));
+            before=snapshot(input);
+            var destBefore=snapshot(output);
+            check(station.craftMagic(table)==Outcome.OUTPUT_BLOCKED &&
+                    Arrays.equals(before,input.getContents()) && Arrays.equals(destBefore,output.getContents()),
+                    "Blocked routed Ender Anvil consumed inputs");
+            output.clear();
+            check(station.craftMagic(table)==Outcome.CRAFTED && input.isEmpty() &&
+                    second.equals(output.getItem(0)),"Installed routed Ender Anvil craft failed");
+            craftedSecond=output.getItem(0).clone();
+            check(station.craftMagic(table)==Outcome.PATTERN_MISMATCH &&
+                    second.equals(output.getItem(0)),"Routed Anvil replay");
+            // Produce a second ordinary item for the separate positive transaction
+            // fixture rather than retaining the consumed upgrade catalyst.
+            output.clear();
+            input.setContents(grid);
+            check(station.craftMagic(table)==Outcome.CRAFTED && input.isEmpty() &&
+                    first.equals(output.getItem(0)),"Installed routed ordinary Anvil craft failed");
+            craftedFirst=output.getItem(0).clone();
+            output.clear();
+        } finally {
+            if(dispenser.getState() instanceof Dispenser tile) tile.getInventory().clear();
+            if(chest.getState() instanceof Chest tile) tile.getInventory().clear();
+            chest.setType(Material.AIR,false);
+            dispenser.setType(Material.AIR,false);
+            shelf.setType(Material.AIR,false);
+            table.setType(Material.AIR,false);
+        }
+        // Exercise the actual registered listener, with no injected research
+        // or implicit permission grant. Positive transaction uses a test seam.
+        var registered=Arrays.stream(PlayerItemDamageEvent.getHandlerList().getRegisteredListeners())
+                .filter(l->l.getPlugin()==addon && l.getListener() instanceof AnvilTalismanTransaction).findFirst().orElseThrow();
+        var f=new Fixture();
+        var worn=ItemStack.of(Material.DIAMOND_PICKAXE);
+        worn.setData(DataComponentTypes.DAMAGE,worn.getData(DataComponentTypes.MAX_DAMAGE)-1);
+        var repaired=worn.clone();
+        repaired.setData(DataComponentTypes.DAMAGE,0);
+        try {
+            f.reset(worn);
+            f.storage.setItem(0,craftedFirst);
+            f.permission=false;
+            var denied=f.damageMain(1);
+            registered.callEvent(denied);
+            check(!denied.isCancelled() && worn.equals(f.storage.getItem(4)) &&
+                    first.equals(f.storage.getItem(0)) && f.writes==0,"Installed Anvil handler bypassed permission");
+            f.permission=true;
+            var cancelled=f.damageMain(1);
+            cancelled.setCancelled(true);
+            registered.callEvent(cancelled);
+            check(cancelled.isCancelled() && worn.equals(f.storage.getItem(4)) &&
+                    first.equals(f.storage.getItem(0)) && f.writes==0,"Installed handler spent on cancelled event");
+            var use=new AnvilTalismanTransaction(items,logger,(player,id)->true);
+            check(use.attempt(f.damageMain(1))==Status.REPAIRED &&
+                    repaired.equals(f.storage.getItem(4)) && f.storage.getItem(0)==null,
+                    "Actual crafted ordinary item failed positive transaction");
+            f.reset(worn);
+            f.ender.setItem(2,craftedSecond);
+            check(use.attempt(f.damageMain(1))==Status.REPAIRED &&
+                    repaired.equals(f.storage.getItem(4)) && f.ender.getItem(2)==null,
+                    "Actual crafted Ender item failed positive transaction");
+        } finally { f.storage.clear(); f.ender.clear(); f.off.clear(); }
+        logger.info("SLIMEWORKS_NATIVE_ANVIL_OPT_IN_PASS (installed registry, guide, station, both crafted items and permission-denied handler)");
+    }
+
+    private static ItemStack[] snapshot(Inventory inventory) {
+        return Arrays.stream(inventory.getContents()).map(item->item==null?null:item.clone())
+                .toArray(ItemStack[]::new);
+    }
 
     static void run(SlimeworksItems items,Logger logger) {
         var first=items.anvilTalismanTemplate();

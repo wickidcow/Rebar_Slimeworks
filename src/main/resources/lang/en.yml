@@ -849,3 +849,17 @@ item:
     lore: |-
       <arrow> 60% chance of Speed I for 3 minutes when starting to sprint
       <arrow> Reusable; works in inventory or Ender Chest
+
+  anvil_talisman:
+    name: "Talisman of the Anvil"
+    lore: |-
+      <arrow> Experimental: repairs a supported tool before it breaks
+      <arrow> Consumes one from your inventory or offhand
+      <arrow> Requires explicit permission and research
+
+  ender_anvil_talisman:
+    name: "Ender Talisman of the Anvil"
+    lore: |-
+      <arrow> Experimental: repairs a supported tool before it breaks
+      <arrow> Consumes one from inventory or Ender Chest
+      <arrow> Requires explicit permission and research
