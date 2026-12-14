@@ -263,3 +263,23 @@ the ordinary item. One result, no added textures. Explicit
 research required. No armor, Elytra or unknown custom equipment; unique
 held-tool identification and original event item only. Actual connected
 player event identity and later plugin ordering remain unverified.
+
+### Wise Talismans — planned, XP proposal preflight
+
+Observable gameplay references (not implementation): https://slimefun-4.fandom.com/wiki/Talismans and
+https://github.com/Slimefun/Slimefun4/blob/experimental/CHANGELOG.md (RC 20 introduced Wise).
+The documented effect is a reusable 20% chance to double XP gain.
+Paper's public API exposes the native gain amount and optional source entity:
+https://javadocs.papermc.io/paper/26.3/org/bukkit/event/player/PlayerExpChangeEvent.html
+and https://javadocs.papermc.io/paper/26.3/org/bukkit/entity/ExperienceOrb.SpawnReason.html .
+
+Independent conservative preflight: only one attributed natural orb XP
+proposal, maximum input 1024, exact player/source and balance recheck,
+one attempt per plan, no separate XP grant or orb mutation. Explicitly
+exclude source-less, unknown/custom, experience bottle, death recovery and
+grindstone gains to avoid obvious XP recycling paths. Native orb attribution
+is a candidate policy, not proof of provenance, especially when orbs merge.
+Verify actual Paper pickup/Mending ordering, authorize current possession,
+research and permission, and obtain exact owner mapping before registration.
+This is intentionally narrower than the public gameplay description and
+does not expose a recipe or guide entry yet.

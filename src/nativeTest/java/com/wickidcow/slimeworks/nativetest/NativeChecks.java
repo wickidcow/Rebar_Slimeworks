@@ -228,6 +228,7 @@ public final class NativeChecks extends JavaPlugin {
         AngelTalismanNativeChecks.run(items, addon, getLogger());
         TravellerTalismanNativeChecks.run(items, addon, getLogger());
         AnvilTalismanNativeChecks.run(world, items, this);
+        WiseTalismanNativeChecks.run(world, getLogger());
         EnvironmentalTalismanNativeChecks.run(items, addon, getLogger());
         StormStaffNativeChecks.run(world, this, getLogger());
         PortableCrafterNativeChecks.run(world, items, addon, getLogger());
