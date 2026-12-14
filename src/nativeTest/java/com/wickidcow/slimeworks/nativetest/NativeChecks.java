@@ -258,6 +258,7 @@ public final class NativeChecks extends JavaPlugin {
         getLogger().info("SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS (native marker, routing, full blocking)");
         StormStaffChargeNativeChecks.run(items, getLogger());
         AnvilTalismanTransactionNativeChecks.run(items, getLogger());
+        WiseTalismanAdmissionNativeChecks.run(world,items,getLogger());
         return items;
     }
 

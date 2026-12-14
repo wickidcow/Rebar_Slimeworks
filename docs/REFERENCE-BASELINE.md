@@ -283,3 +283,19 @@ Verify actual Paper pickup/Mending ordering, authorize current possession,
 research and permission, and obtain exact owner mapping before registration.
 This is intentionally narrower than the public gameplay description and
 does not expose a recipe or guide entry yet.
+
+### Wise Talisman progression and admission
+Public recipe references: https://slimefun.furryrefuge.com/item/WISE_TALISMAN
+and https://slimefun.furryrefuge.com/item/ENDER_WISE_TALISMAN .
+The ordinary item requires Magician Talisman, four Magical Lump III, two
+Magical Glass and two Flask of Knowledge; four Ender Lump III upgrade
+the authentic Wise. The owner mapping CSV gives 2200531 and 2200532,
+EMERALD, native slimeworks IDs. Keep both unregistered until the missing
+Magician prerequisite is available. Paper's experience orb count API
+(https://jd.papermc.io/paper/26.3/org/bukkit/entity/ExperienceOrb.html)
+allows conservative refusal of stacked orbs and revalidation of source
+XP. Guard exact possession and one roll on the existing experience
+proposal. Bounded weak event keys avoid retaining completed events;
+saturation refuses bonuses, not native experience. No world/item/XP
+balance write. This is not proof of actual connected-player pickup or
+full historical XP-source parity.

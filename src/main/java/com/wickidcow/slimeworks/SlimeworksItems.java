@@ -691,6 +691,15 @@ public final class SlimeworksItems {
     public ItemStack travellerTalisman() { return travellerTalisman.clone(); }
     public ItemStack enderTravellerTalisman() { return enderTravellerTalisman.clone(); }
 
+    // Reserved native identities; Wise crafting needs the Magician Talisman.
+    // No production registration or guide exposure yet.
+    public ItemStack wiseTalismanTemplate() {
+        return createTemplate(Material.EMERALD, WiseTalismanListener.ORDINARY);
+    }
+    public ItemStack enderWiseTalismanTemplate() {
+        return createTemplate(Material.EMERALD, WiseTalismanListener.ENDER);
+    }
+
     public boolean anvilTalismansEnabled() { return anvilTalismansEnabled; }
     // Fresh canonical owner-pack templates; registry exposure is startup-gated.
     public ItemStack anvilTalismanTemplate() {

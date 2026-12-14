@@ -571,3 +571,15 @@ and cancellation. Repeat with competing plugin event cancellation, held-slot
 changes and duplicate worn tools. Synthetic native tests do not establish
 the real connected-player pipeline. Remove outstanding Anvil Talismans
 before disabling registration in any persistent world.
+
+### Wise admission (pre-activation)
+Run the late disposable native fixture for both mapped items, one 20%
+roll per retained eligible event, no talisman or orb consumption and no
+direct XP write. Verify only single-count attributed supported sources
+are admitted; changes to the source amount, count, player balance or
+possession must refuse the bonus. Test weak replay guard with retained
+misses and successes across listener instances, callback faults and
+capacity. Actual connected-client pickups, Mending, XP conversion loops,
+orb merge provenance, Magician acquisition and opt-in/default behavior
+require further validation. Do not register or expose the Wise recipe
+before its authentic prerequisite is implemented.

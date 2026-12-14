@@ -53,6 +53,11 @@ final class WiseTalismanNativeChecks {
         f.orbAmount=6;
         check(WiseTalismanExperience.plan(f.event(7))==null,"Event exceeds source amount");
         f.orbAmount=7;
+        for(int count:new int[]{0,2,64}) {
+            f.orbCount=count;
+            check(WiseTalismanExperience.plan(f.event(7))==null,"Merged or invalid orb admitted");
+        }
+        f.orbCount=1;
         f.trigger=null;
         check(WiseTalismanExperience.plan(f.event(7))==null,"Unattributed orb admitted");
         f.trigger=UUID.randomUUID();
@@ -95,6 +100,15 @@ final class WiseTalismanNativeChecks {
         f.trigger=null;
         check(!WiseTalismanExperience.apply(old,0) && stale.getAmount()==7,"Changed attribution admitted");
         f.trigger=f.id;
+        stale=f.event(7); old=WiseTalismanExperience.plan(stale);
+        f.orbAmount=8;
+        check(!WiseTalismanExperience.isCurrent(old) && !WiseTalismanExperience.apply(old,0) &&
+                stale.getAmount()==7,"Changed orb value admitted");
+        f.orbAmount=7;
+        stale=f.event(7); old=WiseTalismanExperience.plan(stale);
+        f.orbCount=2;
+        check(!WiseTalismanExperience.apply(old,0) && stale.getAmount()==7,"Merged orb during admission accepted");
+        f.orbCount=1;
         var recovered=f.event(7);
         check(WiseTalismanExperience.apply(WiseTalismanExperience.plan(recovered),0) &&
                 recovered.getAmount()==14 && f.balance==101 && f.orbAmount==7,"Recovery or external state conservation failed");
@@ -105,7 +119,7 @@ final class WiseTalismanNativeChecks {
         final UUID id=UUID.randomUUID();
         UUID trigger=id;
         ExperienceOrb.SpawnReason reason=ExperienceOrb.SpawnReason.BLOCK_BREAK;
-        int balance=100,orbAmount=7;
+        int balance=100,orbAmount=7,orbCount=1;
         boolean online=true,dead,valid=true,sameWorld=true;
         GameMode mode=GameMode.SURVIVAL;
         final Player player;
@@ -128,6 +142,7 @@ final class WiseTalismanNativeChecks {
                         case "getSpawnReason" -> reason;
                         case "getTriggerEntityId" -> trigger;
                         case "getExperience" -> orbAmount;
+                        case "getCount" -> orbCount;
                         default -> throw new AssertionError("Unexpected orb access: "+method.getName());
                     });
         }
