@@ -685,6 +685,15 @@ public final class SlimeworksItems {
     public ItemStack travellerTalisman() { return travellerTalisman.clone(); }
     public ItemStack enderTravellerTalisman() { return enderTravellerTalisman.clone(); }
 
+    // Reserved owner-pack identities only. Do not register or expose these
+    // as playable items until the native pre-break debit/repair gate passes.
+    public ItemStack anvilTalismanTemplate() {
+        return createTemplate(Material.EMERALD, AnvilTalismanRepair.ORDINARY);
+    }
+    public ItemStack enderAnvilTalismanTemplate() {
+        return createTemplate(Material.EMERALD, AnvilTalismanRepair.ENDER);
+    }
+
     public ItemStack necroticSkull() { return necroticSkull.clone(); }
 
     public ItemStack flaskOfKnowledge() { return flaskOfKnowledge.clone(); }

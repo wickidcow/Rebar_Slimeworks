@@ -531,3 +531,16 @@ Ender Chest. Confirm nonconsuming Speed I for three minutes on successful
 Test cancelled sprint and potion events, denied permission/research,
 reentry and inventory changes. Synthetic deterministic rolls do not prove
 live movement timing or client rendering. No periodic movement scan.
+
+### Anvil Talisman (pre-activation)
+Run the required native preflight; compare actual ordinary wear, terminal
+break and in-place repair of disposable equipment with native damage
+cancellation. Verify the complete repaired stack, not just its material,
+including enchantments, name, lore and Soulbound marker. Reject stale
+damage proposals, stacked/foreign/custom/broken tools and nonterminal
+damage. The native comparison uses a disposable mob, not a connected
+player; do not treat this as proof of actual player damage event timing.
+Before activation, verify exact inventory/offhand/Ender Chest debit, native
+player event-item identity, cancellation ordering, unsupported tools and
+recovery without ever copying a broken item back into inventory. No
+production recipe or registry entry during this preflight.

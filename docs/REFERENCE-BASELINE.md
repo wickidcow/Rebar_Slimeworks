@@ -220,3 +220,22 @@ for three minutes on a positive sprint-start proposal; no existing Speed
 replacement, one roll regardless of item count. Paper PlayerToggleSprintEvent
 and native potion admission; never alter sprint cancellation. Later handlers
 can still veto the actual sprint. No historical grid or live-client parity claim.
+
+### Anvil Talismans — planned, pre-break primitive
+Public gameplay: https://github.com/Slimefun/Slimefun4/wiki/Talismans and
+https://wiki.ccnetmc.com/en/Slimefun/Talismans (one consumable repairs a
+tool at its breaking point; some complex tools excluded).
+Public recipes: https://slimefun.page/item/156-talisman-of-the-anvil and
+https://slimefun.page/item/157-ender-talisman-of-the-anvil list Magic Workbench,
+Common Talisman, two anvils, four Magical Lump III; Tier II uses the
+ordinary talisman and four Ender Lump III. The reference yields four items;
+Slimeworks will retain its independent one-output convention. Owner CSV
+reserves 2200165 and 2200166 on Emerald. Paper 26.3
+https://jd.papermc.io/paper/26.3/org/bukkit/event/player/PlayerItemDamageEvent.html
+and https://jd.papermc.io/paper/26.3/org/bukkit/entity/LivingEntity.html
+expose the durability proposal and native damage pipeline. Initial design
+prefers pre-break modification of the original event item (DAMAGE only)
+rather than replacing an item after a break event. Deliberately exclude
+unsupported custom identities and nonterminal or already broken tools;
+preserve native Soulbound on supported vanilla tools. No live-player
+event guarantee or production activation yet.
