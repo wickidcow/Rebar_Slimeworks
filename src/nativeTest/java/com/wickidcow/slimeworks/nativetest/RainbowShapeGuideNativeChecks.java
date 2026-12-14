@@ -59,10 +59,14 @@ final class RainbowShapeGuideNativeChecks {
                     "Preview juice page missing or duplicated");
         var magic = page(page(core, 2), 11);
         var magicCatalog = ((PageButton) magic.getGui(null).getItem(4,4)).getPage();
-        check(magic.getKey().equals(key("magic_workbench")) && buttons(magicCatalog).size() == 26 &&
+        check(magic.getKey().equals(key("magic_workbench")) && buttons(magicCatalog).size() == 27 &&
                 page(food,11) == page(magicCatalog,7) &&
                 page(food,11).getKey().equals(key("craft_diet_cookie")),
                 "Preview Diet Cookie must reuse the Magic Workbench recipe page");
+        check(buttons(page(core,0)).size()==3 &&
+                page(page(core,0),2)==page(magicCatalog,26) &&
+                page(magicCatalog,26).getKey().equals(key("craft_blade_of_vampires")),
+                "Preview Weapons must share the new native Magic Workbench Blade page");
         check(page(gadgets,10) == page(magicCatalog,8) && page(gadgets,11) == page(magicCatalog,9) &&
                 page(gadgets,10).getKey().equals(key("craft_staff_elemental")) &&
                 page(gadgets,11).getKey().equals(key("craft_staff_elemental_water")) &&
