@@ -169,6 +169,12 @@ public final class SmelteryListener implements Listener {
                 isNetherBricks(dispenser.getRelative(BlockFace.SOUTH)));
     }
 
+    /** Called only for an admitted dispenser below a valid fence. */
+    static boolean couldHaveSupports(Block dispenser) {
+        return dispenser.getRelative(BlockFace.DOWN).getType() == Material.FIRE &&
+                SingleInputMachine.couldHaveSupportPair(dispenser, Material.NETHER_BRICKS);
+    }
+
     private static boolean isNetherBricks(Block block) {
         // Horizontal supports can cross a chunk boundary. Do not access a
         // block's material in an unloaded neighbor chunk during a click.

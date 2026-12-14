@@ -81,7 +81,7 @@ public final class JuicerListener implements Listener {
         // Preserve the existing Smeltery if both structures have been built.
         return bottom.getType() == Material.DISPENSER &&
                 bottom.getBlockData() instanceof Directional facing && facing.getFacing() == BlockFace.UP &&
-                !SmelteryListener.hasStructure(fence);
+                !SmelteryListener.couldHaveSupports(bottom);
     }
 
     /** Drinks are food, not brewing ingredients. Never permit a native juice

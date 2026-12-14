@@ -94,8 +94,10 @@ public final class OreCrusherListener implements Listener {
                 direction.getFacing() != BlockFace.UP) return false;
         boolean supports = (bar(dispenser.getRelative(BlockFace.EAST)) && bar(dispenser.getRelative(BlockFace.WEST))) ||
                 (bar(dispenser.getRelative(BlockFace.NORTH)) && bar(dispenser.getRelative(BlockFace.SOUTH)));
-        // Preserve existing machine selection if someone constructs overlapping structures.
-        return supports && !SmelteryListener.hasStructure(fence) && !CompressorListener.hasStructure(fence);
+        // A loaded positive match is insufficient if a higher-priority structure
+        // could exist across an unloaded boundary. Unknown is not absence.
+        return supports && !SmelteryListener.couldHaveSupports(dispenser) &&
+                !SingleInputMachine.couldHaveSupportPair(dispenser, Material.PISTON);
     }
 
     private static boolean bar(Block block) {

@@ -37,6 +37,22 @@ public final class SingleInputMachine {
                 block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
     }
 
+    /**
+     * An unavailable horizontal support is unknown, not a mismatch. Used only
+     * to rule out competing structures; positive recognition still requires
+     * loaded matching supports. Call after admitting the dispenser anchor.
+     */
+    static boolean couldHaveSupportPair(Block dispenser, org.bukkit.Material material) {
+        return (couldMatchSupport(dispenser.getRelative(org.bukkit.block.BlockFace.EAST), material) &&
+                couldMatchSupport(dispenser.getRelative(org.bukkit.block.BlockFace.WEST), material)) ||
+               (couldMatchSupport(dispenser.getRelative(org.bukkit.block.BlockFace.NORTH), material) &&
+                couldMatchSupport(dispenser.getRelative(org.bukkit.block.BlockFace.SOUTH), material));
+    }
+
+    private static boolean couldMatchSupport(Block block, org.bukkit.Material material) {
+        return !available(block) || block.getType() == material;
+    }
+
     public enum Status {
         CRAFTED, INPUT_MISSING, OUTPUT_BLOCKED, INVALID_INVENTORY, CHANGED, COMMIT_FAILED
     }

@@ -126,6 +126,7 @@ public final class NativeChecks extends JavaPlugin {
         bottom.setType(Material.DROPPER, false);
         require(station.craft(top) == INVALID_STRUCTURE, "Dropper must not work");
         bottom.setType(Material.DISPENSER, false);
+        verifyUnknownMachinePrecedence(world, items);
         Inventory inventory = ((Dispenser) bottom.getState()).getInventory();
 
         fill(inventory, 1);
@@ -429,6 +430,89 @@ public final class NativeChecks extends JavaPlugin {
         } finally {
             check.cancel(true);
         }
+    }
+
+    /**
+     * Real Paper loaded-chunk queries with controlled support proxies. A
+     * rejected lower-priority machine must never reach getState or inventory.
+     * All positive recognition checks here are structure-only.
+     */
+    private void verifyUnknownMachinePrecedence(World world, SlimeworksItems items) {
+        require(world.isChunkLoaded(0, 0), "Expected admitted fixture anchor");
+        var crusher = new com.wickidcow.slimeworks.OreCrusherListener(items, null, getLogger());
+        var juicer = new com.wickidcow.slimeworks.JuicerListener(items, null, getLogger());
+        var sides = new java.util.EnumMap<BlockFace, Block>(BlockFace.class);
+        var topSides = new java.util.EnumMap<BlockFace, Block>(BlockFace.class);
+        Block air = precedenceBlock(world, Material.AIR, java.util.Map.of());
+        Block bars = precedenceBlock(world, Material.IRON_BARS, java.util.Map.of());
+        Block bricks = precedenceBlock(world, Material.NETHER_BRICKS, java.util.Map.of());
+        Block piston = precedenceBlock(world, Material.PISTON, java.util.Map.of());
+        Block fire = precedenceBlock(world, Material.FIRE, java.util.Map.of());
+        Block unknown = unavailableBlock(world);
+        sides.put(BlockFace.EAST, bars);
+        sides.put(BlockFace.WEST, bars);
+        sides.put(BlockFace.NORTH, unknown);
+        sides.put(BlockFace.SOUTH, piston);
+        sides.put(BlockFace.DOWN, air);
+        Block dispenser = precedenceBlock(world, Material.DISPENSER, sides);
+        topSides.put(BlockFace.DOWN, dispenser);
+        topSides.put(BlockFace.UP, precedenceBlock(world, Material.GLASS, java.util.Map.of()));
+        Block fence = precedenceBlock(world, Material.NETHER_BRICK_FENCE, topSides);
+        var invalid = com.wickidcow.slimeworks.SingleInputMachine.Status.INVALID_INVENTORY;
+
+        require(!com.wickidcow.slimeworks.OreCrusherListener.hasStructure(fence) &&
+                crusher.crush(fence) == invalid, "Unknown Compressor support must block Crusher");
+        require(com.wickidcow.slimeworks.JuicerListener.hasStructure(fence),
+                "No fire rules out Smeltery even with an unavailable support");
+        sides.put(BlockFace.SOUTH, air);
+        require(com.wickidcow.slimeworks.OreCrusherListener.hasStructure(fence),
+                "Known mismatch rules out both competing support pairs");
+
+        sides.put(BlockFace.DOWN, fire);
+        sides.put(BlockFace.SOUTH, bricks);
+        require(!com.wickidcow.slimeworks.SmelteryListener.hasStructure(fence),
+                "Unavailable support cannot positively recognize Smeltery");
+        require(crusher.crush(fence) == invalid && juicer.juice(fence) == invalid,
+                "Unknown Smeltery support must block both lower-priority machines");
+        sides.put(BlockFace.SOUTH, air);
+        require(com.wickidcow.slimeworks.OreCrusherListener.hasStructure(fence) &&
+                com.wickidcow.slimeworks.JuicerListener.hasStructure(fence),
+                "Known mismatch permits recognition despite unknown opposite support");
+
+        sides.put(BlockFace.NORTH, bricks);
+        sides.put(BlockFace.SOUTH, bricks);
+        require(com.wickidcow.slimeworks.SmelteryListener.hasStructure(fence) &&
+                crusher.crush(fence) == invalid && juicer.juice(fence) == invalid,
+                "Fully loaded Smeltery retains precedence");
+        sides.put(BlockFace.NORTH, piston);
+        sides.put(BlockFace.SOUTH, piston);
+        require(com.wickidcow.slimeworks.CompressorListener.hasStructure(fence) &&
+                crusher.crush(fence) == invalid,
+                "Fully loaded Compressor retains Crusher precedence");
+        require(!world.isChunkLoaded(unknown.getX() >> 4, unknown.getZ() >> 4),
+                "Structure precedence must not load unknown chunk");
+    }
+
+    private static Block precedenceBlock(World world, Material type,
+                                         java.util.Map<BlockFace, Block> relatives) {
+        return (Block) java.lang.reflect.Proxy.newProxyInstance(
+                Block.class.getClassLoader(), new Class<?>[]{Block.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getWorld" -> world;
+                    case "getX", "getZ" -> 0;
+                    case "getType" -> type;
+                    case "getBlockData" -> {
+                        var data = (org.bukkit.block.data.Directional) type.createBlockData();
+                        data.setFacing(BlockFace.UP);
+                        yield data;
+                    }
+                    case "getRelative" -> {
+                        Block relative = relatives.get(args[0]);
+                        if (relative == null) throw new AssertionError("Unexpected relative " + args[0]);
+                        yield relative;
+                    }
+                    default -> throw new AssertionError("Unexpected precedence block access: " + method.getName());
+                });
     }
 
     private static ItemStack[] snapshot(Inventory inventory) {
