@@ -61,9 +61,9 @@ public final class OreWasherListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
+        if (!org.bukkit.Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
         Block fence = event.getClickedBlock();
-        if (fence == null || !isWasherFence(fence.getType()) || !hasStructure(fence)) return;
+        if (!hasStructure(fence)) return;
         Player player = event.getPlayer();
         if (event.useInteractedBlock() == Event.Result.DENY ||
                 event.useItemInHand() == Event.Result.DENY) return;
@@ -100,7 +100,7 @@ public final class OreWasherListener implements Listener {
     }
 
     public static boolean hasStructure(Block fence) {
-        if (fence == null || !isWasherFence(fence.getType())) return false;
+        if (!SingleInputMachine.available(fence) || !isWasherFence(fence.getType())) return false;
         Block top = fence.getRelative(BlockFace.UP);
         Block bottom = fence.getRelative(BlockFace.DOWN);
         return top.getType() == Material.DISPENSER &&

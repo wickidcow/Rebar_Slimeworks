@@ -1,5 +1,6 @@
 package com.wickidcow.slimeworks;
 
+import org.bukkit.Bukkit;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Dispenser;
@@ -29,6 +30,12 @@ import java.util.logging.Logger;
  */
 public final class SingleInputMachine {
     private SingleInputMachine() {}
+
+    /** Paper-only admission: never inspect an unloaded block or access it off-thread. */
+    static boolean available(Block block) {
+        return Bukkit.isPrimaryThread() && block != null &&
+                block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
+    }
 
     public enum Status {
         CRAFTED, INPUT_MISSING, OUTPUT_BLOCKED, INVALID_INVENTORY, CHANGED, COMMIT_FAILED
@@ -114,7 +121,7 @@ public final class SingleInputMachine {
     private static Status processRequirements(Block dispenserBlock, List<Requirement> ingredients,
                                               List<ItemStack> results, IntSupplier roll,
                                               OutputChestSupport outputChests, Logger logger) {
-        Objects.requireNonNull(dispenserBlock, "dispenserBlock");
+        if (!available(dispenserBlock)) return Status.INVALID_INVENTORY;
         Objects.requireNonNull(ingredients, "ingredients");
         if (ingredients.isEmpty() || ingredients.size() > 9) return Status.INVALID_INVENTORY;
         Objects.requireNonNull(results, "results");

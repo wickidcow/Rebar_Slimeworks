@@ -99,9 +99,9 @@ public final class SmelteryListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
+        if (!org.bukkit.Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
         Block fence = event.getClickedBlock();
-        if (fence == null || fence.getType() != Material.NETHER_BRICK_FENCE || !hasStructure(fence)) return;
+        if (!hasStructure(fence)) return;
         Player player = event.getPlayer();
         if (event.useInteractedBlock() == Event.Result.DENY ||
                 event.useItemInHand() == Event.Result.DENY) return;
@@ -159,7 +159,7 @@ public final class SmelteryListener implements Listener {
     }
 
     public static boolean hasStructure(Block fence) {
-        if (fence == null || fence.getType() != Material.NETHER_BRICK_FENCE) return false;
+        if (!SingleInputMachine.available(fence) || fence.getType() != Material.NETHER_BRICK_FENCE) return false;
         Block dispenser = fence.getRelative(BlockFace.DOWN);
         if (dispenser.getType() != Material.DISPENSER) return false;
         if (dispenser.getRelative(BlockFace.DOWN).getType() != Material.FIRE) return false;

@@ -51,7 +51,7 @@ public final class CompressorListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
+        if (!org.bukkit.Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
         Block fence = event.getClickedBlock();
         if (!hasStructure(fence)) return;
         if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
@@ -86,7 +86,7 @@ public final class CompressorListener implements Listener {
     }
 
     public static boolean hasStructure(Block fence) {
-        if (fence == null || fence.getType() != Material.NETHER_BRICK_FENCE) return false;
+        if (!SingleInputMachine.available(fence) || fence.getType() != Material.NETHER_BRICK_FENCE) return false;
         Block dispenser = fence.getRelative(BlockFace.DOWN);
         if (dispenser.getType() != Material.DISPENSER ||
                 !(dispenser.getBlockData() instanceof Directional direction) ||

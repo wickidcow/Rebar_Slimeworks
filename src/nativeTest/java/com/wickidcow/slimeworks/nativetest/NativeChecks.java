@@ -118,6 +118,7 @@ public final class NativeChecks extends JavaPlugin {
         EnhancedCraftingListener station = new EnhancedCraftingListener(items, getLogger());
         World world = Bukkit.getWorlds().getFirst();
         verifyCraftingAccessBoundary(world, station);
+        verifyManualMachineAccessBoundary(world, items);
         int y = world.getMinHeight() + 12;
         Block top = world.getBlockAt(0, y, 0);
         Block bottom = top.getRelative(BlockFace.DOWN);
@@ -380,6 +381,51 @@ public final class NativeChecks extends JavaPlugin {
             throw new AssertionError("Crafting access fixture interrupted", interrupted);
         } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException failure) {
             throw new AssertionError("Crafting access fixture failed", failure);
+        } finally {
+            check.cancel(true);
+        }
+    }
+
+    private void verifyManualMachineAccessBoundary(World world, SlimeworksItems items) {
+        var washer = new com.wickidcow.slimeworks.OreWasherListener(items, null, getLogger());
+        var smeltery = new com.wickidcow.slimeworks.SmelteryListener(items, null, getLogger());
+        var compressor = new com.wickidcow.slimeworks.CompressorListener(items, null, getLogger());
+        var crusher = new com.wickidcow.slimeworks.OreCrusherListener(items, null, getLogger());
+        var grinder = new com.wickidcow.slimeworks.GrindStoneListener(items, null, getLogger());
+        var juicer = new com.wickidcow.slimeworks.JuicerListener(items, null, getLogger());
+        var pressure = new com.wickidcow.slimeworks.PressureChamberListener(items, null, getLogger());
+        var output = ItemStack.of(Material.STONE);
+        java.util.function.Predicate<Block> rejected = block -> {
+            var invalid = com.wickidcow.slimeworks.SingleInputMachine.Status.INVALID_INVENTORY;
+            return washer.wash(block) == invalid && smeltery.smelt(block) == invalid &&
+                    compressor.compress(block) == invalid && crusher.crush(block) == invalid &&
+                    grinder.grind(block) == invalid && juicer.juice(block) == invalid &&
+                    pressure.press(block) == invalid &&
+                    com.wickidcow.slimeworks.SingleInputMachine.process(block,
+                            stack -> { throw new AssertionError("Ingredient inspected before admission"); },
+                            output, null, getLogger()) == invalid;
+        };
+        Block unloaded = unavailableBlock(world);
+        require(rejected.test(unloaded), "Unloaded manual machine did not fail closed");
+        require(!world.isChunkLoaded(unloaded.getX() >> 4, unloaded.getZ() >> 4),
+                "Rejected manual machine loaded a chunk");
+        Block inaccessible = (Block) java.lang.reflect.Proxy.newProxyInstance(
+                Block.class.getClassLoader(), new Class<?>[]{Block.class},
+                (proxy, method, args) -> {
+                    throw new AssertionError("Off-thread manual machine access: " + method.getName());
+                });
+        var check = new java.util.concurrent.FutureTask<Boolean>(() -> rejected.test(inaccessible));
+        Thread worker = new Thread(check, "slimeworks-native-manual-machine-boundary");
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            require(check.get(5, java.util.concurrent.TimeUnit.SECONDS),
+                    "Off-thread manual machine did not fail closed");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Manual machine access fixture interrupted", interrupted);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException failure) {
+            throw new AssertionError("Manual machine access fixture failed", failure);
         } finally {
             check.cancel(true);
         }

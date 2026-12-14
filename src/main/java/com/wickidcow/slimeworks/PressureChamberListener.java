@@ -41,7 +41,7 @@ public final class PressureChamberListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
+        if (!org.bukkit.Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
         Block cauldron = event.getClickedBlock();
         if (!hasStructure(cauldron)) return;
         if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
@@ -76,7 +76,7 @@ public final class PressureChamberListener implements Listener {
     }
 
     public static boolean hasStructure(Block cauldron) {
-        if (cauldron == null || cauldron.getType() != Material.CAULDRON) return false;
+        if (!SingleInputMachine.available(cauldron) || cauldron.getType() != Material.CAULDRON) return false;
         Block middle = cauldron.getRelative(BlockFace.UP);
         Block top = cauldron.getRelative(BlockFace.UP, 2);
         if (middle.getType() != Material.GLASS || top.getType() != Material.DISPENSER ||
