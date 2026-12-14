@@ -1,6 +1,7 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.BeheadingWeaponSnapshot;
+import com.wickidcow.slimeworks.BeheadingAuthorization;
 import io.github.pylonmc.rebar.item.RebarItem;
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder;
 import io.github.pylonmc.rebar.registry.RebarRegistry;
@@ -34,6 +35,9 @@ final class BeheadingWeaponNativeChecks {
         RebarItem.register(RebarItem.class, template.clone());
         var hand = new ItemStack[]{template.clone()};
         int[] slot = {4};
+        boolean[] permitted = {true};
+        Runnable[] permissionCallback = {() -> {}};
+        int[] permissionCalls = {0};
         var inventory = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
                 new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
                     case "getHeldItemSlot" -> slot[0];
@@ -47,6 +51,12 @@ final class BeheadingWeaponNativeChecks {
                     case "isOnline" -> true;
                     case "isDead" -> false;
                     case "getGameMode" -> GameMode.SURVIVAL;
+                    case "hasPermission" -> {
+                        check(BeheadingAuthorization.PERMISSION.equals(args[0]), "Unexpected permission key");
+                        permissionCalls[0]++;
+                        permissionCallback[0].run();
+                        yield permitted[0];
+                    }
                     default -> throw new AssertionError("Unexpected player access: " + method.getName());
                 });
         var source = (DamageSource) Proxy.newProxyInstance(DamageSource.class.getClassLoader(),
@@ -88,6 +98,73 @@ final class BeheadingWeaponNativeChecks {
             check(!snapshot.isCurrentAtObservation() && BeheadingWeaponSnapshot.capture(hit, template) == null,
                     "Cancelled hit admitted");
             check(template.equals(hand[0]), "Observation mutated held item");
+
+            // Unregistered authorization exercises the same native snapshot;
+            // no loot path or test-only permission is installed.
+            java.util.function.Supplier<EntityDamageByEntityEvent> fresh = () ->
+                    new EntityDamageByEntityEvent(player, mob, EntityDamageEvent.DamageCause.ENTITY_ATTACK, source, 5);
+            int[] researchCalls = {0};
+            var allow = new BeheadingAuthorization((p, key) -> {
+                check(p == player && id.equals(key), "Wrong research identity");
+                researchCalls[0]++;
+                return true;
+            }, logger);
+            var deny = new BeheadingAuthorization((p, key) -> false, logger);
+            hand[0] = ItemStack.of(Material.IRON_SWORD);
+            int beforePermission = permissionCalls[0];
+            check(allow.authorize(fresh.get(), template) == null &&
+                    permissionCalls[0] == beforePermission && researchCalls[0] == 0,
+                    "Counterfeit reached permission/research");
+            hand[0] = template.clone();
+            var permissionDenied = fresh.get();
+            permitted[0] = false;
+            check(allow.authorize(permissionDenied, template) == null && researchCalls[0] == 0,
+                    "Denied permission reached research");
+            permitted[0] = true;
+            check(allow.authorize(permissionDenied, template) == null, "Permission denial replayed");
+            var researchDenied = fresh.get();
+            check(deny.authorize(researchDenied, template) == null &&
+                    allow.authorize(researchDenied, template) == null, "Research denial replayed");
+            var throwing = fresh.get();
+            var failed = new BeheadingAuthorization((p, key) -> {
+                throw new IllegalStateException("fixture");
+            }, logger);
+            check(failed.authorize(throwing, template) == null &&
+                    allow.authorize(throwing, template) == null, "Research exception replayed");
+            var stale = fresh.get();
+            var swap = new BeheadingAuthorization((p, key) -> {
+                slot[0] = 5;
+                return true;
+            }, logger);
+            check(swap.authorize(stale, template) == null, "Research slot swap admitted");
+            slot[0] = 4;
+            check(allow.authorize(stale, template) == null, "Stale research replayed");
+            var cancelled = fresh.get();
+            var cancel = new BeheadingAuthorization((p, key) -> {
+                cancelled.setCancelled(true);
+                return true;
+            }, logger);
+            check(cancel.authorize(cancelled, template) == null, "Cancelled research hit admitted");
+            var permissionSwap = fresh.get();
+            permissionCallback[0] = () -> hand[0] = ItemStack.of(Material.IRON_SWORD);
+            check(allow.authorize(permissionSwap, template) == null && researchCalls[0] == 0,
+                    "Permission callback substituted weapon");
+            permissionCallback[0] = () -> {};
+            hand[0] = template.clone();
+            check(allow.authorize(permissionSwap, template) == null, "Stale permission replayed");
+            var recursive = fresh.get();
+            var nested = fresh.get();
+            permissionCallback[0] = () -> check(allow.authorize(nested, template) == null,
+                    "Recursive permission callback admitted nested event");
+            var approved = allow.authorize(recursive, template);
+            permissionCallback[0] = () -> {};
+            check(approved != null && approved.isCurrentAtObservation() &&
+                    allow.authorize(recursive, template) == null && researchCalls[0] == 1,
+                    "Valid authorization or exact-event replay guard failed");
+            check(allow.authorize(nested, template) != null && researchCalls[0] == 2 &&
+                    template.equals(hand[0]) && slot[0] == 4,
+                    "Fresh authorization failed or mutated inventory");
+            logger.info("SLIMEWORKS_NATIVE_BEHEADING_AUTHORIZATION_PASS (synthetic player, exact identity, permission/research refusal, callback reentry, stale observation and recovery)");
             logger.info("SLIMEWORKS_NATIVE_BEHEADING_WEAPON_SNAPSHOT_PASS (synthetic player, exact template, spoof, slot swap and final-wear observation)");
         } finally {mob.remove();}
     }
