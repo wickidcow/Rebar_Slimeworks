@@ -346,3 +346,12 @@ Fortune if the doubled result fits. No natural-placement provenance
 guarantee. Exact tool, state, entity and possession rechecks, bounded
 event replay guard. Native captured-drop and connected-player delivery
 remain unverified. No registry or guide exposure in this stage.
+
+### Miner — controlled startup
+Default-off `miner-talismans.enabled` enables the existing native Miner pair.
+Use four Magical Lump III corners, Synthetic Sapphire north, Sifted Ore south,
+Common Talisman center; four Ender Lump III around genuine Miner for upgrade.
+One output each. Exact layout is an independent choice. Explicit
+`slimeworks.talismans.miner.use` and corresponding research required.
+No gameplay promise beyond the previously tested conservative single-stack
+proposal; actual connected-player mining and later plugin ordering remain open.

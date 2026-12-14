@@ -101,6 +101,7 @@ public final class SlimeworksItems {
     private final boolean stormStaffEnabled;
     private final boolean anvilTalismansEnabled;
     private final boolean magicianWiseTalismansEnabled;
+    private final boolean minerTalismansEnabled;
     private final ItemStack portableCrafter;
     private final ItemStack cloth;
     private final ItemStack reinforcedCloth;
@@ -136,6 +137,7 @@ public final class SlimeworksItems {
         this.stormStaffEnabled = plugin.getConfig().getBoolean("storm-staff.enabled", false);
         this.anvilTalismansEnabled = plugin.getConfig().getBoolean("anvil-talismans.enabled", false);
         this.magicianWiseTalismansEnabled = plugin.getConfig().getBoolean("magician-wise-talismans.enabled", false);
+        this.minerTalismansEnabled = plugin.getConfig().getBoolean("miner-talismans.enabled", false);
         this.goldPanKey = new NamespacedKey(plugin, "gold_pan");
         this.siftedOreKey = new NamespacedKey(plugin, "sifted_ore");
         this.outputChestKey = new NamespacedKey(plugin, "output_chest");
@@ -473,6 +475,10 @@ public final class SlimeworksItems {
             RebarItem.register(RebarItem.class, wiseTalismanTemplate());
             RebarItem.register(RebarItem.class, enderWiseTalismanTemplate());
         }
+        if (minerTalismansEnabled()) {
+            RebarItem.register(RebarItem.class, minerTalismanTemplate());
+            RebarItem.register(RebarItem.class, enderMinerTalismanTemplate());
+        }
         RebarItem.register(RebarItem.class, necroticSkull);
         RebarItem.register(RebarItem.class, flaskOfKnowledge);
         RebarItem.register(RebarItem.class, filledFlask);
@@ -714,7 +720,8 @@ public final class SlimeworksItems {
         return createTemplate(Material.EMERALD, MagicianTalismanListener.ENDER);
     }
 
-    // Reserved Miner templates; startup exposure awaits native validation.
+    public boolean minerTalismansEnabled() { return minerTalismansEnabled; }
+    // Canonical Miner templates; registry exposure is startup-gated.
     public ItemStack minerTalismanTemplate() {
         return createTemplate(Material.EMERALD, MinerTalismanListener.ORDINARY);
     }

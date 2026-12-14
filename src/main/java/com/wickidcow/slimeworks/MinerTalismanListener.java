@@ -20,7 +20,7 @@ import java.util.function.BiPredicate;
 import java.util.function.IntSupplier;
 import java.util.logging.Logger;
 
-/** Unregistered Miner admission, modifying only an existing native drop proposal. */
+/** Opt-in Miner admission, modifying only an existing native drop proposal. */
 public final class MinerTalismanListener implements Listener {
     public static final NamespacedKey ORDINARY=new NamespacedKey("slimeworks","miner_talisman");
     public static final NamespacedKey ENDER=new NamespacedKey("slimeworks","ender_miner_talisman");
@@ -41,7 +41,7 @@ public final class MinerTalismanListener implements Listener {
         this(items,logger,(p,id)->Research.canPlayerUse(p,id,false),()->ThreadLocalRandom.current().nextInt(100));
     }
 
-    /** Deterministic fixture seam; production registration is deliberately absent. */
+    /** Deterministic fixture seam; production registration is startup-gated. */
     public MinerTalismanListener(SlimeworksItems items,Logger logger,
                                 BiPredicate<Player,NamespacedKey> research,IntSupplier roll) {
         ordinary=items.minerTalismanTemplate();

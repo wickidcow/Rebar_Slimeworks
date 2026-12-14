@@ -68,10 +68,10 @@ final class MagicalTalismanStartupNativeChecks {
         var catalog=((PageButton)station.getGui(null).getItem(4,4)).getPage();
         int baseRecipe=26+(items.anvilTalismansEnabled()?2:0);
         int baseTier=7+(items.anvilTalismansEnabled()?1:0);
-        check(buttons(catalog).size()==baseRecipe+(enabled?4:0),"Wrong installed Magic Workbench catalog size");
+        check(buttons(catalog).size()==baseRecipe+(enabled?4:0)+(items.minerTalismansEnabled()?2:0),"Wrong installed Magic Workbench catalog size");
         for(int tier=0;tier<2;tier++) {
             var category=page(core,14+tier);
-            check(buttons(category).size()==baseTier+(enabled?2:0),"Wrong installed tier size");
+            check(buttons(category).size()==baseTier+(enabled?2:0)+(items.minerTalismansEnabled()?1:0),"Wrong installed tier size");
             for(int family=0;family<2;family++) {
                 var id=ids.get(2*family+tier);
                 var key=new NamespacedKey("slimeworks","craft_"+id.getKey());

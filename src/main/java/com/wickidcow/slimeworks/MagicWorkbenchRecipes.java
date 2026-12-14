@@ -190,6 +190,16 @@ public final class MagicWorkbenchRecipes {
                     null, nativeItem("wise_talisman", items.wiseTalismanTemplate()), null,
                     ender3, null, ender3));
         }
+        if (items.minerTalismansEnabled()) {
+            recipes.add(recipe("miner_talisman", "Talisman of the Miner", items.minerTalismanTemplate(),
+                    lump3, nativeItem("synthetic_sapphire", items.syntheticSapphire()), lump3,
+                    null, nativeItem("common_talisman", items.commonTalisman()), null,
+                    lump3, nativeItem("sifted_ore", items.siftedOre()), lump3));
+            recipes.add(recipe("ender_miner_talisman", "Ender Talisman of the Miner", items.enderMinerTalismanTemplate(),
+                    ender3, null, ender3,
+                    null, nativeItem("miner_talisman", items.minerTalismanTemplate()), null,
+                    ender3, null, ender3));
+        }
         return List.copyOf(recipes);
     }
 

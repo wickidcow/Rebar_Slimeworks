@@ -619,3 +619,15 @@ drops, last-use tool break, claims and competing drop plugins. Check that
 no ore block, additional drop entity, inventory grant or XP bonus is
 created. Single-stack initial policy is deliberately narrower than
 historical behavior.
+
+### Experimental Miner Talismans
+On an isolated server, verify the pair is absent by default. Set
+`miner-talismans.enabled: true`, restart, and explicitly grant the Miner
+permission and research to a test player. Craft both tiers at the Magic
+Workbench, including full marked Output Chest refusal. Mine ordinary ore
+with normal and Fortune pickaxes; check one 20% roll per eligible native
+single-stack drop, no bonus for Silk Touch, Ancient Debris, mixed or
+oversized output, no consumption, no XP change. Tier I works in carried
+storage/offhand; Tier II also in Ender Chest. Repeat with protection and
+drop-modifying plugins; capture native results and last-use tool behavior.
+Remove outstanding Miner items before disabling the experimental gate.

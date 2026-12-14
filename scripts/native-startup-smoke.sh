@@ -112,6 +112,7 @@ grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_STORM_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_DISABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_MINER_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_METALS_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_COMPRESSOR_PASS' server.log
@@ -202,6 +203,7 @@ grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_STORM_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_DISABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_MINER_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_OUTPUT_CHEST_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS' server.log
@@ -210,7 +212,7 @@ test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 # The default restart is complete. Reuse downloaded pinned binaries/world;
 # configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
 # Only this disposable server's configuration is changed.
-printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
+printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS' server.log
 grep -F 'Villagers Rune opted in:' server.log
@@ -219,15 +221,18 @@ grep -F 'SLIMEWORKS_NATIVE_STORM_OPT_IN_PASS' server.log
 grep -F 'Anvil Talismans opted in:' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_MINER_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_OPT_IN_PASS' server.log
 grep -F 'Magician/Wise Talismans opted in:' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_OPT_IN_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_MINER_OPT_IN_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 test -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
 # Same world, config and installation JAR; verify saved chest before any restaging.
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_MINER_ENABLED_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 exec 3>&-

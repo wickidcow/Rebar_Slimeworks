@@ -48,3 +48,9 @@ anvil-talismans:
 # outstanding items before disabling their registration in persistent worlds.
 magician-wise-talismans:
   enabled: false
+
+# Experimental ore bonus; connected-player mining and plugin ordering not verified.
+# Explicit permission and research required. Restart to enable; remove outstanding
+# talismans before disabling their registration in a persistent world.
+miner-talismans:
+  enabled: false

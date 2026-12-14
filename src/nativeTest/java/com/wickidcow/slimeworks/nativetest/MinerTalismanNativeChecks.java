@@ -185,6 +185,34 @@ final class MinerTalismanNativeChecks {
         } finally {f.cleanup();}
         logger.info("SLIMEWORKS_NATIVE_MINER_ADMISSION_PASS (18 ore mappings, existing native drop entity, 20/100 rolls, Fortune results, Silk Touch exclusion, replay and conservation)");
     }
+    static void verifyInstalledUse(org.bukkit.plugin.java.JavaPlugin addon,SlimeworksItems items,
+                                   ItemStack first,ItemStack ender,Logger logger) throws Exception {
+        var registered=Arrays.stream(BlockDropItemEvent.getHandlerList().getRegisteredListeners())
+                .filter(l->l.getPlugin()==addon && l.getListener() instanceof MinerTalismanListener)
+                .findFirst().orElseThrow();
+        var world=Bukkit.getWorlds().getFirst();
+        var block=world.getBlockAt(56,world.getMinHeight()+120,56);
+        check(block.getType().isAir(),"Fixture would overwrite block");
+        var f=new Fixture(world,block);
+        try {
+            f.storage.setItem(0,first);f.permission=false;
+            registered.callEvent(f.event());
+            check(f.drop.getItemStack().getAmount()==3 && first.equals(f.storage.getItem(0)),
+                    "Installed handler granted denied bonus");
+            f.permission=true;
+            var cancelled=f.event();cancelled.setCancelled(true);registered.callEvent(cancelled);
+            check(f.drop.getItemStack().getAmount()==3 && cancelled.isCancelled(),"Installed handler changed cancelled event");
+            var use=new MinerTalismanListener(items,logger,(p,id)->true,()->0);
+            use.onDrops(f.event());
+            check(f.drop.getItemStack().getAmount()==6 && first.equals(f.storage.getItem(0)),
+                    "Crafted Miner failed positive seam");
+            f.normalDrop();f.storage.setItem(0,null);f.ender.setItem(0,ender);
+            use.onDrops(f.event());
+            check(f.drop.getItemStack().getAmount()==6 && ender.equals(f.ender.getItem(0)),
+                    "Crafted Ender Miner failed positive seam");
+        } finally {f.cleanup();}
+    }
+
     private static ItemStack[] snapshot(Inventory inventory) {
         return Arrays.stream(inventory.getContents()).map(i->i==null?null:i.clone()).toArray(ItemStack[]::new);
     }

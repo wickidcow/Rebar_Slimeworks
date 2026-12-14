@@ -849,6 +849,12 @@ public final class SlimeworksGuide {
                         "Experimental: 20% chance of double XP from eligible attributed single-count natural orbs");
                 notes.add("Reusable; explicit permission and research required; no repeat roll");
             }
+            if (recipe.id().equals("craft_miner_talisman") || recipe.id().equals("craft_ender_miner_talisman")) {
+                notes.add(recipe.id().startsWith("craft_ender_") ? "Carry in inventory, offhand or Ender Chest" :
+                        "Carry in inventory or offhand");
+                notes.add("Experimental: 20% chance to double one eligible ordinary ore resource stack");
+                notes.add("Reusable; permission and research required; no Silk Touch or oversized outputs");
+            }
             if (recipe.id().equals("craft_ender_backpack")) {
                 notes.add("Hold the backpack in main hand and right-click air");
                 notes.add("Opens your own vanilla Ender Chest; never stores a second copy of its contents");
@@ -1003,6 +1009,8 @@ public final class SlimeworksGuide {
                     group.addPage(items.magicianTalismanTemplate(), magicWorkbenchPages.get("craft_magician_talisman"));
                     group.addPage(items.wiseTalismanTemplate(), magicWorkbenchPages.get("craft_wise_talisman"));
                 }
+                if (items.minerTalismansEnabled())
+                    group.addPage(items.minerTalismanTemplate(), magicWorkbenchPages.get("craft_miner_talisman"));
             }
             if (cat.id().equals("talismans_tier_ii")) {
                 group.addPage(items.enderAngelTalisman(), magicWorkbenchPages.get("craft_ender_angel_talisman"));
@@ -1018,6 +1026,8 @@ public final class SlimeworksGuide {
                     group.addPage(items.enderMagicianTalismanTemplate(), magicWorkbenchPages.get("craft_ender_magician_talisman"));
                     group.addPage(items.enderWiseTalismanTemplate(), magicWorkbenchPages.get("craft_ender_wise_talisman"));
                 }
+                if (items.minerTalismansEnabled())
+                    group.addPage(items.enderMinerTalismanTemplate(), magicWorkbenchPages.get("craft_ender_miner_talisman"));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);

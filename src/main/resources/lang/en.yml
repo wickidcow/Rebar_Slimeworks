@@ -891,3 +891,16 @@ item:
       <arrow> Experimental: 20% chance to double eligible experience
       <arrow> Works in inventory or Ender Chest; reusable
       <arrow> Requires explicit permission and research
+
+miner_talisman:
+    name: "Talisman of the Miner"
+    lore: |-
+      <arrow> Experimental: 20% chance to double eligible ore resource drops
+      <arrow> One plain resource stack; no Silk Touch or oversized output
+      <arrow> Reusable; requires explicit permission and research
+  ender_miner_talisman:
+    name: "Ender Talisman of the Miner"
+    lore: |-
+      <arrow> Experimental: 20% chance to double eligible ore resource drops
+      <arrow> Works in inventory or Ender Chest; reusable
+      <arrow> Requires explicit permission and research

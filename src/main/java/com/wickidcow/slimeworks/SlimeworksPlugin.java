@@ -77,6 +77,10 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
             getServer().getPluginManager().registerEvents(new WiseTalismanListener(items, getLogger()), this);
             getLogger().warning("Magician/Wise Talismans opted in: experimental enchantment and attributed XP proposals; explicit permissions and research required. Test before granting use.");
         }
+        if (items.minerTalismansEnabled()) {
+            getServer().getPluginManager().registerEvents(new MinerTalismanListener(items, getLogger()), this);
+            getLogger().warning("Miner Talismans opted in: experimental native ore-drop bonus; explicit permission and research required. Test before granting use.");
+        }
         getServer().getPluginManager().registerEvents(new EnvironmentalTalismanListener(items, getLogger()), this);
         getServer().getPluginManager().registerEvents(new WindStaffListener(items), this);
         if (items.stormStaffEnabled()) {
