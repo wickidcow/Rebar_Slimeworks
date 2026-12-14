@@ -117,6 +117,7 @@ public final class NativeChecks extends JavaPlugin {
         SlimeworksItems items = new SlimeworksItems(addon);
         EnhancedCraftingListener station = new EnhancedCraftingListener(items, getLogger());
         World world = Bukkit.getWorlds().getFirst();
+        verifyCraftingAccessBoundary(world, station);
         int y = world.getMinHeight() + 12;
         Block top = world.getBlockAt(0, y, 0);
         Block bottom = top.getRelative(BlockFace.DOWN);
@@ -325,6 +326,63 @@ public final class NativeChecks extends JavaPlugin {
 
     private static boolean empty(ItemStack stack) {
         return stack == null || stack.getType().isAir();
+    }
+
+    /** No chunk generation, loading, or block-state inspection in the rejection fixture. */
+    static Block unavailableBlock(World world) {
+        int chunk = 100000;
+        // Bound fixture discovery; no getChunkAt or block lookup.
+        for (int i = 0; i < 16; i++, chunk++) {
+            if (!world.isChunkLoaded(chunk, chunk)) {
+                int coordinate = chunk << 4;
+                return (Block) java.lang.reflect.Proxy.newProxyInstance(
+                        Block.class.getClassLoader(), new Class<?>[]{Block.class},
+                        (proxy, method, args) -> switch (method.getName()) {
+                            case "getWorld" -> world;
+                            case "getX", "getZ" -> coordinate;
+                            default -> throw new AssertionError("Accessed unavailable block: " + method.getName());
+                        });
+            }
+        }
+        throw new AssertionError("No unloaded fixture coordinate");
+    }
+
+    private static void verifyCraftingAccessBoundary(World world, EnhancedCraftingListener station) {
+        Block unloaded = unavailableBlock(world);
+        require(station.craft(unloaded) == INVALID_STRUCTURE &&
+                station.craftMagic(unloaded) == INVALID_STRUCTURE &&
+                station.forge(unloaded) == INVALID_STRUCTURE &&
+                EnhancedCraftingListener.findMagicDispenser(unloaded) == null &&
+                !EnhancedCraftingListener.hasArmorForgeStructure(unloaded),
+                "Unloaded crafting entry did not fail closed");
+        require(!world.isChunkLoaded(unloaded.getX() >> 4, unloaded.getZ() >> 4),
+                "Rejected crafting entry loaded a chunk");
+
+        Block inaccessible = (Block) java.lang.reflect.Proxy.newProxyInstance(
+                Block.class.getClassLoader(), new Class<?>[]{Block.class},
+                (proxy, method, args) -> {
+                    throw new AssertionError("Off-thread block access: " + method.getName());
+                });
+        var check = new java.util.concurrent.FutureTask<Boolean>(() ->
+                station.craft(inaccessible) == INVALID_STRUCTURE &&
+                station.craftMagic(inaccessible) == INVALID_STRUCTURE &&
+                station.forge(inaccessible) == INVALID_STRUCTURE &&
+                EnhancedCraftingListener.findMagicDispenser(inaccessible) == null &&
+                !EnhancedCraftingListener.hasArmorForgeStructure(inaccessible));
+        Thread worker = new Thread(check, "slimeworks-native-crafting-boundary");
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            require(check.get(5, java.util.concurrent.TimeUnit.SECONDS),
+                    "Off-thread crafting entry did not fail closed");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Crafting access fixture interrupted", interrupted);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException failure) {
+            throw new AssertionError("Crafting access fixture failed", failure);
+        } finally {
+            check.cancel(true);
+        }
     }
 
     private static ItemStack[] snapshot(Inventory inventory) {

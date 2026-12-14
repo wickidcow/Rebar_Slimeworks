@@ -3,6 +3,7 @@ package com.wickidcow.slimeworks;
 import io.github.pylonmc.rebar.item.RebarItem;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -195,10 +196,11 @@ public final class EnhancedCraftingListener implements Listener {
 
     @EventHandler(ignoreCancelled = false, priority = EventPriority.HIGHEST)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        if (!Bukkit.isPrimaryThread() || event.getHand() != EquipmentSlot.HAND ||
+                event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
 
         Block top = event.getClickedBlock();
-        if (top == null) return;
+        if (!available(top)) return;
         if (top.getType() == Material.ANVIL) {
             onArmorForge(event, top);
             return;
@@ -276,21 +278,28 @@ public final class EnhancedCraftingListener implements Listener {
     /** Bookshelf and dispenser on opposite horizontal sides of one table.
      * A vertical Enhanced Crafting Table keeps priority. More than one valid
      * horizontal orientation is ambiguous and never picks an inventory.
+     * Unknown horizontal neighbors make the orientation ambiguous too.
      * Only loaded neighbors are inspected; no chunk tickets or scans. */
     public static Block findMagicDispenser(Block table) {
-        if (table == null || table.getType() != Material.CRAFTING_TABLE ||
+        if (!available(table) || table.getType() != Material.CRAFTING_TABLE ||
                 table.getRelative(BlockFace.DOWN).getType() == Material.DISPENSER) return null;
         Block found = null;
         for (BlockFace direction : HORIZONTAL) {
             Block dispenser = table.getRelative(direction);
             Block shelf = table.getRelative(direction.getOppositeFace());
-            if (!loaded(dispenser) || !loaded(shelf)) continue;
+            if (!loaded(dispenser) || !loaded(shelf)) return null;
             if (dispenser.getType() != Material.DISPENSER || shelf.getType() != Material.BOOKSHELF ||
                     AncientAltarSupport.isPedestal(dispenser.getState())) continue;
             if (found != null) return null;
             found = dispenser;
         }
         return found;
+    }
+
+    /** Paper-only ownership boundary: reject off-thread and unloaded entry
+     * points before querying any block state. Folia is not enabled. */
+    private static boolean available(Block block) {
+        return Bukkit.isPrimaryThread() && block != null && loaded(block);
     }
 
     private static boolean loaded(Block block) {
@@ -326,7 +335,7 @@ public final class EnhancedCraftingListener implements Listener {
     }
 
     public static boolean hasArmorForgeStructure(Block top) {
-        if (top == null || top.getType() != Material.ANVIL) return false;
+        if (!available(top) || top.getType() != Material.ANVIL) return false;
         Block bottom = top.getRelative(BlockFace.DOWN);
         return bottom.getType() == Material.DISPENSER &&
                 bottom.getBlockData() instanceof Directional facing && facing.getFacing() == BlockFace.UP;
@@ -348,14 +357,14 @@ public final class EnhancedCraftingListener implements Listener {
      * Also exercised directly by the isolated native-server test plugin.
      */
     public Outcome craft(Block top) {
-        if (top == null || top.getType() != Material.CRAFTING_TABLE) return Outcome.INVALID_STRUCTURE;
+        if (!available(top) || top.getType() != Material.CRAFTING_TABLE) return Outcome.INVALID_STRUCTURE;
         Block bottom = top.getRelative(BlockFace.DOWN);
         return craftStation(bottom, recipes, "Enhanced Crafting Table");
     }
 
     /** All three stations use the same transactional planner but disjoint catalogs. */
     private Outcome craftStation(Block bottom, List<Recipe> candidates, String station) {
-        if (bottom.getType() != Material.DISPENSER ||
+        if (!available(bottom) || bottom.getType() != Material.DISPENSER ||
                 !(bottom.getState() instanceof Dispenser dispenser) ||
                 AncientAltarSupport.isPedestal(dispenser)) return Outcome.INVALID_STRUCTURE;
         Inventory inventory = dispenser.getInventory();

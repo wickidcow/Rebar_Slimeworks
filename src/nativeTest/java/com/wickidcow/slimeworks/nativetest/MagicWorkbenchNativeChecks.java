@@ -150,6 +150,24 @@ final class MagicWorkbenchNativeChecks {
             input.setType(Material.DISPENSER, false);
             shelf.setType(Material.BOOKSHELF, false);
             Inventory inv = ((Dispenser) input.getState()).getInventory();
+            // A known valid east/west station cannot be selected when another
+            // horizontal orientation is unavailable. Proxy only that neighbor;
+            // keep the actual table, inventory and all other blocks native.
+            Block unknown = NativeChecks.unavailableBlock(world);
+            Block boundaryTable = (Block) java.lang.reflect.Proxy.newProxyInstance(
+                    Block.class.getClassLoader(), new Class<?>[]{Block.class},
+                    (proxy, method, args) -> {
+                        if (method.getName().equals("getRelative") && args != null &&
+                                args.length == 1 && args[0] == BlockFace.NORTH) return unknown;
+                        return method.invoke(table, args);
+                    });
+            inv.setContents(recipes.getFirst().inputs());
+            var boundaryBefore = snapshot(inv);
+            check(EnhancedCraftingListener.findMagicDispenser(boundaryTable) == null &&
+                    local.craftMagic(boundaryTable) == Outcome.INVALID_STRUCTURE &&
+                    Arrays.equals(boundaryBefore, snapshot(inv)) &&
+                    !world.isChunkLoaded(unknown.getX() >> 4, unknown.getZ() >> 4),
+                    "Unknown Magic Workbench orientation selected an inventory or loaded a chunk");
             crossInput.setType(Material.DISPENSER, false);
             crossShelf.setType(Material.BOOKSHELF, false);
             Inventory other = ((Dispenser) crossInput.getState()).getInventory();
