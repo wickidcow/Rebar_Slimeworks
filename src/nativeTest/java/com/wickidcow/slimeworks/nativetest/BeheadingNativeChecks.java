@@ -4,7 +4,13 @@ import com.wickidcow.slimeworks.BeheadingDrops;
 import org.bukkit.*;
 import org.bukkit.damage.*;
 import org.bukkit.entity.*;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 
@@ -16,7 +22,7 @@ import java.util.logging.Logger;
 final class BeheadingNativeChecks {
     private BeheadingNativeChecks() {}
 
-    static void run(World world, Logger logger) {
+    static void run(World world, JavaPlugin fixturePlugin, Logger logger) {
         var player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
                 new Class<?>[]{Player.class}, (self, method, args) -> switch (method.getName()) {
                     case "isOnline" -> true;
@@ -90,8 +96,84 @@ final class BeheadingNativeChecks {
             check(BeheadingDrops.capture(event(pig, melee), player) == null, "Unsupported mob admitted");
         } finally {pig.remove();}
         java.lang.ref.Reference.reachabilityFence(retained);
+        nativeDamageOrdering(world, origin, fixturePlugin, logger);
         logger.info("SLIMEWORKS_NATIVE_BEHEADING_PREFLIGHT_PASS (four real mob types, 400 rolls, existing skull, replay and stale drop/XP conservation)");
     }
+    /**
+     * Exercise the actual Paper damage/death pipeline (real entities, no manual
+     * last-damage setter). A mob attacker is deliberate: this verifies event
+     * association, not held-player weapon provenance or live PvP.
+     */
+    private static void nativeDamageOrdering(World world, Location origin,
+                                             JavaPlugin plugin, Logger logger) {
+        var attacker = world.spawn(origin, Zombie.class, m -> {m.setAI(false); m.setGravity(false);});
+        var victim = world.spawn(origin, Creeper.class, m -> {m.setAI(false); m.setGravity(false);});
+        var listener = new Listener() {
+            boolean cancel = true;
+            int damageEvents, deathEvents;
+            EntityDamageByEntityEvent observed;
+            EntityDamageByEntityEvent cancelledHit;
+            boolean lastHitMatches, sourceMatches, sameTick;
+            int hitTick;
+
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void veto(EntityDamageByEntityEvent hit) {
+                if (hit.getEntity() == victim && hit.getDamager() == attacker && cancel) {
+                    hit.setCancelled(true);
+                }
+            }
+
+            @EventHandler(priority = EventPriority.MONITOR)
+            public void observe(EntityDamageByEntityEvent hit) {
+                if (hit.getEntity() != victim || hit.getDamager() != attacker) return;
+                damageEvents++;
+                if (hit.isCancelled()) {
+                    cancelledHit = hit;
+                    return;
+                }
+                observed = hit;
+                hitTick = Bukkit.getCurrentTick();
+            }
+
+            @EventHandler(priority = EventPriority.MONITOR)
+            public void death(EntityDeathEvent death) {
+                if (death.getEntity() != victim) return;
+                deathEvents++;
+                var source = death.getDamageSource();
+                lastHitMatches = observed != null && victim.getLastDamageCause() == observed &&
+                        observed != cancelledHit && !observed.isCancelled() &&
+                        observed.getFinalDamage() > 0;
+                sourceMatches = source.getCausingEntity() == attacker &&
+                        source.getDirectEntity() == attacker &&
+                        observed != null &&
+                        source.getDamageType().equals(observed.getDamageSource().getDamageType());
+                sameTick = observed != null && Bukkit.getCurrentTick() == hitTick;
+            }
+        };
+        try {
+            Bukkit.getPluginManager().registerEvents(listener, plugin);
+            double initial = victim.getHealth();
+            victim.damage(100.0, attacker);
+            check(listener.damageEvents == 1 && listener.cancelledHit != null &&
+                    listener.observed == null && listener.deathEvents == 0 &&
+                    victim.getHealth() == initial && !victim.isDead(),
+                    "Cancelled real native attack damaged or killed victim");
+            listener.cancel = false;
+            // Explicitly clear vanilla invulnerability before the next fixture hit.
+            victim.setNoDamageTicks(0);
+            victim.damage(100.0, attacker);
+            check(listener.damageEvents == 2 && listener.deathEvents == 1,
+                    "Real Paper lethal damage did not dispatch exactly one death");
+            check(listener.lastHitMatches && listener.sourceMatches && listener.sameTick,
+                    "Native fatal damage/death association unavailable; do not activate Beheading");
+            logger.info("SLIMEWORKS_NATIVE_BEHEADING_DAMAGE_ORDER_PASS (real mob damage, cancellation, exact last damage event, direct source and same-tick death)");
+        } finally {
+            HandlerList.unregisterAll(listener);
+            victim.remove();
+            attacker.remove();
+        }
+    }
+
     private record Case(Class<? extends Mob> mob, Material head, int chance) {}
     private static DamageSource damage(Entity causing, Entity direct, DamageType type) {
         return (DamageSource) Proxy.newProxyInstance(DamageSource.class.getClassLoader(),
