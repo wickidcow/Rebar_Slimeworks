@@ -91,6 +91,17 @@ public final class OutputChestSupport implements Listener {
             return;
         }
         if (placed.getType() != Material.CHEST) return;
+        // The live tile may already be a clean replacement. Inspect the
+        // captured pre-placement state before either single or merge admission,
+        // for ordinary as well as native chest items. Do not adopt or discard
+        // unresolved ownership just because the incoming item is vanilla.
+        BlockState replaced = event.getBlockReplacedState();
+        if (PoweredMachineLifecycleGuard.inspectState(replaced) !=
+                PoweredMachineLifecycleGuard.Disposition.ORDINARY ||
+                (replaced instanceof Chest oldChest && hasOutputEvidence(oldChest))) {
+            event.setCancelled(true);
+            return;
+        }
         boolean nativeItem = RebarItem.isRebarItem(event.getItemInHand(), items.outputChestKey());
         if (!(placed.getBlockData() instanceof org.bukkit.block.data.type.Chest chestData)) {
             if (nativeItem) event.setCancelled(true);
@@ -103,11 +114,6 @@ public final class OutputChestSupport implements Listener {
             return;
         }
         if (!nativeItem) return;
-        if (PoweredMachineLifecycleGuard.inspectState(event.getBlockReplacedState()) !=
-                PoweredMachineLifecycleGuard.Disposition.ORDINARY) {
-            event.setCancelled(true);
-            return;
-        }
         if (!markPlacedBlock(placed, event.getItemInHand())) {
             event.setCancelled(true); // Fail closed if tile-PDC update fails.
         }

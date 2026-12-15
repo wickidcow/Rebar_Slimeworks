@@ -117,26 +117,61 @@ final class OutputChestNativeChecks {
             var poweredKeys = List.of(
                     new org.bukkit.NamespacedKey("slimeworks", "powered_installation_v1"),
                     new org.bukkit.NamespacedKey("slimeworks", "powered_intake_claim_v1"));
-            for (var poweredKey : poweredKeys) {
+            var installation = new org.bukkit.NamespacedKey("slimeworks", "output_chest_installation_v1");
+            var replacementKeys = new ArrayList<>(poweredKeys);
+            replacementKeys.add(tileSchema);
+            replacementKeys.add(installation);
+            for (var ownerKey : replacementKeys) {
                 Chest old = (Chest) nativeChest.getState();
-                old.getPersistentDataContainer().set(poweredKey,
+                old.getPersistentDataContainer().set(ownerKey,
                         org.bukkit.persistence.PersistentDataType.STRING, "old-owner");
-                require(old.update(false, false), "Stage pre-placement powered owner");
+                require(old.update(false, false), "Stage pre-placement opaque owner");
                 Chest replacedSnapshot = (Chest) nativeChest.getState();
                 Chest newlyPlaced = (Chest) nativeChest.getState();
-                newlyPlaced.getPersistentDataContainer().remove(poweredKey);
+                newlyPlaced.getPersistentDataContainer().remove(ownerKey);
                 require(newlyPlaced.update(false, false), "Stage clean post-placement tile");
-                require(!((Chest) nativeChest.getState()).getPersistentDataContainer().has(poweredKey),
-                        "New tile still contains old ownership");
-                BlockPlaceEvent guardedPlace = new BlockPlaceEvent(nativeChest, replacedSnapshot,
-                        dispenser, items.outputChest(), synthetic, true);
-                chests.onPlace(guardedPlace);
-                require(guardedPlace.isCancelled() && !chests.hasNativeMarker(nativeChest.getState()),
-                        "New unmarked Output Chest overwrote powered replaced-state evidence");
-                require("old-owner".equals(replacedSnapshot.getPersistentDataContainer().get(poweredKey,
-                        org.bukkit.persistence.PersistentDataType.STRING)),
-                        "Protected replaced-state snapshot was modified");
+                for (ItemStack incoming : List.of(items.outputChest(), ItemStack.of(Material.CHEST))) {
+                    BlockPlaceEvent guardedPlace = new BlockPlaceEvent(nativeChest, replacedSnapshot,
+                            dispenser, incoming, synthetic, true);
+                    chests.onPlace(guardedPlace);
+                    Chest live = (Chest) nativeChest.getState();
+                    require(guardedPlace.isCancelled() &&
+                            !live.getPersistentDataContainer().has(ownerKey) &&
+                            !live.getPersistentDataContainer().has(tileSchema) &&
+                            !live.getPersistentDataContainer().has(installation),
+                            "Incoming chest bypassed protected replaced-state evidence: " + ownerKey);
+                    require("old-owner".equals(replacedSnapshot.getPersistentDataContainer().get(ownerKey,
+                            org.bukkit.persistence.PersistentDataType.STRING)),
+                            "Protected replaced-state snapshot was modified");
+                }
             }
+            // A fully valid old native installation is equally protected.
+            require(chests.markPlacedBlock(nativeChest, items.outputChest()), "Stage valid old installation");
+            Chest oldNative = (Chest) nativeChest.getState();
+            String oldId = oldNative.getPersistentDataContainer().get(installation,
+                    org.bukkit.persistence.PersistentDataType.STRING);
+            require(oldId != null, "Fixture old native identity missing");
+            Chest clean = (Chest) nativeChest.getState();
+            clean.getPersistentDataContainer().remove(tileSchema);
+            clean.getPersistentDataContainer().remove(installation);
+            require(clean.update(false, false), "Stage clean replacement of native tile");
+            for (ItemStack incoming : List.of(items.outputChest(), ItemStack.of(Material.CHEST))) {
+                BlockPlaceEvent rejected = new BlockPlaceEvent(nativeChest, oldNative,
+                        dispenser, incoming, synthetic, true);
+                chests.onPlace(rejected);
+                Chest live = (Chest) nativeChest.getState();
+                require(rejected.isCancelled() && !live.getPersistentDataContainer().has(tileSchema) &&
+                        !live.getPersistentDataContainer().has(installation) &&
+                        oldId.equals(oldNative.getPersistentDataContainer().get(installation,
+                                org.bukkit.persistence.PersistentDataType.STRING)) &&
+                        chests.isNativeChest(oldNative),
+                        "Valid old native installation was bypassed or rewritten");
+            }
+            BlockPlaceEvent ordinaryPlace = new BlockPlaceEvent(nativeChest, nativeChest.getState(),
+                    dispenser, ItemStack.of(Material.CHEST), synthetic, true);
+            chests.onPlace(ordinaryPlace);
+            require(!ordinaryPlace.isCancelled() && !chests.hasNativeMarker(nativeChest.getState()),
+                    "Clean ordinary chest placement must remain allowed");
             BlockPlaceEvent placed = new BlockPlaceEvent(nativeChest,
                     nativeChest.getState(), dispenser, items.outputChest(), synthetic, true);
             chests.onPlace(placed);
