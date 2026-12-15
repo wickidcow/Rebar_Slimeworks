@@ -30,7 +30,7 @@ assert len(keys) >= 33, "Missing core talisman language keys"
 PY
 curl -fL --retry 3 --max-time 80 \
     https://github.com/pylonmc/rebar/releases/download/0.47.0-26.3/rebar-0.47.0-26.3.jar \
-    -o "$TMP/plugins/rebar-0.46.1-26.3.jar"
+    -o "$TMP/plugins/rebar-0.47.0-26.3.jar"
 echo "89584970efa90c20658dbaf38b0631f2109ec2c0c23082406292af4ecd33ab30  $TMP/plugins/rebar-0.47.0-26.3.jar" | sha256sum -c -
 VERSION="$(sed -n 's/^slimeworks.version=//p' "$ROOT/gradle.properties")"
 test -n "$VERSION"
