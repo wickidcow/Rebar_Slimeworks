@@ -275,6 +275,7 @@ final class OutputChestNativeChecks {
             table.setType(Material.AIR, false);
         }
 
+        checkInstallationIdentity(world, items, chests, y, log);
         checkMergePlacement(world, items, chests, y);
         checkPhysicalAlias(world, y, log);
         log.info("SLIMEWORKS_PHYSICAL_INVENTORY_ALIAS_PASS");
@@ -305,6 +306,15 @@ final class OutputChestNativeChecks {
                 "Output Chest multiblock layout must survive restart");
         require(chests.isNativeChest(chestBlock.getState()),
                 "Native Output Chest PDC marker must survive full server restart");
+        var installation = new org.bukkit.NamespacedKey("slimeworks", "output_chest_installation_v1");
+        String savedId = ((Chest) chestBlock.getState()).getPersistentDataContainer().get(
+                installation, org.bukkit.persistence.PersistentDataType.STRING);
+        require(savedId != null && java.util.UUID.fromString(savedId).toString().equals(savedId),
+                "Output Chest installation evidence missing after restart");
+        require(chests.markPlacedBlock(chestBlock, items.outputChest()) &&
+                savedId.equals(((Chest) chestBlock.getState()).getPersistentDataContainer().get(
+                        installation, org.bukkit.persistence.PersistentDataType.STRING)),
+                "Existing placement must not regenerate installation identity");
         Inventory inputs = ((Dispenser) dispenser.getState()).getInventory();
         Inventory outputs = ((Chest) chestBlock.getState()).getInventory();
         try {
@@ -322,6 +332,96 @@ final class OutputChestNativeChecks {
             dispenser.setType(Material.AIR, false);
             table.setType(Material.AIR, false);
         }
+    }
+
+    /** Real tile replacement at the same coordinates during a randomized preflight. */
+    private static void checkInstallationIdentity(World world, SlimeworksItems items,
+                                                  OutputChestSupport chests, int y, Logger log) {
+        Block anchor = world.getBlockAt(FIRST_X, y - 1, FIRST_Z);
+        Block destination = anchor.getRelative(BlockFace.EAST);
+        var schema = new org.bukkit.NamespacedKey("slimeworks", "output_chest_block_schema");
+        var installation = new org.bukkit.NamespacedKey("slimeworks", "output_chest_installation_v1");
+        var string = org.bukkit.persistence.PersistentDataType.STRING;
+        var integer = org.bukkit.persistence.PersistentDataType.INTEGER;
+        anchor.setType(Material.DISPENSER, false);
+        destination.setType(Material.CHEST, false);
+        Inventory inputs = ((Dispenser) anchor.getState()).getInventory();
+        try {
+            // Explicitly preserve existing native schema-only tiles, without
+            // backfilling their identity during routing or idempotent marking.
+            Chest old = (Chest) destination.getState();
+            old.getPersistentDataContainer().set(schema, integer, 1);
+            require(old.update(false, false), "Stage existing schema-only Output Chest");
+            require(chests.markPlacedBlock(destination, items.outputChest()) &&
+                    chests.resolveNearby(anchor).chest() != null &&
+                    !((Chest) destination.getState()).getPersistentDataContainer().has(installation),
+                    "Existing Output Chest was implicitly migrated");
+            destination.setType(Material.AIR, false);
+            destination.setType(Material.CHEST, false);
+            require(chests.markPlacedBlock(destination, items.outputChest()), "Mark fresh Output Chest");
+            Chest first = (Chest) destination.getState();
+            String id = first.getPersistentDataContainer().get(installation, string);
+            require(id != null && java.util.UUID.fromString(id).toString().equals(id),
+                    "Fresh Output Chest has no canonical installation ID");
+            var selected = chests.resolveNearby(anchor);
+            require(chests.routeStillMatches(anchor, selected), "Unchanged installation not accepted");
+
+            inputs.setItem(0, ItemStack.of(Material.STONE, 2));
+            first.getBlockInventory().setItem(0, ItemStack.of(Material.DIRT, 3));
+            ItemStack[] inputBefore = snapshot(inputs), outputBefore = snapshot(first.getBlockInventory());
+            var match = (java.util.function.Predicate<ItemStack>) stack -> stack.isSimilar(ItemStack.of(Material.STONE));
+            var output = ItemStack.of(Material.BOWL);
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            var status = com.wickidcow.slimeworks.SingleInputMachine.processRandom(anchor, match,
+                    List.of(output), () -> {
+                        calls.incrementAndGet();
+                        destination.setType(Material.AIR, false);
+                        destination.setType(Material.CHEST, false);
+                        require(chests.markPlacedBlock(destination, items.outputChest()), "Mark replacement");
+                        ((Chest) destination.getState()).getBlockInventory().setContents(outputBefore);
+                        return 0;
+                    }, chests, log);
+            Chest replacement = (Chest) destination.getState();
+            String replacementId = replacement.getPersistentDataContainer().get(installation, string);
+            require(replacementId != null && !id.equals(replacementId) && !chests.routeStillMatches(anchor, selected),
+                    "Identical replacement was treated as the same installation");
+            require(status == com.wickidcow.slimeworks.SingleInputMachine.Status.CHANGED &&
+                    calls.get() == 1 && Arrays.equals(inputBefore, snapshot(inputs)) &&
+                    Arrays.equals(outputBefore, snapshot(replacement.getBlockInventory())),
+                    "Replacement changed input or output inventory");
+
+            // Unknown or orphan identity must block routing and re-marking.
+            replacement.getPersistentDataContainer().set(installation, integer, 7);
+            require(replacement.update(false, false), "Stage unsupported installation");
+            require(!chests.resolveNearby(anchor).resolved() &&
+                    !chests.markPlacedBlock(destination, items.outputChest()), "Wrong-type identity was adopted");
+            replacement = (Chest) destination.getState();
+            require(Integer.valueOf(7).equals(replacement.getPersistentDataContainer().get(installation, integer)),
+                    "Unsupported identity was rewritten");
+            replacement.getPersistentDataContainer().set(installation, string, replacementId);
+            replacement.getPersistentDataContainer().remove(schema);
+            require(replacement.update(false, false), "Stage orphan identity");
+            require(!chests.resolveNearby(anchor).resolved() &&
+                    !chests.markPlacedBlock(destination, items.outputChest()), "Orphan identity was adopted or bypassed");
+            replacement = (Chest) destination.getState();
+            require(replacementId.equals(replacement.getPersistentDataContainer().get(installation, string)) &&
+                    !replacement.getPersistentDataContainer().has(schema), "Orphan identity changed");
+            replacement.getPersistentDataContainer().set(schema, integer, 1);
+            require(replacement.update(false, false), "Restore replacement marker");
+            require(com.wickidcow.slimeworks.SingleInputMachine.processRandom(anchor, match, List.of(output),
+                    () -> { calls.incrementAndGet(); return 0; }, chests, log)
+                    == com.wickidcow.slimeworks.SingleInputMachine.Status.CRAFTED, "Fresh route cannot recover");
+            require(calls.get() == 2 && ItemStack.of(Material.STONE).equals(inputs.getItem(0)) &&
+                    ItemStack.of(Material.DIRT, 3).equals(((Chest) destination.getState()).getBlockInventory().getItem(0)) &&
+                    output.equals(((Chest) destination.getState()).getBlockInventory().getItem(1)),
+                    "Successful retry did not conserve exact quantities");
+        } finally {
+            inputs.clear();
+            if (destination.getState() instanceof Chest chest) chest.getBlockInventory().clear();
+            destination.setType(Material.AIR, false);
+            anchor.setType(Material.AIR, false);
+        }
+        log.info("SLIMEWORKS_NATIVE_OUTPUT_INSTALLATION_PASS");
     }
 
     /** A marked but unsupported chest must not be bypassed as ordinary storage. */

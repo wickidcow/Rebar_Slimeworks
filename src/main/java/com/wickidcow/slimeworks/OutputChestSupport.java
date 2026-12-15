@@ -22,6 +22,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Native Output Chest marker and bounded, event-only routing utility.
@@ -41,12 +42,14 @@ public final class OutputChestSupport implements Listener {
 
     private final SlimeworksItems items;
     private final NamespacedKey marker;
+    private final NamespacedKey installation;
     private final ItemStack template;
 
     public OutputChestSupport(JavaPlugin plugin, SlimeworksItems items) {
         Objects.requireNonNull(plugin, "plugin");
         this.items = Objects.requireNonNull(items, "items");
         this.marker = new NamespacedKey(plugin, "output_chest_block_schema");
+        this.installation = new NamespacedKey(plugin, "output_chest_installation_v1");
         this.template = items.outputChest();
     }
 
@@ -68,9 +71,15 @@ public final class OutputChestSupport implements Listener {
         }
         // Never silently downgrade an existing marker of an unknown schema.
         var pdc = state.getPersistentDataContainer();
-        if (pdc.has(marker) && !hasNativeMarker(state)) return false;
+        // Existing schema-only chests remain usable without implicit migration.
+        if (pdc.has(marker)) return isNativeChest(state);
+        if (pdc.has(installation)) return false; // Orphan ownership evidence.
+        String id = UUID.randomUUID().toString();
         pdc.set(marker, PersistentDataType.INTEGER, 1);
-        return state.update(false, false) && isNativeChest(placed.getState());
+        pdc.set(installation, PersistentDataType.STRING, id);
+        if (!state.update(false, false)) return false;
+        BlockState live = placed.getState();
+        return isNativeChest(live) && id.equals(installationId((Chest) live));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -127,7 +136,7 @@ public final class OutputChestSupport implements Listener {
         // The partner can still be SINGLE during tentative placement. Even
         // an unsupported marker is owned data; never join it into a double.
         if (!(partner.getState() instanceof Chest state)) return true;
-        return state.getPersistentDataContainer().has(marker) ||
+        return hasOutputEvidence(state) ||
                 PoweredMachineLifecycleGuard.inspectState(state) !=
                         PoweredMachineLifecycleGuard.Disposition.ORDINARY;
     }
@@ -142,6 +151,7 @@ public final class OutputChestSupport implements Listener {
         // ownership evidence, not authorization to mint a native chest item.
         // Do not reinterpret or clear that evidence during an ordinary drop.
         if (!hasNativeMarker(event.getBlockState()) ||
+                !validInstallation((Chest) event.getBlockState()) ||
                 PoweredMachineLifecycleGuard.inspectState(event.getBlockState()) !=
                         PoweredMachineLifecycleGuard.Disposition.ORDINARY) return;
         for (Item dropped : event.getItems()) {
@@ -169,10 +179,33 @@ public final class OutputChestSupport implements Listener {
         if (!hasNativeMarker(state) || PoweredMachineLifecycleGuard.inspectState(state) !=
                 PoweredMachineLifecycleGuard.Disposition.ORDINARY) return false;
         Chest chest = (Chest) state;
+        if (!validInstallation(chest)) return false;
         // Routing is allowed only for a single inventory tile, even though
         // recovery of the native item from a broken double chest still works.
         return chest.getBlockData() instanceof org.bukkit.block.data.type.Chest data
                 && data.getType() == Type.SINGLE;
+    }
+
+    private boolean hasOutputEvidence(Chest chest) {
+        var pdc = chest.getPersistentDataContainer();
+        return pdc.has(marker) || pdc.has(installation);
+    }
+
+    private String installationId(Chest chest) {
+        var pdc = chest.getPersistentDataContainer();
+        return pdc.has(installation, PersistentDataType.STRING)
+                ? pdc.get(installation, PersistentDataType.STRING) : null;
+    }
+
+    private boolean validInstallation(Chest chest) {
+        if (!chest.getPersistentDataContainer().has(installation)) return true;
+        String id = installationId(chest);
+        if (id == null || id.length() != 36) return false;
+        try {
+            return UUID.fromString(id).toString().equals(id);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
     }
 
     /** A resolved route can be local (no chest); an unknown route cannot be used. */
@@ -195,7 +228,7 @@ public final class OutputChestSupport implements Listener {
             // A marked but unsupported tile is owned data, not an ordinary chest.
             // Never bypass it by choosing a later route or local output.
             if (isNativeChest(chest)) return new Route(true, chest);
-            if (chest.getPersistentDataContainer().has(marker) || !ordinaryChest(block, chest))
+            if (hasOutputEvidence(chest) || !ordinaryChest(block, chest))
                 return new Route(false, null);
         }
         return new Route(true, null);
@@ -214,7 +247,7 @@ public final class OutputChestSupport implements Listener {
         Block partner = block.getRelative(direction);
         if (!SingleInputMachine.available(partner) || partner.getType() != Material.CHEST ||
                 !(partner.getState() instanceof Chest other) ||
-                other.getPersistentDataContainer().has(marker) ||
+                hasOutputEvidence(other) ||
                 PoweredMachineLifecycleGuard.inspectState(other) !=
                         PoweredMachineLifecycleGuard.Disposition.ORDINARY ||
                 !(other.getBlockData() instanceof org.bukkit.block.data.type.Chest otherData)) return false;
@@ -235,7 +268,12 @@ public final class OutputChestSupport implements Listener {
         if (!current.resolved()) return false;
         if (expected.chest() == null || current.chest() == null)
             return expected.chest() == null && current.chest() == null;
-        return expected.chest().getBlock().equals(current.chest().getBlock());
+        // Coordinates alone cannot distinguish a replacement chest with
+        // identical contents. Compare placement evidence from the tile snapshots.
+        // Older schema-only tiles deliberately retain the weaker legacy check.
+        return expected.chest().getBlock().equals(current.chest().getBlock()) &&
+                validInstallation(expected.chest()) &&
+                Objects.equals(installationId(expected.chest()), installationId(current.chest()));
     }
 
     /**
