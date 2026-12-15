@@ -73,7 +73,15 @@ public final class OutputChestSupport implements Listener {
         var pdc = state.getPersistentDataContainer();
         // Existing schema-only chests remain usable without implicit migration.
         if (pdc.has(marker)) return isNativeChest(state);
-        if (pdc.has(installation)) return false; // Orphan ownership evidence.
+        // A fresh native placement must never adopt an occupied or
+        // foreign-tagged ordinary chest. Existing native tiles above retain
+        // their idempotent schema/installation handling.
+        if (!pdc.getKeys().isEmpty()) return false;
+        ItemStack[] existing = state.getBlockInventory().getContents();
+        if (existing == null || existing.length != 27) return false;
+        for (ItemStack stack : existing) {
+            if (stack != null && !stack.getType().isAir()) return false;
+        }
         String id = UUID.randomUUID().toString();
         pdc.set(marker, PersistentDataType.INTEGER, 1);
         pdc.set(installation, PersistentDataType.STRING, id);

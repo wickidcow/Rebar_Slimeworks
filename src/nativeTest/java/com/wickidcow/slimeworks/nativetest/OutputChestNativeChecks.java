@@ -73,6 +73,37 @@ final class OutputChestNativeChecks {
             // Simulate the actual Bukkit placement callback instead of
             // bypassing it through a helper; the placed item has native PDC.
             Player synthetic = proxyPlayer();
+            var foreign = new org.bukkit.NamespacedKey("otherplugin", "chest_owner");
+            outputs.setItem(0, ItemStack.of(Material.DIRT, 3));
+            ItemStack[] filledBefore = snapshot(outputs);
+            require(!chests.markPlacedBlock(nativeChest, items.outputChest()),
+                    "Occupied ordinary chest was adopted as a new native Output Chest");
+            BlockPlaceEvent occupiedPlace = new BlockPlaceEvent(nativeChest, nativeChest.getState(),
+                    dispenser, items.outputChest(), synthetic, true);
+            chests.onPlace(occupiedPlace);
+            require(occupiedPlace.isCancelled() &&
+                    Arrays.equals(filledBefore, snapshot(outputs)) &&
+                    !chests.hasNativeMarker(nativeChest.getState()),
+                    "Occupied placement overwrote items or installed a native marker");
+            outputs.clear();
+
+            Chest tagged = (Chest) nativeChest.getState();
+            tagged.getPersistentDataContainer().set(foreign,
+                    org.bukkit.persistence.PersistentDataType.STRING, "unrelated-owner");
+            require(tagged.update(false, false), "Stage third-party chest evidence");
+            require(!chests.markPlacedBlock(nativeChest, items.outputChest()),
+                    "Foreign-tagged ordinary chest was adopted");
+            BlockPlaceEvent taggedPlace = new BlockPlaceEvent(nativeChest, nativeChest.getState(),
+                    dispenser, items.outputChest(), synthetic, true);
+            chests.onPlace(taggedPlace);
+            tagged = (Chest) nativeChest.getState();
+            require(taggedPlace.isCancelled() && !chests.hasNativeMarker(tagged) &&
+                    "unrelated-owner".equals(tagged.getPersistentDataContainer().get(foreign,
+                            org.bukkit.persistence.PersistentDataType.STRING)) &&
+                    outputs.isEmpty(), "Native placement modified foreign chest evidence");
+            tagged.getPersistentDataContainer().remove(foreign);
+            require(tagged.update(false, false), "Restore pristine chest fixture");
+
             var itemSchema = new org.bukkit.NamespacedKey("slimeworks", "item_schema_version");
             var tileSchema = new org.bukkit.NamespacedKey("slimeworks", "output_chest_block_schema");
             for (int version : new int[]{0, 2}) {
