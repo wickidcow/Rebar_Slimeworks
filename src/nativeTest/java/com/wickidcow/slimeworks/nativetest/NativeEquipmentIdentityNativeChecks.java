@@ -129,7 +129,89 @@ final class NativeEquipmentIdentityNativeChecks {
                     keep.getFirst() == bound && keep.stream().allMatch(AdvancedRuneListener::isBound),
                     "Bound native death transfer lost gear or duplicated aliased references");
         }
-        logger.info("SLIMEWORKS_NATIVE_REBAR_REPAIR_IDENTITY_PASS (native Cobalt/Blade Rune, anvil/grindstone/smithing identity, owner PDC, death conservation)");
+        checkNativeDeathAndBindingRefusal(items, runes);
+        logger.info("SLIMEWORKS_NATIVE_REBAR_REPAIR_IDENTITY_PASS (native Cobalt/Blade Rune, anvil/grindstone/smithing identity, owner PDC, death conservation, forged/degraded native death refusal)");
+    }
+
+    private static void checkNativeDeathAndBindingRefusal(SlimeworksItems items,
+                                                          AdvancedRuneListener runes) {
+        var rebarKey = new NamespacedKey("slimeworks", "item_schema_version");
+        var soulboundKey = new NamespacedKey("slimeworks", "soulbound_schema");
+        for (ItemStack original : List.of(items.cobaltPickaxe(), items.bladeOfVampires())) {
+            ItemStack bound = runes.apply(original, items.soulboundRune()).target();
+            require(bound != null && AdvancedRuneListener.isBound(bound),
+                    "Fixture needs a genuine native Soulbound item");
+
+            ItemStack worn = bound.clone();
+            worn.editMeta(meta -> ((Damageable)meta).setDamage(1));
+            ItemStack withOwner = bound.clone();
+            withOwner.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("slimeworks","known_owner"),
+                    PersistentDataType.STRING, "owner-preserved"));
+            require(AdvancedRuneListener.isBound(worn) &&
+                    AdvancedRuneListener.isBound(withOwner),
+                    "Ordinary wear or retained owner PDC lost a valid binding");
+
+            ItemStack future = bound.clone();
+            future.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    rebarKey, PersistentDataType.INTEGER, 2));
+            ItemStack malformed = bound.clone();
+            malformed.editMeta(meta -> {
+                meta.getPersistentDataContainer().remove(rebarKey);
+                meta.getPersistentDataContainer().set(rebarKey, PersistentDataType.STRING, "unknown");
+            });
+            ItemStack changedModel = bound.clone();
+            changedModel.setData(DataComponentTypes.ITEM_MODEL, Key.key(
+                    "minecraft:" + original.getType().name().toLowerCase(java.util.Locale.ROOT)));
+            ItemStack changedCarrier = bound.clone();
+            changedCarrier.setType(Material.DIAMOND_SWORD);
+            ItemStack removedNative = bound.clone();
+            NamespacedKey key = removedNative.getPersistentDataContainer().getKeys().stream()
+                    .filter(k -> k.getKey().equals("rebar_item_key")).findFirst().orElseThrow();
+            removedNative.editMeta(meta -> meta.getPersistentDataContainer().remove(key));
+            ItemStack forgedModel = ItemStack.of(original.getType());
+            forgedModel.setData(DataComponentTypes.ITEM_MODEL,
+                    original.getData(DataComponentTypes.ITEM_MODEL));
+            forgedModel.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    soulboundKey, PersistentDataType.INTEGER, 1));
+            ItemStack forgedSchema = ItemStack.of(original.getType());
+            forgedSchema.editMeta(meta -> {
+                meta.getPersistentDataContainer().set(soulboundKey, PersistentDataType.INTEGER, 1);
+                meta.getPersistentDataContainer().set(rebarKey, PersistentDataType.INTEGER, 1);
+            });
+            // A removed Rebar ID or orphaned Slimeworks model is not a
+            // plain vanilla item: only the original native identity could
+            // have legitimately produced these components.
+            for (ItemStack invalid : List.of(future, malformed, changedModel,
+                    changedCarrier, removedNative, forgedModel, forgedSchema)) {
+                ItemStack prior = invalid.clone();
+                require(!AdvancedRuneListener.isBound(invalid) &&
+                        runes.apply(invalid, items.soulboundRune()).status()
+                            == AdvancedRuneListener.Status.INVALID_TARGET &&
+                        invalid.equals(prior),
+                        "Invalid native-looking item acquired Soulbound status or spent a Rune");
+                require(!AdvancedRuneListener.allowsAnvilResult(invalid, null, invalid.clone()) &&
+                        !AdvancedRuneListener.allowsGrindstoneResult(invalid, null, invalid.clone()),
+                        "Malformed native source was admitted to vanilla repair stations");
+            }
+            var drops = new ArrayList<>(List.of(
+                    future, malformed, changedModel, changedCarrier, removedNative,
+                    forgedModel, forgedSchema, bound, worn, withOwner, original));
+            var keep = new ArrayList<ItemStack>();
+            AdvancedRuneListener.retainBoundDrops(drops, keep);
+            require(keep.size() == 3 && keep.get(0) == bound && keep.get(1) == worn &&
+                    keep.get(2) == withOwner && drops.size() == 8 &&
+                    drops.getLast() == original,
+                    "Death transferred a counterfeit/unsupported native item or lost genuine gear");
+            AdvancedRuneListener.retainBoundDrops(drops, keep);
+            require(keep.size() == 3 && drops.size() == 8,
+                    "Second death-transfer pass changed invalid/native item counts");
+            // Vanilla Soulbound Rune must retain its original use case.
+            ItemStack vanilla = runes.apply(ItemStack.of(Material.DIAMOND_SWORD),
+                    items.soulboundRune()).target();
+            require(vanilla != null && AdvancedRuneListener.isBound(vanilla),
+                    "Native safeguards disabled ordinary Soulbound vanilla equipment");
+        }
     }
 
     private static void require(boolean success, String why) {

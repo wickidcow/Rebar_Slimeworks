@@ -301,7 +301,11 @@ public final class AdvancedRuneListener implements Listener {
     private static boolean eligibleEquipment(ItemStack item) {
         return item != null && !item.getType().isAir() && item.getAmount() == 1 &&
                 item.getMaxStackSize() == 1 && item.getData(DataComponentTypes.MAX_DAMAGE) != null &&
-                !StormStaffCharge.reserved(item);
+                !StormStaffCharge.reserved(item) &&
+                // Identity must be checked both when binding and at death;
+                // a copied or future-schema native tag never receives
+                // death retention or a fresh Rune upgrade.
+                NativeEquipmentIdentity.registeredOrVanilla(item);
     }
 
     private boolean isRune(ItemStack rune) {

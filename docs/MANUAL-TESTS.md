@@ -737,3 +737,17 @@ Verify normal and shift/hotbar/offhand/drop result clicks, anvil XP
 accounting, real player death/respawn, clean world restart, and protection
 plugins. This is not a migration or repair of legacy items; native CI
 fixtures cannot establish connected-client synchronization or full TPS.
+
+### Native Soulbound death identity and corruption policy — manual acceptance pending
+
+On a disposable Paper/Rebar server, apply one genuine Soulbound Rune to a
+Cobalt Pickaxe and a Blade of Vampires, then wear and rename them.
+Confirm the bound item survives a real player death/respawn with its
+native item ID, exact versioned schema, model, enchantments, durability,
+owner PDC and lore. Replay a death-drop processing test; no extra copy
+may exist in drops and kept inventory simultaneously. Vanilla bound
+diamond equipment should remain eligible. Test invalid/future schema,
+stripped Rebar key, spoofed Slimeworks model and a swapped carrier:
+all must remain ordinary death drops rather than receiving protected
+native retention, and a Rune application must not change them. Do not
+perform any of these destructive tests on AlbionMC production data.
