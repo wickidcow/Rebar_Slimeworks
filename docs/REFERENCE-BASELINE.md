@@ -511,3 +511,7 @@ thrown Tridents, native item repairs and Smithing, armor/trim and bow
 pull rendering on Java/Bedrock, Folia, third-party event ordering and
 real player-count TPS/MSPT remain unverified. The historical source is
 used strictly for gameplay recipes/behavioral facts; no source copied.
+
+## Ancient Altar conservative rollback on ambiguous foreign writes
+
+Slimeworks' independently authored eight-source ritual commits its pedestal debits before attempting a player-storage credit. Bukkit does not provide a durable atomic transaction across those nine inventories. A thrown output-write or another plugin changing an input during an attempted credit cannot be safely resolved by rewriting arbitrary slot contents to their pre-ritual snapshots. The rollback implementation now verifies the player's **entire** storage equals the exact before/after expected snapshots and checks **all** attempted pedestals before issuing any refunds. Any divergent item, changed owner or unreadable container stops automatic rollback; preserved source and player state require operator reconciliation. This is a stricter safety choice than any claimed parity with historical implementations and does not guarantee crash-safe transactions.

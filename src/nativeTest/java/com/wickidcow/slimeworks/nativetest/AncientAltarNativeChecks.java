@@ -165,6 +165,43 @@ final class AncientAltarNativeChecks {
                         same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
                         "Altar credit rollback failed: " + fault);
             }
+
+            // A third-party player-storage edit during output delivery must
+            // NOT be overwritten by the Altar's original player snapshot,
+            // and must block refunds of all eight already-debited pedestals.
+            proxy.fault = "ALTER_PLAYER";
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.COMMIT_FAILED &&
+                    ItemStack.of(Material.DIAMOND).equals(storage.getItem(0)) &&
+                    amount(obsidian, 2).equals(storage.getItem(4)),
+                    "Altar overwrote a foreign player inventory change");
+            for (int i = 0; i < inventories.size(); i++)
+                check(before.get(i)[0] != null &&
+                        inventories.get(i).getItem(0) != null &&
+                        inventories.get(i).getItem(0).getAmount() == 1,
+                        "Ambiguous player output improperly refunded a pedestal at index " + i);
+            logger.info("SLIMEWORKS_NATIVE_ALTAR_PLAYER_AMBIGUITY_PASS (foreign player change, no refunds or extra output)");
+
+            // Different case: a foreign plugin changes one of eight pedestals
+            // before player credit. No other pedestal may be partially
+            // refunded when one source can no longer be matched to our debit.
+            fill(inventories, items, 2);
+            storage.clear();
+            storage.setItem(4, amount(obsidian, 2));
+            before = snapshots(inventories);
+            playerBefore = snapshot(storage);
+            proxy.beforeWrite = () -> inventories.get(0).setItem(0, ItemStack.of(Material.DIAMOND, 3));
+            proxy.fault = "ALTER_PEDESTAL";
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.COMMIT_FAILED &&
+                    Arrays.equals(playerBefore, snapshot(storage)) &&
+                    ItemStack.of(Material.DIAMOND, 3).equals(inventories.get(0).getItem(0)),
+                    "Altar overwrote a foreign pedestal change");
+            for (int i = 1; i < inventories.size(); i++) {
+                var item = inventories.get(i).getItem(0);
+                check(item != null && item.getAmount() == 1 &&
+                        item.isSimilar(before.get(i)[0]),
+                        "Ambiguous pedestal caused an unjustified partial refund at index " + i);
+            }
+            logger.info("SLIMEWORKS_NATIVE_ALTAR_PEDESTAL_AMBIGUITY_PASS (foreign pedestal change, all refunds withheld)");
         } finally {
             storage.clear();
             inventories.forEach(Inventory::clear);
@@ -317,6 +354,7 @@ final class AncientAltarNativeChecks {
     private static final class Storage {
         final Inventory inventory;
         String fault = "";
+        Runnable beforeWrite = () -> {};
         final PlayerInventory player;
         Storage(Inventory inventory) {
             this.inventory = inventory;
@@ -328,6 +366,16 @@ final class AncientAltarNativeChecks {
                         case "setStorageContents" -> {
                             String next = fault; fault = "";
                             if (next.equals("BEFORE")) throw new IllegalStateException("test before");
+                            if (next.equals("ALTER_PEDESTAL")) {
+                                Runnable hook = beforeWrite;
+                                beforeWrite = () -> {};
+                                hook.run();
+                                throw new IllegalStateException("test divergent pedestal");
+                            }
+                            if (next.equals("ALTER_PLAYER")) {
+                                inventory.setItem(0, ItemStack.of(Material.DIAMOND));
+                                throw new IllegalStateException("test divergent player");
+                            }
                             if (!next.equals("IGNORE")) inventory.setContents((ItemStack[]) args[0]);
                             if (next.equals("AFTER")) throw new IllegalStateException("test after");
                             yield null;

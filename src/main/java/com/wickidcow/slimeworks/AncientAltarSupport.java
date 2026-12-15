@@ -240,34 +240,88 @@ public final class AncientAltarSupport implements Listener {
             return Status.CRAFTED;
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS altar ritual commit failed at " + altar.getLocation() + ": " + failure);
-            if (playerWriteAttempted && !restorePlayer(player, before)) {
-                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: altar output rollback unconfirmed; " +
+            // Output already issued, a foreign player write, or an unreadable
+            // destination is ambiguous: never refund potentially consumed
+            // inputs into a world where the output may already exist.
+            if ((playerWriteAttempted && !restorePlayer(player, before, after)) ||
+                    (!playerWriteAttempted && !matchesPlayer(player, before))) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: altar player state is ambiguous; " +
                         "pedestal refunds withheld to prevent duplication");
                 return Status.COMMIT_FAILED;
             }
+
+            // Inspect EVERY attempted pedestal before making any refund.
+            // A third-party inventory edit or owner change means partial
+            // recovery cannot safely infer ownership of the inputs; leave
+            // every other debited pedestal unchanged for reconciliation.
+            for (int i = 0; i < attempted; i++) {
+                Debit debit = debits.get(i);
+                if (!safeToRefund(debit)) {
+                    logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: unexpected pedestal state at " +
+                            debit.block().getLocation() + "; all remaining refunds withheld");
+                    return Status.COMMIT_FAILED;
+                }
+            }
+            boolean restored = true;
             for (int i = attempted - 1; i >= 0; i--) {
                 Debit debit = debits.get(i);
-                if (!restore(debit)) logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: pedestal rollback at " + debit.block().getLocation());
+                if (!restore(debit)) {
+                    logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: pedestal rollback unconfirmed at " +
+                            debit.block().getLocation());
+                    restored = false;
+                }
             }
+            if (!restored) logger.severe("SLIMEWORKS RECONCILIATION REQUIRED: " +
+                    "partial altar refund; preserve inventories and inspect receipts");
             return Status.COMMIT_FAILED;
         }
     }
 
-    private boolean restorePlayer(PlayerInventory player, ItemStack[] before) {
+    private boolean matchesPlayer(PlayerInventory player, ItemStack[] expected) {
         try {
-            if (Arrays.equals(before, player.getStorageContents())) return true;
-            player.setStorageContents(copy(before));
-        } catch (RuntimeException failure) { logger.severe("Altar player rollback write failed: " + failure); }
-        try { return Arrays.equals(before, player.getStorageContents()); }
-        catch (RuntimeException failure) { logger.severe("Altar player rollback verification failed: " + failure); return false; }
+            return Arrays.equals(expected, player.getStorageContents());
+        } catch (RuntimeException unknown) {
+            logger.severe("Altar player inventory could not be inspected: " + unknown);
+            return false;
+        }
     }
 
-    private boolean restore(Debit debit) {
+    /**
+     * A caller may only undo the specific output write it attempted; another
+     * plugin's change, even in a different player storage slot, is not ours
+     * to overwrite. A failed read is not permission to refund inputs.
+     */
+    private boolean restorePlayer(PlayerInventory player, ItemStack[] before, ItemStack[] after) {
+        try {
+            ItemStack[] live = player.getStorageContents();
+            if (Arrays.equals(before, live)) return true;
+            if (!Arrays.equals(after, live)) return false;
+            player.setStorageContents(copy(before));
+        } catch (RuntimeException failure) { logger.severe("Altar player rollback write failed: " + failure); }
+        return matchesPlayer(player, before);
+    }
+
+    private boolean safeToRefund(Debit debit) {
         try {
             if (!loaded(debit.block()) ||
                     !PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) ||
                     !isPedestal(debit.block().getState())) return false;
+            ItemStack[] current = debit.inventory().getContents();
+            return Arrays.equals(debit.before(), current) ||
+                    Arrays.equals(debit.after(), current);
+        } catch (RuntimeException unknown) {
+            logger.severe("Altar pedestal inventory could not be inspected: " + unknown);
+            return false;
+        }
+    }
+
+    private boolean restore(Debit debit) {
+        try {
+            if (!safeToRefund(debit)) return false;
             if (Arrays.equals(debit.before(), debit.inventory().getContents())) return true;
+            // Revalidate AGAIN immediately before writing; callback-driven
+            // changes are not a license to reset foreign inventory contents.
+            if (!Arrays.equals(debit.after(), debit.inventory().getContents())) return false;
             debit.inventory().setContents(copy(debit.before()));
         } catch (RuntimeException failure) { logger.severe("Altar pedestal rollback write failed: " + failure); }
         try {
