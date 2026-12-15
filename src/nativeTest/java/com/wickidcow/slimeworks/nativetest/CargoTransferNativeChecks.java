@@ -1,6 +1,7 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.CargoTransferPlanner;
+import com.wickidcow.slimeworks.CargoTransferFingerprint;
 import com.wickidcow.slimeworks.ExternalInventoryCommit;
 import com.wickidcow.slimeworks.SlimeworksItems;
 import io.github.pylonmc.rebar.item.RebarItem;
@@ -58,6 +59,26 @@ final class CargoTransferNativeChecks {
                     plan.sourceAfter()[8].equals(nativeItem) &&
                     plan.destination().after()[0].equals(nativeItem),
                     "Cargo planning mutated the live inventory or lost exact native identity");
+            // Bind exact native PDC, amounts, source/output before/after,
+            // both block coordinates and capacity limits into a bounded
+            // SHA-256 proposal digest. This never writes either inventory.
+            byte[] fingerprint = CargoTransferFingerprint.capture(plan);
+            require(fingerprint != null && fingerprint.length == 32 &&
+                    Arrays.equals(fingerprint, CargoTransferFingerprint.capture(plan)) &&
+                    Arrays.equals(before, snapshot(from)) && to.isEmpty(),
+                    "Canonical Cargo snapshot evidence is missing or unstable");
+            var alternate = CargoTransferPlanner.prepare(from, to, 8, nativeItem, 2);
+            require(alternate.status() == CargoTransferPlanner.Status.READY &&
+                    alternate.transfer().destination().after()[0].equals(nativeItem.asQuantity(2)) &&
+                    !Arrays.equals(fingerprint, CargoTransferFingerprint.capture(alternate.transfer())),
+                    "Cargo fingerprint failed to bind exact debit quantity and output stack");
+            byte[] tamperedDigest = fingerprint.clone();
+            tamperedDigest[0] ^= 0x45;
+            require(!Arrays.equals(fingerprint, tamperedDigest) &&
+                    Arrays.equals(fingerprint, CargoTransferFingerprint.capture(plan)),
+                    "Mutating a returned digest changed the canonical Cargo evidence");
+            logger.info("SLIMEWORKS_NATIVE_CARGO_EVIDENCE_PASS");
+
             ItemStack[] stolen = plan.sourceBefore();
             stolen[8].setAmount(64);
             ItemStack[] fakeCredit = plan.destination().after();
@@ -80,6 +101,7 @@ final class CargoTransferNativeChecks {
                     plan.sourceLimit(), plan.destinationLimit());
             require(CargoTransferPlanner.endpointsRemainAdmitted(forged) &&
                     !CargoTransferPlanner.revalidateBefore(forged) &&
+                    CargoTransferFingerprint.capture(forged) == null &&
                     Arrays.equals(before, snapshot(from)) && to.isEmpty(),
                     "Forged Cargo proposal bypassed exact debit reconstruction");
 
@@ -92,6 +114,7 @@ final class CargoTransferNativeChecks {
                 try {
                     require(!CargoTransferPlanner.endpointsRemainAdmitted(plan) &&
                             !CargoTransferPlanner.revalidateBefore(plan) &&
+                            CargoTransferFingerprint.capture(plan) == null &&
                             Integer.valueOf(3).equals(((org.bukkit.block.TileState) nowOwned.getState())
                                     .getPersistentDataContainer().get(foreign, PersistentDataType.INTEGER)) &&
                             Arrays.equals(before, snapshot(from)) && to.isEmpty(),
@@ -106,12 +129,14 @@ final class CargoTransferNativeChecks {
                     "Cargo proposal failed after explicit test-only ownership cleanup");
             from.setItem(0, ItemStack.of(Material.DIRT));
             require(CargoTransferPlanner.endpointsRemainAdmitted(plan) &&
-                    !CargoTransferPlanner.revalidateBefore(plan),
+                    !CargoTransferPlanner.revalidateBefore(plan) &&
+                    CargoTransferFingerprint.capture(plan) == null,
                     "Foreign source slot edit did not invalidate a planned Cargo debit");
             from.setItem(0, null);
             to.setItem(0, ItemStack.of(Material.DIRT));
             require(CargoTransferPlanner.endpointsRemainAdmitted(plan) &&
-                    !CargoTransferPlanner.revalidateBefore(plan),
+                    !CargoTransferPlanner.revalidateBefore(plan) &&
+                    CargoTransferFingerprint.capture(plan) == null,
                     "Foreign destination slot edit did not invalidate a planned Cargo credit");
             to.setItem(0, null);
             require(CargoTransferPlanner.revalidateBefore(plan) &&
@@ -402,7 +427,8 @@ final class CargoTransferNativeChecks {
                     CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1).status() ==
                             CargoTransferPlanner.Status.SOURCE_UNAVAILABLE &&
                     !CargoTransferPlanner.endpointsRemainAdmitted(forAsync.transfer()) &&
-                    !CargoTransferPlanner.revalidateBefore(forAsync.transfer()));
+                    !CargoTransferPlanner.revalidateBefore(forAsync.transfer()) &&
+                    CargoTransferFingerprint.capture(forAsync.transfer()) == null);
             Thread thread = Thread.ofVirtual().start(async);
             try {
                 require(async.get(3, TimeUnit.SECONDS),

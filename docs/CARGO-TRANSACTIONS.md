@@ -1,0 +1,36 @@
+# Cargo transactions — Core recovery protocol (not active)
+
+**Current state, December 15, 2026:** an explicitly bounded, read-only `CargoTransferPlanner`, a read-only `CargoTransferFingerprint`, and a pure `CargoIntentJournal` protocol exist in draft PR #2. **There is no registered Cargo machine, transport network, scheduler, automatic item movement, persistent Cargo ownership store, or production transaction adapter.** The fact that a native fixture manually invokes the existing `ExternalInventoryCommit` on disposable test inventories is not live Cargo functionality.
+
+## Immutable plan evidence
+
+`CargoTransferPlanner.prepare` checks already-loaded ordinary storage containers, rejecting inappropriate slot-specialized inventories, native Output Chest ownership, any foreign tile PDC, powered-machine claims, locks, pending loot tables, unsupported chest halves, stale snapshots and unavailable/off-thread access. `revalidateBefore` reconstructs the exact source and destination proposal; `endpointsRemainAdmitted` checks endpoint eligibility without reading item slots and can be used between debit and credit. Neither is a durable lock or authorization by a real protection-plugin provider. Vanilla containers have no installation identity, so a replacement of the same material at the same coordinates can go undetected.
+
+`CargoTransferFingerprint.capture` refuses stale plans or off-main-thread access, then hashes the world/coordinate/material endpoint stamps, capacity limits, exact item count/slot, and **all four full before/after inventory snapshots** using Paper `ItemStack.serializeAsBytes()`, including native PDC/data components. It revalidates after serialization to reject synchronous callback mutation. It has a **16 KiB maximum serialized item size, 512 KiB aggregate item-evidence limit, and at most 54 slots per snapshot**; oversized or inaccessible items return no digest rather than being accepted. This is one-shot inactive evidence generation, **not** a per-tick Cargo routine, item origin proof, signed hash, or permission grant.
+
+## Bounded journal and crash stop
+
+`CargoIntentJournal` is pure Java with no Bukkit, chunks, I/O, timers, or active caller. A state binds a canonical transaction UUID, two distinct installed owner UUIDs and coordinates in one world, a 32-byte plan fingerprint, a quantity of 1–64 and a strict reachable revision. Its binary form has schema v1, fixed fields, a **512-byte total cap** and SHA-256 checksum. The checksum detects accidental corruption but is not authentication; saved bytes alone are never an item or energy receipt.
+
+| State | Revision | Intended next action |
+|---|---:|---|
+| `PREPARED` | 0 | No inventory write; explicitly persist first, then obtain CAS for beginning work. |
+| `IN_FLIGHT` | 1 | Must be durably written before the **first** debit; block parallel transfers. |
+| `QUARANTINED` | 1 | Uncertain debit/credit or restart; **stop and audit**, no automatic refund/retry. |
+| `DELIVERED` | 2 | Terminal tombstone only after a true independent source-and-destination receipt and committed CAS. |
+| `ABORTED` | 1 | Terminal cancellation only while prepared and **before** any write attempt. |
+
+`readStopped` validates checksum, schema, full expected owner identities, reachable revision, and phase. It returns an in-memory quarantined view of saved `IN_FLIGHT` data without overwriting the original record. A mismatched owner, bad hash, unsupported schema/phase, truncation or invalid revision is an **error requiring evidence preservation**, not permission to restart fresh work.
+
+`settle` is a **pure projection** from an explicitly supplied observation. Reusing a retained `IN_FLIGHT` value projects the same result twice. It **cannot** implement exactly-once delivery, issue a real transaction receipt, or prove disk durability by itself.
+
+## Requirements before any live Cargo
+
+1. Fresh native owner installation identities for both actual tiles; no adoption of ordinary/foreign-owned containers. Integrate owner-aware planning without weakening the existing exclusion checks.
+2. An authoritative, durable record store that safely commits the exact initial plan evidence and atomically compares the entire prior journal revision. The owning main/region thread must never block on unbounded synchronous disk I/O; design bounded persistence acknowledgements and backpressure.
+3. A durable `IN_FLIGHT` acknowledgement **before** any inventory debit or credit, with collision prevention, real claim/provider checks, and exact after-write snapshots. Use the shared `ExternalInventoryCommit` only after safety adapters can prove ownership at every phase.
+4. Authenticated independent actual debit-and-credit receipts and durable tombstones; do not treat caller-supplied boolean fields or an old in-memory ticket as storage authority.
+5. Restart, chunk unload/reload, abort, blocked output, hopper, fire/explosion, permission, full inventory, mixed plugin, same-material replacement and sudden-kill tests. Ambiguous result means quarantine; never blindly return an input that may have produced an output.
+6. Small, measurable per-owner-thread tick budgets; no chunk tickets, cargo graph scans, elapsed-time catch-up bursts, or item fingerprinting in an unbounded scheduled loop. Include representative busy-server MSPT/throughput profiling.
+
+The still-broken upstream Rebar 0.47 storage and competing-consumer energy conservation is a separate release gate. Do not infer a working energy network from green Cargo unit tests. GPS, programmable Androids, real-client behavior and artwork qualification also remain unfinished. **Core completion precedes any addon development; the owner chooses the next addon.**
