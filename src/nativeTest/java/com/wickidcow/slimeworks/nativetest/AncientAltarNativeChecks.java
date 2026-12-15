@@ -212,7 +212,7 @@ final class AncientAltarNativeChecks {
             before = snapshots(inventories);
             playerBefore = snapshot(storage);
             proxy.beforeWrite = () -> inventories.get(0).setItem(0, ItemStack.of(Material.DIAMOND, 3));
-            proxy.fault = "CREDIT_AND_ALTER_PEDESTAL";
+            proxy.fault = "CREDIT_AND_CALLBACK";
             check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.COMMIT_FAILED &&
                     Arrays.equals(playerBefore, snapshot(storage)) &&
                     ItemStack.of(Material.DIAMOND, 3).equals(inventories.get(0).getItem(0)),
@@ -233,6 +233,39 @@ final class AncientAltarNativeChecks {
             for (Inventory inventory : inventories)
                 check(inventory.getItem(0).getAmount() == 1, "Ordinary ritual debit mismatch");
             logger.info("SLIMEWORKS_NATIVE_ALTAR_CREDIT_SOURCE_RECHECK_PASS (normal-return credit callback, no stale success, exact normal control)");
+
+            // The reported player capacity belongs to the transaction snapshot,
+            // not to a later setter. Keep the actual storage at its normal size:
+            // the wrapper models a synchronous limit change without relying on
+            // Bukkit's optional custom max-stack persistence.
+            fill(inventories, items, 2);
+            storage.clear();
+            storage.setItem(4, amount(obsidian, 2));
+            storage.setItem(0, amount(items.blankRune(), 16));
+            before = snapshots(inventories);
+            playerBefore = snapshot(storage);
+            proxy.limit = 0;
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.INVALID_INVENTORY &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Altar accepted invalid player capacity");
+            proxy.limit = 64;
+            proxy.afterRead = () -> proxy.limit = 16;
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.CHANGED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Altar debited against stale preflight capacity");
+            proxy.limit = 64;
+            proxy.beforeWrite = () -> proxy.limit = 16;
+            proxy.fault = "CREDIT_AND_CALLBACK";
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.COMMIT_FAILED &&
+                    same(before, inventories) && Arrays.equals(playerBefore, snapshot(storage)),
+                    "Altar did not undo credit made against a stale capacity");
+            proxy.limit = 64;
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.CRAFTED &&
+                    amount(items.blankRune(), 17).equals(storage.getItem(0)) &&
+                    obsidian.equals(storage.getItem(4)), "Altar capacity retry failed");
+            for (Inventory inventory : inventories)
+                check(inventory.getItem(0).getAmount() == 1, "Capacity retry duplicated or lost a debit");
+            logger.info("SLIMEWORKS_NATIVE_ALTAR_CAPACITY_PASS (invalid and changed limits, exact rollback and retry)");
         } finally {
             storage.clear();
             inventories.forEach(Inventory::clear);
@@ -386,14 +419,23 @@ final class AncientAltarNativeChecks {
         final Inventory inventory;
         String fault = "";
         Runnable beforeWrite = () -> {};
+        Runnable afterRead = () -> {};
+        int limit;
         final PlayerInventory player;
         Storage(Inventory inventory) {
             this.inventory = inventory;
+            this.limit = inventory.getMaxStackSize();
             player = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
                     new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
                         case "getHeldItemSlot" -> 4;
-                        case "getStorageContents" -> snapshot(inventory);
-                        case "getMaxStackSize" -> inventory.getMaxStackSize();
+                        case "getStorageContents" -> {
+                            ItemStack[] result = snapshot(inventory);
+                            Runnable hook = afterRead;
+                            afterRead = () -> {};
+                            hook.run();
+                            yield result;
+                        }
+                        case "getMaxStackSize" -> limit;
                         case "setStorageContents" -> {
                             String next = fault; fault = "";
                             if (next.equals("BEFORE")) throw new IllegalStateException("test before");
@@ -408,7 +450,7 @@ final class AncientAltarNativeChecks {
                                 throw new IllegalStateException("test divergent player");
                             }
                             if (!next.equals("IGNORE")) inventory.setContents((ItemStack[]) args[0]);
-                            if (next.equals("CREDIT_AND_ALTER_PEDESTAL")) {
+                            if (next.equals("CREDIT_AND_CALLBACK")) {
                                 Runnable hook = beforeWrite;
                                 beforeWrite = () -> {};
                                 hook.run();

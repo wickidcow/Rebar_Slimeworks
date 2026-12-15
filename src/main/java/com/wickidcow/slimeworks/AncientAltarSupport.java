@@ -48,7 +48,7 @@ public final class AncientAltarSupport implements Listener {
     private final Logger logger;
 
     public enum Status { CRAFTED, INVALID_STRUCTURE, INVALID_INVENTORY, INPUT_MISSING, OUTPUT_BLOCKED, CHANGED, COMMIT_FAILED }
-    private record Debit(Block block, Inventory inventory, ItemStack[] before, ItemStack[] after) {}
+    private record Debit(Block block, Inventory inventory, int limit, ItemStack[] before, ItemStack[] after) {}
 
     public AncientAltarSupport(SlimeworksItems items, Logger logger) {
         this.altarItem = items.ancientAltar();
@@ -181,14 +181,15 @@ public final class AncientAltarSupport implements Listener {
                 return Status.INVALID_STRUCTURE;
             Inventory inv = dispenser.getInventory();
             ItemStack[] old = copy(inv.getContents());
-            if (old.length != 9 || !valid(old, inv.getMaxStackSize())) return Status.INVALID_INVENTORY;
+            int pedestalLimit = inv.getMaxStackSize();
+            if (old.length != 9 || !valid(old, pedestalLimit)) return Status.INVALID_INVENTORY;
             for (int j = 1; j < old.length; j++) if (old[j] != null && !old[j].getType().isAir())
                 return Status.INVALID_INVENTORY;
             if (old[0] == null || old[0].getType().isAir()) return Status.INPUT_MISSING;
             observed[CELLS[i]] = old[0];
             ItemStack[] next = copy(old);
             consume(next, 0);
-            debits.add(new Debit(block, inv, old, next));
+            debits.add(new Debit(block, inv, pedestalLimit, old, next));
         }
         AncientAltarRecipes.Ritual selected = null;
         for (var candidate : candidates) {
@@ -204,13 +205,10 @@ public final class AncientAltarSupport implements Listener {
         // to a cheaper ritual when a complete recipe cannot fit.
         if (!OutputChestSupport.insertResult(after, selected.result(), limit, true)) return Status.OUTPUT_BLOCKED;
 
-        if (!isAltar(altar.getState()) || player.getHeldItemSlot() != held ||
-                !Arrays.equals(before, player.getStorageContents())) return Status.CHANGED;
+        if (!loaded(altar) || !isAltar(altar.getState()) ||
+                !matchesPlayerPlan(player, held, limit, before)) return Status.CHANGED;
         for (Debit debit : debits)
-            if (!loaded(debit.block()) ||
-                    !PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) ||
-                    !isPedestal(debit.block().getState()) ||
-                    !Arrays.equals(debit.before(), debit.inventory().getContents())) return Status.CHANGED;
+            if (!matchesPedestal(debit, debit.before())) return Status.CHANGED;
 
         // Count an attempted write even when its setter throws after mutation.
         int attempted = 0;
@@ -225,16 +223,16 @@ public final class AncientAltarSupport implements Listener {
                 if (!matchesPedestal(debit, debit.after()))
                     throw new IllegalStateException("Pedestal debit not confirmed");
             }
-            if (!loaded(altar) || !isAltar(altar.getState()) || player.getHeldItemSlot() != held ||
-                    !Arrays.equals(before, player.getStorageContents()))
+            if (!loaded(altar) || !isAltar(altar.getState()) ||
+                    !matchesPlayerPlan(player, held, limit, before))
                 throw new IllegalStateException("Altar or player changed during ritual");
             for (Debit debit : debits)
                 if (!matchesPedestal(debit, debit.after()))
                     throw new IllegalStateException("Pedestal changed during ritual");
             playerWriteAttempted = true;
             player.setStorageContents(copy(after));
-            if (!Arrays.equals(after, player.getStorageContents()))
-                throw new IllegalStateException("Player result not confirmed");
+            if (!matchesPlayerPlan(player, held, limit, after))
+                throw new IllegalStateException("Player result or capacity not confirmed");
             // A setter may return normally while a synchronous callback edits
             // an already-debited source. A valid player credit alone does not
             // prove the entire ritual committed. Reuse the conservative
@@ -284,6 +282,12 @@ public final class AncientAltarSupport implements Listener {
         }
     }
 
+    private static boolean matchesPlayerPlan(PlayerInventory player, int held, int limit, ItemStack[] expected) {
+        return player.getHeldItemSlot() == held &&
+                Arrays.equals(expected, player.getStorageContents()) &&
+                player.getMaxStackSize() == limit;
+    }
+
     private boolean matchesPlayer(PlayerInventory player, ItemStack[] expected) {
         try {
             return Arrays.equals(expected, player.getStorageContents());
@@ -302,7 +306,7 @@ public final class AncientAltarSupport implements Listener {
         try {
             ItemStack[] live = player.getStorageContents();
             if (Arrays.equals(before, live)) return true;
-            if (!Arrays.equals(after, live)) return false;
+            if (!Arrays.equals(after, live) || !valid(before, player.getMaxStackSize())) return false;
             player.setStorageContents(copy(before));
         } catch (RuntimeException failure) { logger.severe("Altar player rollback write failed: " + failure); }
         return matchesPlayer(player, before);
@@ -312,7 +316,8 @@ public final class AncientAltarSupport implements Listener {
         return loaded(debit.block()) &&
                 PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) &&
                 isPedestal(debit.block().getState()) &&
-                Arrays.equals(expected, debit.inventory().getContents());
+                Arrays.equals(expected, debit.inventory().getContents()) &&
+                debit.inventory().getMaxStackSize() == debit.limit();
     }
 
     private boolean safeToRefund(Debit debit) {
@@ -321,8 +326,8 @@ public final class AncientAltarSupport implements Listener {
                     !PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) ||
                     !isPedestal(debit.block().getState())) return false;
             ItemStack[] current = debit.inventory().getContents();
-            return Arrays.equals(debit.before(), current) ||
-                    Arrays.equals(debit.after(), current);
+            return debit.inventory().getMaxStackSize() == debit.limit() &&
+                    (Arrays.equals(debit.before(), current) || Arrays.equals(debit.after(), current));
         } catch (RuntimeException unknown) {
             logger.severe("Altar pedestal inventory could not be inspected: " + unknown);
             return false;
@@ -335,14 +340,11 @@ public final class AncientAltarSupport implements Listener {
             if (Arrays.equals(debit.before(), debit.inventory().getContents())) return true;
             // Revalidate AGAIN immediately before writing; callback-driven
             // changes are not a license to reset foreign inventory contents.
-            if (!Arrays.equals(debit.after(), debit.inventory().getContents())) return false;
+            if (!matchesPedestal(debit, debit.after())) return false;
             debit.inventory().setContents(copy(debit.before()));
         } catch (RuntimeException failure) { logger.severe("Altar pedestal rollback write failed: " + failure); }
         try {
-            return loaded(debit.block()) &&
-                    PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) &&
-                    isPedestal(debit.block().getState()) &&
-                    Arrays.equals(debit.before(), debit.inventory().getContents());
+            return matchesPedestal(debit, debit.before());
         } catch (RuntimeException failure) { logger.severe("Altar pedestal rollback verification failed: " + failure); return false; }
     }
 
@@ -351,6 +353,7 @@ public final class AncientAltarSupport implements Listener {
         else items[i].setAmount(items[i].getAmount() - 1);
     }
     private static boolean valid(ItemStack[] contents, int limit) {
+        if (limit <= 0) return false;
         for (ItemStack item : contents)
             if (item != null && !item.getType().isAir() &&
                     (item.getAmount() < 1 || item.getAmount() > Math.min(limit, item.getMaxStackSize()))) return false;
