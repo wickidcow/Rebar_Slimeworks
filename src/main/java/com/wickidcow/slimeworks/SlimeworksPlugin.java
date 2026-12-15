@@ -59,6 +59,10 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         guide = rainbowPreview ? SlimeworksGuide.forRainbowShapePreview(this, items)
                 : new SlimeworksGuide(this, items);
         guide.install();
+        // Paper native BasicCommand: primary name remains safe if another plugin
+        // already owns the optional /sw alias. This does not add a guide root.
+        registerCommand("slimeworks", "Open the Slimeworks Rebar guide",
+                java.util.List.of("sw"), new SlimeworksGuideCommand(this, guide.landingPage()));
         OutputChestSupport outputChests = new OutputChestSupport(this, items);
         getServer().getPluginManager().registerEvents(outputChests, this);
         getServer().getPluginManager().registerEvents(new AncientAltarSupport(items, getLogger()), this);

@@ -231,7 +231,8 @@ public final class NativeChecks extends JavaPlugin {
         SyntheticInteractions.run(world, items, this);
         getLogger().info("SLIMEWORKS_NATIVE_INTERACTIONS_PASS (synthetic permission and protection tests)");
         GuideGraphChecks.run();
-        getLogger().info("SLIMEWORKS_NATIVE_GUIDE_PASS (root, 20 categories, Output Chest)");
+        GuideShortcutNativeChecks.run(addon, getLogger());
+        getLogger().info("SLIMEWORKS_NATIVE_GUIDE_PASS (root, 20 categories, Output Chest and shortcut)");
         WalkingStickNativeChecks.run(world, items, addon, getLogger());
         CobaltPickaxeNativeChecks.run(world,items,addon,getLogger());
         VampireBladeNativeChecks.run(world,items,addon,getLogger());
