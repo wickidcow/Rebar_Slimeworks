@@ -6,10 +6,12 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.Dispenser;
 import org.bukkit.block.TileState;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Single-tile, owning-main-thread compare-and-replace gate for input ownership.
@@ -32,6 +34,70 @@ final class PoweredTileOwnershipStore {
 
     enum Outcome { APPLIED, STALE, INVALID, UNCERTAIN }
 
+    /** UUID is exposed only after a fresh physical tile read verifies it. */
+    record Provision(Outcome outcome, UUID installation) {
+        Provision {
+            Objects.requireNonNull(outcome);
+            if ((outcome == Outcome.APPLIED) != (installation != null))
+                throw new IllegalArgumentException("Unverified installation identity");
+        }
+    }
+
+    /**
+     * Test-only first step for a freshly placed, EMPTY real Dispenser tile.
+     * The installation UUID is generated here, never imported from an item,
+     * recipe, old claim, client tag or user-selected value.
+     *
+     * No token is returned on failed or uncertain updates. An uncertain tile
+     * must be inspected/reconciled, never re-provisioned automatically.
+     */
+    static Provision provisionFresh(Block block) {
+        Dispenser state = rawDispenser(block);
+        if (state == null) return new Provision(Outcome.INVALID, null);
+        var pdc = state.getPersistentDataContainer();
+        // Refuse all foreign, previous or one-sided PDC state. An owner
+        // adoption/migration path needs explicit separately reviewed logic.
+        if (!pdc.getKeys().isEmpty()) return new Provision(Outcome.STALE, null);
+        for (ItemStack item : state.getInventory().getContents())
+            if (item != null && !item.getType().isAir())
+                return new Provision(Outcome.STALE, null);
+
+        UUID fresh = UUID.randomUUID();
+        pdc.set(INSTALLATION, PersistentDataType.STRING, fresh.toString());
+        try {
+            if (!state.update(false, false)) return new Provision(Outcome.UNCERTAIN, null);
+            Dispenser after = rawDispenser(block);
+            if (after == null) return new Provision(Outcome.UNCERTAIN, null);
+            var saved = after.getPersistentDataContainer();
+            return saved.getKeys().size() == 1 &&
+                    fresh.toString().equals(saved.get(INSTALLATION, PersistentDataType.STRING))
+                    ? new Provision(Outcome.APPLIED, fresh)
+                    : new Provision(Outcome.UNCERTAIN, null);
+        } catch (RuntimeException uncertain) {
+            return new Provision(Outcome.UNCERTAIN, null);
+        }
+    }
+
+    /**
+     * Read the already provisioned owner without mutating the tile or
+     * generating a replacement UUID. Refuse malformed/noncanonical PDC
+     * values rather than silently starting another installation.
+     */
+    static UUID readInstallation(Block block) {
+        Dispenser state = rawDispenser(block);
+        if (state == null) throw new IllegalStateException("Powered installation tile unavailable");
+        String value = state.getPersistentDataContainer().get(
+                INSTALLATION, PersistentDataType.STRING);
+        if (value == null) throw new IllegalStateException("Missing or mistyped installation UUID");
+        try {
+            UUID parsed = UUID.fromString(value);
+            if (parsed.toString().equals(value)) return parsed;
+        } catch (IllegalArgumentException malformed) {
+            throw new IllegalStateException("Malformed installation UUID", malformed);
+        }
+        throw new IllegalStateException("Noncanonical installation UUID");
+    }
+
     static final class Observed {
         private final PoweredIntakeOwnership.Claim claim;
         private final byte[] bytes;
@@ -45,18 +111,36 @@ final class PoweredTileOwnershipStore {
         byte[] bytes() { return bytes.clone(); }
     }
 
-    static Outcome install(Block block, PoweredIntakeOwnership.Claim initial) {
+    /**
+     * Bind a canonical initial claim only to a previously provisioned tile.
+     * The caller must recheck the real source inventory after planning and
+     * before any debit, and may not bring its own installation UUID.
+     */
+    static Outcome install(Block block, PoweredIntakeOwnership.Claim initial,
+                           TechnicalCraftingRecipes.Recipe canonical) {
         Objects.requireNonNull(initial, "initial");
+        Objects.requireNonNull(canonical, "canonical");
         if (initial.phase() != PoweredIntakeOwnership.Phase.PREPARED ||
                 initial.revision() != 0) return Outcome.INVALID;
-        TileState state = tile(block, initial.owner());
+        Dispenser state = tile(block, initial.owner());
         if (state == null) return Outcome.INVALID;
         var container = state.getPersistentDataContainer();
-        // Do not replace an unknown type, legacy schema or broken record.
-        if (container.has(INSTALLATION) || container.has(CLAIM)) return Outcome.STALE;
+        // The provisioning step must already have written EXACTLY one
+        // owner marker. No old claim or foreign PDC can be adopted.
+        if (container.getKeys().size() != 1 || container.has(CLAIM) ||
+                !initial.owner().installation().toString().equals(
+                        container.get(INSTALLATION, PersistentDataType.STRING)))
+            return Outcome.STALE;
+        if (!Arrays.equals(initial.sourceBefore(), state.getInventory().getContents()))
+            return Outcome.STALE;
         byte[] serialized = initial.encode();
-        container.set(INSTALLATION, PersistentDataType.STRING,
-                initial.owner().installation().toString());
+        try {
+            var verified = PoweredIntakeOwnership.Claim.decode(
+                    serialized, initial.owner(), canonical);
+            if (!Arrays.equals(serialized, verified.encode())) return Outcome.INVALID;
+        } catch (IllegalArgumentException invalid) {
+            return Outcome.INVALID;
+        }
         container.set(CLAIM, PersistentDataType.BYTE_ARRAY, serialized);
         try {
             if (!state.update(false, false)) return Outcome.UNCERTAIN;
@@ -123,18 +207,18 @@ final class PoweredTileOwnershipStore {
     }
 
     /** No scanning, no chunk tickets and no automatic initial state repair. */
-    private static TileState tile(Block block, PoweredRecoveryRecord.Owner owner) {
+    private static Dispenser tile(Block block, PoweredRecoveryRecord.Owner owner) {
         Objects.requireNonNull(owner, "owner");
-        if (block == null || !Bukkit.isPrimaryThread()) return null;
-        if (!owner.world().equals(block.getWorld().getUID()) ||
+        if (block == null || !owner.world().equals(block.getWorld().getUID()) ||
                 owner.x() != block.getX() || owner.y() != block.getY() ||
-                owner.z() != block.getZ() ||
-                !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
-            return null;
-        // This internal prototype is bound only to the genuine nine-slot
-        // Dispenser used by the recovery and intake fixtures. Never mark a
-        // chest/hopper/foreign tile as a machine by invoking install().
-        if (block.getType() != Material.DISPENSER) return null;
+                owner.z() != block.getZ()) return null;
+        return rawDispenser(block);
+    }
+
+    private static Dispenser rawDispenser(Block block) {
+        if (block == null || !Bukkit.isPrimaryThread()) return null;
+        if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) ||
+                block.getType() != Material.DISPENSER) return null;
         return block.getState() instanceof Dispenser state ? state : null;
     }
 

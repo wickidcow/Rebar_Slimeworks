@@ -32,10 +32,8 @@ final class PoweredIntakeOwnershipNativeChecks {
     private static final Class<?> LEDGER = ProductionInternals.type("PoweredIntakeOwnership");
     private static final Class<?> CLAIM = ProductionInternals.type("PoweredIntakeOwnership$Claim");
     private static final Class<?> STORE = ProductionInternals.type("PoweredTileOwnershipStore");
+    private static final Class<?> PROVISION = ProductionInternals.type("PoweredTileOwnershipStore$Provision");
     private static final Class<?> OBSERVED = ProductionInternals.type("PoweredTileOwnershipStore$Observed");
-
-    private static final UUID PENDING_MACHINE = UUID.fromString("e114e3a2-2403-4337-b14f-d736bc03eeca");
-    private static final UUID ESCROW_MACHINE = UUID.fromString("3930e75e-8150-416a-a366-f23ddfaba3c7");
     private static final UUID PENDING_JOB = UUID.fromString("115737e1-95b5-4521-bc6f-037a8e5d9c78");
     private static final UUID ESCROW_JOB = UUID.fromString("51e01d27-fbb6-4276-9528-d463e3a97b5d");
     private static final int X = 93, Z_PENDING = 126, Z_ESCROW = 127;
@@ -50,14 +48,35 @@ final class PoweredIntakeOwnershipNativeChecks {
                 "Ownership fixtures must not overwrite existing blocks");
         pendingBlock.setType(Material.DISPENSER, false);
         escrowBlock.setType(Material.DISPENSER, false);
+        // Two independently placed empty dispensers acquire distinct new
+        // installation IDs BEFORE a work claim or any ingredients exist.
+        Object pendingProvision = provision(pendingBlock);
+        Object escrowProvision = provision(escrowBlock);
+        require(outcome(ProductionInternals.invoke(pendingProvision, "outcome", new Class<?>[0]))
+                        .equals("APPLIED") &&
+                outcome(ProductionInternals.invoke(escrowProvision, "outcome", new Class<?>[0]))
+                        .equals("APPLIED"),
+                "Newly placed empty machines were not provisioned");
+        UUID pendingId = provisionId(pendingProvision), escrowId = provisionId(escrowProvision);
+        require(!pendingId.equals(escrowId) &&
+                pendingId.equals(readInstallation(pendingBlock)) &&
+                escrowId.equals(readInstallation(escrowBlock)) &&
+                outcome(ProductionInternals.invoke(provision(pendingBlock), "outcome", new Class<?>[0]))
+                        .equals("STALE"),
+                "Provisioning reused or silently changed an installation UUID");
+
+        // A dispenser containing items, or with foreign PDC, cannot be
+        // converted into a machine just because the carrier matches.
+        verifyProvisioningRefusals(world);
         var pendingInventory = inventory(pendingBlock);
         var escrowInventory = inventory(escrowBlock);
         pendingInventory.setContents(doubled(canonical.inputs()));
         escrowInventory.setContents(doubled(canonical.inputs()));
         var pendingBefore = snapshot(pendingInventory);
         var escrowBefore = snapshot(escrowInventory);
-        var pendingOwner = owner(world, pendingBlock, PENDING_MACHINE);
-        var escrowOwner = owner(world, escrowBlock, ESCROW_MACHINE);
+        var pendingOwner = owner(world, pendingBlock, pendingId);
+        var escrowOwner = owner(world, escrowBlock, escrowId);
+        logger.info("SLIMEWORKS_NATIVE_POWERED_INSTALLATION_STAGED (distinct generated UUIDs, empty carriers and foreign PDC refusal)");
 
         var prepared = prepareClaim(canonical, pendingBefore, pendingInventory.getMaxStackSize(),
                 pendingOwner, PENDING_JOB);
@@ -72,11 +91,27 @@ final class PoweredIntakeOwnershipNativeChecks {
                 phase(onRestart(parked)).equals("QUARANTINED"),
                 "An initial persisted intake could be retried on restart");
 
-        require(outcome(install(pendingBlock, prepared)).equals("APPLIED") &&
-                outcome(install(escrowBlock, escrowPrepared)).equals("APPLIED"),
-                "Could not bind fresh ownership claims to physical dispenser tiles");
-        require(outcome(install(pendingBlock, prepared)).equals("STALE"),
-                "A second installation reused the same tile ownership");
+        var forgedOwner = owner(world, pendingBlock, escrowId);
+        var forged = prepareClaim(canonical, pendingBefore,
+                pendingInventory.getMaxStackSize(), forgedOwner, PENDING_JOB);
+        require(outcome(install(pendingBlock, forged, canonical)).equals("STALE"),
+                "Foreign installation UUID attached to fresh tile");
+        var originalSlot = pendingInventory.getItem(3);
+        pendingInventory.setItem(3, ItemStack.of(Material.DIRT));
+        require(outcome(install(pendingBlock, prepared, canonical)).equals("STALE"),
+                "Stale ingredient snapshot attached to provisioned tile");
+        pendingInventory.setItem(3, originalSlot);
+        var wrongOutput = canonical.output();
+        wrongOutput.setAmount(2);
+        var changedRecipe = new TechnicalCraftingRecipes.Recipe(canonical.id(), canonical.title(),
+                canonical.grid(), wrongOutput);
+        require(outcome(install(pendingBlock, prepared, changedRecipe)).equals("INVALID"),
+                "A changed recipe was allowed to claim prepared inputs");
+        require(outcome(install(pendingBlock, prepared, canonical)).equals("APPLIED") &&
+                outcome(install(escrowBlock, escrowPrepared, canonical)).equals("APPLIED"),
+                "Could not bind canonical claims to independently provisioned tiles");
+        require(outcome(install(pendingBlock, prepared, canonical)).equals("STALE"),
+                "A second claim reused existing installation ownership");
         require(Arrays.equals(baseline, bytes(prepared)) &&
                 Arrays.equals(pendingBefore, snapshot(pendingInventory)) &&
                 Arrays.equals(escrowBefore, snapshot(escrowInventory)),
@@ -138,8 +173,14 @@ final class PoweredIntakeOwnershipNativeChecks {
                 escrowBlock.getType() == Material.DISPENSER,
                 "Saved machine-owned source tiles were replaced on restart");
 
-        var pendingOwner = owner(world, pendingBlock, PENDING_MACHINE);
-        var escrowOwner = owner(world, escrowBlock, ESCROW_MACHINE);
+        // No fixed test-only IDs are supplied after restart: read the actual
+        // persisted UUIDs from the original blocks in the new JVM.
+        UUID pendingId = readInstallation(pendingBlock);
+        UUID escrowId = readInstallation(escrowBlock);
+        require(!pendingId.equals(escrowId),
+                "Two independent machine installations collapsed to one identity");
+        var pendingOwner = owner(world, pendingBlock, pendingId);
+        var escrowOwner = owner(world, escrowBlock, escrowId);
         Object observedPending = read(pendingBlock, pendingOwner, canonical);
         Object observedEscrow = read(escrowBlock, escrowOwner, canonical);
         byte[] pendingRaw = bytes(observedPending), escrowRaw = bytes(observedEscrow);
@@ -176,6 +217,29 @@ final class PoweredIntakeOwnershipNativeChecks {
         refuseRead(pendingBlock, pendingOwner, canonical);
         PoweredMachineReconciliationNativeChecks.verifyReplaced(
                 pendingBlock, pendingOwner, canonical);
+
+        // Brand-new placement at EXACTLY the old coordinates must mint a
+        // different identity. Refilled contents cannot let the old claim
+        // migrate into the new machine's inventory or bypass its new owner.
+        var replacement = provision(pendingBlock);
+        require(outcome(ProductionInternals.invoke(replacement, "outcome", new Class<?>[0]))
+                        .equals("APPLIED") &&
+                !pendingId.equals(provisionId(replacement)) &&
+                provisionId(replacement).equals(readInstallation(pendingBlock)),
+                "Replacement dispenser reused stale installation UUID");
+        inventory(pendingBlock).setContents(doubled(canonical.inputs()));
+        var stalePrepared = prepareClaim(canonical, snapshot(inventory(pendingBlock)),
+                inventory(pendingBlock).getMaxStackSize(), pendingOwner, PENDING_JOB);
+        require(outcome(install(pendingBlock, stalePrepared, canonical)).equals("STALE"),
+                "Old machine installed a claim on the replacement block");
+        refuseRead(pendingBlock, pendingOwner, canonical);
+        var replacementOwner = owner(world, pendingBlock, provisionId(replacement));
+        var replacementClaim = prepareClaim(canonical, snapshot(inventory(pendingBlock)),
+                inventory(pendingBlock).getMaxStackSize(), replacementOwner, UUID.randomUUID());
+        require(outcome(install(pendingBlock, replacementClaim, canonical)).equals("APPLIED") &&
+                phase(claim(read(pendingBlock, replacementOwner, canonical))).equals("PREPARED") &&
+                phase(onRestart(claim(read(pendingBlock, replacementOwner, canonical)))).equals("QUARANTINED"),
+                "Freshly provisioned machine could not keep a distinct, stopped job");
         require(Arrays.equals(escrowRaw, bytes(read(escrowBlock, escrowOwner, canonical))) &&
                 Arrays.equals(sourceAfter(escrow), snapshot(inventory(escrowBlock))),
                 "Replacement changed a different machine's saved state");
@@ -196,7 +260,48 @@ final class PoweredIntakeOwnershipNativeChecks {
         inventory(escrowBlock).clear();
         escrowBlock.setType(Material.AIR, false);
         pendingBlock.setType(Material.AIR, false);
+        logger.info("SLIMEWORKS_NATIVE_POWERED_INSTALLATION_RESTART_PASS (saved owners, replacement UUID and no stale adoption)");
         logger.info("SLIMEWORKS_NATIVE_POWERED_INTAKE_OWNERSHIP_RESTART_PASS (quarantine, old owner refusal, no output)");
+    }
+
+    /**
+     * Reject dirty/filled or wrongly typed foreign dispenser data before
+     * an owner ID is generated. No failed attempt may erase prior PDC.
+     */
+    private static void verifyProvisioningRefusals(World world) {
+        Block foreign = target(world, Z_ESCROW + 3);
+        Block filled = target(world, Z_ESCROW + 4);
+        Block wrongCarrier = target(world, Z_ESCROW + 5);
+        require(foreign.getType().isAir() && filled.getType().isAir() &&
+                wrongCarrier.getType().isAir(),
+                "Provisioning negative fixtures would overwrite world blocks");
+        foreign.setType(Material.DISPENSER, false);
+        filled.setType(Material.DISPENSER, false);
+        wrongCarrier.setType(Material.CHEST, false);
+        try {
+            var foreignState = (Dispenser) foreign.getState();
+            var foreignKey = new org.bukkit.NamespacedKey("anotheraddon", "owner");
+            foreignState.getPersistentDataContainer().set(foreignKey,
+                    org.bukkit.persistence.PersistentDataType.STRING, "keep-private");
+            require(foreignState.update(false, false), "Could not stage foreign tile metadata");
+            inventory(filled).setItem(0, ItemStack.of(Material.DIAMOND));
+            require(outcome(ProductionInternals.invoke(provision(foreign), "outcome",
+                            new Class<?>[0])).equals("STALE") &&
+                    outcome(ProductionInternals.invoke(provision(filled), "outcome",
+                            new Class<?>[0])).equals("STALE") &&
+                    outcome(ProductionInternals.invoke(provision(wrongCarrier), "outcome",
+                            new Class<?>[0])).equals("INVALID"),
+                    "Filled, foreign-registered or wrong-carrier block was claimed as a fresh machine");
+            require("keep-private".equals(((Dispenser) foreign.getState())
+                            .getPersistentDataContainer().get(foreignKey,
+                                    org.bukkit.persistence.PersistentDataType.STRING)) &&
+                    inventory(filled).getItem(0).getType() == Material.DIAMOND,
+                    "Refused provisioning changed foreign data or original inputs");
+        } finally {
+            foreign.setType(Material.AIR, false);
+            filled.setType(Material.AIR, false);
+            wrongCarrier.setType(Material.AIR, false);
+        }
     }
 
     private static Object prepareClaim(TechnicalCraftingRecipes.Recipe recipe, ItemStack[] source,
@@ -231,9 +336,26 @@ final class PoweredIntakeOwnershipNativeChecks {
         return ((Dispenser) block.getState()).getInventory();
     }
 
-    private static Object install(Block block, Object claim) {
+    private static Object provision(Block block) {
+        return ProductionInternals.invokeStatic(STORE, "provisionFresh",
+                new Class<?>[]{Block.class}, block);
+    }
+
+    private static UUID provisionId(Object provision) {
+        require(provision.getClass() == PROVISION, "Unexpected provisioning record class");
+        return (UUID) ProductionInternals.invoke(provision, "installation", new Class<?>[0]);
+    }
+
+    private static UUID readInstallation(Block block) {
+        return (UUID) ProductionInternals.invokeStatic(STORE, "readInstallation",
+                new Class<?>[]{Block.class}, block);
+    }
+
+    private static Object install(Block block, Object claim,
+                                  TechnicalCraftingRecipes.Recipe canonical) {
         return ProductionInternals.invokeStatic(STORE, "install",
-                new Class<?>[]{Block.class, CLAIM}, block, claim);
+                new Class<?>[]{Block.class, CLAIM, TechnicalCraftingRecipes.Recipe.class},
+                block, claim, canonical);
     }
 
     private static Object read(Block block, Object owner, TechnicalCraftingRecipes.Recipe canonical) {

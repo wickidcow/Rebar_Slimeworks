@@ -5,6 +5,12 @@ Perform on a **disposable test server** with Paper 26.3, Java 25, upstream Rebar
 0.47.0-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
 SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this test.
 
+## Future authentic machine placement qualification (NOT yet enabled)
+
+- [ ] Once real powered-machine items and a permission/protection-aware placement listener exist, verify that each *authentic* new placement receives a unique server-generated installation UUID that is never read from the item metadata. Distinct machines and reinstalling at the same coordinate must never reuse one owner token.
+- [ ] Verify prefilled, foreign-tagged, corrupt, already-claimed and wrong-carrier tiles refuse adoption without changing their PDC or inventory. Check stale ingredients and changed canonical recipes between provisioning and claim attachment; a failed/uncertain PDC update must not auto-retry, drop inputs or create output.
+- [ ] Validate a full clean restart preserves owner/recipe evidence and stops prepared/pending/escrowed work for explicit reconciliation. Separate abrupt-crash durability, protection plugin ordering and loaded-chunk/Folia tests are required before enabling any automated production logic.
+
 ## Future operator reconciliation qualification (NOT available in this candidate)
 
 - [ ] When powered machines and an administrator-only reconciliation workflow are implemented, verify that missing, foreign, wrong-type and corrupt saved ownership is reported without silently clearing evidence, moving items or spawning output.
