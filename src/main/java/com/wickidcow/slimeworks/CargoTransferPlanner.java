@@ -36,7 +36,7 @@ public final class CargoTransferPlanner {
     public enum Status { READY, INVALID_REQUEST, SOURCE_UNAVAILABLE, INPUT_MISSING, OUTPUT_BLOCKED }
 
     public record Result(Status status, Transfer transfer) {
-        Result {
+        public Result {
             Objects.requireNonNull(status, "status");
             if ((status == Status.READY) != (transfer != null))
                 throw new IllegalArgumentException("A ready transfer requires a plan");
