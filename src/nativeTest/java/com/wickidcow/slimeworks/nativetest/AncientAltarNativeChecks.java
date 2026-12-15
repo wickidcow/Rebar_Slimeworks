@@ -202,6 +202,37 @@ final class AncientAltarNativeChecks {
                         "Ambiguous pedestal caused an unjustified partial refund at index " + i);
             }
             logger.info("SLIMEWORKS_NATIVE_ALTAR_PEDESTAL_AMBIGUITY_PASS (foreign pedestal change, all refunds withheld)");
+
+            // A setter may succeed without throwing while a synchronous
+            // third-party callback alters an already-debited pedestal.
+            // The apparent credit must not turn that into a successful ritual.
+            fill(inventories, items, 2);
+            storage.clear();
+            storage.setItem(4, amount(obsidian, 2));
+            before = snapshots(inventories);
+            playerBefore = snapshot(storage);
+            proxy.beforeWrite = () -> inventories.get(0).setItem(0, ItemStack.of(Material.DIAMOND, 3));
+            proxy.fault = "CREDIT_AND_ALTER_PEDESTAL";
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.COMMIT_FAILED &&
+                    Arrays.equals(playerBefore, snapshot(storage)) &&
+                    ItemStack.of(Material.DIAMOND, 3).equals(inventories.get(0).getItem(0)),
+                    "Altar accepted successful credit despite changed source, or overwrote foreign state");
+            for (int i = 1; i < inventories.size(); i++) {
+                var item = inventories.get(i).getItem(0);
+                check(item != null && item.getAmount() == 1 && item.isSimilar(before.get(i)[0]),
+                        "Altar refunded an unrelated pedestal after ambiguous credit at index " + i);
+            }
+            // Reset disposable fixtures only, then confirm the success path
+            // still completes exactly one recipe with the same native inputs.
+            fill(inventories, items, 2);
+            storage.clear();
+            storage.setItem(4, amount(obsidian, 2));
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.CRAFTED &&
+                    items.blankRune().equals(storage.getItem(0)) && obsidian.equals(storage.getItem(4)),
+                    "Ordinary altar credit failed after the controlled fault");
+            for (Inventory inventory : inventories)
+                check(inventory.getItem(0).getAmount() == 1, "Ordinary ritual debit mismatch");
+            logger.info("SLIMEWORKS_NATIVE_ALTAR_CREDIT_SOURCE_RECHECK_PASS (normal-return credit callback, no stale success, exact normal control)");
         } finally {
             storage.clear();
             inventories.forEach(Inventory::clear);
@@ -377,6 +408,11 @@ final class AncientAltarNativeChecks {
                                 throw new IllegalStateException("test divergent player");
                             }
                             if (!next.equals("IGNORE")) inventory.setContents((ItemStack[]) args[0]);
+                            if (next.equals("CREDIT_AND_ALTER_PEDESTAL")) {
+                                Runnable hook = beforeWrite;
+                                beforeWrite = () -> {};
+                                hook.run();
+                            }
                             if (next.equals("AFTER")) throw new IllegalStateException("test after");
                             yield null;
                         }

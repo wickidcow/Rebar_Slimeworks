@@ -217,26 +217,33 @@ public final class AncientAltarSupport implements Listener {
         boolean playerWriteAttempted = false;
         try {
             for (Debit debit : debits) {
-                if (!PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()))
-                    throw new IllegalStateException("Altar input acquired a powered reservation");
+                // Earlier setters may have synchronously changed a later source.
+                if (!matchesPedestal(debit, debit.before()))
+                    throw new IllegalStateException("Altar input changed before its debit");
                 attempted++;
                 debit.inventory().setContents(copy(debit.after()));
-                if (!Arrays.equals(debit.after(), debit.inventory().getContents()))
+                if (!matchesPedestal(debit, debit.after()))
                     throw new IllegalStateException("Pedestal debit not confirmed");
             }
-            if (!isAltar(altar.getState()) || player.getHeldItemSlot() != held ||
+            if (!loaded(altar) || !isAltar(altar.getState()) || player.getHeldItemSlot() != held ||
                     !Arrays.equals(before, player.getStorageContents()))
                 throw new IllegalStateException("Altar or player changed during ritual");
             for (Debit debit : debits)
-                if (!loaded(debit.block()) ||
-                        !PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) ||
-                        !isPedestal(debit.block().getState()) ||
-                        !Arrays.equals(debit.after(), debit.inventory().getContents()))
+                if (!matchesPedestal(debit, debit.after()))
                     throw new IllegalStateException("Pedestal changed during ritual");
             playerWriteAttempted = true;
             player.setStorageContents(copy(after));
             if (!Arrays.equals(after, player.getStorageContents()))
                 throw new IllegalStateException("Player result not confirmed");
+            // A setter may return normally while a synchronous callback edits
+            // an already-debited source. A valid player credit alone does not
+            // prove the entire ritual committed. Reuse the conservative
+            // rollback path; never overwrite a divergent source.
+            if (!loaded(altar) || !isAltar(altar.getState()))
+                throw new IllegalStateException("Altar changed during player credit");
+            for (Debit debit : debits)
+                if (!matchesPedestal(debit, debit.after()))
+                    throw new IllegalStateException("Pedestal changed during player credit");
             return Status.CRAFTED;
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS altar ritual commit failed at " + altar.getLocation() + ": " + failure);
@@ -299,6 +306,13 @@ public final class AncientAltarSupport implements Listener {
             player.setStorageContents(copy(before));
         } catch (RuntimeException failure) { logger.severe("Altar player rollback write failed: " + failure); }
         return matchesPlayer(player, before);
+    }
+
+    private static boolean matchesPedestal(Debit debit, ItemStack[] expected) {
+        return loaded(debit.block()) &&
+                PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) &&
+                isPedestal(debit.block().getState()) &&
+                Arrays.equals(expected, debit.inventory().getContents());
     }
 
     private boolean safeToRefund(Debit debit) {
