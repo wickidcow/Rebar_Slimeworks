@@ -157,8 +157,9 @@ public final class SingleInputMachine {
         }
 
         Inventory sourceInventory = dispenser.getInventory();
+        int sourceLimit = sourceInventory.getMaxStackSize();
         ItemStack[] sourceBefore = copy(sourceInventory.getContents());
-        if (sourceBefore.length != 9 || !valid(sourceBefore, sourceInventory.getMaxStackSize())) {
+        if (sourceLimit < 1 || sourceBefore.length != 9 || !valid(sourceBefore, sourceLimit)) {
             return Status.INVALID_INVENTORY;
         }
         // Reserve quantities without cloning a second snapshot for rejected recipes.
@@ -178,29 +179,40 @@ public final class SingleInputMachine {
         Inventory destination = chest == null ? sourceInventory : chest.getInventory();
         ItemStack[] capacitySnapshot = chest == null ? sourceAfter : copy(destination.getContents());
         int limit = destination.getMaxStackSize();
-        if (!valid(capacitySnapshot, limit)) return Status.OUTPUT_BLOCKED;
+        if (limit < 1 || !valid(capacitySnapshot, limit)) return Status.OUTPUT_BLOCKED;
         for (ItemStack candidate : results) {
             if (!OutputChestSupport.insertResult(capacitySnapshot, candidate, limit, false)) return Status.OUTPUT_BLOCKED;
         }
 
-        if (outputChests != null && !outputChests.routeStillMatches(dispenserBlock, route))
+        // The random choice must not proceed against a stale capacity or source.
+        // In particular, local output capacity is also the source's capacity.
+        if ((outputChests != null && !outputChests.routeStillMatches(dispenserBlock, route)) ||
+                !PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock) ||
+                sourceInventory.getMaxStackSize() != sourceLimit ||
+                destination.getMaxStackSize() != limit ||
+                !Arrays.equals(sourceBefore, sourceInventory.getContents()) ||
+                (chest != null && !Arrays.equals(capacitySnapshot, destination.getContents())))
             return Status.CHANGED;
         int selected = roll.getAsInt();
         if (selected < 0 || selected >= results.size()) return Status.INVALID_INVENTORY;
         ItemStack result = results.get(selected);
         if (!available(dispenserBlock) ||
                 !PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock) ||
-                (outputChests != null && !outputChests.routeStillMatches(dispenserBlock, route)))
+                (outputChests != null && !outputChests.routeStillMatches(dispenserBlock, route)) ||
+                sourceInventory.getMaxStackSize() != sourceLimit ||
+                destination.getMaxStackSize() != limit)
             return Status.CHANGED;
         if (chest != null) {
             OutputChestSupport.Delivery delivery =
                     OutputChestSupport.previewInsertion(destination, result);
             if (delivery == null) return Status.OUTPUT_BLOCKED;
             if (!PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock) ||
+                    !outputChests.routeStillMatches(dispenserBlock, route) ||
+                    sourceInventory.getMaxStackSize() != sourceLimit ||
+                    destination.getMaxStackSize() != limit ||
                     !Arrays.equals(sourceBefore, sourceInventory.getContents()) ||
                     !Arrays.equals(capacitySnapshot, delivery.before()) ||
-                    !OutputChestSupport.stillMatches(delivery) ||
-                    !outputChests.routeStillMatches(dispenserBlock, route)) {
+                    !OutputChestSupport.stillMatches(delivery)) {
                 return Status.CHANGED;
             }
             return ExternalInventoryCommit.commit(sourceInventory, sourceBefore, sourceAfter,
@@ -213,6 +225,7 @@ public final class SingleInputMachine {
             return Status.OUTPUT_BLOCKED;
         }
         if (!PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock) ||
+                sourceInventory.getMaxStackSize() != sourceLimit ||
                 !Arrays.equals(sourceBefore, sourceInventory.getContents())) {
             return Status.CHANGED;
         }

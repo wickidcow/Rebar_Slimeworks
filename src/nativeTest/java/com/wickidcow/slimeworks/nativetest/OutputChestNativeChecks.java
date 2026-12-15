@@ -183,6 +183,9 @@ final class OutputChestNativeChecks {
             // Unknown earlier neighbor must block rather than select the known east chest.
             checkUnknownRoutes(world, items, chests, machine, table, dispenser, nativeChest, inputs, outputs, log);
 
+            checkManualCapacityDrift(dispenser, nativeChest, inputs, outputs, chests, log);
+            log.info("SLIMEWORKS_NATIVE_MANUAL_CAPACITY_DRIFT_PASS");
+
             // Full adjacent chest must block without silently falling back.
             outputs.clear();
             for (int i = 0; i < outputs.getSize(); i++) {
@@ -354,6 +357,101 @@ final class OutputChestNativeChecks {
                 "Fresh held operation must debit one gravel and deliver one flint only");
         storage.clear();
         // Existing positive and local fallback cases continue below.
+    }
+
+    /**
+     * Keep real Paper tile inventories, but report a controlled per-wrapper
+     * capacity. Paper need not preserve a custom max across fresh wrappers.
+     * Only the synchronous callback changes the advertised limit.
+     */
+    private static void checkManualCapacityDrift(Block dispenser, Block east,
+                                                 Inventory inputs, Inventory outputs,
+                                                 OutputChestSupport chests, Logger log) {
+        var sourceLimit = new java.util.concurrent.atomic.AtomicInteger(64);
+        var outputLimit = new java.util.concurrent.atomic.AtomicInteger(64);
+        Inventory source = capacityWrapper(inputs, sourceLimit);
+        Inventory output = capacityWrapper(outputs, outputLimit);
+        Dispenser sourceState = (Dispenser) dispenser.getState();
+        Chest outputState = (Chest) east.getState();
+        Dispenser wrappedSource = (Dispenser) Proxy.newProxyInstance(Dispenser.class.getClassLoader(),
+                new Class<?>[]{Dispenser.class}, (proxy, method, args) ->
+                        method.getName().equals("getInventory") ? source : method.invoke(sourceState, args));
+        Chest wrappedOutput = (Chest) Proxy.newProxyInstance(Chest.class.getClassLoader(),
+                new Class<?>[]{Chest.class}, (proxy, method, args) ->
+                        method.getName().equals("getInventory") ? output : method.invoke(outputState, args));
+        Block wrappedEast = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (proxy, method, args) ->
+                        method.getName().equals("getState") && (args == null || args.length == 0)
+                                ? wrappedOutput : method.invoke(east, args));
+        Block anchor = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getState") && (args == null || args.length == 0))
+                        return wrappedSource;
+                    if (method.getName().equals("getRelative") && args != null && args.length == 1 &&
+                            args[0] == BlockFace.EAST) return wrappedEast;
+                    return method.invoke(dispenser, args);
+                });
+
+        inputs.clear();
+        outputs.clear();
+        inputs.setItem(0, ItemStack.of(Material.STONE, 2));
+        var before = snapshot(inputs);
+        var outputBefore = snapshot(outputs);
+        var rolls = new java.util.concurrent.atomic.AtomicInteger();
+        var match = (java.util.function.Predicate<ItemStack>) stack -> stack.isSimilar(ItemStack.of(Material.STONE));
+        var rewards = List.of(ItemStack.of(Material.BOWL, 2));
+        try {
+            for (OutputChestSupport routing : new OutputChestSupport[]{null, chests}) {
+                sourceLimit.set(0);
+                var invalid = com.wickidcow.slimeworks.SingleInputMachine.processRandom(anchor, match,
+                        rewards, () -> { rolls.incrementAndGet(); return 0; }, routing, log);
+                require(invalid == com.wickidcow.slimeworks.SingleInputMachine.Status.INVALID_INVENTORY &&
+                        rolls.get() == 0, "Invalid source capacity must refuse before choosing an outcome");
+                sourceLimit.set(64);
+                var changed = com.wickidcow.slimeworks.SingleInputMachine.processRandom(anchor, match,
+                        rewards, () -> { rolls.incrementAndGet(); sourceLimit.set(1); return 0; }, routing, log);
+                require(changed == com.wickidcow.slimeworks.SingleInputMachine.Status.CHANGED &&
+                        rolls.get() == 1, "Late source capacity change must refuse the entire transaction");
+                require(Arrays.equals(before, snapshot(inputs)) && Arrays.equals(outputBefore, snapshot(outputs)),
+                        "Source capacity drift changed either real tile inventory");
+                sourceLimit.set(64);
+                rolls.set(0);
+            }
+            outputLimit.set(0);
+            var blocked = com.wickidcow.slimeworks.SingleInputMachine.processRandom(anchor, match,
+                    rewards, () -> { rolls.incrementAndGet(); return 0; }, chests, log);
+            require(blocked == com.wickidcow.slimeworks.SingleInputMachine.Status.OUTPUT_BLOCKED &&
+                    rolls.get() == 0, "Invalid routed capacity must not select an outcome");
+            outputLimit.set(64);
+            var changed = com.wickidcow.slimeworks.SingleInputMachine.processRandom(anchor, match,
+                    rewards, () -> { rolls.incrementAndGet(); outputLimit.set(1); return 0; }, chests, log);
+            require(changed == com.wickidcow.slimeworks.SingleInputMachine.Status.CHANGED && rolls.get() == 1,
+                    "Late routed capacity change must refuse the entire transaction");
+            require(Arrays.equals(before, snapshot(inputs)) && Arrays.equals(outputBefore, snapshot(outputs)),
+                    "Output capacity drift changed either real tile inventory");
+
+            outputLimit.set(64);
+            var recovered = com.wickidcow.slimeworks.SingleInputMachine.processRandom(anchor, match,
+                    rewards, () -> { rolls.incrementAndGet(); return 0; }, chests, log);
+            require(recovered == com.wickidcow.slimeworks.SingleInputMachine.Status.CRAFTED && rolls.get() == 2,
+                    "A fresh routed operation must recover after restoring capacity");
+            ItemStack[] expectedInput = before.clone(), expectedOutput = outputBefore.clone();
+            expectedInput[0] = ItemStack.of(Material.STONE);
+            expectedOutput[0] = ItemStack.of(Material.BOWL, 2);
+            require(Arrays.equals(expectedInput, snapshot(inputs)) &&
+                    Arrays.equals(expectedOutput, snapshot(outputs)),
+                    "Capacity recovery must consume exactly one stone and deliver two bowls only");
+        } finally {
+            inputs.clear();
+            outputs.clear();
+        }
+    }
+
+    private static Inventory capacityWrapper(Inventory inventory,
+                                              java.util.concurrent.atomic.AtomicInteger limit) {
+        return (Inventory) Proxy.newProxyInstance(Inventory.class.getClassLoader(),
+                new Class<?>[]{Inventory.class}, (proxy, method, args) ->
+                        method.getName().equals("getMaxStackSize") ? limit.get() : method.invoke(inventory, args));
     }
 
     private static void checkMergePlacement(World world, SlimeworksItems items,
