@@ -586,6 +586,7 @@ final class OutputChestNativeChecks {
                     valid, log, "combined source"), "Combined chest source accepted");
             require(Arrays.equals(after, snapshot(source)), "Rejected combined inventory changed source");
             checkCommitReentrancy(source, distinct, log);
+            checkCommitCapacity(source, distinct, log);
         } finally {
             source.clear();
             distinct.clear();
@@ -660,6 +661,56 @@ final class OutputChestNativeChecks {
         require(ExternalInventoryCommit.commitLocal(destination, nestedBefore, nestedAfter, log, "sequential local") &&
                 ItemStack.of(Material.DIAMOND).equals(destination.getItem(0)), "Sequential local commit rejected");
         log.info("SLIMEWORKS_NATIVE_SHARED_COMMIT_REENTRANCY_PASS");
+    }
+
+    private static void checkCommitCapacity(Inventory source, Inventory destination, Logger log) {
+        source.clear();
+        destination.clear();
+        source.setItem(0, ItemStack.of(Material.STONE, 2));
+        ItemStack[] before = snapshot(source);
+        ItemStack[] after = snapshot(source);
+        after[0].setAmount(1);
+        var limit = new java.util.concurrent.atomic.AtomicInteger(1);
+        Inventory limited = capacityWrapper(source, limit);
+        require(!ExternalInventoryCommit.commitLocal(limited, before, after, log, "invalid shared capacity") &&
+                Arrays.equals(before, snapshot(source)), "Shared commit accepted an over-capacity snapshot");
+
+        limit.set(64);
+        var outputLimit = new java.util.concurrent.atomic.AtomicInteger(64);
+        Inventory output = capacityWrapper(destination, outputLimit);
+        var delivery = OutputChestSupport.previewInsertion(output, ItemStack.of(Material.BOWL, 2));
+        require(delivery != null, "Capacity fixture needs output space");
+        Inventory wrapped = (Inventory) Proxy.newProxyInstance(Inventory.class.getClassLoader(),
+                new Class<?>[]{Inventory.class}, (proxy, method, args) -> {
+                    if (!method.getName().equals("setContents")) return method.invoke(source, args);
+                    source.setContents((ItemStack[]) args[0]);
+                    outputLimit.set(1);
+                    return null;
+                });
+        require(!ExternalInventoryCommit.commit(wrapped, before, after, delivery, log, "capacity drift during debit") &&
+                Arrays.equals(before, snapshot(source)) && destination.isEmpty(),
+                "Changed output capacity must prevent credit and safely refund debit");
+        outputLimit.set(64);
+        require(ExternalInventoryCommit.commit(source, before, after, delivery, log, "capacity retry") &&
+                Arrays.equals(after, snapshot(source)) && ItemStack.of(Material.BOWL, 2).equals(destination.getItem(0)),
+                "Fresh shared transfer after capacity refusal failed");
+
+        // After a write, the original stack may no longer fit. Do not
+        // overwrite the smaller current state with an unsafe old snapshot.
+        source.clear();
+        source.setItem(0, ItemStack.of(Material.STONE, 2));
+        limit.set(64);
+        Inventory shrinking = (Inventory) Proxy.newProxyInstance(Inventory.class.getClassLoader(),
+                new Class<?>[]{Inventory.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getMaxStackSize")) return limit.get();
+                    if (!method.getName().equals("setContents")) return method.invoke(source, args);
+                    source.setContents((ItemStack[]) args[0]);
+                    limit.set(1);
+                    return null;
+                });
+        require(!ExternalInventoryCommit.commitLocal(shrinking, before, after, log, "unsafe capacity rollback") &&
+                Arrays.equals(after, snapshot(source)), "Shared rollback wrote an over-capacity refund");
+        log.info("SLIMEWORKS_NATIVE_SHARED_COMMIT_CAPACITY_PASS");
     }
 
     private static Player proxyPlayer() {

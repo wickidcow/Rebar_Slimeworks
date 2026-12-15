@@ -12,6 +12,7 @@ import java.util.logging.Logger;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 /** Bounded synchronous local and two-inventory commits; not crash-durable.
  * Callers preflight and recheck snapshots on the owning server thread. */
@@ -47,7 +48,7 @@ public final class ExternalInventoryCommit {
         return guarded(() -> {
             Inventory destination = delivery.inventory();
             if (!distinctBlockInventories(source, destination, logger, context)) return false;
-            return commitSource(source::getContents, source::setContents,
+            return commitSource(source::getContents, source::setContents, source::getMaxStackSize,
                     sourceBefore, sourceAfter, delivery, logger, context);
         });
     }
@@ -58,7 +59,7 @@ public final class ExternalInventoryCommit {
                                         Logger logger, String context) {
         return guarded(() -> {
             if (source == delivery.inventory() || delivery.inventory() instanceof DoubleChestInventory) return false;
-            return commitSource(source::getStorageContents, source::setStorageContents,
+            return commitSource(source::getStorageContents, source::setStorageContents, source::getMaxStackSize,
                     sourceBefore, sourceAfter, delivery, logger, context);
         });
     }
@@ -91,6 +92,7 @@ public final class ExternalInventoryCommit {
     }
 
     private static boolean commitSource(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                        IntSupplier sourceCapacity,
                                         ItemStack[] sourceBefore, ItemStack[] sourceAfter,
                                         OutputChestSupport.Delivery delivery, Logger logger, String context) {
         // Caller-owned arrays and their ItemStacks are mutable. Freeze the
@@ -101,9 +103,14 @@ public final class ExternalInventoryCommit {
         Inventory destination = delivery.inventory();
         ItemStack[] outputBefore = delivery.before();
         ItemStack[] outputAfter = delivery.after();
+        IntSupplier outputCapacity = destination::getMaxStackSize;
+        int sourceLimit = capacity(sourceCapacity), outputLimit = capacity(outputCapacity);
+        if (!fits(sourceBefore, sourceLimit) || !fits(sourceAfter, sourceLimit) ||
+                !fits(outputBefore, outputLimit) || !fits(outputAfter, outputLimit)) return false;
         // Refuse stale plans without writing or restoring either inventory.
         if (!matches(read, sourceBefore, logger, context + " / source preflight") ||
-                !matches(destination::getContents, outputBefore, logger, context + " / output preflight"))
+                !matches(destination::getContents, outputBefore, logger, context + " / output preflight") ||
+                capacity(sourceCapacity) != sourceLimit || capacity(outputCapacity) != outputLimit)
             return false;
         boolean creditAttempted = false;
         try {
@@ -113,7 +120,8 @@ public final class ExternalInventoryCommit {
             }
             // A synchronous callback during debit may have changed the destination.
             // Do not overwrite it or roll it back if we have not attempted credit.
-            if (!Arrays.equals(outputBefore, destination.getContents()))
+            if (!Arrays.equals(outputBefore, destination.getContents()) ||
+                    capacity(sourceCapacity) != sourceLimit || capacity(outputCapacity) != outputLimit)
                 throw new IllegalStateException("Output inventory changed during input debit");
             creditAttempted = true;
             destination.setContents(copy(outputAfter));
@@ -122,8 +130,9 @@ public final class ExternalInventoryCommit {
             }
             // Credit callbacks may have changed the source after its debit was verified.
             // Do not report a successful craft unless the debit still holds.
-            if (!Arrays.equals(sourceAfter, read.get())) {
-                throw new IllegalStateException("Input inventory changed during output credit");
+            if (!Arrays.equals(sourceAfter, read.get()) ||
+                    capacity(sourceCapacity) != sourceLimit || capacity(outputCapacity) != outputLimit) {
+                throw new IllegalStateException("Input inventory or capacity changed during output credit");
             }
             return true;
         } catch (RuntimeException failure) {
@@ -131,7 +140,7 @@ public final class ExternalInventoryCommit {
             // A setter can throw AFTER applying a write. Never refund inputs
             // while the corresponding output may still be in the destination.
             if (creditAttempted && !restoreAndVerify(destination::getContents,
-                    destination::setContents, outputBefore, outputAfter, logger, context + " / Output Chest")) {
+                    destination::setContents, outputCapacity, outputBefore, outputAfter, logger, context + " / Output Chest")) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): output rollback unconfirmed; input refund withheld to avoid duplication. "
                         + "Inspect both inventories before any manual correction.");
@@ -146,7 +155,7 @@ public final class ExternalInventoryCommit {
                         + "Inspect both inventories before any manual correction.");
                 return false;
             }
-            if (!restoreAndVerify(read, write, sourceBefore, sourceAfter, logger, context + " / source inventory")) {
+            if (!restoreAndVerify(read, write, sourceCapacity, sourceBefore, sourceAfter, logger, context + " / source inventory")) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): input rollback unconfirmed; inspect both inventories.");
             }
@@ -157,30 +166,34 @@ public final class ExternalInventoryCommit {
     /** Commit a single storage snapshot; never write equipment or offhand slots. */
     public static boolean commitStorageOnly(PlayerInventory source, ItemStack[] before, ItemStack[] after,
                                             Logger logger, String context) {
-        return guarded(() -> commitSingle(source::getStorageContents, source::setStorageContents,
+        return guarded(() -> commitSingle(source::getStorageContents, source::setStorageContents, source::getMaxStackSize,
                 before, after, logger, context));
     }
 
     /** Commit a single dispenser snapshot, including both input debit and output. */
     public static boolean commitLocal(Inventory inventory, ItemStack[] before, ItemStack[] after,
                                       Logger logger, String context) {
-        return guarded(() -> commitSingle(inventory::getContents, inventory::setContents,
+        return guarded(() -> commitSingle(inventory::getContents, inventory::setContents, inventory::getMaxStackSize,
                 before, after, logger, context));
     }
 
     private static boolean commitSingle(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                        IntSupplier inventoryCapacity,
                                         ItemStack[] before, ItemStack[] after, Logger logger, String context) {
         if (!sameShape(before, after)) return false;
         before = copy(before);
         after = copy(after);
-        if (!matches(read, before, logger, context + " / local preflight")) return false;
+        int limit = capacity(inventoryCapacity);
+        if (!fits(before, limit) || !fits(after, limit) ||
+                !matches(read, before, logger, context + " / local preflight") ||
+                capacity(inventoryCapacity) != limit) return false;
         try {
             write.accept(copy(after));
-            if (Arrays.equals(after, read.get())) return true;
+            if (Arrays.equals(after, read.get()) && capacity(inventoryCapacity) == limit) return true;
             throw new IllegalStateException("Local write did not match the planned snapshot");
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS local inventory commit failed (" + context + "): " + failure);
-            if (!restoreAndVerify(read, write, before, after, logger, context)) {
+            if (!restoreAndVerify(read, write, inventoryCapacity, before, after, logger, context)) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): local rollback unconfirmed; inspect inventory before any manual correction.");
             }
@@ -189,6 +202,7 @@ public final class ExternalInventoryCommit {
     }
 
     private static boolean restoreAndVerify(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                            IntSupplier inventoryCapacity,
                                             ItemStack[] before, ItemStack[] after,
                                             Logger logger, String context) {
         // A failed setter may have applied some slots, or a synchronous
@@ -211,6 +225,11 @@ public final class ExternalInventoryCommit {
                 return false;
             }
         }
+        // Never force a saved stack into a container whose current limit cannot hold it.
+        if (!fits(before, capacity(inventoryCapacity))) {
+            logger.severe("SLIMEWORKS rollback refused changed capacity (" + context + ")");
+            return false;
+        }
         try {
             write.accept(copy(before));
         } catch (RuntimeException failure) {
@@ -227,6 +246,21 @@ public final class ExternalInventoryCommit {
             logger.severe("SLIMEWORKS rollback verification failed (" + context + "): " + failure);
             return false;
         }
+    }
+
+    private static int capacity(IntSupplier limit) {
+        try { return limit.getAsInt(); }
+        catch (RuntimeException failure) { return 0; }
+    }
+
+    private static boolean fits(ItemStack[] snapshot, int limit) {
+        if (limit < 1 || snapshot == null) return false;
+        for (ItemStack stack : snapshot) {
+            if (stack == null || stack.getType().isAir()) continue;
+            if (stack.getAmount() < 1 || stack.getAmount() > Math.min(limit, stack.getMaxStackSize()))
+                return false;
+        }
+        return true;
     }
 
     private static boolean sameShape(ItemStack[] before, ItemStack[] after) {
