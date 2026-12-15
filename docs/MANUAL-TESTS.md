@@ -5,6 +5,11 @@ Perform on a **disposable test server** with Paper 26.3, Java 25, upstream Rebar
 0.47.0-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
 SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this test.
 
+## Future operator reconciliation qualification (NOT available in this candidate)
+
+- [ ] When powered machines and an administrator-only reconciliation workflow are implemented, verify that missing, foreign, wrong-type and corrupt saved ownership is reported without silently clearing evidence, moving items or spawning output.
+- [ ] Confirm that both a source matching pre-debit and a source matching post-debit stay stopped after restart. Identically refilled inputs cannot grant another run. Test actual manual approval/release separately; the current read-only prototype never authorizes it.
+
 ## Future machine lifecycle qualification (NOT enabled in this candidate)
 
 - [ ] When real powered machines and their recovery controls are eventually enabled, test actual connected-player block break, cancelled break, creative removal, block replacement, fluid damage, explosions, piston moves, dispenser redstone, GUI clicks/drags, hoppers from either direction, other plugins' automation and chunk unload. A protected machine must never create free drops or allow an unrecorded inventory debit. Reconcile stopped work explicitly rather than auto-refunding a possibly credited output. These are **pending live acceptance checks**, not currently playable commands or machines.

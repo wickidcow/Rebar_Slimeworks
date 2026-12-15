@@ -125,6 +125,8 @@ final class PoweredIntakeOwnershipNativeChecks {
                         .anyMatch(k -> k.getKey().equals("powered_intake_claim_v1")),
                 "Live tile did not retain the ownership PDC key");
         PoweredMachineLifecycleNativeChecks.verify(world, pendingBlock, escrowBlock, logger);
+        PoweredMachineReconciliationNativeChecks.verify(
+                pendingBlock, pendingOwner, escrowBlock, escrowOwner, canonical, logger);
         logger.info("SLIMEWORKS_NATIVE_POWERED_INTAKE_OWNERSHIP_STAGED (physical tile CAS, stale replay and exact debit)");
     }
 
@@ -159,6 +161,8 @@ final class PoweredIntakeOwnershipNativeChecks {
         // The old block must remain protected even on the second JVM,
         // before any future repair or explicit release process runs.
         PoweredMachineLifecycleNativeChecks.verify(world, pendingBlock, escrowBlock, logger);
+        PoweredMachineReconciliationNativeChecks.verify(
+                pendingBlock, pendingOwner, escrowBlock, escrowOwner, canonical, logger);
 
         // A replacement tile cannot inherit the previous installation key or
         // advance the pending job using its old expected snapshot.
@@ -170,6 +174,8 @@ final class PoweredIntakeOwnershipNativeChecks {
                         .equals("STALE"),
                 "Replaced tile inherited a previous machine's intake claim");
         refuseRead(pendingBlock, pendingOwner, canonical);
+        PoweredMachineReconciliationNativeChecks.verifyReplaced(
+                pendingBlock, pendingOwner, canonical);
         require(Arrays.equals(escrowRaw, bytes(read(escrowBlock, escrowOwner, canonical))) &&
                 Arrays.equals(sourceAfter(escrow), snapshot(inventory(escrowBlock))),
                 "Replacement changed a different machine's saved state");

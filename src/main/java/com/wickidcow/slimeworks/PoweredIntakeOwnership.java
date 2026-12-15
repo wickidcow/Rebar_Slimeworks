@@ -57,6 +57,8 @@ final class PoweredIntakeOwnership {
 
         PoweredRecoveryRecord.Owner owner() { return evidence.owner(); }
         String reservationId() { return evidence.work().reservationId(); }
+        /** Saved real source-inventory limit; output capacity is separate. */
+        int sourceStackLimit() { return evidence.sourceStackLimit(); }
         Phase phase() { return phase; }
         int revision() { return revision; }
         ItemStack[] sourceBefore() { return evidence.before(); }
