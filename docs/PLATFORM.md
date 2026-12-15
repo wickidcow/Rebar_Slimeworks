@@ -20,3 +20,9 @@ Minecraft 26.x Paper Maven API versions changed from legacy `-R0.1-SNAPSHOT` to 
 Upstream Pylon/Rebar documentation explicitly warns that addon APIs remain subject to breaking changes. The initial milestone is a narrow integration candidate until GitHub Actions and in-game tests pass.
 
 Do not claim to support 26.4 or newer until official stable Minecraft, Paper, and Rebar support are verified and integration tests are rerun.
+
+## CI platform-pin drift guard
+
+The dependency declaration, supported runtime API version, official Rebar release URL, exact downloaded JAR name and reviewed SHA-256 must agree before any native Paper boot. The corresponding Minecraft/Paper API version, native server build, descriptor API version and Paper binary SHA-256 must agree too. `scripts/tests/test_rebar_platform_pin.py` runs in the existing dependency-free Python unittest discovery step, with deliberately mismatched version/path/digest cases to prove the gate fails closed.
+
+The reviewed candidate remains **Paper 26.3 build 273 + Java 25 + upstream Rebar 0.47.0-26.3**. Changing this pin requires a fresh dependency and API qualification, updated exact file hashes, tests and native clean-restart validation. Matching pins is not proof of Folia, Minecraft 26.4, installed claims, real-player mechanics or electricity conservation; those remain separate release gates.

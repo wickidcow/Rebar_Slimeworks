@@ -1,0 +1,20 @@
+weapons	Weapons	IRON_SWORD
+useful_items	Useful Items	CRAFTING_TABLE
+basic_machines	Basic Machines	DISPENSER
+tools	Tools	IRON_PICKAXE
+resources	Resources	IRON_INGOT
+extra_gear	ExtraGear	IRON_HELMET
+extra_tools	ExtraTools	GOLDEN_PICKAXE
+armor	Armor	DIAMOND_CHESTPLATE
+food	Food	BREAD
+magic_items	Magic Items	BLAZE_POWDER
+magical_armor	Magical Armor	ENCHANTED_BOOK
+technical_components	Technical Components	REDSTONE
+miscellaneous_items	Miscellaneous Items	CHEST
+talismans_tier_i	Talismans (Tier I)	EMERALD
+magical_gadgets	Magical Gadgets	ENDER_EYE
+talismans_tier_ii	Talismans (Tier II)	NETHER_STAR
+energy_and_electricity	Energy and Electricity	REDSTONE_BLOCK
+gps_based_machines	GPS Based Machines	COMPASS
+programmable_androids	Programmable Androids	ARMOR_STAND
+cargo_management	Cargo Management	HOPPER

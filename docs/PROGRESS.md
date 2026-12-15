@@ -1803,3 +1803,15 @@ The following dispositions apply to [the separate foundation proposal](https://g
 - [x] Move existing DENY checks ahead of multiblock inspection in Panning, Ore Washer, Smeltery, Pressure Chamber and Grind Stone. Denied clicks no longer inspect block supports. This removes avoidable per-click reads, not a measured MSPT improvement.
 - [x] Extend existing Paper Panning native fixture with a real unloaded-coordinate proxy that rejects every material/neighbor access; assert no RNG roll, inventory mutation or chunk load. Existing 200 weighted-outcome, capacity and Output Chest routing cases remain in the same server boot. No new scheduler, dependency, active power machine, item, or workflow.
 - [ ] Exact-head CI pending. No Folia, connected-player, installed-claim-plugin, representative MSPT or energy conservation qualification is implied.
+
+## Rebar/Paper platform pin consistency gate — December 15, 2026
+
+- [x] Add dependency-free `scripts/tests/test_rebar_platform_pin.py` to existing Python unittest discovery, checking the exact Gradle Rebar coordinate, startup-supported Rebar version, official release download tag/JAR output name and pinned SHA-256; also verify Minecraft version, Paper API/build, descriptor API version, dynamic server download build and pinned Paper binary digest.
+- [x] Include mutated-source negative cases for stale runtime/version, stale Rebar download destination, mismatched digest or skipped digest verification, and Paper build/API drift. Any intentional platform upgrade must update these values and requalify the exact binary. No new JARs, tick loops, runtime behavior, workflow or server boot is added by the test.
+- [ ] Exact-head CI pending. Static pin consistency does not show runtime migration compatibility, connected clients, Folia, Minecraft 26.4, Rebar electricity accounting, live cargo or actual MSPT.
+
+## Foundation proposal #1 research reconciliation — December 15, 2026
+
+- [x] Preserve the separate PR #1's **unique research data**, not its duplicate runtime/build/guide scaffold: source-parity notes, initial Slimefun4/Legacy static declaration inventory, original 20-category and 45-addon rosters, historical status/roadmap and attribution are retained verbatim under `docs/foundation-audit/` with a non-runtime dated index. The independent migration/no-alias boundary is carried into `docs/MIGRATION.md` with explicit future dry-run and backup requirements.
+- [x] Keep current PR #2's existing runnable 0.0.1 candidate, native guide, 0.47 runtime pin, recipes, item PDC identities and release-asset contract authoritative. No duplicate plugin descriptor, Java implementation, addon registration, CI workflow or old Rebar 0.46 artifact enters active paths. The archived source inventory is **not** parity, current compatibility or migration proof.
+- [ ] Exact-head static/unit/native CI pending for the combined pin-guard and reference-only handoff. After green validation, PR #1's overlapping implementation may be closed as superseded, retaining its complete history and GitHub reviews. Connected-client/claims, Folia, energy conservation, representative MSPT and artwork remain separate gates.
