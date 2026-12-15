@@ -248,6 +248,7 @@ public final class NativeChecks extends JavaPlugin {
         CoreComponentNativeChecks.run(world, items, addon, getLogger());
         PoweredIngredientReservationNativeChecks.run(world, items, getLogger());
         PoweredRecoveryNativeChecks.stage(world, items, getLogger());
+        PoweredIntakeOwnershipNativeChecks.stage(world, items, getLogger());
         MagicWorkbenchNativeChecks.run(world, items, addon, getLogger());
         KnowledgeFlaskNativeChecks.run(world, items, addon, getLogger());
         MagicalUtilityNativeChecks.run(world, items, getLogger());
@@ -326,6 +327,7 @@ public final class NativeChecks extends JavaPlugin {
         RainbowNativeChecks.verifyRestart(world, items, getLogger());
         RainbowShapeRestartNativeChecks.verify(world, items, getLogger());
         PoweredRecoveryNativeChecks.verifyRestart(world, items, getLogger());
+        PoweredIntakeOwnershipNativeChecks.verifyRestart(world, items, getLogger());
     }
 
     private static void fill(Inventory inventory, int amount) {
