@@ -129,7 +129,7 @@ public final class CargoTransferPlanner {
         if (!SingleInputMachine.available(block))
             return null;
         var state = block.getState();
-        if (!(state instanceof org.bukkit.block.Container) ||
+        if (!(state instanceof org.bukkit.block.Container container) ||
                 !(state instanceof org.bukkit.block.TileState tile) ||
                 PoweredMachineLifecycleGuard.inspectState(state) !=
                         PoweredMachineLifecycleGuard.Disposition.ORDINARY) return null;
@@ -141,6 +141,12 @@ public final class CargoTransferPlanner {
             default -> false;
         };
         if (!basicStorage) return null;
+        // No actor/key or loot-generation authorization exists in this planner.
+        // Refuse before reading any inventory contents: a pending loot table
+        // can populate on access, and a vanilla lock is not an ordinary store.
+        if (container.isLocked() ||
+                (state instanceof org.bukkit.loot.Lootable lootable && lootable.hasLootTable()))
+            return null;
         // Even opaque foreign tile-PDC keys can represent protected ownership.
         // Never adopt a third-party chest, an Output Chest, or a reserved
         // future powered tile as an ordinary Cargo endpoint.

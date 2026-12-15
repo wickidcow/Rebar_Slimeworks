@@ -208,6 +208,62 @@ final class CargoTransferNativeChecks {
                     require(clean.update(false, false), "Restore foreign Cargo fixture");
                 }
             }
+            // A vanilla lock is access control even without any tile PDC.
+            // Stage the lock on each endpoint independently, then prove that
+            // refusing it neither changes items nor removes the lock.
+            for (Block lockedBlock : new Block[]{source, target}) {
+                var locked = (org.bukkit.block.Container) lockedBlock.getState();
+                locked.setLockItem(ItemStack.of(Material.STICK));
+                require(locked.update(false, false), "Stage Cargo lock");
+                try {
+                    require(((org.bukkit.block.Container) lockedBlock.getState()).isLocked(),
+                            "Cargo fixture did not install a real lock");
+                    require(CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1)
+                                    .status() == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE &&
+                            ((org.bukkit.block.Container) lockedBlock.getState()).isLocked() &&
+                            Arrays.equals(once, snapshot(from)) && to.isEmpty(),
+                            "Cargo bypassed or removed a vanilla lock");
+                } finally {
+                    var unlocked = (org.bukkit.block.Container) lockedBlock.getState();
+                    unlocked.setLockItem(null);
+                    require(unlocked.update(false, false), "Restore Cargo lock fixture");
+                }
+            }
+            // A pending loot table may generate items when inventory contents
+            // are queried. Capture the handle before installing the table, and
+            // inspect only tile metadata until the fixture explicitly clears it.
+            require(auxiliary.getType().isAir(), "Loot fixture would overwrite a block");
+            auxiliary.setType(Material.CHEST, false);
+            var lootChest = (Chest) auxiliary.getState();
+            Inventory lootInventory = lootChest.getBlockInventory();
+            var lootTable = org.bukkit.loot.LootTables.SIMPLE_DUNGEON.getLootTable();
+            final long lootSeed = 38491L;
+            try {
+                lootChest.setLootTable(lootTable, lootSeed);
+                require(lootChest.update(false, false), "Stage Cargo loot table");
+                require(CargoTransferPlanner.prepare(lootInventory, to, 0, nativeItem, 1)
+                                .status() == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE,
+                        "Cargo read an ungenerated loot source");
+                var evidence = (Chest) auxiliary.getState();
+                require(lootTable.equals(evidence.getLootTable()) && evidence.getSeed() == lootSeed,
+                        "Cargo source probe consumed or changed loot evidence");
+                require(CargoTransferPlanner.prepare(from, lootInventory, 8, nativeItem, 1)
+                                .status() == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE,
+                        "Cargo planned output into an ungenerated loot destination");
+                evidence = (Chest) auxiliary.getState();
+                require(lootTable.equals(evidence.getLootTable()) && evidence.getSeed() == lootSeed &&
+                        Arrays.equals(once, snapshot(from)) && to.isEmpty(),
+                        "Cargo destination probe changed loot or unrelated inventories");
+            } finally {
+                var cleanLoot = (Chest) auxiliary.getState();
+                cleanLoot.clearLootTable();
+                require(cleanLoot.update(false, false), "Clear disposable Cargo loot fixture");
+                lootInventory.clear();
+                auxiliary.setType(Material.AIR, false);
+            }
+            require(CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1)
+                            .status() == CargoTransferPlanner.Status.READY,
+                    "Ordinary Cargo did not recover after lock/loot test cleanup");
             logger.info("SLIMEWORKS_NATIVE_CARGO_STORAGE_POLICY_PASS");
             // Unknown native Output Chest schema/installation markers are
             // owned evidence too; Cargo must not silently adopt their tiles.
