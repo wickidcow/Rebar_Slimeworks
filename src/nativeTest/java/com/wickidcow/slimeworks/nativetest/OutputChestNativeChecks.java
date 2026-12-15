@@ -164,7 +164,7 @@ final class OutputChestNativeChecks {
             require(chests.findNearby(dispenser) != null,
                     "Four-side loaded-neighbor detection must find the native Output Chest");
 
-            checkUnsupportedRoutes(chests, machine, table, dispenser,
+            checkUnsupportedRoutes(items, chests, machine, table, dispenser,
                     nativeChest, vanillaChest, inputs, outputs, vanilla, log);
 
             fill(inputs, 2);
@@ -271,7 +271,7 @@ final class OutputChestNativeChecks {
     }
 
     /** A marked but unsupported chest must not be bypassed as ordinary storage. */
-    private static void checkUnsupportedRoutes(OutputChestSupport chests,
+    private static void checkUnsupportedRoutes(SlimeworksItems items, OutputChestSupport chests,
                                                EnhancedCraftingListener machine, Block table, Block dispenser,
                                                Block east, Block north, Inventory inputs, Inventory outputs,
                                                Inventory vanilla, Logger log) {
@@ -312,6 +312,39 @@ final class OutputChestNativeChecks {
             var route = chests.resolveNearby(dispenser);
             require(route.resolved() && route.chest() != null && east.equals(route.chest().getBlock()),
                     "Valid east route must recover when unsupported marker is removed");
+        }
+        // Even malformed powered ownership records must not be adopted,
+        // overwritten or bypassed by a manual output route.
+        var ownershipKeys = List.of(
+                new org.bukkit.NamespacedKey("slimeworks", "powered_installation_v1"),
+                new org.bukkit.NamespacedKey("slimeworks", "powered_intake_claim_v1"));
+        for (Block target : List.of(east, north)) {
+            for (var ownershipKey : ownershipKeys) {
+                Chest owned = (Chest) target.getState();
+                owned.getPersistentDataContainer().set(ownershipKey, string, "opaque-owner");
+                require(owned.update(false, false), "Stage opaque powered ownership");
+                require(!chests.markPlacedBlock(target, items.outputChest()),
+                        "Owned chest must not be marked");
+                require(!chests.resolveNearby(dispenser).resolved(), "Owned chest was bypassed");
+                require(machine.craft(table) == CHANGED, "Owned chest permitted shaped craft");
+                require(com.wickidcow.slimeworks.SingleInputMachine.processRandom(dispenser, matchStone,
+                        List.of(result), () -> { rolls.incrementAndGet(); return 0; }, chests, log)
+                        == com.wickidcow.slimeworks.SingleInputMachine.Status.CHANGED,
+                        "Owned chest permitted randomized craft");
+                require(rolls.get() == 0 && Arrays.equals(before, snapshot(inputs)) &&
+                        Arrays.equals(outputBefore, snapshot(outputs)) && Arrays.equals(northBefore, snapshot(vanilla)),
+                        "Owned route changed inventory or drew RNG");
+                owned = (Chest) target.getState();
+                require("opaque-owner".equals(owned.getPersistentDataContainer().get(ownershipKey, string)),
+                        "Ownership record changed");
+                require(target.equals(east) == owned.getPersistentDataContainer().has(key),
+                        "Output marker changed during refused placement");
+                owned.getPersistentDataContainer().remove(ownershipKey);
+                require(owned.update(false, false), "Restore ordinary ownership state");
+                var recovered = chests.resolveNearby(dispenser);
+                require(recovered.resolved() && recovered.chest() != null &&
+                        east.equals(recovered.chest().getBlock()), "Route did not recover");
+            }
         }
         // Only the north half is a direct neighbor; the west half is
         // diagonal to the dispenser. A marker on either tile must stop the
@@ -359,6 +392,26 @@ final class OutputChestNativeChecks {
                     marked.getPersistentDataContainer().remove(key);
                     require(marked.update(false, false), "Restore unmarked double half");
                 }
+            }
+            for (var ownershipKey : ownershipKeys) {
+                Chest owned = (Chest) partner.getState();
+                owned.getPersistentDataContainer().set(ownershipKey, string, "opaque-owner");
+                require(owned.update(false, false), "Stage owned diagonal half");
+                require(!chests.resolveNearby(dispenser).resolved(), "Owned diagonal half was bypassed");
+                require(machine.craft(table) == CHANGED, "Owned diagonal half permitted shaped craft");
+                require(com.wickidcow.slimeworks.SingleInputMachine.processRandom(dispenser, matchStone,
+                        List.of(result), () -> { rolls.incrementAndGet(); return 0; }, chests, log)
+                        == com.wickidcow.slimeworks.SingleInputMachine.Status.CHANGED,
+                        "Owned diagonal half permitted randomized craft");
+                require(rolls.get() == 0 && Arrays.equals(before, snapshot(inputs)) &&
+                        Arrays.equals(outputBefore, snapshot(outputs)) &&
+                        Arrays.equals(nearBefore, snapshot(near)) && Arrays.equals(farBefore, snapshot(far)),
+                        "Owned diagonal half changed inventory or drew RNG");
+                owned = (Chest) partner.getState();
+                require("opaque-owner".equals(owned.getPersistentDataContainer().get(ownershipKey, string)),
+                        "Diagonal ownership record changed");
+                owned.getPersistentDataContainer().remove(ownershipKey);
+                require(owned.update(false, false), "Restore ordinary diagonal half");
             }
             // Even without a marker, a nonreciprocal pair cannot establish
             // that the route is ordinary. Reconnect only after refusal.

@@ -56,7 +56,7 @@ final class PoweredMachineLifecycleGuard implements Listener {
     }
 
     /** Accept a snapshot from BlockPlaceEvent before the old PDC is erased. */
-    private static Disposition inspectState(BlockState state) {
+    static Disposition inspectState(BlockState state) {
         if (!(state instanceof TileState tile)) return Disposition.ORDINARY;
         PersistentDataContainer pdc = tile.getPersistentDataContainer();
         return pdc.has(INSTALLATION) || pdc.has(CLAIM)

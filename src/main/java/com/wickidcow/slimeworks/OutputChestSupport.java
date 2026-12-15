@@ -59,7 +59,9 @@ public final class OutputChestSupport implements Listener {
                 !NativePlacementIdentity.matches(placedItem, items.outputChestKey(), template)) {
             return false;
         }
-        if (!(placed.getState() instanceof Chest state)) return false;
+        if (!(placed.getState() instanceof Chest state) ||
+                PoweredMachineLifecycleGuard.inspectState(state) !=
+                        PoweredMachineLifecycleGuard.Disposition.ORDINARY) return false;
         if (!(state.getBlockData() instanceof org.bukkit.block.data.type.Chest chestData) ||
                 chestData.getType() != Type.SINGLE) {
             return false;
@@ -92,6 +94,11 @@ public final class OutputChestSupport implements Listener {
             return;
         }
         if (!nativeItem) return;
+        if (PoweredMachineLifecycleGuard.inspectState(event.getBlockReplacedState()) !=
+                PoweredMachineLifecycleGuard.Disposition.ORDINARY) {
+            event.setCancelled(true);
+            return;
+        }
         if (!markPlacedBlock(placed, event.getItemInHand())) {
             event.setCancelled(true); // Fail closed if tile-PDC update fails.
         }
@@ -120,7 +127,9 @@ public final class OutputChestSupport implements Listener {
         // The partner can still be SINGLE during tentative placement. Even
         // an unsupported marker is owned data; never join it into a double.
         if (!(partner.getState() instanceof Chest state)) return true;
-        return state.getPersistentDataContainer().has(marker);
+        return state.getPersistentDataContainer().has(marker) ||
+                PoweredMachineLifecycleGuard.inspectState(state) !=
+                        PoweredMachineLifecycleGuard.Disposition.ORDINARY;
     }
 
     /** Preserve the native identity if vanilla drops one chest item. */
@@ -152,7 +161,8 @@ public final class OutputChestSupport implements Listener {
     }
 
     public boolean isNativeChest(BlockState state) {
-        if (!hasNativeMarker(state)) return false;
+        if (!hasNativeMarker(state) || PoweredMachineLifecycleGuard.inspectState(state) !=
+                PoweredMachineLifecycleGuard.Disposition.ORDINARY) return false;
         Chest chest = (Chest) state;
         // Routing is allowed only for a single inventory tile, even though
         // recovery of the native item from a broken double chest still works.
@@ -175,7 +185,8 @@ public final class OutputChestSupport implements Listener {
             if (!SingleInputMachine.available(block)) return new Route(false, null);
             if (block.getType() != Material.CHEST) continue;
             BlockState state = block.getState();
-            if (!(state instanceof Chest chest)) return new Route(false, null);
+            if (!(state instanceof Chest chest) || PoweredMachineLifecycleGuard.inspectState(state) !=
+                    PoweredMachineLifecycleGuard.Disposition.ORDINARY) return new Route(false, null);
             // A marked but unsupported tile is owned data, not an ordinary chest.
             // Never bypass it by choosing a later route or local output.
             if (isNativeChest(chest)) return new Route(true, chest);
@@ -199,6 +210,8 @@ public final class OutputChestSupport implements Listener {
         if (!SingleInputMachine.available(partner) || partner.getType() != Material.CHEST ||
                 !(partner.getState() instanceof Chest other) ||
                 other.getPersistentDataContainer().has(marker) ||
+                PoweredMachineLifecycleGuard.inspectState(other) !=
+                        PoweredMachineLifecycleGuard.Disposition.ORDINARY ||
                 !(other.getBlockData() instanceof org.bukkit.block.data.type.Chest otherData)) return false;
         return otherData.getFacing() == data.getFacing() &&
                 otherData.getType() != Type.SINGLE &&
