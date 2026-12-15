@@ -44,7 +44,8 @@ public final class TableSawListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
+        if (!org.bukkit.Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_BLOCK ||
+                event.getHand() != EquipmentSlot.HAND) return;
         Block saw = event.getClickedBlock();
         // Ignore unrelated or denied interactions before reading any world blocks.
         if (match(event.getItem()) == null ||
@@ -79,16 +80,15 @@ public final class TableSawListener implements Listener {
     }
 
     public static boolean hasStructure(Block saw) {
-        if (saw == null || !saw.getWorld().isChunkLoaded(saw.getX() >> 4, saw.getZ() >> 4) ||
-                saw.getType() != Material.STONECUTTER ||
-                saw.getRelative(BlockFace.DOWN).getType() != Material.IRON_BLOCK) return false;
+        if (!SingleInputMachine.available(saw) || saw.getType() != Material.STONECUTTER) return false;
+        Block base = saw.getRelative(BlockFace.DOWN);
+        if (!SingleInputMachine.available(base) || base.getType() != Material.IRON_BLOCK) return false;
         return (slab(saw.getRelative(BlockFace.EAST)) && slab(saw.getRelative(BlockFace.WEST))) ||
                 (slab(saw.getRelative(BlockFace.NORTH)) && slab(saw.getRelative(BlockFace.SOUTH)));
     }
 
     private static boolean slab(Block block) {
-        return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) &&
-                block.getType() == Material.SMOOTH_STONE_SLAB;
+        return SingleInputMachine.available(block) && block.getType() == Material.SMOOTH_STONE_SLAB;
     }
 
 }

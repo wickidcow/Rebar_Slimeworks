@@ -150,6 +150,7 @@ final class TableSawNativeChecks {
             for (Block b : List.of(saw, base, east, west, north, south)) b.setType(Material.AIR, false);
         }
         assertUnloadedAnchorRejected();
+        assertDeniedAndAsyncPreflight(items, machine, logger);
         logger.info("SLIMEWORKS_NATIVE_TABLE_SAW_PASS (" + TableSawRecipes.catalog().size() +
                 " recipes, storage-only debit, routing, interaction denials and unloaded-anchor guard)");
     }
@@ -232,6 +233,54 @@ final class TableSawNativeChecks {
                     default -> throw new AssertionError("Read unloaded saw block: " + method.getName());
                 });
         check(!TableSawListener.hasStructure(anchor), "Unloaded saw anchor was accepted");
+    }
+
+    /** Denied callbacks must not consult any world blocks; async public saw calls
+     * must return before even attempting a chunk lookup or inventory read. */
+    private static void assertDeniedAndAsyncPreflight(SlimeworksItems items, TableSawListener saw, Logger logger) {
+        Block unreadable = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (self, method, args) -> {
+                    throw new AssertionError("Denied or async machine read block: " + method.getName());
+                });
+        var player = interactionPlayer(null, true);
+        var input = ItemStack.of(Material.OAK_LOG);
+        List<java.util.function.Consumer<org.bukkit.event.player.PlayerInteractEvent>> handlers = List.of(
+                saw::onInteract,
+                new com.wickidcow.slimeworks.CompressorListener(items, null, logger)::onInteract,
+                new com.wickidcow.slimeworks.OreCrusherListener(items, null, logger)::onInteract,
+                new com.wickidcow.slimeworks.JuicerListener(items, null, logger)::onInteract);
+        for (var handler : handlers) {
+            var blockDenied = click(player, unreadable, input, org.bukkit.inventory.EquipmentSlot.HAND);
+            blockDenied.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+            handler.accept(blockDenied);
+            var itemDenied = click(player, unreadable, input, org.bukkit.inventory.EquipmentSlot.HAND);
+            itemDenied.setUseInteractedBlock(org.bukkit.event.Event.Result.ALLOW);
+            itemDenied.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+            handler.accept(itemDenied);
+            check(itemDenied.useInteractedBlock() == org.bukkit.event.Event.Result.ALLOW,
+                    "Denied machine changed the independent block result");
+        }
+        var asyncEvent = click(player, unreadable, input, org.bukkit.inventory.EquipmentSlot.HAND);
+        asyncEvent.setUseInteractedBlock(org.bukkit.event.Event.Result.ALLOW);
+        asyncEvent.setUseItemInHand(org.bukkit.event.Event.Result.ALLOW);
+        var probe = new java.util.concurrent.FutureTask<Boolean>(() -> {
+            saw.onInteract(asyncEvent);
+            return !TableSawListener.hasStructure(unreadable) &&
+                    saw.cut(unreadable, null, input) == Status.INVALID_STRUCTURE;
+        });
+        Thread worker = Thread.ofVirtual().start(probe);
+        try {
+            check(probe.get(3, java.util.concurrent.TimeUnit.SECONDS),
+                    "Off-thread saw accepted structure or touched inventory");
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Saw thread probe interrupted", failure);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException failure) {
+            throw new AssertionError("Saw thread admission failed", failure);
+        } finally {
+            worker.interrupt();
+        }
+        logger.info("SLIMEWORKS_NATIVE_MANUAL_PREFLIGHT_PASS (denied block reads, off-thread saw refusal)");
     }
 
     private static void assertRegistryCoverage(List<TableSawRecipes.Recipe> catalog) {
