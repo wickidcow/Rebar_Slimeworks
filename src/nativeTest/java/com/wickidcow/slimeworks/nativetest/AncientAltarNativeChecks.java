@@ -117,6 +117,48 @@ final class AncientAltarNativeChecks {
             for (Inventory inventory : inventories) check(inventory.isEmpty(), "Ritual left ingredients");
             check(machine.ritual(center, proxy.player, obsidian) == Status.CHANGED, "Stale catalyst replay");
 
+            // A synchronous callback may call ritual again before the outer
+            // operation has finished. A second instance must share the guard.
+            fill(inventories, items, 2);
+            storage.clear();
+            storage.setItem(4, amount(obsidian, 2));
+            var otherMachine = new AncientAltarSupport(items, logger);
+            var nestedBefore = snapshots(inventories);
+            var nestedPlayerBefore = snapshot(storage);
+            proxy.afterRead = () -> {
+                check(otherMachine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.CHANGED &&
+                        same(nestedBefore, inventories) &&
+                        Arrays.equals(nestedPlayerBefore, snapshot(storage)),
+                        "Nested preflight ritual touched inputs or output");
+            };
+            proxy.beforeWrite = () -> {
+                var creditSources = snapshots(inventories);
+                var creditPlayer = snapshot(storage);
+                check(otherMachine.ritual(center, proxy.player, obsidian) == Status.CHANGED &&
+                        same(creditSources, inventories) &&
+                        Arrays.equals(creditPlayer, snapshot(storage)),
+                        "Nested credit ritual touched inputs or output");
+            };
+            proxy.fault = "CREDIT_AND_CALLBACK";
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.CRAFTED &&
+                    items.blankRune().equals(storage.getItem(0)) && obsidian.equals(storage.getItem(4)),
+                    "Outer ritual failed after nested refusal");
+            for (Inventory inventory : inventories)
+                check(inventory.getItem(0).getAmount() == 1, "Nested ritual changed outer debit");
+            // The guard must be cleared after a failed commit as well.
+            var retrySources = snapshots(inventories);
+            var retryPlayer = snapshot(storage);
+            proxy.fault = "BEFORE";
+            check(machine.ritual(center, proxy.player, obsidian) == Status.COMMIT_FAILED &&
+                    same(retrySources, inventories) && Arrays.equals(retryPlayer, snapshot(storage)),
+                    "Guarded ritual failure did not roll back");
+            check(otherMachine.ritual(center, proxy.player, obsidian) == Status.CRAFTED &&
+                    amount(items.blankRune(), 2).equals(storage.getItem(0)) &&
+                    storage.getItem(4) == null, "Ritual guard did not release after failure");
+            for (Inventory inventory : inventories)
+                check(inventory.isEmpty(), "Guarded retry left ingredients");
+            logger.info("SLIMEWORKS_NATIVE_ALTAR_REENTRANCY_PASS (nested read and credit refusal, rollback and retry)");
+
             fill(inventories, items, 2);
             storage.clear();
             storage.setItem(4, amount(obsidian, 2));
