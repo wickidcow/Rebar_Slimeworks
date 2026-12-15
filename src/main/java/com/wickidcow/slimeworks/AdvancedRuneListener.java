@@ -87,7 +87,10 @@ public final class AdvancedRuneListener implements Listener {
      * a sacrifice, overwrite unknown schema data, or manufacture a new marker.
      */
     public static boolean allowsAnvilResult(ItemStack primary, ItemStack sacrifice, ItemStack result) {
-        if (StormStaffCharge.blocksTransformation(primary, sacrifice, result)) return false;
+        if (StormStaffCharge.blocksTransformation(primary, sacrifice, result) ||
+                !NativeEquipmentIdentity.preserves(result, primary, sacrifice) ||
+                (io.github.pylonmc.rebar.item.RebarItem.isRebarItem(sacrifice) &&
+                        !io.github.pylonmc.rebar.item.RebarItem.isRebarItem(primary))) return false;
         if (hasBindingMarker(sacrifice) || nativeSoulboundElytra(sacrifice) ||
                 !preservesSoulboundElytra(primary, result)) return false;
         if (!hasBindingMarker(primary)) return !hasBindingMarker(result);
@@ -121,7 +124,8 @@ public final class AdvancedRuneListener implements Listener {
      * The native station remains responsible for item debit and XP.
      */
     public static boolean allowsGrindstoneResult(ItemStack upper, ItemStack lower, ItemStack result) {
-        if (StormStaffCharge.blocksTransformation(upper, lower, result)) return false;
+        if (StormStaffCharge.blocksTransformation(upper, lower, result) ||
+                !NativeEquipmentIdentity.preserves(result, upper, lower)) return false;
         boolean upperMarked = hasBindingMarker(upper);
         boolean lowerMarked = hasBindingMarker(lower);
         if (nativeSoulboundElytra(upper) && !upperMarked || nativeSoulboundElytra(lower) && !lowerMarked)
@@ -205,7 +209,10 @@ public final class AdvancedRuneListener implements Listener {
      */
     public static boolean allowsSmithingResult(ItemStack template, ItemStack equipment,
                                                ItemStack addition, ItemStack result) {
-        if (StormStaffCharge.blocksTransformation(template, equipment, addition, result)) return false;
+        if (StormStaffCharge.blocksTransformation(template, equipment, addition, result) ||
+                io.github.pylonmc.rebar.item.RebarItem.isRebarItem(template) ||
+                io.github.pylonmc.rebar.item.RebarItem.isRebarItem(addition) ||
+                !NativeEquipmentIdentity.preserves(result, equipment)) return false;
         if (hasBindingMarker(template) || hasBindingMarker(addition)) return false;
         if (!hasBindingMarker(equipment)) return !hasBindingMarker(result);
         if (!isBound(equipment) || !isBound(result) ||

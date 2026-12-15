@@ -721,3 +721,19 @@ full native Output Chest, hoppers and repeated clicks. Mine blocks to
 validate vanilla mining speed, expected drops, durability and protection
 plugin cancellation. Restart with a used pickaxe and check persistence
 and inventory conservation; native proxy tests are not a connected player.
+
+### Native Soulbound equipment repair and identity safety — live acceptance pending
+
+In a disposable Paper/Rebar server, use a real Soulbound Rune on a genuine
+Cobalt Pickaxe and a Blade of Vampires. Check one-rune debit, native item ID,
+model, enchantments and persistent Soulbound marker. Rename and repair the
+items with a vanilla anvil and disenchant through a grindstone: if vanilla
+preserves all registered native identity and custom data, allow the native
+result; if it removes or alters any identity/schema/custom state, deny the
+result and preserve inputs and XP. Check vanilla unmarked equipment remains
+usable, and that malformed/native-tagged lookalikes, PDC changes and
+native sacrificial items do not launder into a different registered item.
+Verify normal and shift/hotbar/offhand/drop result clicks, anvil XP
+accounting, real player death/respawn, clean world restart, and protection
+plugins. This is not a migration or repair of legacy items; native CI
+fixtures cannot establish connected-client synchronization or full TPS.
