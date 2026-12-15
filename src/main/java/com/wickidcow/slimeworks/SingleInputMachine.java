@@ -137,7 +137,9 @@ public final class SingleInputMachine {
     private static Status processRequirements(Block dispenserBlock, List<Requirement> ingredients,
                                               List<ItemStack> results, IntSupplier roll,
                                               OutputChestSupport outputChests, Logger logger) {
-        if (!available(dispenserBlock)) return Status.INVALID_INVENTORY;
+        if (!available(dispenserBlock) ||
+                !PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock))
+            return Status.INVALID_INVENTORY;
         Objects.requireNonNull(ingredients, "ingredients");
         if (ingredients.isEmpty() || ingredients.size() > 9) return Status.INVALID_INVENTORY;
         Objects.requireNonNull(results, "results");
@@ -187,13 +189,15 @@ public final class SingleInputMachine {
         if (selected < 0 || selected >= results.size()) return Status.INVALID_INVENTORY;
         ItemStack result = results.get(selected);
         if (!available(dispenserBlock) ||
+                !PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock) ||
                 (outputChests != null && !outputChests.routeStillMatches(dispenserBlock, route)))
             return Status.CHANGED;
         if (chest != null) {
             OutputChestSupport.Delivery delivery =
                     OutputChestSupport.previewInsertion(destination, result);
             if (delivery == null) return Status.OUTPUT_BLOCKED;
-            if (!Arrays.equals(sourceBefore, sourceInventory.getContents()) ||
+            if (!PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock) ||
+                    !Arrays.equals(sourceBefore, sourceInventory.getContents()) ||
                     !Arrays.equals(capacitySnapshot, delivery.before()) ||
                     !OutputChestSupport.stillMatches(delivery) ||
                     !outputChests.routeStillMatches(dispenserBlock, route)) {
@@ -208,7 +212,8 @@ public final class SingleInputMachine {
         if (!OutputChestSupport.insertResult(sourceAfter, result, limit, true)) {
             return Status.OUTPUT_BLOCKED;
         }
-        if (!Arrays.equals(sourceBefore, sourceInventory.getContents())) {
+        if (!PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock) ||
+                !Arrays.equals(sourceBefore, sourceInventory.getContents())) {
             return Status.CHANGED;
         }
         return ExternalInventoryCommit.commitLocal(sourceInventory, sourceBefore, sourceAfter,

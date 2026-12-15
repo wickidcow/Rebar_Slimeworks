@@ -291,6 +291,7 @@ public final class EnhancedCraftingListener implements Listener {
             Block shelf = table.getRelative(direction.getOppositeFace());
             if (!loaded(dispenser) || !loaded(shelf)) return null;
             if (dispenser.getType() != Material.DISPENSER || shelf.getType() != Material.BOOKSHELF ||
+                    !PoweredMachineLifecycleGuard.permitsManualDispenser(dispenser) ||
                     AncientAltarSupport.isPedestal(dispenser.getState())) continue;
             if (found != null) return null;
             found = dispenser;
@@ -367,6 +368,7 @@ public final class EnhancedCraftingListener implements Listener {
     /** All three stations use the same transactional planner but disjoint catalogs. */
     private Outcome craftStation(Block bottom, List<Recipe> candidates, String station) {
         if (!available(bottom) || bottom.getType() != Material.DISPENSER ||
+                !PoweredMachineLifecycleGuard.permitsManualDispenser(bottom) ||
                 !(bottom.getState() instanceof Dispenser dispenser) ||
                 AncientAltarSupport.isPedestal(dispenser)) return Outcome.INVALID_STRUCTURE;
         Inventory inventory = dispenser.getInventory();
@@ -462,7 +464,8 @@ public final class EnhancedCraftingListener implements Listener {
             OutputChestSupport.Delivery delivery =
                     OutputChestSupport.previewInsertion(external.getInventory(), result);
             if (delivery == null) return Outcome.OUTPUT_BLOCKED;
-            if (!outputChests.routeStillMatches(bottom, route) ||
+            if (!PoweredMachineLifecycleGuard.permitsManualDispenser(bottom) ||
+                    !outputChests.routeStillMatches(bottom, route) ||
                     inventory.getMaxStackSize() != inventoryLimit ||
                     !Arrays.equals(before, inventory.getContents()) ||
                     !OutputChestSupport.stillMatches(delivery)) {
@@ -484,6 +487,7 @@ public final class EnhancedCraftingListener implements Listener {
         // Recheck the snapshot after planning. This is still the same server
         // thread, but rejects unexpected synchronous inventory changes.
         if (!available(bottom) ||
+                !PoweredMachineLifecycleGuard.permitsManualDispenser(bottom) ||
                 (outputChests != null && !outputChests.routeStillMatches(bottom, route)) ||
                 inventory.getMaxStackSize() != inventoryLimit ||
                 !Arrays.equals(before, inventory.getContents())) {

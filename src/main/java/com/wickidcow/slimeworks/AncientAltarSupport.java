@@ -176,6 +176,7 @@ public final class AncientAltarSupport implements Listener {
         for (int i = 0; i < OFFSETS.length; i++) {
             Block block = altar.getRelative(OFFSETS[i][0], 0, OFFSETS[i][1]);
             if (!loaded(block) || block.getType() != Material.DISPENSER ||
+                    !PoweredMachineLifecycleGuard.permitsManualDispenser(block) ||
                     !(block.getState() instanceof Dispenser dispenser) || !isPedestal(dispenser))
                 return Status.INVALID_STRUCTURE;
             Inventory inv = dispenser.getInventory();
@@ -206,7 +207,9 @@ public final class AncientAltarSupport implements Listener {
         if (!isAltar(altar.getState()) || player.getHeldItemSlot() != held ||
                 !Arrays.equals(before, player.getStorageContents())) return Status.CHANGED;
         for (Debit debit : debits)
-            if (!loaded(debit.block()) || !isPedestal(debit.block().getState()) ||
+            if (!loaded(debit.block()) ||
+                    !PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) ||
+                    !isPedestal(debit.block().getState()) ||
                     !Arrays.equals(debit.before(), debit.inventory().getContents())) return Status.CHANGED;
 
         // Count an attempted write even when its setter throws after mutation.
@@ -214,6 +217,8 @@ public final class AncientAltarSupport implements Listener {
         boolean playerWriteAttempted = false;
         try {
             for (Debit debit : debits) {
+                if (!PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()))
+                    throw new IllegalStateException("Altar input acquired a powered reservation");
                 attempted++;
                 debit.inventory().setContents(copy(debit.after()));
                 if (!Arrays.equals(debit.after(), debit.inventory().getContents()))
@@ -223,7 +228,9 @@ public final class AncientAltarSupport implements Listener {
                     !Arrays.equals(before, player.getStorageContents()))
                 throw new IllegalStateException("Altar or player changed during ritual");
             for (Debit debit : debits)
-                if (!loaded(debit.block()) || !isPedestal(debit.block().getState()) ||
+                if (!loaded(debit.block()) ||
+                        !PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) ||
+                        !isPedestal(debit.block().getState()) ||
                         !Arrays.equals(debit.after(), debit.inventory().getContents()))
                     throw new IllegalStateException("Pedestal changed during ritual");
             playerWriteAttempted = true;
@@ -257,12 +264,16 @@ public final class AncientAltarSupport implements Listener {
 
     private boolean restore(Debit debit) {
         try {
-            if (!loaded(debit.block()) || !isPedestal(debit.block().getState())) return false;
+            if (!loaded(debit.block()) ||
+                    !PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) ||
+                    !isPedestal(debit.block().getState())) return false;
             if (Arrays.equals(debit.before(), debit.inventory().getContents())) return true;
             debit.inventory().setContents(copy(debit.before()));
         } catch (RuntimeException failure) { logger.severe("Altar pedestal rollback write failed: " + failure); }
         try {
-            return loaded(debit.block()) && isPedestal(debit.block().getState()) &&
+            return loaded(debit.block()) &&
+                    PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) &&
+                    isPedestal(debit.block().getState()) &&
                     Arrays.equals(debit.before(), debit.inventory().getContents());
         } catch (RuntimeException failure) { logger.severe("Altar pedestal rollback verification failed: " + failure); return false; }
     }

@@ -65,6 +65,34 @@ final class AncientAltarNativeChecks {
             fill(inventories, items, 2);
             storage.setItem(4, amount(obsidian, 2));
             var before = snapshots(inventories);
+
+            // A pedestal may carry a valid ritual role AND a corrupted/
+            // unknown powered reservation. Neither the Altar nor the shared
+            // manual machine is allowed to consume its protected contents.
+            Block overlapping = blocks.get(0);
+            var tileWithClaim = (Dispenser) overlapping.getState();
+            var foreignClaim = new NamespacedKey("slimeworks", "powered_intake_claim_v1");
+            tileWithClaim.getPersistentDataContainer().set(
+                    foreignClaim, org.bukkit.persistence.PersistentDataType.STRING,
+                    "unrecognized-powered-work");
+            check(tileWithClaim.update(false, false),
+                    "Could not stage a foreign powered marker on a pedestal");
+            var beforePlayer = snapshot(storage);
+            check(AncientAltarSupport.isPedestal(overlapping.getState()) &&
+                    machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.INVALID_STRUCTURE &&
+                    same(before, inventories) &&
+                    Arrays.equals(beforePlayer, snapshot(storage)) &&
+                    "unrecognized-powered-work".equals(((Dispenser) overlapping.getState())
+                            .getPersistentDataContainer().get(foreignClaim,
+                                    org.bukkit.persistence.PersistentDataType.STRING)),
+                    "Ancient Altar consumed protected powered-work evidence");
+            tileWithClaim = (Dispenser) overlapping.getState();
+            tileWithClaim.getPersistentDataContainer().remove(foreignClaim);
+            check(tileWithClaim.update(false, false) &&
+                    AncientAltarSupport.isPedestal(overlapping.getState()),
+                    "Could not restore the ordinary native pedestal fixture");
+            logger.info("SLIMEWORKS_NATIVE_POWERED_ALTAR_ISOLATION_PASS (mixed ritual and powered markers, no debit)");
+
             // Ensure shared ordinary processing cannot consume marked pedestals.
             check(SingleInputMachine.process(blocks.get(0), stack -> stack.isSimilar(ItemStack.of(Material.STONE)),
                     ItemStack.of(Material.GRAVEL), null, logger) == SingleInputMachine.Status.INVALID_INVENTORY &&

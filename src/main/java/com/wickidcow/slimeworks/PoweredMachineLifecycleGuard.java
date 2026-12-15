@@ -1,6 +1,7 @@
 package com.wickidcow.slimeworks;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
@@ -60,6 +61,19 @@ final class PoweredMachineLifecycleGuard implements Listener {
         PersistentDataContainer pdc = tile.getPersistentDataContainer();
         return pdc.has(INSTALLATION) || pdc.has(CLAIM)
                 ? Disposition.PROTECTED : Disposition.ORDINARY;
+    }
+
+    /**
+     * Shared live-gameplay boundary: never treat a reserved powered tile as a
+     * plain manual crafting/processing Dispenser. Even unknown/wrong-typed
+     * PDC data must stop the manual recipe before any inventory mutation.
+     * Verify again immediately before writing; no chunk load or scan.
+     */
+    static boolean permitsManualDispenser(Block block) {
+        if (block == null || !Bukkit.isPrimaryThread() ||
+                !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) ||
+                block.getType() != Material.DISPENSER) return false;
+        return inspectState(block.getState()) == Disposition.ORDINARY;
     }
 
     private static boolean guarded(Block block) {

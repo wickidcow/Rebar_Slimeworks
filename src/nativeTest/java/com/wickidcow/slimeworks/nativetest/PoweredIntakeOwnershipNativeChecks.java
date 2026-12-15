@@ -127,6 +127,7 @@ final class PoweredIntakeOwnershipNativeChecks {
                 Arrays.equals(pendingBefore, snapshot(pendingInventory)) &&
                 Arrays.equals(escrowBefore, snapshot(escrowInventory)),
                 "Initial ownership staging changed ingredients or escaped claim bytes");
+        PoweredManualIsolationNativeChecks.verify(world, items, pendingBlock, logger);
 
         Object observed = read(pendingBlock, pendingOwner, canonical);
         var beginning = begin(claim(observed), snapshot(pendingInventory)).orElseThrow();
@@ -231,6 +232,7 @@ final class PoweredIntakeOwnershipNativeChecks {
         PoweredMachineLifecycleNativeChecks.verify(world, pendingBlock, escrowBlock, logger);
         PoweredMachineReconciliationNativeChecks.verify(
                 pendingBlock, pendingOwner, escrowBlock, escrowOwner, canonical, logger);
+        PoweredManualIsolationNativeChecks.verify(world, items, pendingBlock, logger);
         PoweredEmptyInstallationNativeChecks.verifyClaimProtected(pendingBlock, pendingId);
         PoweredEmptyInstallationNativeChecks.verifyClaimProtected(escrowBlock, escrowId);
 
