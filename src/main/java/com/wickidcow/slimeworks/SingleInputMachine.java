@@ -313,7 +313,8 @@ public final class SingleInputMachine {
             return Status.CHANGED;
         }
         return ExternalInventoryCommit.commitLocal(sourceInventory, sourceBefore, sourceAfter,
-                logger, "Manual machine at " + dispenserBlock.getLocation())
+                logger, "Manual machine at " + dispenserBlock.getLocation(),
+                () -> PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock))
                 ? Status.CRAFTED : Status.COMMIT_FAILED;
     }
 

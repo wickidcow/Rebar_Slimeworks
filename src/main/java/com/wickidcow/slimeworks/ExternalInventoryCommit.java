@@ -223,33 +223,44 @@ public final class ExternalInventoryCommit {
     public static boolean commitStorageOnly(PlayerInventory source, ItemStack[] before, ItemStack[] after,
                                             Logger logger, String context) {
         return guarded(() -> commitSingle(source::getStorageContents, source::setStorageContents, source::getMaxStackSize,
-                before, after, logger, context));
+                before, after, logger, context, () -> true));
     }
 
     /** Commit a single dispenser snapshot, including both input debit and output. */
     public static boolean commitLocal(Inventory inventory, ItemStack[] before, ItemStack[] after,
                                       Logger logger, String context) {
+        return commitLocal(inventory, before, after, logger, context, () -> true);
+    }
+
+    /** A live manual dispenser must retain write admission through commit and rollback. */
+    public static boolean commitLocal(Inventory inventory, ItemStack[] before, ItemStack[] after,
+                                      Logger logger, String context, BooleanSupplier writable) {
         return guarded(() -> commitSingle(inventory::getContents, inventory::setContents, inventory::getMaxStackSize,
-                before, after, logger, context));
+                before, after, logger, context, writable));
     }
 
     private static boolean commitSingle(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
                                         IntSupplier inventoryCapacity,
-                                        ItemStack[] before, ItemStack[] after, Logger logger, String context) {
-        if (!sameShape(before, after)) return false;
+                                        ItemStack[] before, ItemStack[] after, Logger logger, String context,
+                                        BooleanSupplier writable) {
+        if (!sameShape(before, after) ||
+                !stillAllowed(writable, logger, context + " / local admission")) return false;
         before = copy(before);
         after = copy(after);
         int limit = capacity(inventoryCapacity);
         if (!fits(before, limit) || !fits(after, limit) ||
                 !matches(read, before, logger, context + " / local preflight") ||
-                capacity(inventoryCapacity) != limit) return false;
+                capacity(inventoryCapacity) != limit ||
+                !stillAllowed(writable, logger, context + " / local write admission")) return false;
         try {
             write.accept(copy(after));
-            if (Arrays.equals(after, read.get()) && capacity(inventoryCapacity) == limit) return true;
+            if (stillAllowed(writable, logger, context + " / local post-write ownership") &&
+                    Arrays.equals(after, read.get()) && capacity(inventoryCapacity) == limit &&
+                    stillAllowed(writable, logger, context + " / local final ownership")) return true;
             throw new IllegalStateException("Local write did not match the planned snapshot");
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS local inventory commit failed (" + context + "): " + failure);
-            if (!restoreAndVerify(read, write, inventoryCapacity, before, after, logger, context)) {
+            if (!restoreAndVerify(read, write, inventoryCapacity, before, after, logger, context, writable)) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): local rollback unconfirmed; inspect inventory before any manual correction.");
             }
@@ -261,6 +272,14 @@ public final class ExternalInventoryCommit {
                                             IntSupplier inventoryCapacity,
                                             ItemStack[] before, ItemStack[] after,
                                             Logger logger, String context) {
+        return restoreAndVerify(read, write, inventoryCapacity, before, after, logger, context, () -> true);
+    }
+
+    private static boolean restoreAndVerify(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
+                                            IntSupplier inventoryCapacity,
+                                            ItemStack[] before, ItemStack[] after,
+                                            Logger logger, String context, BooleanSupplier writable) {
+        if (!stillAllowed(writable, logger, context + " / rollback admission")) return false;
         // A failed setter may have applied some slots, or a synchronous
         // callback may have edited the inventory. Only restore a snapshot
         // whose slots are all explainable by this transaction's two plans.
@@ -272,7 +291,8 @@ public final class ExternalInventoryCommit {
             logger.severe("SLIMEWORKS rollback preflight failed (" + context + "): " + failure);
             return false;
         }
-        if (Arrays.equals(before, observed)) return true;
+        if (Arrays.equals(before, observed))
+            return stillAllowed(writable, logger, context + " / unchanged rollback ownership");
         if (!sameShape(before, observed) || !sameShape(before, after)) return false;
         for (int i = 0; i < before.length; i++) {
             if (!java.util.Objects.equals(observed[i], before[i]) &&
@@ -286,12 +306,15 @@ public final class ExternalInventoryCommit {
             logger.severe("SLIMEWORKS rollback refused changed capacity (" + context + ")");
             return false;
         }
+        if (!stillAllowed(writable, logger, context + " / rollback write admission")) return false;
         try {
             write.accept(copy(before));
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS rollback write failed (" + context + "): " + failure);
         }
-        return matches(read, before, logger, context);
+        return stillAllowed(writable, logger, context + " / rollback post-write ownership") &&
+                matches(read, before, logger, context) &&
+                stillAllowed(writable, logger, context + " / rollback final ownership");
     }
 
     private static boolean matches(Supplier<ItemStack[]> read, ItemStack[] expected,

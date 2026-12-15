@@ -1119,6 +1119,7 @@ final class OutputChestNativeChecks {
             require(Arrays.equals(after, snapshot(source)), "Rejected combined inventory changed source");
             checkCommitReentrancy(source, distinct, log);
             checkCommitCapacity(source, distinct, log);
+            checkLocalOwnership(other, distinct, log);
         } finally {
             source.clear();
             distinct.clear();
@@ -1243,6 +1244,64 @@ final class OutputChestNativeChecks {
         require(!ExternalInventoryCommit.commitLocal(shrinking, before, after, log, "unsafe capacity rollback") &&
                 Arrays.equals(after, snapshot(source)), "Shared rollback wrote an over-capacity refund");
         log.info("SLIMEWORKS_NATIVE_SHARED_COMMIT_CAPACITY_PASS");
+    }
+
+    private static void checkLocalOwnership(Block block, Inventory source, Logger log) {
+        var claim = new org.bukkit.NamespacedKey("slimeworks", "powered_intake_claim_v1");
+        var type = org.bukkit.persistence.PersistentDataType.STRING;
+        java.util.function.BooleanSupplier writable = () ->
+                block.getState() instanceof Dispenser tile && !tile.getPersistentDataContainer().has(claim);
+        source.clear();
+        source.setItem(0, ItemStack.of(Material.STONE, 2));
+        ItemStack[] before = snapshot(source);
+        ItemStack[] after = snapshot(source);
+        after[0].setAmount(1);
+        after[1] = ItemStack.of(Material.BOWL);
+        int[] writes = {0};
+        Inventory wrapped = (Inventory) Proxy.newProxyInstance(Inventory.class.getClassLoader(),
+                new Class<?>[]{Inventory.class}, (proxy, method, args) -> {
+                    if (!method.getName().equals("setContents")) return method.invoke(source, args);
+                    writes[0]++;
+                    source.setContents((ItemStack[]) args[0]);
+                    Dispenser claimed = (Dispenser) block.getState();
+                    claimed.getPersistentDataContainer().set(claim, type, "local-owner");
+                    require(claimed.update(false, false), "Stage local write ownership change");
+                    return null;
+                });
+        try {
+            require(!ExternalInventoryCommit.commitLocal(wrapped, before, after, log,
+                    "local denied admission", () -> false) && writes[0] == 0 &&
+                    Arrays.equals(before, snapshot(source)), "Denied local commit changed inventory");
+            require(!ExternalInventoryCommit.commitLocal(wrapped, before, after, log,
+                    "local ownership drift", writable) && writes[0] == 1 &&
+                    Arrays.equals(after, snapshot(source)) &&
+                    "local-owner".equals(((Dispenser) block.getState()).getPersistentDataContainer().get(claim, type)),
+                    "Local write-time ownership drift was accepted or overwritten");
+            require(!ExternalInventoryCommit.commitLocal(wrapped, after, before, log,
+                    "local claimed retry", writable) && writes[0] == 1 &&
+                    Arrays.equals(after, snapshot(source)), "Claimed local inventory accepted a retry");
+        } finally {
+            Dispenser tile = (Dispenser) block.getState();
+            tile.getPersistentDataContainer().remove(claim);
+            require(tile.update(false, false), "Restore local ownership fixture");
+        }
+        // The controlled fixture knows the intended outcome; reset it explicitly.
+        source.setContents(before);
+        int[] rollbackWrites = {0};
+        Inventory failsOnce = (Inventory) Proxy.newProxyInstance(Inventory.class.getClassLoader(),
+                new Class<?>[]{Inventory.class}, (proxy, method, args) -> {
+                    if (!method.getName().equals("setContents")) return method.invoke(source, args);
+                    source.setContents((ItemStack[]) args[0]);
+                    if (++rollbackWrites[0] == 1) throw new IllegalStateException("Local write failure");
+                    return null;
+                });
+        require(!ExternalInventoryCommit.commitLocal(failsOnce, before, after, log,
+                "local admitted rollback", writable) && rollbackWrites[0] == 2 &&
+                Arrays.equals(before, snapshot(source)), "Admitted local rollback did not restore inputs");
+        require(ExternalInventoryCommit.commitLocal(source, before, after, log,
+                "local ownership retry", writable) && Arrays.equals(after, snapshot(source)),
+                "Ordinary local retry failed after explicit fixture reset");
+        log.info("SLIMEWORKS_NATIVE_LOCAL_OWNERSHIP_DRIFT_PASS");
     }
 
     private static Player proxyPlayer() {

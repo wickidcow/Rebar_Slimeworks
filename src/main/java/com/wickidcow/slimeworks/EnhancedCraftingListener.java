@@ -497,7 +497,8 @@ public final class EnhancedCraftingListener implements Listener {
         }
 
         return ExternalInventoryCommit.commitLocal(inventory, before, after, logger,
-                station + " at " + bottom.getLocation())
+                station + " at " + bottom.getLocation(),
+                () -> PoweredMachineLifecycleGuard.permitsManualDispenser(bottom))
                 ? Outcome.CRAFTED : Outcome.COMMIT_FAILED;
     }
 
