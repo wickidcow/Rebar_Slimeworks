@@ -53,7 +53,7 @@ final class MinerTalismanStartupNativeChecks {
         var catalog=((PageButton)station.getGui(null).getItem(4,4)).getPage();
         int base=26+(items.anvilTalismansEnabled()?2:0)+(items.magicianWiseTalismansEnabled()?4:0);
         int tierBase=7+(items.anvilTalismansEnabled()?1:0)+(items.magicianWiseTalismansEnabled()?2:0);
-        check(buttons(catalog).size()==base+1+(enabled?2:0)+(items.remainingTalismansEnabled()?11:0),"Wrong recipe count");
+        check(buttons(catalog).size()==base+12+(enabled?2:0)+(items.remainingTalismansEnabled()?11:0),"Wrong recipe count");
         for(int tier=0;tier<2;tier++) {
             var category=page(core,14+tier);
             var key=new NamespacedKey("slimeworks","craft_"+ids.get(tier).getKey());

@@ -324,6 +324,34 @@ public final class AdvancedRuneListener implements Listener {
                         SOULBOUND, PersistentDataType.INTEGER));
     }
 
+    /**
+     * Trusted bootstrap for precisely the eleven mapped Core equipment IDs.
+     * Rebar registration happens after item construction. Only the fresh
+     * internally constructed native template can use this pre-registration
+     * marker seed; runtime Rune use and death retention still require a live
+     * registered schema. All other IDs and materials are excluded by Kind.
+     */
+    static boolean seedCraftedSoulboundEquipment(ItemStack template, SoulboundEquipmentRecipes.Kind kind) {
+        if (kind == null || template == null || template.getType() != kind.carrier() ||
+                template.getAmount() != 1 || template.getMaxStackSize() != 1 ||
+                template.getData(DataComponentTypes.MAX_DAMAGE) == null ||
+                !template.getEnchantments().isEmpty() || hasBindingMarker(template) ||
+                !io.github.pylonmc.rebar.item.RebarItem.isRebarItem(template) ||
+                template.containsEnchantment(Enchantment.VANISHING_CURSE) ||
+                !net.kyori.adventure.key.Key.key("slimeworks:" + kind.id())
+                        .equals(template.getData(DataComponentTypes.ITEM_MODEL)) ||
+                !template.getPersistentDataContainer().has(ITEM_SCHEMA, PersistentDataType.INTEGER) ||
+                !Integer.valueOf(1).equals(template.getPersistentDataContainer().get(
+                        ITEM_SCHEMA, PersistentDataType.INTEGER)) ||
+                (kind.group() == SoulboundEquipmentRecipes.Group.ARMOR &&
+                        template.getData(DataComponentTypes.EQUIPPABLE) == null))
+            return false;
+        applySoulboundMetadata(template);
+        return template.getPersistentDataContainer().has(SOULBOUND, PersistentDataType.INTEGER) &&
+                Integer.valueOf(1).equals(template.getPersistentDataContainer().get(
+                        SOULBOUND, PersistentDataType.INTEGER));
+    }
+
     private static void applySoulboundMetadata(ItemStack target) {
         target.editMeta(meta -> {
             meta.getPersistentDataContainer().set(SOULBOUND, PersistentDataType.INTEGER, 1);

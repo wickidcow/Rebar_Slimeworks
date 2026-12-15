@@ -797,6 +797,7 @@ public final class SlimeworksGuide {
         java.util.Map<String, SlimeworksRecipePage> magicWorkbenchPages = new java.util.LinkedHashMap<>();
         var magicSource = new java.util.ArrayList<>(MagicWorkbenchRecipes.catalog(items));
         magicSource.add(VampireBladeRecipes.recipe(items));
+        magicSource.addAll(SoulboundEquipmentRecipes.catalog(items));
         for (var recipe : magicSource) {
             var notes = new java.util.ArrayList<>(java.util.List.of("Load the exact 3x3 grid into the adjacent Dispenser",
                             "Bookshelf, Crafting Table and Dispenser in one horizontal line",
@@ -804,6 +805,12 @@ public final class SlimeworksGuide {
                             "Produces " + recipe.output().getAmount() + " per click",
                             "A vertical Enhanced Crafting Table takes priority; keep only one valid horizontal orientation",
                             "A native Output Chest next to the Dispenser collects results; blocked output consumes nothing"));
+            if (recipe.id().startsWith("craft_soulbound_")) {
+                notes.add("Two genuine Essence of Afterlife around one plain vanilla item");
+                notes.add("Native item remains Soulbound after death; no separate tick handler");
+                notes.add("Unenchanted base item uses regular vanilla combat, mining or armor");
+                notes.add("Vanilla repair must preserve its registered Rebar identity");
+            }
             if (recipe.id().equals("craft_blade_of_vampires")) {
                 notes.add("Golden Sword: Fire Aspect II, Sharpness II, Unbreaking IV");
                 notes.add("45% chance to heal up to two Hearts on direct eligible melee");
@@ -956,6 +963,9 @@ public final class SlimeworksGuide {
                 group.addPage(items.grandmasWalkingStick(), weaponPages.get("craft_grandmas_walking_stick"));
                 group.addPage(items.grandpasWalkingStick(), weaponPages.get("craft_grandpas_walking_stick"));
                 group.addPage(items.bladeOfVampires(),magicWorkbenchPages.get("craft_blade_of_vampires"));
+                for (var kind : SoulboundEquipmentRecipes.Kind.values())
+                    if (kind.group() == SoulboundEquipmentRecipes.Group.WEAPON)
+                        group.addPage(items.soulbound(kind),magicWorkbenchPages.get("craft_"+kind.id()));
             }
             if (cat.id().equals("basic_machines")) {
                 group.addPage(Material.CRAFTING_TABLE, workbenchPage);
@@ -985,6 +995,9 @@ public final class SlimeworksGuide {
                 group.addPage(items.goldPan(), goldPanPage);
                 group.addPage(items.netherGoldPan(), netherPanPage);
                 group.addPage(items.cobaltPickaxe(),cobaltPickaxePage);
+                for (var kind : SoulboundEquipmentRecipes.Kind.values())
+                    if (kind.group() == SoulboundEquipmentRecipes.Group.TOOL)
+                        group.addPage(items.soulbound(kind),magicWorkbenchPages.get("craft_"+kind.id()));
             }
             if (cat.id().equals("resources")) {
                 group.addPage(items.siftedOre(), oreRecipe);
@@ -999,6 +1012,11 @@ public final class SlimeworksGuide {
                 for (ArmorForgeRecipes.Family family : ArmorForgeRecipes.Family.values()) {
                     group.addPage(items.armor(family, ArmorForgeRecipes.Piece.CHESTPLATE), armorGroups.get(family));
                 }
+            }
+            if (cat.id().equals("magical_armor")) {
+                for (var kind : SoulboundEquipmentRecipes.Kind.values())
+                    if (kind.group() == SoulboundEquipmentRecipes.Group.ARMOR)
+                        group.addPage(items.soulbound(kind),magicWorkbenchPages.get("craft_"+kind.id()));
             }
             if (cat.id().equals("food")) {
                 group.addPage(items.magicSugar(), utilityPages.get("craft_magic_sugar"));

@@ -17,6 +17,17 @@ item:
       <arrow> Fire Aspect II, Sharpness II, Unbreaking IV
       <arrow> Life Steal: 45% chance to restore up to 2 Hearts on direct melee
       <arrow> Permission and research are required
+  soulbound_sword: {name: "Soulbound Sword", lore: "<arrow> Magic Workbench: Diamond Sword + two Essence of Afterlife"}
+  soulbound_trident: {name: "Soulbound Trident", lore: "<arrow> Magic Workbench: Trident + two Essence of Afterlife"}
+  soulbound_bow: {name: "Soulbound Bow", lore: "<arrow> Magic Workbench: Bow + two Essence of Afterlife"}
+  soulbound_pickaxe: {name: "Soulbound Pickaxe", lore: "<arrow> Magic Workbench: Diamond Pickaxe + two Essence of Afterlife"}
+  soulbound_axe: {name: "Soulbound Axe", lore: "<arrow> Magic Workbench: Diamond Axe + two Essence of Afterlife"}
+  soulbound_shovel: {name: "Soulbound Shovel", lore: "<arrow> Magic Workbench: Diamond Shovel + two Essence of Afterlife"}
+  soulbound_hoe: {name: "Soulbound Hoe", lore: "<arrow> Magic Workbench: Diamond Hoe + two Essence of Afterlife"}
+  soulbound_helmet: {name: "Soulbound Helmet", lore: "<arrow> Magic Workbench: Diamond Helmet + two Essence of Afterlife"}
+  soulbound_chestplate: {name: "Soulbound Chestplate", lore: "<arrow> Magic Workbench: Diamond Chestplate + two Essence of Afterlife"}
+  soulbound_leggings: {name: "Soulbound Leggings", lore: "<arrow> Magic Workbench: Diamond Leggings + two Essence of Afterlife"}
+  soulbound_boots: {name: "Soulbound Boots", lore: "<arrow> Magic Workbench: Diamond Boots + two Essence of Afterlife"}
   cobalt_pickaxe:
     name: "Cobalt Pickaxe"
     lore: |-

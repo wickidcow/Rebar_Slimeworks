@@ -68,7 +68,7 @@ final class MagicalTalismanStartupNativeChecks {
         var catalog=((PageButton)station.getGui(null).getItem(4,4)).getPage();
         int baseRecipe=26+(items.anvilTalismansEnabled()?2:0);
         int baseTier=7+(items.anvilTalismansEnabled()?1:0);
-        check(buttons(catalog).size()==baseRecipe+1+(enabled?4:0)+(items.minerTalismansEnabled()?2:0)+(items.remainingTalismansEnabled()?11:0),"Wrong installed Magic Workbench catalog size");
+        check(buttons(catalog).size()==baseRecipe+12+(enabled?4:0)+(items.minerTalismansEnabled()?2:0)+(items.remainingTalismansEnabled()?11:0),"Wrong installed Magic Workbench catalog size");
         for(int tier=0;tier<2;tier++) {
             var category=page(core,14+tier);
             check(buttons(category).size()==baseTier+(enabled?2:0)+(items.minerTalismansEnabled()?1:0)+(items.remainingTalismansEnabled()?5:0),"Wrong installed tier size");

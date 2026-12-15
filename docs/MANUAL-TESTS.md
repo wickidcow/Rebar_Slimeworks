@@ -751,3 +751,33 @@ stripped Rebar key, spoofed Slimeworks model and a swapped carrier:
 all must remain ordinary death drops rather than receiving protected
 native retention, and a Rune application must not change them. Do not
 perform any of these destructive tests on AlbionMC production data.
+
+### Eleven Soulbound Core equipment recipes — connected-client acceptance pending
+
+In a disposable Paper/Rebar world use a Magic Workbench (one bookshelf,
+crafting table and dispenser in a horizontal row). Place one authentic
+Essence of Afterlife in the top-center and bottom-center slots, and one
+**plain undamaged vanilla item** in the center: Diamond Sword, Trident,
+Bow, Diamond Pickaxe, Diamond Axe, Diamond Shovel, Diamond Hoe,
+Diamond Helmet, Diamond Chestplate, Diamond Leggings or Diamond Boots.
+Confirm each recipe yields one genuinely registered `slimeworks:soulbound_*`
+item, with its own model and version-1 Soulbound marker, no enchantment,
+and no duplicate after repeated clicks.
+
+Try renamed/damaged center base items, fake Essence and altered model/schema
+ingredients; verify no consumption. Try a fully occupied native Output
+Chest: neither input nor output may change. Because the base equipment is
+unstackable, each additional output requires **another center item**,
+not a stacked center slot. Verify the book's correct station/recipe links,
+including newly populated Magical Armor.
+
+Equip every armor piece and test diamond protection, trims, normal wear,
+anvil and grindstone identity preservation, native item use for the tools,
+and natural arrow/bow pull visuals. Throw and recover a Soulbound Trident,
+including Loyalty, breakage and a death while it is in flight: these
+special cases still require actual connected-player evidence. Test real
+death/respawn with KeepInventory on/off and another death listener; no
+extra keep-list copy may exist alongside native drops. Validate the
+resource-pack overlays on Java clients and Geyser/Bedrock separately,
+loaded-chunk behavior, WorldGuard/Towny policies and representative TPS.
+The native CI fixture does not prove all these interactions.

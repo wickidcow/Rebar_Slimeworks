@@ -469,3 +469,45 @@ capacity and no-replay conservation. No new mining listener, scheduler,
 world scan, alternate mining drops, power network, Pylon or Legacy code.
 Live mining speed/durability, PvP/protection plugins, client appearance,
 Folia and representative server MSPT are not yet established by these tests.
+
+### Native Soulbound Core family — 11 weapons, tools and armor pieces
+
+The historical Slimefun recipe registry data confirms that every mapped
+Soulbound Sword, Trident, Bow, Pickaxe, Axe, Shovel, Hoe, Helmet, Chestplate,
+Leggings and Boots is produced in the **Magic Workbench**, with authentic
+Essence of Afterlife at top center and bottom center, and a plain,
+undamaged vanilla equipment item in the center. The publicly documented
+behavior is unenchanted diamond equipment / vanilla trident and bow that
+remain in player inventory on death. Sources:
+- https://github.com/Slimefun/Slimefun4/wiki/Soulbound-Tools
+- https://github.com/Slimefun/Slimefun4/wiki/Soulbound-Weapons
+- https://github.com/Slimefun/Slimefun4/blob/experimental/src/main/java/io/github/thebusybiscuit/slimefun4/implementation/setup/SlimefunItemSetup.java
+
+Slimeworks implements this mechanic independently: the existing 565-row
+owner pack contains `slimeworks:soulbound_sword` through
+`slimeworks:soulbound_boots` with mapped model numbers 2200272–2200282.
+All eleven are genuine version-1 Rebar registered items using their exact
+vanilla base carriers and an original Soulbound marker. Existing
+`AdvancedRuneListener` handles retained drops and unknown item schemas.
+The sealed constructor-only seeding method accepts exclusively these
+eleven mapped enum IDs/carriers and does not bypass runtime Rebar
+registration for player items. Existing vanilla armor equip/durability and
+combat continue without added event handlers. The owner pack retains
+its existing bow pull and armor trim model resources; assets unchanged.
+
+Recipe pages are appended to the Magic Workbench catalog after all optional
+Talisman recipes and the Blade of Vampires, preserving existing recipe
+indices; links appear in Weapons (3), Tools (4) and Magical Armor (4).
+Rebar root topology remains unchanged. The shared transaction ensures
+one unstackable output per complete center equipment item and preserves
+both inventories on a full native Output Chest. New actual Paper/Rebar
+fixture tests all eleven local/routed recipes, false or renamed center
+items, spoofed/future-schema Essence, native marker and idempotent death
+retention. No new world scans, schedulers, alternate death inventories,
+custom damage, addon integrations or Legacy item conversions.
+
+Connected-player player-death and KeepInventory behavior, broken/returned
+thrown Tridents, native item repairs and Smithing, armor/trim and bow
+pull rendering on Java/Bedrock, Folia, third-party event ordering and
+real player-count TPS/MSPT remain unverified. The historical source is
+used strictly for gameplay recipes/behavioral facts; no source copied.

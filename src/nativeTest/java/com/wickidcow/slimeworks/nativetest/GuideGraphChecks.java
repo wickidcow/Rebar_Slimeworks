@@ -55,14 +55,14 @@ final class GuideGraphChecks {
         var categories = buttons(core);
         check(categories.size() == CORE_ORDER.size(), "All twenty core categories must exist");
         var weapons = buttons(((PageButton) categories.getFirst()).getPage());
-        check(weapons.size() == 3
+        check(weapons.size() == 6
                 && weapons.get(0) instanceof PageButton grandma
                 && grandma.getPage().getKey().equals(key("craft_grandmas_walking_stick"))
                 && weapons.get(1) instanceof PageButton grandpa
                 && grandpa.getPage().getKey().equals(key("craft_grandpas_walking_stick"))
                 && weapons.get(2) instanceof PageButton vampire
                 && vampire.getPage().getKey().equals(key("craft_blade_of_vampires")),
-                "Weapons must contain two native starter sticks");
+                "Weapons must contain walking sticks, Blade and three native Soulbound weapons");
         var actualKeys = new ArrayList<String>();
         for (Item icon : categories) {
             check(icon instanceof PageButton, "Every category icon must lead to a guide page");
@@ -105,6 +105,8 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("grandmas_walking_stick"));
         expectedItemIds.add(key("grandpas_walking_stick"));
         expectedItemIds.add(key("blade_of_vampires"));
+        for (var kind : com.wickidcow.slimeworks.SoulboundEquipmentRecipes.Kind.values())
+            expectedItemIds.add(key(kind.id()));
         expectedItemIds.add(key("cobalt_pickaxe"));
         expectedItemIds.add(key("angel_talisman"));
         expectedItemIds.add(key("ender_angel_talisman"));
@@ -411,12 +413,32 @@ final class GuideGraphChecks {
         check(magicWorkbench.getGui(null).getItem(4, 4) instanceof PageButton, "Missing Magic Workbench catalog");
         GuidePage magicWorkbenchCatalog = ((PageButton) magicWorkbench.getGui(null).getItem(4, 4)).getPage();
         check(magicWorkbenchCatalog.getKey().equals(key("magic_workbench_recipes")) &&
-                buttons(magicWorkbenchCatalog).size() == 27, "Expected twenty-seven Magic Workbench recipes");
-        GuidePage bladeRecipe = ((PageButton) buttons(magicWorkbenchCatalog).getLast()).getPage();
+                buttons(magicWorkbenchCatalog).size() == 38, "Expected thirty-eight Magic Workbench recipes");
+        GuidePage bladeRecipe = ((PageButton) buttons(magicWorkbenchCatalog).get(26)).getPage();
         check(bladeRecipe == ((PageButton) weapons.get(2)).getPage() &&
                 bladeRecipe.getKey().equals(key("craft_blade_of_vampires")) &&
                 bladeRecipe.getGui(null).getItem(7,5) instanceof PageButton bladeStation &&
                 bladeStation.getPage() == magicWorkbench, "Blade recipe must link to Magic Workbench");
+        int soulIndex = 27;
+        for (var kind : com.wickidcow.slimeworks.SoulboundEquipmentRecipes.Kind.values()) {
+            GuidePage entry = ((PageButton) buttons(magicWorkbenchCatalog).get(soulIndex++)).getPage();
+            int category = switch (kind.group()) {
+                case WEAPON -> 0;
+                case TOOL -> 3;
+                case ARMOR -> 10;
+            };
+            int categorySlot = switch (kind.group()) {
+                case WEAPON -> 3 + kind.ordinal();
+                case TOOL -> kind.ordinal();
+                case ARMOR -> kind.ordinal() - 7;
+            };
+            GuidePage categoryEntry = ((PageButton) buttons(((PageButton) categories.get(category)).getPage())
+                    .get(categorySlot)).getPage();
+            check(entry == categoryEntry && entry.getKey().equals(key("craft_" + kind.id())) &&
+                    entry.getGui(null).getItem(7,5) instanceof PageButton soulStation &&
+                    soulStation.getPage() == magicWorkbench,
+                    "Soulbound family guide must reuse the Workbench page: " + kind.id());
+        }
         GuidePage cover = ((PageButton) buttons(magical).get(6)).getPage();
         check(cover == ((PageButton) buttons(utilityCrafting).get(2)).getPage() &&
                 cover.getKey().equals(key("craft_magical_book_cover")) &&
@@ -678,10 +700,11 @@ final class GuideGraphChecks {
         for (int index = 0; index < categories.size(); index++) {
             var category = (PageButton) categories.get(index);
             int expectedCount = switch (CORE_ORDER.get(index)) {
-                case "weapons" -> 3; // Two walking sticks and native Blade of Vampires.
+                case "weapons" -> 6; // Three starters plus native Soulbound Sword/Trident/Bow.
                 case "basic_machines" -> 14;
                 case "armor" -> 6;
-                case "tools" -> 3; // Gold Pan, Nether Pan, Cobalt Pickaxe.
+                case "tools" -> 7; // Two Pans, Cobalt and four Soulbound diamond tools.
+                case "magical_armor" -> 4; // Four Soulbound diamond armor pieces.
                 case "useful_items" -> 6;
                 case "miscellaneous_items" -> 10;
                 case "technical_components" -> 12;

@@ -125,6 +125,8 @@ public final class SlimeworksItems {
     private final Map<JerkyRecipes.Kind, ItemStack> jerky = new EnumMap<>(JerkyRecipes.Kind.class);
     private final Map<JuiceRecipes, ItemStack> juices = new EnumMap<>(JuiceRecipes.class);
     private final ItemStack infernalBonemeal, elytraScale, elytra, infusedElytra, soulboundElytra;
+    private final Map<SoulboundEquipmentRecipes.Kind, ItemStack> soulboundGear =
+            new EnumMap<>(SoulboundEquipmentRecipes.Kind.class);
     private final java.util.List<ItemStack> magicLumps;
     private final java.util.List<ItemStack> enderLumps;
     private final Map<Integer, ItemStack> refinedGold = new LinkedHashMap<>();
@@ -367,6 +369,15 @@ public final class SlimeworksItems {
         // require a registered canonical schema; never bypass that gate.
         if (!AdvancedRuneListener.seedCraftedSoulboundElytra(this.soulboundElytra))
             throw new IllegalStateException("Cannot seed crafted Soulbound Elytra");
+        // Native Core equipment templates must receive their existing
+        // Soulbound marker before Rebar registration; never use this path on
+        // runtime player stacks.
+        for (var kind : SoulboundEquipmentRecipes.Kind.values()) {
+            ItemStack template = createTemplate(kind.carrier(), new NamespacedKey(plugin, kind.id()));
+            if (!AdvancedRuneListener.seedCraftedSoulboundEquipment(template, kind))
+                throw new IllegalStateException("Cannot seed crafted Soulbound gear: " + kind.id());
+            soulboundGear.put(kind, template);
+        }
         // Modern native item components own consumption and the potion effect.
         // There is no custom inventory debit or scheduled speed refresh.
         this.magicSugar.setData(DataComponentTypes.FOOD,
@@ -569,6 +580,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, elytra);
         RebarItem.register(RebarItem.class, infusedElytra);
         RebarItem.register(RebarItem.class, soulboundElytra);
+        soulboundGear.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         armor.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         magicLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
         enderLumps.forEach(item -> RebarItem.register(RebarItem.class, item));
@@ -880,6 +892,9 @@ public final class SlimeworksItems {
     public ItemStack elytra() { return elytra.clone(); }
     public ItemStack infusedElytra() { return infusedElytra.clone(); }
     public ItemStack soulboundElytra() { return soulboundElytra.clone(); }
+    public ItemStack soulbound(SoulboundEquipmentRecipes.Kind kind) {
+        return java.util.Objects.requireNonNull(soulboundGear.get(kind), "Unknown Soulbound family").clone();
+    }
 
     public ItemStack armor(ArmorForgeRecipes.Family family, ArmorForgeRecipes.Piece piece) {
         return armor.get(family.itemId(piece)).clone();
