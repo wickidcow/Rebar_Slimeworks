@@ -297,7 +297,9 @@ public final class SingleInputMachine {
                 return Status.CHANGED;
             }
             return ExternalInventoryCommit.commit(sourceInventory, sourceBefore, sourceAfter,
-                    delivery, logger, "Manual machine at " + dispenserBlock.getLocation())
+                    delivery, logger, "Manual machine at " + dispenserBlock.getLocation(),
+                    () -> PoweredMachineLifecycleGuard.permitsManualDispenser(dispenserBlock),
+                    () -> outputChests.routeStillMatches(dispenserBlock, route))
                     ? Status.CRAFTED : Status.COMMIT_FAILED;
         }
 

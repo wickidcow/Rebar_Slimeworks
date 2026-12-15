@@ -45,11 +45,25 @@ public final class ExternalInventoryCommit {
     public static boolean commit(Inventory source, ItemStack[] sourceBefore,
                                  ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
                                  Logger logger, String context) {
+        return commit(source, sourceBefore, sourceAfter, delivery, logger, context, () -> true, () -> true);
+    }
+
+    /**
+     * Routed output requires a fresh source-ownership and destination-route
+     * check *inside* the debit/credit transaction, not only at recipe preflight.
+     * The guards must be synchronous, read-only and bounded; a false/throwing
+     * guard refuses the transfer and can withhold unsafe rollback.
+     */
+    public static boolean commit(Inventory source, ItemStack[] sourceBefore,
+                                 ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
+                                 Logger logger, String context, BooleanSupplier sourceWritable,
+                                 BooleanSupplier destinationWritable) {
         return guarded(() -> {
             Inventory destination = delivery.inventory();
             if (!distinctBlockInventories(source, destination, logger, context)) return false;
             return commitSource(source::getContents, source::setContents, source::getMaxStackSize,
-                    sourceBefore, sourceAfter, delivery, logger, context);
+                    sourceBefore, sourceAfter, delivery, logger, context,
+                    sourceWritable, destinationWritable);
         });
     }
 
@@ -57,10 +71,19 @@ public final class ExternalInventoryCommit {
     public static boolean commitStorage(PlayerInventory source, ItemStack[] sourceBefore,
                                         ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
                                         Logger logger, String context) {
+        return commitStorage(source, sourceBefore, sourceAfter, delivery, logger, context,
+                () -> true, () -> true);
+    }
+
+    public static boolean commitStorage(PlayerInventory source, ItemStack[] sourceBefore,
+                                        ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
+                                        Logger logger, String context, BooleanSupplier sourceWritable,
+                                        BooleanSupplier destinationWritable) {
         return guarded(() -> {
             if (source == delivery.inventory() || delivery.inventory() instanceof DoubleChestInventory) return false;
             return commitSource(source::getStorageContents, source::setStorageContents, source::getMaxStackSize,
-                    sourceBefore, sourceAfter, delivery, logger, context);
+                    sourceBefore, sourceAfter, delivery, logger, context,
+                    sourceWritable, destinationWritable);
         });
     }
 
@@ -94,7 +117,8 @@ public final class ExternalInventoryCommit {
     private static boolean commitSource(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,
                                         IntSupplier sourceCapacity,
                                         ItemStack[] sourceBefore, ItemStack[] sourceAfter,
-                                        OutputChestSupport.Delivery delivery, Logger logger, String context) {
+                                        OutputChestSupport.Delivery delivery, Logger logger, String context,
+                                        BooleanSupplier sourceWritable, BooleanSupplier destinationWritable) {
         // Caller-owned arrays and their ItemStacks are mutable. Freeze the
         // debit and refund plans before inventory callbacks can alter them.
         if (!sameShape(sourceBefore, sourceAfter)) return false;
@@ -110,7 +134,9 @@ public final class ExternalInventoryCommit {
         // Refuse stale plans without writing or restoring either inventory.
         if (!matches(read, sourceBefore, logger, context + " / source preflight") ||
                 !matches(destination::getContents, outputBefore, logger, context + " / output preflight") ||
-                capacity(sourceCapacity) != sourceLimit || capacity(outputCapacity) != outputLimit)
+                capacity(sourceCapacity) != sourceLimit || capacity(outputCapacity) != outputLimit ||
+                !stillAllowed(sourceWritable, logger, context + " / source admission") ||
+                !stillAllowed(destinationWritable, logger, context + " / destination admission"))
             return false;
         boolean creditAttempted = false;
         try {
@@ -123,6 +149,11 @@ public final class ExternalInventoryCommit {
             if (!Arrays.equals(outputBefore, destination.getContents()) ||
                     capacity(sourceCapacity) != sourceLimit || capacity(outputCapacity) != outputLimit)
                 throw new IllegalStateException("Output inventory changed during input debit");
+            // A setter may synchronously introduce a powered claim or replace
+            // the Output Chest without altering any inventory slot.
+            if (!stillAllowed(sourceWritable, logger, context + " / post-debit source") ||
+                    !stillAllowed(destinationWritable, logger, context + " / post-debit destination"))
+                throw new IllegalStateException("Source ownership or output route changed after debit");
             creditAttempted = true;
             destination.setContents(copy(outputAfter));
             if (!Arrays.equals(outputAfter, destination.getContents())) {
@@ -131,12 +162,23 @@ public final class ExternalInventoryCommit {
             // Credit callbacks may have changed the source after its debit was verified.
             // Do not report a successful craft unless the debit still holds.
             if (!Arrays.equals(sourceAfter, read.get()) ||
-                    capacity(sourceCapacity) != sourceLimit || capacity(outputCapacity) != outputLimit) {
-                throw new IllegalStateException("Input inventory or capacity changed during output credit");
+                    capacity(sourceCapacity) != sourceLimit || capacity(outputCapacity) != outputLimit ||
+                    !stillAllowed(sourceWritable, logger, context + " / post-credit source") ||
+                    !stillAllowed(destinationWritable, logger, context + " / post-credit destination")) {
+                throw new IllegalStateException("Input inventory, ownership, route or capacity changed during output credit");
             }
             return true;
         } catch (RuntimeException failure) {
             logger.severe("SLIMEWORKS external inventory commit failed (" + context + "): " + failure);
+            // If credit was attempted but the route is no longer ours, do
+            // not edit the possibly newly owned destination or refund inputs.
+            if (creditAttempted &&
+                    !stillAllowed(destinationWritable, logger, context + " / output rollback ownership")) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
+                        + "): destination ownership/route changed after credit; "
+                        + "both automatic refunds withheld.");
+                return false;
+            }
             // A setter can throw AFTER applying a write. Never refund inputs
             // while the corresponding output may still be in the destination.
             if (creditAttempted && !restoreAndVerify(destination::getContents,
@@ -155,10 +197,24 @@ public final class ExternalInventoryCommit {
                         + "Inspect both inventories before any manual correction.");
                 return false;
             }
+            if (!stillAllowed(sourceWritable, logger, context + " / source rollback ownership")) {
+                logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
+                        + "): source became protected; input refund withheld.");
+                return false;
+            }
             if (!restoreAndVerify(read, write, sourceCapacity, sourceBefore, sourceAfter, logger, context + " / source inventory")) {
                 logger.severe("SLIMEWORKS RECONCILIATION REQUIRED (" + context
                         + "): input rollback unconfirmed; inspect both inventories.");
             }
+            return false;
+        }
+    }
+
+    private static boolean stillAllowed(BooleanSupplier guard, Logger logger, String context) {
+        try {
+            return guard != null && guard.getAsBoolean();
+        } catch (RuntimeException failed) {
+            logger.severe("SLIMEWORKS inventory ownership verification failed (" + context + "): " + failed);
             return false;
         }
     }

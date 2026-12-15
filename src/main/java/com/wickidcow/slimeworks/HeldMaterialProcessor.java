@@ -89,7 +89,11 @@ public final class HeldMaterialProcessor {
                     ? Status.CRAFTED : Status.COMMIT_FAILED;
         }
         var delivery = new OutputChestSupport.Delivery(destination, outputBefore, outputAfter);
-        return ExternalInventoryCommit.commitStorage(inventory, before, debited, delivery, logger, location)
+        return ExternalInventoryCommit.commitStorage(inventory, before, debited, delivery,
+                logger, location,
+                () -> true, // Player storage is guarded by exact storage snapshots.
+                () -> SingleInputMachine.available(outputAnchor) && structure.getAsBoolean() &&
+                        chests.routeStillMatches(outputAnchor, route))
                 ? Status.CRAFTED : Status.COMMIT_FAILED;
     }
     private static ItemStack[] copy(ItemStack[] items) {

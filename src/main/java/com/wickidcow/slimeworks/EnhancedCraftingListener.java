@@ -472,7 +472,9 @@ public final class EnhancedCraftingListener implements Listener {
                 return Outcome.CHANGED;
             }
             return ExternalInventoryCommit.commit(inventory, before, after, delivery,
-                    logger, station + " at " + bottom.getLocation())
+                    logger, station + " at " + bottom.getLocation(),
+                    () -> PoweredMachineLifecycleGuard.permitsManualDispenser(bottom),
+                    () -> outputChests.routeStillMatches(bottom, route))
                     ? Outcome.CRAFTED : Outcome.COMMIT_FAILED;
         }
 

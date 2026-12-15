@@ -277,6 +277,7 @@ final class OutputChestNativeChecks {
 
             checkManualCapacityDrift(dispenser, nativeChest, inputs, outputs, chests, log);
             log.info("SLIMEWORKS_NATIVE_MANUAL_CAPACITY_DRIFT_PASS");
+            checkOwnershipDriftDuringDebit(dispenser, nativeChest, inputs, outputs, chests, log);
 
             // Full adjacent chest must block without silently falling back.
             outputs.clear();
@@ -799,6 +800,130 @@ final class OutputChestNativeChecks {
             inputs.clear();
             outputs.clear();
         }
+    }
+
+    /**
+     * Exercise actual manual machine routing while a synchronous setter
+     * introduces a new tile claim *after* debit. Identical inventory slots
+     * cannot detect ownership drift by themselves.
+     */
+    private static void checkOwnershipDriftDuringDebit(Block dispenser, Block east,
+                                                       Inventory inputs, Inventory outputs,
+                                                       OutputChestSupport chests, Logger log) {
+        var claim = new org.bukkit.NamespacedKey("slimeworks", "powered_intake_claim_v1");
+        var string = org.bukkit.persistence.PersistentDataType.STRING;
+        var match = (java.util.function.Predicate<ItemStack>) stack ->
+                stack.isSimilar(ItemStack.of(Material.STONE));
+        var rewards = List.of(ItemStack.of(Material.BOWL));
+        for (boolean sourceBecomesOwned : new boolean[]{false, true}) {
+            inputs.clear();
+            outputs.clear();
+            inputs.setItem(0, ItemStack.of(Material.STONE, 2));
+            ItemStack[] before = snapshot(inputs), outputBefore = snapshot(outputs);
+            Block affected = sourceBecomesOwned ? dispenser : east;
+            var setterCalls = new java.util.concurrent.atomic.AtomicInteger();
+            Inventory wrappedInventory = (Inventory) Proxy.newProxyInstance(
+                    Inventory.class.getClassLoader(), new Class<?>[]{Inventory.class},
+                    (proxy, method, args) -> {
+                        if (!method.getName().equals("setContents"))
+                            return method.invoke(inputs, args);
+                        inputs.setContents((ItemStack[]) args[0]);
+                        if (setterCalls.incrementAndGet() == 1) {
+                            var tile = (org.bukkit.block.TileState) affected.getState();
+                            tile.getPersistentDataContainer().set(claim, string, "late-owner");
+                            require(tile.update(false, false), "Stage ownership during source debit");
+                        }
+                        return null;
+                    });
+            // Return a FRESH tile snapshot on each getState call so the
+            // source ownership check sees the claim introduced during debit.
+            Block wrappedAnchor = (Block) Proxy.newProxyInstance(
+                    Block.class.getClassLoader(), new Class<?>[]{Block.class},
+                    (proxy, method, args) -> {
+                        if (!method.getName().equals("getState"))
+                            return method.invoke(dispenser, args);
+                        Dispenser current = (Dispenser) dispenser.getState();
+                        return Proxy.newProxyInstance(Dispenser.class.getClassLoader(),
+                                new Class<?>[]{Dispenser.class},
+                                (tileProxy, tileMethod, tileArgs) ->
+                                        tileMethod.getName().equals("getInventory")
+                                                ? wrappedInventory : tileMethod.invoke(current, tileArgs));
+                    });
+            try {
+                var result = com.wickidcow.slimeworks.SingleInputMachine.processRandom(
+                        wrappedAnchor, match, rewards, () -> 0, chests, log);
+                require(result == com.wickidcow.slimeworks.SingleInputMachine.Status.COMMIT_FAILED,
+                        "Late ownership unexpectedly permitted routed output credit");
+                ItemStack[] expected = snapshot(inputs);
+                require(setterCalls.get() == (sourceBecomesOwned ? 1 : 2) &&
+                        Arrays.equals(outputBefore, snapshot(outputs)) &&
+                        (sourceBecomesOwned
+                                ? ItemStack.of(Material.STONE).equals(expected[0])
+                                : Arrays.equals(before, expected)),
+                        "Late ownership changed destination or performed an unsafe source refund");
+                require("late-owner".equals(((org.bukkit.block.TileState) affected.getState())
+                        .getPersistentDataContainer().get(claim, string)),
+                        "Failed transaction cleared a foreign powered ownership claim");
+            } finally {
+                var tile = (org.bukkit.block.TileState) affected.getState();
+                tile.getPersistentDataContainer().remove(claim);
+                require(tile.update(false, false), "Restore fixture-owned marker");
+                inputs.clear();
+                outputs.clear();
+            }
+        }
+
+        // Credit-time ownership drift is ambiguous: the output may already
+        // have been written into a now-owned chest. Withhold both refunds.
+        inputs.setItem(0, ItemStack.of(Material.STONE, 2));
+        ItemStack[] sourceBefore = snapshot(inputs), sourceAfter = snapshot(inputs);
+        sourceAfter[0].setAmount(1);
+        var selectedRoute = chests.resolveNearby(dispenser);
+        require(selectedRoute.resolved() && selectedRoute.chest() != null,
+                "Credit drift fixture needs a real native Output Chest");
+        var creditSetters = new java.util.concurrent.atomic.AtomicInteger();
+        Inventory wrappedOutput = (Inventory) Proxy.newProxyInstance(
+                Inventory.class.getClassLoader(), new Class<?>[]{Inventory.class},
+                (proxy, method, args) -> {
+                    if (!method.getName().equals("setContents"))
+                        return method.invoke(outputs, args);
+                    outputs.setContents((ItemStack[]) args[0]);
+                    creditSetters.incrementAndGet();
+                    var tile = (Chest) east.getState();
+                    tile.getPersistentDataContainer().set(claim, string, "credit-owner");
+                    require(tile.update(false, false), "Stage owner during output credit");
+                    return null;
+                });
+        var delivery = OutputChestSupport.previewInsertion(wrappedOutput, ItemStack.of(Material.BOWL));
+        require(delivery != null, "Credit drift fixture needs output capacity");
+        try {
+            require(!ExternalInventoryCommit.commit(inputs, sourceBefore, sourceAfter, delivery,
+                    log, "native credit-time ownership drift",
+                    () -> true, () -> chests.routeStillMatches(dispenser, selectedRoute)),
+                    "Late owner was credited without reconciliation");
+            require(creditSetters.get() == 1 &&
+                    ItemStack.of(Material.STONE).equals(inputs.getItem(0)) &&
+                    ItemStack.of(Material.BOWL).equals(outputs.getItem(0)) &&
+                    "credit-owner".equals(((Chest) east.getState()).getPersistentDataContainer().get(claim, string)),
+                    "Credit-time ambiguity overwrote input/output or owner evidence");
+        } finally {
+            var tile = (Chest) east.getState();
+            tile.getPersistentDataContainer().remove(claim);
+            require(tile.update(false, false), "Restore credit-time fixture ownership");
+            inputs.clear();
+            outputs.clear();
+        }
+
+        inputs.setItem(0, ItemStack.of(Material.STONE, 2));
+        require(com.wickidcow.slimeworks.SingleInputMachine.processRandom(dispenser, match,
+                rewards, () -> 0, chests, log)
+                == com.wickidcow.slimeworks.SingleInputMachine.Status.CRAFTED &&
+                ItemStack.of(Material.STONE).equals(inputs.getItem(0)) &&
+                ItemStack.of(Material.BOWL).equals(outputs.getItem(0)),
+                "Fresh ordinary route failed after deliberate fixture claim removal");
+        inputs.clear();
+        outputs.clear();
+        log.info("SLIMEWORKS_NATIVE_ROUTED_OWNERSHIP_DRIFT_PASS");
     }
 
     private static Inventory capacityWrapper(Inventory inventory,
