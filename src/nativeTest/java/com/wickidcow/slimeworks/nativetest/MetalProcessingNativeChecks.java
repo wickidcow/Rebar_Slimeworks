@@ -331,6 +331,40 @@ final class MetalProcessingNativeChecks {
             require(smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING,
                     "Finished ingots and fake dust must never be reprocessed as dust");
 
+            // The first ingredient may live in ANY slot, but if its
+            // material is absent an alloy cannot possibly match. The cheap
+            // prefilter must preserve ordinary dust fallback and catalog
+            // priority, without conflating visually similar native items.
+            inventory.clear();
+            for (int slot = 0; slot < 9; slot++)
+                inventory.setItem(slot, ItemStack.of(Material.FEATHER, 2));
+            before = snapshot(inventory);
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.INPUT_MISSING &&
+                    Arrays.equals(before, snapshot(inventory)),
+                    "Unrelated materials activated a Smeltery recipe or changed contents");
+
+            inventory.clear();
+            inventory.setItem(1, items.ingot(MetalResource.LEAD));
+            inventory.setItem(4, items.dust(MetalResource.TIN));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                    items.ingot(MetalResource.TIN).equals(inventory.getItem(0)) &&
+                    items.ingot(MetalResource.LEAD).equals(inventory.getItem(1)) &&
+                    inventory.getItem(4) == null,
+                    "Missing Lead Dust alloy anchor prevented ordinary Tin smelting");
+
+            // The anchor's *material* is sufficient for a full recipe check,
+            // not a slot-order restriction: Lead Dust is deliberately last.
+            inventory.clear();
+            inventory.setItem(1, items.ingot(MetalResource.LEAD));
+            inventory.setItem(4, items.dust(MetalResource.TIN));
+            inventory.setItem(8, items.dust(MetalResource.LEAD));
+            require(smeltery.smelt(fence) == SingleInputMachine.Status.CRAFTED &&
+                    items.solder().equals(inventory.getItem(0)) &&
+                    inventory.getItem(1) == null && inventory.getItem(4) == null &&
+                    inventory.getItem(8) == null,
+                    "Material prefilter lost an alloy whose first ingredient was in the last slot");
+            logger.info("SLIMEWORKS_NATIVE_SMELTERY_MATERIAL_PREFILTER_PASS");
+
             // A complete shapeless alloy must take priority over single dusts.
             inventory.clear();
             inventory.setItem(1, stack(items.dust(MetalResource.LEAD), 2));

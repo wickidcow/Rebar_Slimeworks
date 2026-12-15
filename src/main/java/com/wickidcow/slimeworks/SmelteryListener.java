@@ -18,6 +18,7 @@ import org.bukkit.inventory.ItemStack;
 
 import java.util.List;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.Objects;
 import java.util.logging.Logger;
 
@@ -36,7 +37,10 @@ public final class SmelteryListener implements Listener {
     // Private snapshots are built once, never returned or mutated by processing.
     private record DustRecipe(ItemStack input, ItemStack output) {}
     private final List<DustRecipe> recipes;
-    private record AlloyRecipe(List<SingleInputMachine.Requirement> ingredients, ItemStack output) {}
+    // firstMaterial is a necessary but never sufficient condition. Only the
+    // existing full PDC/quantity matcher may authorize an actual craft.
+    private record AlloyRecipe(Material firstMaterial,
+                               List<SingleInputMachine.Requirement> ingredients, ItemStack output) {}
     private final List<AlloyRecipe> alloys;
     private final OutputChestSupport outputChests;
     private final Logger logger;
@@ -91,7 +95,12 @@ public final class SmelteryListener implements Listener {
     }
 
     private static AlloyRecipe alloy(ItemStack output, ItemStack... inputs) {
-        return new AlloyRecipe(java.util.Arrays.stream(inputs)
+        if (inputs.length == 0 || inputs[0] == null || inputs[0].getType().isAir())
+            throw new IllegalArgumentException("Alloy recipe must have a first ingredient");
+        // The first ingredient's material must appear somewhere in the grid
+        // for any match, regardless of physical slot or the presence of other
+        // ingredients. This prefilter does not reorder competing recipes.
+        return new AlloyRecipe(inputs[0].getType(), java.util.Arrays.stream(inputs)
                 .map(input -> new SingleInputMachine.Requirement(
                         candidate -> candidate.getType() == input.getType() && input.isSimilar(candidate), 1))
                 .toList(), output);
@@ -140,8 +149,15 @@ public final class SmelteryListener implements Listener {
         // without repeatedly cloning item metadata or resolving block states.
         // The selected recipe still receives full transaction validation.
         ItemStack[] contents = dispenser.getInventory().getContents();
+        // Building one bounded nine-slot material set is cheaper than running
+        // the full PDC/quantity matcher on alloys whose first ingredient
+        // material is absent. Preserve catalog order and every full matcher.
+        EnumSet<Material> present = EnumSet.noneOf(Material.class);
+        for (ItemStack stack : contents)
+            if (stack != null && !stack.getType().isAir()) present.add(stack.getType());
         for (AlloyRecipe recipe : alloys) {
-            if (!SingleInputMachine.hasIngredients(contents, recipe.ingredients())) continue;
+            if (!present.contains(recipe.firstMaterial()) ||
+                    !SingleInputMachine.hasIngredients(contents, recipe.ingredients())) continue;
             SingleInputMachine.Status status = SingleInputMachine.processIngredients(
                     dispenserBlock, recipe.ingredients(), recipe.output(), outputChests, logger);
             return status == SingleInputMachine.Status.INPUT_MISSING
