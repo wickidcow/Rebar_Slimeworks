@@ -74,6 +74,12 @@ final class InfernalBonemealNativeChecks {
                     "Ordinary bone meal accepted");
             hands.set(2);
             check(listener.grow(hands.player,crop,items.infernalBonemeal())==Status.CHANGED, "Stale stack accepted");
+            // The storage-only commit must reject a plan that no longer fits
+            // the reported capacity, without growing the crop or charging the hand.
+            hands.stackLimit=1;
+            check(listener.grow(hands.player,crop,hands.hand())==Status.COMMIT_FAILED &&
+                    age(crop)==0 && hands.hand().getAmount()==2, "Over-capacity player storage was debited");
+            hands.stackLimit=hands.storage.getMaxStackSize();
             hands.set(1); hands.ignoreWrite=true;
             check(listener.grow(hands.player,crop,hands.hand())==Status.COMMIT_FAILED &&
                     age(crop)==0 && hands.hand().getAmount()==1, "Failed debit grew crop");
@@ -178,6 +184,7 @@ final class InfernalBonemealNativeChecks {
     private static final class Hands {
         final ItemStack template;
         final Inventory storage=Bukkit.createInventory(null,36);
+        int stackLimit=storage.getMaxStackSize();
         final Player player;
         boolean permitted=true,ignoreWrite=false,online=true;
         Runnable permissionCallback;
@@ -188,6 +195,7 @@ final class InfernalBonemealNativeChecks {
                     new Class<?>[]{PlayerInventory.class},(self,method,args)->switch(method.getName()){
                         case "getHeldItemSlot"->4;
                         case "getStorageContents"->storage.getContents();
+                        case "getMaxStackSize"->stackLimit;
                         case "setStorageContents"->{if(!ignoreWrite)storage.setContents((ItemStack[])args[0]);yield null;}
                         default->throw new AssertionError("Unexpected inventory call: "+method.getName());
                     });

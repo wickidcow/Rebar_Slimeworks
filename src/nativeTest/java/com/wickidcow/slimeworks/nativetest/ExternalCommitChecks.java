@@ -353,6 +353,7 @@ final class ExternalCommitChecks {
                         return switch (method.getName()) {
                             case "getHolder" -> null;
                             case "getContents" -> copy(contents);
+                            case "getMaxStackSize" -> 64; // Standard capacity for this scripted fixture.
                             case "setContents" -> {
                                 if (writes >= script.length) throw new AssertionError("Unexpected write");
                                 Write write = script[writes++];
