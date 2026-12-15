@@ -1,0 +1,223 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.CargoTransferPlanner;
+import com.wickidcow.slimeworks.ExternalInventoryCommit;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import io.github.pylonmc.rebar.item.RebarItem;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Chest;
+import org.bukkit.block.Dispenser;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.util.Arrays;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Logger;
+
+/**
+ * Inactive Cargo Core planner probe on real Paper tiles.
+ * The only writes are explicit fixture stages and the isolated existing
+ * ExternalInventoryCommit; no cargo listener, network, tick loop or item.
+ */
+final class CargoTransferNativeChecks {
+    private CargoTransferNativeChecks() {}
+
+    static void run(World world, SlimeworksItems items, Logger logger) {
+        Block source = world.getBlockAt(182, world.getMinHeight() + 80, 182);
+        Block target = source.getRelative(BlockFace.EAST);
+        require(source.getType().isAir() && target.getType().isAir(),
+                "Cargo fixture would replace an existing world block");
+        source.setType(Material.DISPENSER, false);
+        target.setType(Material.CHEST, false);
+        Inventory from = ((Dispenser) source.getState()).getInventory();
+        Inventory to = ((Chest) target.getState()).getBlockInventory();
+        var nativeItem = items.goldPan();
+        var claim = new NamespacedKey("slimeworks", "powered_intake_claim_v1");
+        var installation = new NamespacedKey("slimeworks", "powered_installation_v1");
+        try {
+            require(RebarItem.isRebarItem(nativeItem, items.goldPanKey()),
+                    "Cargo fixture needs a genuine registered Gold Pan");
+            ItemStack pair = nativeItem.clone();
+            pair.setAmount(2);
+            from.setItem(8, pair);
+            var before = snapshot(from);
+            var result = CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1);
+            require(result.status() == CargoTransferPlanner.Status.READY && result.transfer() != null,
+                    "Genuine one-stack transfer was not planned");
+            var plan = result.transfer();
+            require(Arrays.equals(before, snapshot(from)) && to.isEmpty() &&
+                    plan.sourceBefore()[8].equals(pair) &&
+                    plan.sourceAfter()[8].equals(nativeItem) &&
+                    plan.destination().after()[0].equals(nativeItem),
+                    "Cargo planning mutated the live inventory or lost exact native identity");
+            ItemStack[] stolen = plan.sourceBefore();
+            stolen[8].setAmount(64);
+            ItemStack[] fakeCredit = plan.destination().after();
+            fakeCredit[0].setAmount(64);
+            require(plan.sourceBefore()[8].equals(pair) &&
+                    plan.destination().after()[0].equals(nativeItem),
+                    "Mutable caller snapshots rewrote the planned transfer");
+
+            var cosmetic = ItemStack.of(nativeItem.getType());
+            cosmetic.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:gold_pan"));
+            require(CargoTransferPlanner.prepare(from, to, 8, cosmetic, 1).status()
+                            == CargoTransferPlanner.Status.INPUT_MISSING &&
+                    Arrays.equals(before, snapshot(from)) && to.isEmpty(),
+                    "Model-only Gold Pan was accepted as an authentic item");
+            require(CargoTransferPlanner.prepare(from, to, 8, nativeItem, 3).status()
+                            == CargoTransferPlanner.Status.INPUT_MISSING,
+                    "Cargo proposed more items than the source actually owns");
+            require(CargoTransferPlanner.prepare(from, from, 8, nativeItem, 1).status()
+                            == CargoTransferPlanner.Status.INVALID_REQUEST &&
+                    CargoTransferPlanner.prepare(from, ((Dispenser) source.getState()).getInventory(),
+                            8, nativeItem, 1).status()
+                            == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE,
+                    "Same physical source and destination were not rejected");
+
+            require(ExternalInventoryCommit.commit(from, plan.sourceBefore(), plan.sourceAfter(),
+                            plan.destination(), logger, "CI-only planned cargo transfer",
+                            () -> source.getType() == Material.DISPENSER,
+                            () -> target.getType() == Material.CHEST) &&
+                    nativeItem.equals(from.getItem(8)) &&
+                    nativeItem.equals(to.getItem(0)),
+                    "Existing shared transaction did not conserve the exact native item");
+            ItemStack[] once = snapshot(from), onceDelivered = snapshot(to);
+            require(!ExternalInventoryCommit.commit(from, plan.sourceBefore(), plan.sourceAfter(),
+                            plan.destination(), logger, "CI-only cargo stale replay") &&
+                    Arrays.equals(once, snapshot(from)) &&
+                    Arrays.equals(onceDelivered, snapshot(to)),
+                    "Old cargo proposal was replayed after the committed debit");
+
+            // Backpressure must never consume the source or overwrite the sink.
+            to.clear();
+            for (int i = 0; i < to.getSize(); i++)
+                to.setItem(i, ItemStack.of(Material.DIRT, 64));
+            var full = snapshot(to);
+            require(CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1).status()
+                            == CargoTransferPlanner.Status.OUTPUT_BLOCKED &&
+                    Arrays.equals(once, snapshot(from)) && Arrays.equals(full, snapshot(to)),
+                    "Full destination generated a partial cargo transfer");
+
+            // A full destination may still have one genuine compatible stack.
+            to.setItem(26, nativeItem.asQuantity(63));
+            var merge = CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1);
+            require(merge.status() == CargoTransferPlanner.Status.READY &&
+                    merge.transfer().destination().after()[26].equals(nativeItem.asQuantity(64)) &&
+                    Arrays.equals(once, snapshot(from)) &&
+                    nativeItem.asQuantity(63).equals(to.getItem(26)),
+                    "Partially available exact native stack was not recognized");
+
+            // External inventory edits invalidate all old proposals.
+            to.clear();
+            var stale = CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1);
+            require(stale.status() == CargoTransferPlanner.Status.READY,
+                    "Cargo stale-destination fixture had no capacity");
+            to.setItem(0, ItemStack.of(Material.DIRT));
+            var changed = snapshot(to);
+            require(!ExternalInventoryCommit.commit(from, stale.transfer().sourceBefore(),
+                            stale.transfer().sourceAfter(), stale.transfer().destination(),
+                            logger, "CI-only cargo foreign destination edit") &&
+                    Arrays.equals(changed, snapshot(to)) &&
+                    Arrays.equals(once, snapshot(from)),
+                    "Cargo stale plan overwrote another plugin's inventory change");
+
+            to.clear();
+            for (var location : new Block[]{source, target}) {
+                for (var key : new NamespacedKey[]{claim, installation}) {
+                    var tile = (org.bukkit.block.TileState) location.getState();
+                    tile.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 77);
+                    require(tile.update(false, false), "Failed to stage malformed cargo owner");
+                    try {
+                        require(CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1).status()
+                                        == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE &&
+                                Arrays.equals(once, snapshot(from)) && to.isEmpty(),
+                                "Malformed cargo ownership allowed a transfer");
+                        var evidence = ((org.bukkit.block.TileState) location.getState())
+                                .getPersistentDataContainer().get(key, PersistentDataType.INTEGER);
+                        require(Integer.valueOf(77).equals(evidence),
+                                "Cargo planner rewrote foreign ownership evidence");
+                    } finally {
+                        tile = (org.bukkit.block.TileState) location.getState();
+                        tile.getPersistentDataContainer().remove(key);
+                        require(tile.update(false, false), "Could not clean disposable cargo marker");
+                    }
+                }
+            }
+            // Unknown native Output Chest schema/installation markers are
+            // owned evidence too; Cargo must not silently adopt their tiles.
+            for (String keyName : new String[]{"output_chest_block_schema",
+                    "output_chest_installation_v1"}) {
+                var key = new NamespacedKey("slimeworks", keyName);
+                Chest tile = (Chest) target.getState();
+                tile.getPersistentDataContainer().set(key, PersistentDataType.STRING, "opaque-chest");
+                require(tile.update(false, false), "Could not stage Output Chest evidence");
+                try {
+                    require(CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1).status()
+                                    == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE &&
+                            "opaque-chest".equals(((Chest) target.getState())
+                                    .getPersistentDataContainer().get(key, PersistentDataType.STRING)) &&
+                            to.isEmpty(),
+                            "Cargo adopted an unresolved native Output Chest installation");
+                } finally {
+                    Chest clean = (Chest) target.getState();
+                    clean.getPersistentDataContainer().remove(key);
+                    require(clean.update(false, false), "Could not clean native chest marker");
+                }
+            }
+            // A double-chest half (even an orphan one) is not a safe bounded
+            // target. Never select a combined or malformed partner inventory.
+            var originalData = (org.bukkit.block.data.type.Chest) target.getBlockData();
+            var half = (org.bukkit.block.data.type.Chest) target.getBlockData();
+            half.setType(org.bukkit.block.data.type.Chest.Type.LEFT);
+            target.setBlockData(half, false);
+            try {
+                require(CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1).status()
+                                == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE,
+                        "Cargo planned output into an unsupported double-chest half");
+            } finally {
+                target.setBlockData(originalData, false);
+            }
+
+            var async = new FutureTask<>(() ->
+                    CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1).status());
+            Thread thread = Thread.ofVirtual().start(async);
+            try {
+                require(async.get(3, TimeUnit.SECONDS) ==
+                                CargoTransferPlanner.Status.SOURCE_UNAVAILABLE,
+                        "Off-thread cargo admission accessed Bukkit inventories");
+            } catch (Exception failure) {
+                throw new AssertionError("Off-thread Cargo planner did not fail closed", failure);
+            } finally {
+                thread.interrupt();
+            }
+            require(CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1).status()
+                            == CargoTransferPlanner.Status.READY &&
+                    to.isEmpty() && Arrays.equals(once, snapshot(from)),
+                    "Clean Cargo planning did not recover after test-only ownership cleanup");
+        } finally {
+            from.clear();
+            to.clear();
+            source.setType(Material.AIR, false);
+            target.setType(Material.AIR, false);
+        }
+        logger.info("SLIMEWORKS_NATIVE_CARGO_PLANNER_PASS "
+                + "(genuine native identity, source/output conservation, blocked/stale/owned/async refusal)");
+    }
+
+    private static ItemStack[] snapshot(Inventory inv) {
+        return Arrays.stream(inv.getContents()).map(x -> x == null ? null : x.clone())
+                .toArray(ItemStack[]::new);
+    }
+
+    private static void require(boolean okay, String explanation) {
+        if (!okay) throw new AssertionError(explanation);
+    }
+}
