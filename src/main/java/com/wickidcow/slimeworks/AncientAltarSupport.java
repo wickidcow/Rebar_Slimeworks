@@ -3,6 +3,7 @@ package com.wickidcow.slimeworks;
 import io.github.pylonmc.rebar.item.RebarItem;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -72,11 +73,14 @@ public final class AncientAltarSupport implements Listener {
     public static boolean isAltar(BlockState state) { return marked(state, Material.ENCHANTING_TABLE, ALTAR); }
 
     public boolean markPlacedBlock(Block block, ItemStack item) {
-        if (block == null || item == null || item.getAmount() < 1 ||
-                item.getAmount() > item.getMaxStackSize()) return false;
+        // Reject unavailable blocks before inspecting material, PDC or items.
+        if (!loaded(block) || PoweredMachineLifecycleGuard.inspect(block) !=
+                PoweredMachineLifecycleGuard.Disposition.ORDINARY) return false;
         int role;
-        if (altarItem.isSimilar(item) && block.getType() == Material.ENCHANTING_TABLE) role = ALTAR;
-        else if (pedestalItem.isSimilar(item) && block.getType() == Material.DISPENSER) role = PEDESTAL;
+        if (block.getType() == Material.ENCHANTING_TABLE &&
+                NativePlacementIdentity.matches(item, ALTAR_ITEM, altarItem)) role = ALTAR;
+        else if (block.getType() == Material.DISPENSER &&
+                NativePlacementIdentity.matches(item, PEDESTAL_ITEM, pedestalItem)) role = PEDESTAL;
         else return false;
         if (!(block.getState() instanceof TileState tile)) return false;
         var pdc = tile.getPersistentDataContainer();
@@ -136,7 +140,7 @@ public final class AncientAltarSupport implements Listener {
     public void onInteract(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
         Block altar = event.getClickedBlock();
-        if (altar == null || altar.getType() != Material.ENCHANTING_TABLE || !isAltar(altar.getState())) return;
+        if (!loaded(altar) || altar.getType() != Material.ENCHANTING_TABLE || !isAltar(altar.getState())) return;
         if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
         event.setCancelled(true);
         Player player = event.getPlayer();
@@ -155,12 +159,13 @@ public final class AncientAltarSupport implements Listener {
     }
 
     private static boolean loaded(Block block) {
-        return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
+        return block != null && Bukkit.isPrimaryThread() &&
+                block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
     }
 
     /** Snapshot-only preflight; debit all eight pedestals, then credit the player. */
     public Status ritual(Block altar, PlayerInventory player, ItemStack expectedHand) {
-        if (altar == null || !loaded(altar) || !isAltar(altar.getState())) return Status.INVALID_STRUCTURE;
+        if (!loaded(altar) || !isAltar(altar.getState())) return Status.INVALID_STRUCTURE;
         if (expectedHand == null) return Status.INPUT_MISSING;
         var candidates = recipes.getOrDefault(expectedHand.getType(), List.of());
         if (candidates.stream().noneMatch(recipe -> recipe.matchesCatalyst(expectedHand))) return Status.INPUT_MISSING;

@@ -37,6 +37,7 @@ final class AncientAltarNativeChecks {
         check(permission != null && permission.getDefault().getValue(false), "Altar permission missing");
         var machine = new AncientAltarSupport(items, logger);
         checkAcquisition(world, items, logger);
+        checkUnavailableAdmission(machine, items, logger);
         Block center = world.getBlockAt(58, world.getMinHeight() + 61, 58);
         center.setType(Material.ENCHANTING_TABLE, false);
         var blocks = new ArrayList<Block>();
@@ -78,7 +79,8 @@ final class AncientAltarNativeChecks {
             check(tileWithClaim.update(false, false),
                     "Could not stage a foreign powered marker on a pedestal");
             var beforePlayer = snapshot(storage);
-            check(AncientAltarSupport.isPedestal(overlapping.getState()) &&
+            check(!machine.markPlacedBlock(overlapping, items.ancientPedestal()) &&
+                    AncientAltarSupport.isPedestal(overlapping.getState()) &&
                     machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.INVALID_STRUCTURE &&
                     same(before, inventories) &&
                     Arrays.equals(beforePlayer, snapshot(storage)) &&
@@ -275,6 +277,39 @@ final class AncientAltarNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_ANCIENT_ALTAR_PASS (native tiles, acquisition, exact ritual, capacity and rollback)");
     }
 
+    /** No Bukkit block or inventory access is legal in these refusal probes. */
+    private static void checkUnavailableAdmission(AncientAltarSupport machine, SlimeworksItems items, Logger logger) {
+        Block forbidden = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (self, method, args) -> {
+                    throw new AssertionError("Off-thread block access: " + method.getName());
+                });
+        ItemStack altar = items.ancientAltar();
+        ItemStack catalyst = ItemStack.of(Material.OBSIDIAN);
+        // Only the CI fixture creates a thread. Never run production world work
+        // on it; both entry points must refuse before even reading a Block.
+        var refused = java.util.concurrent.CompletableFuture.supplyAsync(() ->
+                !machine.markPlacedBlock(forbidden, altar) &&
+                machine.ritual(forbidden, null, catalyst) == Status.INVALID_STRUCTURE);
+        check(refused.orTimeout(3, java.util.concurrent.TimeUnit.SECONDS).join(),
+                "Off-thread ritual admission accepted");
+
+        World unloaded = (World) Proxy.newProxyInstance(World.class.getClassLoader(),
+                new Class<?>[]{World.class}, (self, method, args) -> {
+                    if (method.getName().equals("isChunkLoaded")) return false;
+                    throw new AssertionError("Unavailable world accessed: " + method.getName());
+                });
+        Block unavailable = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
+                new Class<?>[]{Block.class}, (self, method, args) -> switch (method.getName()) {
+                    case "getWorld" -> unloaded;
+                    case "getX", "getZ" -> 0;
+                    default -> throw new AssertionError("Unavailable block accessed: " + method.getName());
+                });
+        check(!machine.markPlacedBlock(unavailable, altar) &&
+                machine.ritual(unavailable, null, catalyst) == Status.INVALID_STRUCTURE,
+                "Unloaded ritual admission accepted");
+        logger.info("SLIMEWORKS_NATIVE_ALTAR_ADMISSION_PASS (off-thread and unavailable block refusal)");
+    }
+
     private static void checkTilePlacement(AncientAltarSupport machine, Block block, ItemStack authentic) {
         var itemSchema = new NamespacedKey("slimeworks", "item_schema_version");
         var tileSchema = new NamespacedKey("slimeworks", "ritual_tile_schema");
@@ -282,6 +317,12 @@ final class AncientAltarNativeChecks {
         var player = (org.bukkit.entity.Player) Proxy.newProxyInstance(
                 org.bukkit.entity.Player.class.getClassLoader(),
                 new Class<?>[]{org.bukkit.entity.Player.class}, (proxy, method, args) -> null);
+        ItemStack modelOnly = ItemStack.of(authentic.getType());
+        modelOnly.setData(DataComponentTypes.ITEM_MODEL, authentic.getData(DataComponentTypes.ITEM_MODEL));
+        check(!machine.markPlacedBlock(block, modelOnly), "Model-only ritual item accepted");
+        ItemStack altered = authentic.clone();
+        altered.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Altered ritual item")));
+        check(!machine.markPlacedBlock(block, altered), "Altered native ritual item accepted");
         ItemStack outdated = authentic.clone();
         outdated.editMeta(meta -> meta.getPersistentDataContainer().set(itemSchema, integer, 0));
         check(!machine.markPlacedBlock(block, outdated), "Old-schema ritual item accepted");
