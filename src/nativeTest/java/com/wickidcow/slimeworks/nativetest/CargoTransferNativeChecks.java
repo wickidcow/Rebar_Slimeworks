@@ -66,6 +66,87 @@ final class CargoTransferNativeChecks {
                     plan.destination().after()[0].equals(nativeItem),
                     "Mutable caller snapshots rewrote the planned transfer");
 
+            // Two distinct checks: the first only tests loaded endpoint
+            // admission (usable after a debit), while the second re-plans
+            // the exact initial source/destination BEFORE any debit.
+            require(CargoTransferPlanner.endpointsRemainAdmitted(plan) &&
+                    CargoTransferPlanner.revalidateBefore(plan),
+                    "Fresh Cargo proposal could not be read-only revalidated");
+            var forgedAfter = plan.sourceAfter();
+            forgedAfter[8] = pair.clone(); // Wrong: no input debit at all.
+            var forged = new CargoTransferPlanner.Transfer(plan.source(),
+                    plan.sourceSlot(), plan.amount(), plan.sourceBefore(), forgedAfter,
+                    plan.destination(), plan.sourceEndpoint(), plan.destinationEndpoint(),
+                    plan.sourceLimit(), plan.destinationLimit());
+            require(CargoTransferPlanner.endpointsRemainAdmitted(forged) &&
+                    !CargoTransferPlanner.revalidateBefore(forged) &&
+                    Arrays.equals(before, snapshot(from)) && to.isEmpty(),
+                    "Forged Cargo proposal bypassed exact debit reconstruction");
+
+            // A proposal is not permission to use future protected containers.
+            for (Block nowOwned : new Block[]{source, target}) {
+                var state = (org.bukkit.block.TileState) nowOwned.getState();
+                var foreign = new NamespacedKey("foreignplugin", "storage_owner");
+                state.getPersistentDataContainer().set(foreign, PersistentDataType.INTEGER, 3);
+                require(state.update(false, false), "Stage post-proposal Cargo ownership");
+                try {
+                    require(!CargoTransferPlanner.endpointsRemainAdmitted(plan) &&
+                            !CargoTransferPlanner.revalidateBefore(plan) &&
+                            Integer.valueOf(3).equals(((org.bukkit.block.TileState) nowOwned.getState())
+                                    .getPersistentDataContainer().get(foreign, PersistentDataType.INTEGER)) &&
+                            Arrays.equals(before, snapshot(from)) && to.isEmpty(),
+                            "Post-proposal foreign claim was adopted or overwritten");
+                } finally {
+                    var cleanup = (org.bukkit.block.TileState) nowOwned.getState();
+                    cleanup.getPersistentDataContainer().remove(foreign);
+                    require(cleanup.update(false, false), "Clean post-proposal Cargo ownership");
+                }
+            }
+            require(CargoTransferPlanner.revalidateBefore(plan),
+                    "Cargo proposal failed after explicit test-only ownership cleanup");
+            from.setItem(0, ItemStack.of(Material.DIRT));
+            require(CargoTransferPlanner.endpointsRemainAdmitted(plan) &&
+                    !CargoTransferPlanner.revalidateBefore(plan),
+                    "Foreign source slot edit did not invalidate a planned Cargo debit");
+            from.setItem(0, null);
+            to.setItem(0, ItemStack.of(Material.DIRT));
+            require(CargoTransferPlanner.endpointsRemainAdmitted(plan) &&
+                    !CargoTransferPlanner.revalidateBefore(plan),
+                    "Foreign destination slot edit did not invalidate a planned Cargo credit");
+            to.setItem(0, null);
+            require(CargoTransferPlanner.revalidateBefore(plan) &&
+                    Arrays.equals(before, snapshot(from)) && to.isEmpty(),
+                    "Clean Cargo proposal did not recover after foreign slot edits");
+
+            // A synchronous inventory getter can call another plugin
+            // between the two snapshot reads. Planning must reject the
+            // proposed result if that callback changes source contents.
+            var getterCalls = new java.util.concurrent.atomic.AtomicInteger();
+            Inventory callbackDestination = (Inventory) java.lang.reflect.Proxy.newProxyInstance(
+                    Inventory.class.getClassLoader(), new Class<?>[]{Inventory.class},
+                    (proxy, method, args) -> switch (method.getName()) {
+                        case "getHolder" -> to.getHolder(false);
+                        case "getSize" -> to.getSize();
+                        case "getMaxStackSize" -> to.getMaxStackSize();
+                        case "getContents" -> {
+                            ItemStack[] visible = to.getContents();
+                            if (getterCalls.getAndIncrement() == 0)
+                                from.setItem(0, ItemStack.of(Material.DIRT));
+                            yield visible;
+                        }
+                        default -> throw new AssertionError(
+                                "Unexpected Cargo callback method: " + method.getName());
+                    });
+            require(CargoTransferPlanner.prepare(from, callbackDestination, 8, nativeItem, 1)
+                            .status() == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE &&
+                    getterCalls.get() > 0 &&
+                    from.getItem(0).equals(ItemStack.of(Material.DIRT)) &&
+                    from.getItem(8).equals(pair) && to.isEmpty(),
+                    "Cargo returned READY after source changed during output preview");
+            from.setItem(0, null);
+            require(CargoTransferPlanner.revalidateBefore(plan),
+                    "Cargo did not recover after controlled mid-plan source mutation");
+
             var cosmetic = ItemStack.of(nativeItem.getType());
             cosmetic.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:gold_pan"));
             require(CargoTransferPlanner.prepare(from, to, 8, cosmetic, 1).status()
@@ -90,6 +171,9 @@ final class CargoTransferNativeChecks {
                     nativeItem.equals(to.getItem(0)),
                     "Existing shared transaction did not conserve the exact native item");
             ItemStack[] once = snapshot(from), onceDelivered = snapshot(to);
+            require(CargoTransferPlanner.endpointsRemainAdmitted(plan) &&
+                    !CargoTransferPlanner.revalidateBefore(plan),
+                    "Completed Cargo debit incorrectly allowed old proposal replay");
             require(!ExternalInventoryCommit.commit(from, plan.sourceBefore(), plan.sourceAfter(),
                             plan.destination(), logger, "CI-only cargo stale replay") &&
                     Arrays.equals(once, snapshot(from)) &&
@@ -122,6 +206,9 @@ final class CargoTransferNativeChecks {
                     "Cargo stale-destination fixture had no capacity");
             to.setItem(0, ItemStack.of(Material.DIRT));
             var changed = snapshot(to);
+            require(CargoTransferPlanner.endpointsRemainAdmitted(stale.transfer()) &&
+                    !CargoTransferPlanner.revalidateBefore(stale.transfer()),
+                    "Stale destination did not fail read-only Cargo revalidation");
             require(!ExternalInventoryCommit.commit(from, stale.transfer().sourceBefore(),
                             stale.transfer().sourceAfter(), stale.transfer().destination(),
                             logger, "CI-only cargo foreign destination edit") &&
@@ -177,11 +264,19 @@ final class CargoTransferNativeChecks {
                     auxiliary.setType(ordinary, false);
                     Inventory ordinaryInventory =
                             ((org.bukkit.block.Container) auxiliary.getState()).getInventory();
-                    require(CargoTransferPlanner.prepare(from, ordinaryInventory, 8, nativeItem, 1)
-                                    .status() == CargoTransferPlanner.Status.READY &&
+                    var ordinaryPlan = CargoTransferPlanner.prepare(from, ordinaryInventory, 8, nativeItem, 1);
+                    require(ordinaryPlan.status() == CargoTransferPlanner.Status.READY &&
+                            CargoTransferPlanner.endpointsRemainAdmitted(ordinaryPlan.transfer()) &&
+                            CargoTransferPlanner.revalidateBefore(ordinaryPlan.transfer()) &&
                             ordinaryInventory.isEmpty() &&
                             Arrays.equals(once, snapshot(from)),
                             "Plain storage container unexpectedly denied: " + ordinary);
+                    if (ordinary == Material.BARREL) {
+                        auxiliary.setType(Material.DROPPER, false);
+                        require(!CargoTransferPlanner.endpointsRemainAdmitted(ordinaryPlan.transfer()) &&
+                                !CargoTransferPlanner.revalidateBefore(ordinaryPlan.transfer()),
+                                "Changing a Cargo endpoint's block type retained stale admission");
+                    }
                 }
             } finally {
                 if (auxiliary.getState() instanceof org.bukkit.block.Container container)
@@ -300,13 +395,18 @@ final class CargoTransferNativeChecks {
                 target.setBlockData(originalData, false);
             }
 
+            var forAsync = CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1);
+            require(forAsync.status() == CargoTransferPlanner.Status.READY,
+                    "Off-thread Cargo revalidation fixture lacks an admitted proposal");
             var async = new FutureTask<>(() ->
-                    CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1).status());
+                    CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1).status() ==
+                            CargoTransferPlanner.Status.SOURCE_UNAVAILABLE &&
+                    !CargoTransferPlanner.endpointsRemainAdmitted(forAsync.transfer()) &&
+                    !CargoTransferPlanner.revalidateBefore(forAsync.transfer()));
             Thread thread = Thread.ofVirtual().start(async);
             try {
-                require(async.get(3, TimeUnit.SECONDS) ==
-                                CargoTransferPlanner.Status.SOURCE_UNAVAILABLE,
-                        "Off-thread cargo admission accessed Bukkit inventories");
+                require(async.get(3, TimeUnit.SECONDS),
+                        "Off-thread cargo proposal or revalidation accessed Bukkit inventories");
             } catch (Exception failure) {
                 throw new AssertionError("Off-thread Cargo planner did not fail closed", failure);
             } finally {
@@ -322,6 +422,8 @@ final class CargoTransferNativeChecks {
             source.setType(Material.AIR, false);
             target.setType(Material.AIR, false);
         }
+        logger.info("SLIMEWORKS_NATIVE_CARGO_REVALIDATION_PASS "
+                + "(fresh, forged, edited, owned, replaced-type, replayed, async)");
         logger.info("SLIMEWORKS_NATIVE_CARGO_PLANNER_PASS "
                 + "(genuine native identity, source/output conservation, blocked/stale/owned/async refusal)");
     }
