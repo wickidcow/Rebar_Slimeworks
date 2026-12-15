@@ -79,8 +79,8 @@ final class RainbowShapeRestartNativeChecks {
             check(RebarRegistry.ITEMS.get(family.key()) == null &&
                     RebarRegistry.BLOCKS.get(family.key()) == null,
                     "Unexpected production shape registration: " + family);
-            RebarItem.register(RainbowShapeItem.class, items.rainbowShape(family), family.key());
-            RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
+            RebarItem.register(RainbowShapeItem.class, items.rainbowShape(family)).withBlock(family.key());
+            RebarBlock.register(RainbowShapeBlock.class, family.carrier(), family.key());
         }
     }
 
@@ -90,6 +90,11 @@ final class RainbowShapeRestartNativeChecks {
 
     static void stage(World world, SlimeworksItems items, Logger logger, boolean livePreview) {
         if (!livePreview) register(world, items);
+        for (var family : RainbowShapeFamily.values()) {
+            var schema = RebarRegistry.ITEMS.get(family.key());
+            check(schema != null && family.key().equals(schema.getRebarBlockKey()),
+                    "Shape Rebar item-to-block registration missing: " + family.key());
+        }
         world.getChunkAt(CX, CZ);
         var cases = fixtures();
         check(cases.size() == 20, "Expected twenty shape fixtures");

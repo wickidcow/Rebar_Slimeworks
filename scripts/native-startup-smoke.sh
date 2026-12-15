@@ -29,9 +29,9 @@ assert len(keys) == len(set(keys)), "Duplicate talisman language keys"
 assert len(keys) >= 33, "Missing core talisman language keys"
 PY
 curl -fL --retry 3 --max-time 80 \
-    https://github.com/pylonmc/rebar/releases/download/0.46.1-26.3/rebar-0.46.1-26.3.jar \
+    https://github.com/pylonmc/rebar/releases/download/0.47.0-26.3/rebar-0.47.0-26.3.jar \
     -o "$TMP/plugins/rebar-0.46.1-26.3.jar"
-echo "d4f1d30640b814c26f275ffa5b05686cf25e561518448bd5c4780e9973ef6b13  $TMP/plugins/rebar-0.46.1-26.3.jar" | sha256sum -c -
+echo "89584970efa90c20658dbaf38b0631f2109ec2c0c23082406292af4ecd33ab30  $TMP/plugins/rebar-0.47.0-26.3.jar" | sha256sum -c -
 VERSION="$(sed -n 's/^slimeworks.version=//p' "$ROOT/gradle.properties")"
 test -n "$VERSION"
 if [[ "${SLIMEWORKS_RAINBOW_PREVIEW:-0}" == 1 ]]; then

@@ -56,7 +56,7 @@ Developed and maintained by [wickidcow](https://github.com/wickidcow).
 ## Current platform
 
 - Minecraft Java / Paper **26.3**, Java **25**
-- Upstream Rebar **0.46.1-26.3** (required)
+- Upstream Rebar **0.47.0-26.3** (required; the previous 0.46 API is incompatible)
 - Slimeworks core version **0.0.1** (candidate, not published)
 - No Pylon, Slimefun4, or Slimefun Legacy runtime dependency
 - No automatic Legacy item or world conversion
@@ -65,7 +65,7 @@ The active source is in [draft PR #2](https://github.com/wickidcow/Rebar_Slimewo
 
 ## Core milestone
 
-The candidate registers the **Gold Pan** and **Sifted Ore**, plus a click-operated **Enhanced Crafting Table** multiblock (Crafting Table directly above Dispenser). Its 3×3 dispenser interface recognizes the shaped five-Stone-and-one-Bowl Gold Pan recipe. The Gold Pan processes gravel into Flint, Sifted Ore, Clay Ball or Iron Nugget using the published Slimefun4 probabilities. The guide follows Rebar Guide → Slimeworks → Core / Addons → Slimeworks Core → all twenty requested core categories. Only Core is selectable until working addon gameplay exists.
+The active draft now includes a growing Core catalog: the **Gold Pan**, **Sifted Ore**, native crafting stations and processing machines, metal components, rainbow blocks, talismans and Soulbound equipment. Crafting uses bounded inventory transactions, while experimental mechanics remain separately gated. The original Gold Pan recipe and gravel probabilities remain available. The guide currently follows Rebar Guide → Slimeworks → Core / Addons → Slimeworks Core → all twenty requested categories. Addons are not represented as implemented gameplay.
 
 A pure Java transaction planner checks every input slot, **its exact required ingredient quantity**, and output capacity before any inventory write. Native CI has verified real dispenser processing, an isolated vanilla hopper transfer into a chest, native PDC identity and item quantities across a full server restart, and synthetic player/claim-denial events. These do **not** replace connected-player testing, installed claim-plugin verification, standalone chunk-unload tests, real-client guide/model rendering, or representative load profiling. No performance or duplication-proof guarantee is made.
 

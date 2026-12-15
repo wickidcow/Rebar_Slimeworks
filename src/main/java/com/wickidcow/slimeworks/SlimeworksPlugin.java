@@ -9,6 +9,8 @@ import java.util.Locale;
 
 /** Standalone native Rebar addon; no Slimefun or Pylon runtime dependency. */
 public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
+    // JVM method descriptors for Rebar item/block registration changed in 0.47.
+    private static final String SUPPORTED_REBAR_VERSION = "0.47.0-26.3";
     private SlimeworksGuide guide;
     private RainbowAnimation rainbowAnimation;
 
@@ -34,9 +36,19 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
 
     @Override
     public void onEnable() {
+        var rebar = getServer().getPluginManager().getPlugin("Rebar");
+        if (rebar == null || !rebar.isEnabled() ||
+                !SUPPORTED_REBAR_VERSION.equals(rebar.getPluginMeta().getVersion())) {
+            getLogger().severe("Unsupported Rebar runtime: " +
+                    (rebar == null ? "missing" : rebar.getPluginMeta().getVersion()) +
+                    "; Slimeworks requires upstream Rebar " + SUPPORTED_REBAR_VERSION +
+                    ". Native registration is disabled to protect world items and blocks.");
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        registerWithRebar();
         saveDefaultConfig();
         boolean rainbowPreview = RainbowShapePreview.admit(this);
-        registerWithRebar();
         SlimeworksItems items = new SlimeworksItems(this);
         items.register();
         if (rainbowPreview) items.registerRainbowPreview();

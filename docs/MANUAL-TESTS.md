@@ -2,12 +2,12 @@
 
 **Status: pending.** This is a human-run acceptance plan, not evidence that these checks passed.
 Perform on a **disposable test server** with Paper 26.3, Java 25, upstream Rebar
-0.46.1-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
+0.47.0-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
 SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this test.
 
 ## Fresh-install and guide
 
-- [ ] Boot a never-Slimefun world using only Rebar + Slimeworks. Confirm no Pylon, Slimefun4 or Slimefun Legacy dependency is required.
+- [ ] Boot a never-Slimefun world using only Rebar + Slimeworks. Confirm no Pylon, Slimefun4 or Slimefun Legacy dependency is required. Confirm upstream Rebar 0.47.0-26.3 and test all 24 Core Rainbow block registrations and restart recovery. The separately opted-in Rainbow preview must preserve slab/stair registration and restart behavior. Do not try Rebar 0.46 on an existing world.
 - [ ] In the Rebar Guide click **Slimeworks** → **Core / Addons** → **Slimeworks Core**. Confirm the selection offers only implemented Core, and Core displays all 20 categories in the specified order. Back returns through Core / Addons to the Rebar root.
 - [ ] Verify exactly twenty categories and the owner's exact order from docs/PROGRESS.md.
 - [ ] Confirm Back is exactly the **second top-row slot** (column 2), and Search is exactly the **second from the right** (column 8), on the Core / Addons screen, Core category screen, subcategories, Enhanced Crafting Table details and Gold Pan recipe page. Back must return to the prior page.

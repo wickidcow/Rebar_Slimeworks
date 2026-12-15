@@ -1,4 +1,4 @@
-# Slimeworks platform contract (2026-12-04)
+# Slimeworks platform contract (2026-12-14)
 
 This is a new, independent Rebar addon. No Slimefun or Slimefun Legacy dependency or code is shipped.
 
@@ -8,12 +8,12 @@ This is a new, independent Rebar addon. No Slimefun or Slimefun Legacy dependenc
 | Paper server | 26.3 | https://papermc.io/downloads/paper |
 | Paper API | 26.3.build.273-stable | https://docs.papermc.io/paper/dev/project-setup/ |
 | Java | 25 | https://docs.papermc.io/paper/getting-started/ |
-| Upstream Rebar runtime/API | 0.46.1-26.3 | https://github.com/pylonmc/rebar/releases/tag/0.46.1-26.3 |
+| Upstream Rebar runtime/API | 0.47.0-26.3 | https://github.com/pylonmc/rebar/releases/tag/0.47.0-26.3 |
 | InvUI (provided by Rebar) | 2.5.1 | https://github.com/NichtStudioCode/InvUI |
 | Build Gradle | 9.1.0 | GitHub Actions setup-gradle |
 | Native namespace | slimeworks | No Slimefun aliases |
 
-Run on Paper 26.3 and Rebar 0.46.1-26.3 (not the owner's older Rebar fork whose master is still pinned to Minecraft 26.2). Paper and compatible Paper forks may work, but Folia is **not** supported. No migration from Slimefun is implemented.
+Run on Paper 26.3 and upstream Rebar 0.47.0-26.3. Slimeworks explicitly refuses to enable with an older Rebar runtime: Rebar 0.47 changed the Java signature of `RebarItem.register` and reordered `RebarBlock.register`. Rainbow item/block association now uses `RebarItemRegistrationContext.withBlock`; native CI checks Core and preview families. Do not replace the pinned runtime with an older Rebar fork or run this candidate on AlbionMC production. Compatible Paper forks may work, but Folia is **not** supported. No migration from Slimefun is implemented.
 
 Minecraft 26.x Paper Maven API versions changed from legacy `-R0.1-SNAPSHOT` to `26.3.build.NNN-stable`; this project pins the verified stable build 273. CI on the first candidate revealed the old coordinate and it was replaced instead of suppressing the failure.
 

@@ -4,6 +4,7 @@ import com.wickidcow.slimeworks.*;
 import io.github.pylonmc.rebar.block.BlockStorage;
 import io.github.pylonmc.rebar.block.context.BlockBreakContext;
 import io.github.pylonmc.rebar.item.RebarItem;
+import io.github.pylonmc.rebar.registry.RebarRegistry;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -72,6 +73,9 @@ final class RainbowNativeChecks {
             }
             int i=0;
             for (RainbowFamily family : RainbowFamily.values()) {
+                var schema = RebarRegistry.ITEMS.get(family.key());
+                check(schema != null && family.key().equals(schema.getRebarBlockKey()),
+                        "Rainbow Rebar item-to-block registration missing: " + family.key());
                 var ritual = catalog.stream().filter(r -> r.id().equals("ritual_"+family.key().getKey())).findFirst().orElseThrow();
                 ItemStack[] exact=new ItemStack[9];
                 String id = family.key().getKey();

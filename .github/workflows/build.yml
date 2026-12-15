@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Java 25 / Paper 26.3 / Rebar 0.46.1
+    name: Java 25 / Paper 26.3 / Rebar 0.47.0
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

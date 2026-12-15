@@ -538,8 +538,10 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, lightningRune);
         RebarItem.register(RebarItem.class, rainbowRune);
         for (RainbowFamily family : RainbowFamily.values()) {
-            RebarItem.register(RainbowBlockItem.class, rainbowBlocks.get(family), family.key());
-            io.github.pylonmc.rebar.block.RebarBlock.register(family.key(), family.base(), RainbowBlock.class);
+            // Rebar 0.47 replaces the removed three-argument registration
+            // overload with an explicit item-to-block schema association.
+            RebarItem.register(RainbowBlockItem.class, rainbowBlocks.get(family)).withBlock(family.key());
+            io.github.pylonmc.rebar.block.RebarBlock.register(RainbowBlock.class, family.base(), family.key());
         }
         RebarItem.register(RebarItem.class, essenceOfAfterlife);
         RebarItem.register(RebarItem.class, soulboundRune);
@@ -830,8 +832,8 @@ public final class SlimeworksItems {
                 throw new IllegalStateException("Conflicting rainbow preview identity: " + family.key());
         }
         for (var family : RainbowShapeFamily.values()) {
-            RebarItem.register(RainbowShapeItem.class, rainbowShape(family), family.key());
-            io.github.pylonmc.rebar.block.RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
+            RebarItem.register(RainbowShapeItem.class, rainbowShape(family)).withBlock(family.key());
+            io.github.pylonmc.rebar.block.RebarBlock.register(RainbowShapeBlock.class, family.carrier(), family.key());
         }
         RainbowShapeRecipes.catalog(this);
     }
