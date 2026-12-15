@@ -49,10 +49,13 @@ final class RainbowShapeTextureNativeChecks {
                         "Prototype unexpectedly enabled for production: " + family);
                 // Test-only native item identity; no production mapping or asset change.
                 var template = new com.wickidcow.slimeworks.SlimeworksItems(addon).rainbowShape(family);
-                RebarItem.register(RainbowShapeItem.class, template, family.key());
+                RebarItem.register(RainbowShapeItem.class, template).withBlock(family.key());
                 registeredItems.add(family);
-                RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
+                RebarBlock.register(RainbowShapeBlock.class, family.carrier(), family.key());
                 registered.add(family);
+                var itemSchema = RebarRegistry.ITEMS.get(family.key());
+                check(itemSchema != null && family.key().equals(itemSchema.getRebarBlockKey()),
+                        "Rainbow shape item lost Rebar block association: " + family.key());
                 var placed = BlockStorage.placeBlock(position, family.key());
                 check(placed instanceof RainbowShapeBlock, "Native shape creation failed");
                 var shape = (RainbowShapeBlock) placed;
@@ -120,12 +123,12 @@ final class RainbowShapeTextureNativeChecks {
             RebarRegistry.BLOCKS.unregister(family.key());
             try {
                 expectRejectedCatalog(items, family.key());
-                RebarBlock.register(family.key(), Material.STONE_STAIRS, RainbowShapeBlock.class);
+                RebarBlock.register(RainbowShapeBlock.class, Material.STONE_STAIRS, family.key());
                 expectRejectedCatalog(items, family.key());
             } finally {
                 if (RebarRegistry.BLOCKS.get(family.key()) != null)
                     RebarRegistry.BLOCKS.unregister(family.key());
-                RebarBlock.register(family.key(), family.carrier(), RainbowShapeBlock.class);
+                RebarBlock.register(RainbowShapeBlock.class, family.carrier(), family.key());
             }
             RainbowShapeCraftingNativeChecks.run(world, addon, logger);
             RainbowShapeGuideNativeChecks.run(addon, items, logger);
