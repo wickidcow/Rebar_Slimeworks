@@ -48,9 +48,6 @@ public final class AncientAltarSupport implements Listener {
     private final ItemStack altarItem, pedestalItem;
     private final java.util.Map<Material, List<AncientAltarRecipes.Ritual>> recipes;
     private final Logger logger;
-    // Paper primary thread only. Nested callbacks must not start another ritual
-    // while any ritual owns snapshots, even through a different listener instance.
-    private static boolean ritualInProgress;
 
     public enum Status { CRAFTED, INVALID_STRUCTURE, INVALID_INVENTORY, INPUT_MISSING, OUTPUT_BLOCKED, CHANGED, COMMIT_FAILED }
     private record Debit(Block block, String installation, int limit, ItemStack[] before, ItemStack[] after) {}
@@ -202,12 +199,11 @@ public final class AncientAltarSupport implements Listener {
     /** Snapshot-only preflight; debit all eight pedestals, then credit the player. */
     public Status ritual(Block altar, PlayerInventory player, ItemStack expectedHand) {
         if (!Bukkit.isPrimaryThread()) return Status.INVALID_STRUCTURE;
-        if (ritualInProgress) return Status.CHANGED;
-        ritualInProgress = true;
+        if (!ExternalInventoryCommit.tryEnter()) return Status.CHANGED;
         try {
             return executeRitual(altar, player, expectedHand);
         } finally {
-            ritualInProgress = false;
+            ExternalInventoryCommit.leave();
         }
     }
 

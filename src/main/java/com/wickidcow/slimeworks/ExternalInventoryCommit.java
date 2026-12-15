@@ -18,17 +18,26 @@ import java.util.function.BooleanSupplier;
 public final class ExternalInventoryCommit {
     private ExternalInventoryCommit() {}
 
-    // Primary-thread only: refuse a synchronous nested commit before any
-    // inventory callback can observe or alter another transaction's snapshots.
+    // Primary-thread only. Also owned by AncientAltarSupport for its full
+    // multi-inventory ritual; neither transaction family may enter the other.
     private static boolean commitInProgress;
 
-    private static boolean guarded(BooleanSupplier operation) {
+    static boolean tryEnter() {
         if (!Bukkit.isPrimaryThread() || commitInProgress) return false;
         commitInProgress = true;
+        return true;
+    }
+
+    static void leave() {
+        commitInProgress = false;
+    }
+
+    private static boolean guarded(BooleanSupplier operation) {
+        if (!tryEnter()) return false;
         try {
             return operation.getAsBoolean();
         } finally {
-            commitInProgress = false;
+            leave();
         }
     }
 

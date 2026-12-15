@@ -3,6 +3,7 @@ package com.wickidcow.slimeworks.nativetest;
 import com.wickidcow.slimeworks.AncientAltarSupport;
 import com.wickidcow.slimeworks.AncientAltarSupport.Status;
 import com.wickidcow.slimeworks.EnhancedCraftingListener;
+import com.wickidcow.slimeworks.ExternalInventoryCommit;
 import com.wickidcow.slimeworks.MagicWorkbenchRecipes;
 import com.wickidcow.slimeworks.SingleInputMachine;
 import com.wickidcow.slimeworks.SlimeworksItems;
@@ -125,7 +126,16 @@ final class AncientAltarNativeChecks {
             var otherMachine = new AncientAltarSupport(items, logger);
             var nestedBefore = snapshots(inventories);
             var nestedPlayerBefore = snapshot(storage);
+            Inventory crossInventory = Bukkit.createInventory(null, 9);
+            crossInventory.setItem(0, ItemStack.of(Material.IRON_INGOT, 2));
+            var crossBefore = snapshot(crossInventory);
+            var crossAfter = snapshot(crossInventory);
+            crossAfter[0].setAmount(1);
             proxy.afterRead = () -> {
+                check(!ExternalInventoryCommit.commitLocal(crossInventory, crossBefore, crossAfter,
+                        logger, "nested shared commit in ritual preflight") &&
+                        Arrays.equals(crossBefore, snapshot(crossInventory)),
+                        "Ritual preflight allowed a nested shared commit");
                 check(otherMachine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.CHANGED &&
                         same(nestedBefore, inventories) &&
                         Arrays.equals(nestedPlayerBefore, snapshot(storage)),
@@ -134,6 +144,10 @@ final class AncientAltarNativeChecks {
             proxy.beforeWrite = () -> {
                 var creditSources = snapshots(inventories);
                 var creditPlayer = snapshot(storage);
+                check(!ExternalInventoryCommit.commitLocal(crossInventory, crossBefore, crossAfter,
+                        logger, "nested shared commit in ritual credit") &&
+                        Arrays.equals(crossBefore, snapshot(crossInventory)),
+                        "Ritual credit allowed a nested shared commit");
                 check(otherMachine.ritual(center, proxy.player, obsidian) == Status.CHANGED &&
                         same(creditSources, inventories) &&
                         Arrays.equals(creditPlayer, snapshot(storage)),
@@ -148,6 +162,22 @@ final class AncientAltarNativeChecks {
             // The guard must be cleared after a failed commit as well.
             var retrySources = snapshots(inventories);
             var retryPlayer = snapshot(storage);
+            // Reverse direction: shared storage commit must exclude a valid
+            // ritual before it reads the altar or any of its eight pedestals.
+            Inventory otherStorage = Bukkit.createInventory(null, 36);
+            otherStorage.setItem(0, ItemStack.of(Material.IRON_INGOT, 2));
+            var otherProxy = new Storage(otherStorage);
+            var otherBefore = snapshot(otherStorage);
+            var otherAfter = snapshot(otherStorage);
+            otherAfter[0].setAmount(1);
+            otherProxy.afterRead = () -> {
+                check(machine.ritual(center, proxy.player, obsidian) == Status.CHANGED &&
+                        same(retrySources, inventories) && Arrays.equals(retryPlayer, snapshot(storage)),
+                        "Shared commit admitted a nested ritual");
+            };
+            check(ExternalInventoryCommit.commitStorageOnly(otherProxy.player, otherBefore, otherAfter,
+                    logger, "shared commit after ritual") && Arrays.equals(otherAfter, snapshot(otherStorage)),
+                    "Shared commit did not complete after ritual guard released");
             proxy.fault = "BEFORE";
             check(machine.ritual(center, proxy.player, obsidian) == Status.COMMIT_FAILED &&
                     same(retrySources, inventories) && Arrays.equals(retryPlayer, snapshot(storage)),
@@ -157,7 +187,10 @@ final class AncientAltarNativeChecks {
                     storage.getItem(4) == null, "Ritual guard did not release after failure");
             for (Inventory inventory : inventories)
                 check(inventory.isEmpty(), "Guarded retry left ingredients");
-            logger.info("SLIMEWORKS_NATIVE_ALTAR_REENTRANCY_PASS (nested read and credit refusal, rollback and retry)");
+            check(ExternalInventoryCommit.commitLocal(crossInventory, crossBefore, crossAfter,
+                    logger, "shared commit after ritual retry") && Arrays.equals(crossAfter, snapshot(crossInventory)),
+                    "Shared guard did not release after ritual rollback and retry");
+            logger.info("SLIMEWORKS_NATIVE_ALTAR_REENTRANCY_PASS (nested read and credit refusal, cross-family exclusion, rollback and retry)");
 
             fill(inventories, items, 2);
             storage.clear();
