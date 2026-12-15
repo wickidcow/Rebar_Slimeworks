@@ -37,6 +37,7 @@ import java.util.logging.Logger;
 /** Persistent native ritual tiles and bounded click-only eight-inventory processing. */
 public final class AncientAltarSupport implements Listener {
     private static final NamespacedKey MARKER = new NamespacedKey("slimeworks", "ritual_tile_schema");
+    private static final NamespacedKey INSTALLATION = new NamespacedKey("slimeworks", "ritual_installation_v1");
     private static final NamespacedKey ALTAR_ITEM = new NamespacedKey("slimeworks", "ancient_altar");
     private static final NamespacedKey PEDESTAL_ITEM = new NamespacedKey("slimeworks", "ancient_pedestal");
     private static final int ALTAR = 1, PEDESTAL = 2;
@@ -49,7 +50,7 @@ public final class AncientAltarSupport implements Listener {
     private final Logger logger;
 
     public enum Status { CRAFTED, INVALID_STRUCTURE, INVALID_INVENTORY, INPUT_MISSING, OUTPUT_BLOCKED, CHANGED, COMMIT_FAILED }
-    private record Debit(Block block, Inventory inventory, int limit, ItemStack[] before, ItemStack[] after) {}
+    private record Debit(Block block, String installation, int limit, ItemStack[] before, ItemStack[] after) {}
 
     public AncientAltarSupport(SlimeworksItems items, Logger logger) {
         this.altarItem = items.ancientAltar();
@@ -72,6 +73,30 @@ public final class AncientAltarSupport implements Listener {
     public static boolean isPedestal(BlockState state) { return marked(state, Material.DISPENSER, PEDESTAL); }
     public static boolean isAltar(BlockState state) { return marked(state, Material.ENCHANTING_TABLE, ALTAR); }
 
+    /**
+     * Missing IDs are pre-existing native role-only tiles, not Slimefun
+     * items. Keep them readable without silently rewriting saved blocks.
+     * An empty string denotes malformed installation evidence.
+     */
+    private static String installation(BlockState state) {
+        if (!(state instanceof TileState tile)) return "";
+        var pdc = tile.getPersistentDataContainer();
+        if (!pdc.has(INSTALLATION)) return null;
+        if (!pdc.has(INSTALLATION, PersistentDataType.STRING)) return "";
+        String value = pdc.get(INSTALLATION, PersistentDataType.STRING);
+        if (value == null || value.length() != 36) return "";
+        try {
+            return java.util.UUID.fromString(value).toString().equals(value) ? value : "";
+        } catch (IllegalArgumentException invalid) { return ""; }
+    }
+
+    private static boolean matchesAltar(Block block, String expectedInstallation) {
+        if (!loaded(block) || PoweredMachineLifecycleGuard.inspect(block) !=
+                PoweredMachineLifecycleGuard.Disposition.ORDINARY) return false;
+        BlockState state = block.getState();
+        return isAltar(state) && Objects.equals(expectedInstallation, installation(state));
+    }
+
     public boolean markPlacedBlock(Block block, ItemStack item) {
         // Reject unavailable blocks before inspecting material, PDC or items.
         if (!loaded(block) || PoweredMachineLifecycleGuard.inspect(block) !=
@@ -84,9 +109,17 @@ public final class AncientAltarSupport implements Listener {
         else return false;
         if (!(block.getState() instanceof TileState tile)) return false;
         var pdc = tile.getPersistentDataContainer();
-        if (pdc.has(MARKER) && !marked(tile, block.getType(), role)) return false;
+        // Never replace an existing installation ID or silently backfill a
+        // previously saved role-only tile. A stray ID is not a new tile.
+        if (pdc.has(MARKER))
+            return marked(tile, block.getType(), role) && !"".equals(installation(tile));
+        if (pdc.has(INSTALLATION)) return false;
+        String id = java.util.UUID.randomUUID().toString();
         pdc.set(MARKER, PersistentDataType.INTEGER, role);
-        return tile.update(false, false) && marked(block.getState(), block.getType(), role);
+        pdc.set(INSTALLATION, PersistentDataType.STRING, id);
+        if (!tile.update(false, false)) return false;
+        BlockState live = block.getState();
+        return marked(live, block.getType(), role) && id.equals(installation(live));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -165,7 +198,11 @@ public final class AncientAltarSupport implements Listener {
 
     /** Snapshot-only preflight; debit all eight pedestals, then credit the player. */
     public Status ritual(Block altar, PlayerInventory player, ItemStack expectedHand) {
-        if (!loaded(altar) || !isAltar(altar.getState())) return Status.INVALID_STRUCTURE;
+        if (!loaded(altar)) return Status.INVALID_STRUCTURE;
+        BlockState altarState = altar.getState();
+        String altarInstallation = installation(altarState);
+        if ("".equals(altarInstallation) || !matchesAltar(altar, altarInstallation))
+            return Status.INVALID_STRUCTURE;
         if (expectedHand == null) return Status.INPUT_MISSING;
         var candidates = recipes.getOrDefault(expectedHand.getType(), List.of());
         if (candidates.stream().noneMatch(recipe -> recipe.matchesCatalyst(expectedHand))) return Status.INPUT_MISSING;
@@ -184,6 +221,8 @@ public final class AncientAltarSupport implements Listener {
                     !PoweredMachineLifecycleGuard.permitsManualDispenser(block) ||
                     !(block.getState() instanceof Dispenser dispenser) || !isPedestal(dispenser))
                 return Status.INVALID_STRUCTURE;
+            String pedestalInstallation = installation(dispenser);
+            if ("".equals(pedestalInstallation)) return Status.INVALID_STRUCTURE;
             Inventory inv = dispenser.getInventory();
             ItemStack[] old = copy(inv.getContents());
             int pedestalLimit = inv.getMaxStackSize();
@@ -194,7 +233,7 @@ public final class AncientAltarSupport implements Listener {
             observed[CELLS[i]] = old[0];
             ItemStack[] next = copy(old);
             consume(next, 0);
-            debits.add(new Debit(block, inv, pedestalLimit, old, next));
+            debits.add(new Debit(block, pedestalInstallation, pedestalLimit, old, next));
         }
         AncientAltarRecipes.Ritual selected = null;
         for (var candidate : candidates) {
@@ -210,7 +249,7 @@ public final class AncientAltarSupport implements Listener {
         // to a cheaper ritual when a complete recipe cannot fit.
         if (!OutputChestSupport.insertResult(after, selected.result(), limit, true)) return Status.OUTPUT_BLOCKED;
 
-        if (!loaded(altar) || !isAltar(altar.getState()) ||
+        if (!matchesAltar(altar, altarInstallation) ||
                 !matchesPlayerPlan(player, held, limit, before)) return Status.CHANGED;
         for (Debit debit : debits)
             if (!matchesPedestal(debit, debit.before())) return Status.CHANGED;
@@ -221,14 +260,15 @@ public final class AncientAltarSupport implements Listener {
         try {
             for (Debit debit : debits) {
                 // Earlier setters may have synchronously changed a later source.
-                if (!matchesPedestal(debit, debit.before()))
+                Inventory live = matchingPedestal(debit, debit.before());
+                if (live == null)
                     throw new IllegalStateException("Altar input changed before its debit");
                 attempted++;
-                debit.inventory().setContents(copy(debit.after()));
+                live.setContents(copy(debit.after()));
                 if (!matchesPedestal(debit, debit.after()))
                     throw new IllegalStateException("Pedestal debit not confirmed");
             }
-            if (!loaded(altar) || !isAltar(altar.getState()) ||
+            if (!matchesAltar(altar, altarInstallation) ||
                     !matchesPlayerPlan(player, held, limit, before))
                 throw new IllegalStateException("Altar or player changed during ritual");
             for (Debit debit : debits)
@@ -242,7 +282,7 @@ public final class AncientAltarSupport implements Listener {
             // an already-debited source. A valid player credit alone does not
             // prove the entire ritual committed. Reuse the conservative
             // rollback path; never overwrite a divergent source.
-            if (!loaded(altar) || !isAltar(altar.getState()))
+            if (!matchesAltar(altar, altarInstallation))
                 throw new IllegalStateException("Altar changed during player credit");
             for (Debit debit : debits)
                 if (!matchesPedestal(debit, debit.after()))
@@ -317,21 +357,33 @@ public final class AncientAltarSupport implements Listener {
         return matchesPlayer(player, before);
     }
 
+    // Resolve the live physical inventory again, rather than trusting an
+    // inventory wrapper retained before a block replacement or chunk reload.
+    private static Inventory currentPedestal(Debit debit) {
+        if (!loaded(debit.block()) ||
+                !PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) ||
+                !(debit.block().getState() instanceof Dispenser dispenser) ||
+                !isPedestal(dispenser) ||
+                !Objects.equals(debit.installation(), installation(dispenser))) return null;
+        return dispenser.getInventory();
+    }
+
+    private static Inventory matchingPedestal(Debit debit, ItemStack[] expected) {
+        Inventory live = currentPedestal(debit);
+        return live != null && Arrays.equals(expected, live.getContents()) &&
+                live.getMaxStackSize() == debit.limit() ? live : null;
+    }
+
     private static boolean matchesPedestal(Debit debit, ItemStack[] expected) {
-        return loaded(debit.block()) &&
-                PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) &&
-                isPedestal(debit.block().getState()) &&
-                Arrays.equals(expected, debit.inventory().getContents()) &&
-                debit.inventory().getMaxStackSize() == debit.limit();
+        return matchingPedestal(debit, expected) != null;
     }
 
     private boolean safeToRefund(Debit debit) {
         try {
-            if (!loaded(debit.block()) ||
-                    !PoweredMachineLifecycleGuard.permitsManualDispenser(debit.block()) ||
-                    !isPedestal(debit.block().getState())) return false;
-            ItemStack[] current = debit.inventory().getContents();
-            return debit.inventory().getMaxStackSize() == debit.limit() &&
+            Inventory live = currentPedestal(debit);
+            if (live == null) return false;
+            ItemStack[] current = live.getContents();
+            return live.getMaxStackSize() == debit.limit() &&
                     (Arrays.equals(debit.before(), current) || Arrays.equals(debit.after(), current));
         } catch (RuntimeException unknown) {
             logger.severe("Altar pedestal inventory could not be inspected: " + unknown);
@@ -342,11 +394,12 @@ public final class AncientAltarSupport implements Listener {
     private boolean restore(Debit debit) {
         try {
             if (!safeToRefund(debit)) return false;
-            if (Arrays.equals(debit.before(), debit.inventory().getContents())) return true;
-            // Revalidate AGAIN immediately before writing; callback-driven
-            // changes are not a license to reset foreign inventory contents.
-            if (!matchesPedestal(debit, debit.after())) return false;
-            debit.inventory().setContents(copy(debit.before()));
+            if (matchesPedestal(debit, debit.before())) return true;
+            // Re-resolve AGAIN immediately before writing; callback-driven
+            // changes are not a license to reset a replacement inventory.
+            Inventory live = matchingPedestal(debit, debit.after());
+            if (live == null) return false;
+            live.setContents(copy(debit.before()));
         } catch (RuntimeException failure) { logger.severe("Altar pedestal rollback write failed: " + failure); }
         try {
             return matchesPedestal(debit, debit.before());

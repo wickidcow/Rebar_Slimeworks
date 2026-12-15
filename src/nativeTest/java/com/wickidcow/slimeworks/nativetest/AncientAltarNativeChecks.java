@@ -30,6 +30,7 @@ import java.util.logging.Logger;
 
 final class AncientAltarNativeChecks {
     private AncientAltarNativeChecks() {}
+    private static final NamespacedKey INSTALLATION = new NamespacedKey("slimeworks", "ritual_installation_v1");
     private static final int[][] OFFSETS = {{-1,-1},{0,-2},{1,-1},{-2,0},{2,0},{-1,1},{0,2},{1,1}};
 
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
@@ -268,6 +269,47 @@ final class AncientAltarNativeChecks {
             for (Inventory inventory : inventories)
                 check(inventory.getItem(0).getAmount() == 1, "Capacity retry duplicated or lost a debit");
             logger.info("SLIMEWORKS_NATIVE_ALTAR_CAPACITY_PASS (invalid and changed limits, exact rollback and retry)");
+
+            // Replace a physical pedestal after its debit, with the same
+            // role and exact expected remainder. A role/contents check alone
+            // cannot prove the new block is the original installation.
+            fill(inventories, items, 2);
+            storage.clear();
+            storage.setItem(4, amount(obsidian, 2));
+            before = snapshots(inventories);
+            playerBefore = snapshot(storage);
+            Block replaced = blocks.get(0);
+            String originalId = installation(replaced);
+            check(originalId != null && machine.markPlacedBlock(replaced, items.ancientPedestal()) &&
+                    originalId.equals(installation(replaced)), "Ritual re-mark changed installation ID");
+            ItemStack remainder = before.get(0)[0].clone();
+            remainder.setAmount(1);
+            proxy.beforeWrite = () -> {
+                replaced.setType(Material.AIR, false);
+                replaced.setType(Material.DISPENSER, false);
+                check(machine.markPlacedBlock(replaced, items.ancientPedestal()), "Replacement pedestal placement");
+                check(!originalId.equals(installation(replaced)), "Replacement inherited an old installation ID");
+                Inventory fresh = ((Dispenser) replaced.getState()).getInventory();
+                fresh.setItem(0, remainder);
+                inventories.set(0, fresh);
+            };
+            proxy.fault = "CREDIT_AND_CALLBACK";
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.COMMIT_FAILED &&
+                    Arrays.equals(playerBefore, snapshot(storage)) &&
+                    remainder.equals(inventories.get(0).getItem(0)),
+                    "Replaced pedestal allowed successful credit or received an old refund");
+            for (int i = 1; i < inventories.size(); i++)
+                check(amount(before.get(i)[0], 1).equals(inventories.get(i).getItem(0)),
+                        "Replacement ambiguity improperly refunded pedestal " + i);
+
+            // The new installation can take part in a separate valid ritual.
+            fill(inventories, items, 2);
+            check(machine.ritual(center, proxy.player, amount(obsidian, 2)) == Status.CRAFTED &&
+                    items.blankRune().equals(storage.getItem(0)) && obsidian.equals(storage.getItem(4)),
+                    "New installation could not complete normal ritual");
+            for (Inventory inventory : inventories)
+                check(inventory.getItem(0).getAmount() == 1, "Replacement retry debit mismatch");
+            logger.info("SLIMEWORKS_NATIVE_ALTAR_INSTALLATION_PASS (identical replacement rejected, no refunds, normal retry)");
         } finally {
             storage.clear();
             inventories.forEach(Inventory::clear);
@@ -355,6 +397,11 @@ final class AncientAltarNativeChecks {
         check(tile.update(false, false), "Restore unmarked ritual fixture");
     }
 
+    private static String installation(Block block) {
+        return ((org.bukkit.block.TileState) block.getState()).getPersistentDataContainer()
+                .get(INSTALLATION, org.bukkit.persistence.PersistentDataType.STRING);
+    }
+
     // CI-only persistent fixture in one remote chunk.
     private static final int SAVED_X = 328, SAVED_Z = 328;
 
@@ -389,6 +436,7 @@ final class AncientAltarNativeChecks {
         world.getChunkAt(SAVED_X >> 4, SAVED_Z >> 4);
         Block center = world.getBlockAt(SAVED_X, world.getMinHeight() + 62, SAVED_Z);
         check(AncientAltarSupport.isAltar(center.getState()), "Altar PDC did not survive restart");
+        check(installation(center) != null, "Altar installation ID did not survive restart");
         var blocks = new ArrayList<Block>();
         var inventories = new ArrayList<Inventory>();
         try {
@@ -396,6 +444,7 @@ final class AncientAltarNativeChecks {
                 Block block = center.getRelative(offset[0], 0, offset[1]);
                 blocks.add(block);
                 check(AncientAltarSupport.isPedestal(block.getState()), "Pedestal PDC did not survive restart");
+                check(installation(block) != null, "Pedestal installation ID did not survive restart");
                 Inventory inventory = ((Dispenser) block.getState()).getInventory();
                 inventories.add(inventory);
                 ItemStack expected = offset[0] == 0 || offset[1] == 0 ?
