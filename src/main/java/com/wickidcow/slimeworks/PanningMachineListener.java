@@ -54,10 +54,12 @@ public final class PanningMachineListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        if (!org.bukkit.Bukkit.isPrimaryThread() || event.getHand() != EquipmentSlot.HAND ||
+                event.getAction() != Action.RIGHT_CLICK_BLOCK ||
+                event.useInteractedBlock() == Event.Result.DENY ||
+                event.useItemInHand() == Event.Result.DENY) return;
         Block trapdoor = event.getClickedBlock();
         if (!hasStructure(trapdoor) || match(event.getItem()) == null) return;
-        if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
         event.setCancelled(true);
         var player = event.getPlayer();
         if (!player.hasPermission("slimeworks.panning.use")) {
@@ -86,8 +88,13 @@ public final class PanningMachineListener implements Listener {
     }
 
     public static boolean hasStructure(Block trapdoor) {
-        if (trapdoor == null || !Tag.WOODEN_TRAPDOORS.isTagged(trapdoor.getType())) return false;
-        Material lower = trapdoor.getRelative(BlockFace.DOWN).getType();
+        // Check thread and loaded chunks before any block/material access,
+        // including calls through the public helper.
+        if (!SingleInputMachine.available(trapdoor) ||
+                !Tag.WOODEN_TRAPDOORS.isTagged(trapdoor.getType())) return false;
+        Block lowerBlock = trapdoor.getRelative(BlockFace.DOWN);
+        if (!SingleInputMachine.available(lowerBlock)) return false;
+        Material lower = lowerBlock.getType();
         return lower == Material.CAULDRON || lower == Material.WATER_CAULDRON;
     }
 }

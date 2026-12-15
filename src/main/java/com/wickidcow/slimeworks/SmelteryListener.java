@@ -100,11 +100,12 @@ public final class SmelteryListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
         if (!org.bukkit.Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
+        // Denied interactions must not inspect multiblock supports.
+        if (event.useInteractedBlock() == Event.Result.DENY ||
+                event.useItemInHand() == Event.Result.DENY) return;
         Block fence = event.getClickedBlock();
         if (!hasStructure(fence)) return;
         Player player = event.getPlayer();
-        if (event.useInteractedBlock() == Event.Result.DENY ||
-                event.useItemInHand() == Event.Result.DENY) return;
         event.setCancelled(true);
         if (!player.hasPermission("slimeworks.smeltery.use")) {
             player.sendActionBar(Component.text("Slimeworks: no Smeltery permission", NamedTextColor.RED));

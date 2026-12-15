@@ -42,9 +42,11 @@ public final class PressureChamberListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
         if (!org.bukkit.Bukkit.isPrimaryThread() || event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
+        // Denied interactions must not inspect multiblock supports.
+        if (event.useInteractedBlock() == Event.Result.DENY ||
+                event.useItemInHand() == Event.Result.DENY) return;
         Block cauldron = event.getClickedBlock();
         if (!hasStructure(cauldron)) return;
-        if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
         event.setCancelled(true);
         var player = event.getPlayer();
         if (!player.hasPermission("slimeworks.pressure.use")) {

@@ -39,6 +39,23 @@ final class PanningNativeChecks {
             calls.incrementAndGet(); return roll.get();
         });
         try {
+            // Only coordinates are available. Any unloaded block material,
+            // neighbor or block-state read must fail the native fixture.
+            int farChunk = 62500;
+            check(!world.isChunkLoaded(farChunk, farChunk), "Boundary fixture chunk unexpectedly loaded");
+            Block unavailable = (Block) java.lang.reflect.Proxy.newProxyInstance(
+                    Block.class.getClassLoader(), new Class<?>[]{Block.class},
+                    (proxy, method, args) -> switch (method.getName()) {
+                        case "getWorld" -> world;
+                        case "getX", "getZ" -> 1000000;
+                        default -> throw new AssertionError("Unloaded panning block accessed: " + method.getName());
+                    });
+            check(!PanningMachineListener.hasStructure(null) &&
+                    !PanningMachineListener.hasStructure(unavailable) &&
+                    machine.pan(unavailable, player, ItemStack.of(Material.GRAVEL)) == Status.INVALID_STRUCTURE &&
+                    calls.get() == 0 && storage.isEmpty() &&
+                    !world.isChunkLoaded(farChunk, farChunk),
+                    "Unloaded panning structure accessed material, rolled or loaded chunk");
             for (Material wood : Tag.WOODEN_TRAPDOORS.getValues()) {
                 trapdoor.setType(wood, false);
                 check(PanningMachineListener.hasStructure(trapdoor), "Wooden trapdoor rejected: " + wood);
