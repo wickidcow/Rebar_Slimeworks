@@ -1,5 +1,6 @@
 package com.wickidcow.slimeworks;
 
+import org.bukkit.Bukkit;
 import org.bukkit.block.Block;
 import org.bukkit.inventory.BlockInventoryHolder;
 import org.bukkit.inventory.DoubleChestInventory;
@@ -10,28 +11,47 @@ import java.util.Arrays;
 import java.util.logging.Logger;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 
 /** Bounded synchronous local and two-inventory commits; not crash-durable.
  * Callers preflight and recheck snapshots on the owning server thread. */
 public final class ExternalInventoryCommit {
     private ExternalInventoryCommit() {}
 
+    // Primary-thread only: refuse a synchronous nested commit before any
+    // inventory callback can observe or alter another transaction's snapshots.
+    private static boolean commitInProgress;
+
+    private static boolean guarded(BooleanSupplier operation) {
+        if (!Bukkit.isPrimaryThread() || commitInProgress) return false;
+        commitInProgress = true;
+        try {
+            return operation.getAsBoolean();
+        } finally {
+            commitInProgress = false;
+        }
+    }
+
     public static boolean commit(Inventory source, ItemStack[] sourceBefore,
                                  ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
                                  Logger logger, String context) {
-        Inventory destination = delivery.inventory();
-        if (!distinctBlockInventories(source, destination, logger, context)) return false;
-        return commitSource(source::getContents, source::setContents,
-                sourceBefore, sourceAfter, delivery, logger, context);
+        return guarded(() -> {
+            Inventory destination = delivery.inventory();
+            if (!distinctBlockInventories(source, destination, logger, context)) return false;
+            return commitSource(source::getContents, source::setContents,
+                    sourceBefore, sourceAfter, delivery, logger, context);
+        });
     }
 
     /** Only storage slots are debited; armor, offhand and cursor are never written. */
     public static boolean commitStorage(PlayerInventory source, ItemStack[] sourceBefore,
                                         ItemStack[] sourceAfter, OutputChestSupport.Delivery delivery,
                                         Logger logger, String context) {
-        if (source == delivery.inventory() || delivery.inventory() instanceof DoubleChestInventory) return false;
-        return commitSource(source::getStorageContents, source::setStorageContents,
-                sourceBefore, sourceAfter, delivery, logger, context);
+        return guarded(() -> {
+            if (source == delivery.inventory() || delivery.inventory() instanceof DoubleChestInventory) return false;
+            return commitSource(source::getStorageContents, source::setStorageContents,
+                    sourceBefore, sourceAfter, delivery, logger, context);
+        });
     }
 
     /**
@@ -128,14 +148,15 @@ public final class ExternalInventoryCommit {
     /** Commit a single storage snapshot; never write equipment or offhand slots. */
     public static boolean commitStorageOnly(PlayerInventory source, ItemStack[] before, ItemStack[] after,
                                             Logger logger, String context) {
-        return commitSingle(source::getStorageContents, source::setStorageContents,
-                before, after, logger, context);
+        return guarded(() -> commitSingle(source::getStorageContents, source::setStorageContents,
+                before, after, logger, context));
     }
 
     /** Commit a single dispenser snapshot, including both input debit and output. */
     public static boolean commitLocal(Inventory inventory, ItemStack[] before, ItemStack[] after,
                                       Logger logger, String context) {
-        return commitSingle(inventory::getContents, inventory::setContents, before, after, logger, context);
+        return guarded(() -> commitSingle(inventory::getContents, inventory::setContents,
+                before, after, logger, context));
     }
 
     private static boolean commitSingle(Supplier<ItemStack[]> read, Consumer<ItemStack[]> write,

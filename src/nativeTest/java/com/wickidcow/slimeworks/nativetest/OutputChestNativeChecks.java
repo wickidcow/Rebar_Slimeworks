@@ -585,12 +585,81 @@ final class OutputChestNativeChecks {
             require(!ExternalInventoryCommit.commit(combined, new ItemStack[54], new ItemStack[54],
                     valid, log, "combined source"), "Combined chest source accepted");
             require(Arrays.equals(after, snapshot(source)), "Rejected combined inventory changed source");
+            checkCommitReentrancy(source, distinct, log);
         } finally {
             source.clear();
             distinct.clear();
             block.setType(Material.AIR, false);
             other.setType(Material.AIR, false);
         }
+    }
+
+    // Same real Paper containers as the physical-alias fixture. The wrapper
+    // adds a deterministic synchronous callback after a successful debit.
+    private static void checkCommitReentrancy(Inventory source, Inventory destination, Logger log) {
+        source.clear();
+        destination.clear();
+        source.setItem(0, ItemStack.of(Material.STONE, 2));
+        ItemStack[] before = snapshot(source);
+        ItemStack[] after = snapshot(source);
+        after[0].setAmount(1);
+        var delivery = OutputChestSupport.previewInsertion(destination, ItemStack.of(Material.BOWL));
+        require(delivery != null, "Reentrancy fixture needs output capacity");
+
+        ItemStack[] nestedBefore = snapshot(destination);
+        ItemStack[] nestedAfter = snapshot(destination);
+        nestedAfter[0] = ItemStack.of(Material.DIAMOND);
+        var untouchedPlayer = (org.bukkit.inventory.PlayerInventory) Proxy.newProxyInstance(
+                Inventory.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.inventory.PlayerInventory.class},
+                (proxy, method, args) -> {
+                    throw new AssertionError("Nested player inventory accessed: " + method.getName());
+                });
+        boolean[] failOnce = {false};
+        int[] callbacks = {0};
+        Inventory wrapped = (Inventory) Proxy.newProxyInstance(Inventory.class.getClassLoader(),
+                new Class<?>[]{Inventory.class}, (proxy, method, args) -> {
+                    if (!method.getName().equals("setContents")) return method.invoke(source, args);
+                    source.setContents((ItemStack[]) args[0]);
+                    // A rollback setter is also guarded. The inner commit
+                    // targets a separate inventory with a valid local plan.
+                    callbacks[0]++;
+                    ItemStack[] observedSource = snapshot(source);
+                    require(!ExternalInventoryCommit.commitLocal(destination, nestedBefore, nestedAfter, log,
+                            "nested local"), "Nested local commit accepted");
+                    require(!ExternalInventoryCommit.commit(source, before, after, delivery, log,
+                            "nested external"), "Nested external commit accepted");
+                    require(!ExternalInventoryCommit.commitStorageOnly(untouchedPlayer, new ItemStack[36],
+                            new ItemStack[36], log, "nested player"), "Nested storage commit accepted");
+                    require(!ExternalInventoryCommit.commitStorage(untouchedPlayer, new ItemStack[36],
+                            new ItemStack[36], delivery, log, "nested routed player"), "Nested routed storage accepted");
+                    require(Arrays.equals(nestedBefore, snapshot(destination)) &&
+                            Arrays.equals(observedSource, snapshot(source)), "Nested commit changed inventories");
+                    if (failOnce[0]) {
+                        failOnce[0] = false;
+                        throw new IllegalStateException("Injected failure after debit");
+                    }
+                    return null;
+                });
+
+        // Fail after the debit setter applies; rollback must retain the guard.
+        failOnce[0] = true;
+        require(!ExternalInventoryCommit.commit(wrapped, before, after, delivery, log, "reentrant rollback") &&
+                callbacks[0] == 2 && Arrays.equals(before, snapshot(source)) &&
+                Arrays.equals(nestedBefore, snapshot(destination)), "Guarded rollback did not conserve inventories");
+        // The guard must release after failure and allow an ordinary transfer.
+        require(ExternalInventoryCommit.commit(wrapped, before, after, delivery, log, "reentrant retry") &&
+                callbacks[0] == 3 && Arrays.equals(after, snapshot(source)) &&
+                ItemStack.of(Material.BOWL).equals(destination.getItem(0)), "Guarded external retry failed");
+
+        destination.clear();
+        // Local commits must take the same guard, not just routed transfers.
+        require(ExternalInventoryCommit.commitLocal(wrapped, after, before, log, "reentrant local") &&
+                callbacks[0] == 4 && Arrays.equals(before, snapshot(source)) &&
+                Arrays.equals(nestedBefore, snapshot(destination)), "Guarded local commit failed");
+        require(ExternalInventoryCommit.commitLocal(destination, nestedBefore, nestedAfter, log, "sequential local") &&
+                ItemStack.of(Material.DIAMOND).equals(destination.getItem(0)), "Sequential local commit rejected");
+        log.info("SLIMEWORKS_NATIVE_SHARED_COMMIT_REENTRANCY_PASS");
     }
 
     private static Player proxyPlayer() {
