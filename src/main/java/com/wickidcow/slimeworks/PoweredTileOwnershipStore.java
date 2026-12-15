@@ -131,7 +131,7 @@ final class PoweredTileOwnershipStore {
                 !initial.owner().installation().toString().equals(
                         container.get(INSTALLATION, PersistentDataType.STRING)))
             return Outcome.STALE;
-        if (!Arrays.equals(initial.sourceBefore(), state.getInventory().getContents()))
+        if (!sourceMatches(state, initial.sourceStackLimit(), initial.sourceBefore()))
             return Outcome.STALE;
         byte[] serialized = initial.encode();
         try {
@@ -181,7 +181,7 @@ final class PoweredTileOwnershipStore {
         Objects.requireNonNull(next, "next");
         Objects.requireNonNull(canonical, "canonical");
         if (!expected.claim().advancesTo(next)) return Outcome.INVALID;
-        TileState state = tile(block, next.owner());
+        Dispenser state = tile(block, next.owner());
         if (state == null) return Outcome.STALE;
         var pdc = state.getPersistentDataContainer();
         if (!next.owner().installation().toString().equals(
@@ -196,6 +196,16 @@ final class PoweredTileOwnershipStore {
         } catch (IllegalArgumentException invalid) {
             return Outcome.INVALID;
         }
+        // A retained pure transition is not a receipt for the current source.
+        // Recheck the actual physical inventory at the CAS boundary, including
+        // its reported stack capacity. Quarantine must remain possible even
+        // when source evidence diverges; it never authorizes a debit or credit.
+        if (next.phase() == PoweredIntakeOwnership.Phase.DEBIT_PENDING &&
+                !sourceMatches(state, next.sourceStackLimit(), next.sourceBefore()))
+            return Outcome.STALE;
+        if (next.phase() == PoweredIntakeOwnership.Phase.ESCROWED &&
+                !sourceMatches(state, next.sourceStackLimit(), next.sourceAfter()))
+            return Outcome.STALE;
         byte[] serialized = next.encode();
         pdc.set(CLAIM, PersistentDataType.BYTE_ARRAY, serialized);
         try {
@@ -209,7 +219,8 @@ final class PoweredTileOwnershipStore {
     /** No scanning, no chunk tickets and no automatic initial state repair. */
     private static Dispenser tile(Block block, PoweredRecoveryRecord.Owner owner) {
         Objects.requireNonNull(owner, "owner");
-        if (block == null || !owner.world().equals(block.getWorld().getUID()) ||
+        if (block == null || !Bukkit.isPrimaryThread() ||
+                !owner.world().equals(block.getWorld().getUID()) ||
                 owner.x() != block.getX() || owner.y() != block.getY() ||
                 owner.z() != block.getZ()) return null;
         return rawDispenser(block);
@@ -220,6 +231,12 @@ final class PoweredTileOwnershipStore {
         if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) ||
                 block.getType() != Material.DISPENSER) return null;
         return block.getState() instanceof Dispenser state ? state : null;
+    }
+
+    private static boolean sourceMatches(Dispenser state, int limit, ItemStack[] expected) {
+        var inventory = state.getInventory();
+        return inventory.getMaxStackSize() == limit &&
+                Arrays.equals(expected, inventory.getContents());
     }
 
     private static boolean matches(Block block, PoweredRecoveryRecord.Owner owner, byte[] bytes) {

@@ -101,6 +101,14 @@ final class PoweredIntakeOwnershipNativeChecks {
         require(outcome(install(pendingBlock, prepared, canonical)).equals("STALE"),
                 "Stale ingredient snapshot attached to provisioned tile");
         pendingInventory.setItem(3, originalSlot);
+        // Use a deliberately different valid recorded limit, rather than
+        // assuming Paper persists setMaxStackSize across inventory wrappers.
+        int wrongLimit = pendingInventory.getMaxStackSize() == 32 ? 64 : 32;
+        var wrongCapacity = prepareClaim(canonical, pendingBefore, wrongLimit,
+                pendingOwner, PENDING_JOB);
+        require(outcome(install(pendingBlock, wrongCapacity, canonical)).equals("STALE") &&
+                Arrays.equals(pendingBefore, snapshot(pendingInventory)),
+                "Claim with a mismatched saved source capacity attached to the real tile");
         var wrongOutput = canonical.output();
         wrongOutput.setAmount(2);
         var changedRecipe = new TechnicalCraftingRecipes.Recipe(canonical.id(), canonical.title(),
@@ -119,6 +127,14 @@ final class PoweredIntakeOwnershipNativeChecks {
 
         Object observed = read(pendingBlock, pendingOwner, canonical);
         var beginning = begin(claim(observed), snapshot(pendingInventory)).orElseThrow();
+        // Retain a valid proposal, then change the actual source before CAS.
+        pendingInventory.setItem(3, ItemStack.of(Material.DIRT));
+        var divergedBefore = snapshot(pendingInventory);
+        require(outcome(cas(pendingBlock, observed, beginning, canonical)).equals("STALE") &&
+                Arrays.equals(bytes(observed), bytes(read(pendingBlock, pendingOwner, canonical))) &&
+                Arrays.equals(divergedBefore, snapshot(pendingInventory)),
+                "Stale begin proposal advanced ownership or rewrote live source");
+        pendingInventory.setItem(3, originalSlot);
         require(outcome(cas(pendingBlock, observed, beginning, canonical)).equals("APPLIED"),
                 "Pending intent was not persisted to its owner tile");
         require(outcome(cas(pendingBlock, observed, beginning, canonical)).equals("STALE"),
@@ -144,6 +160,14 @@ final class PoweredIntakeOwnershipNativeChecks {
                 acknowledge(claim(pendingSnapshot), false, snapshot(escrowInventory)).isEmpty(),
                 "Pending claim replayed or accepted a missing debit receipt");
         Object escrowed = acknowledge(claim(pendingSnapshot), true, snapshot(escrowInventory)).orElseThrow();
+        var afterSlot = escrowInventory.getItem(3);
+        escrowInventory.setItem(3, ItemStack.of(Material.DIRT));
+        var divergedAfter = snapshot(escrowInventory);
+        require(outcome(cas(escrowBlock, pendingSnapshot, escrowed, canonical)).equals("STALE") &&
+                Arrays.equals(bytes(pendingSnapshot), bytes(read(escrowBlock, escrowOwner, canonical))) &&
+                Arrays.equals(divergedAfter, snapshot(escrowInventory)),
+                "Stale debit acknowledgement advanced escrow or rewrote live source");
+        escrowInventory.setItem(3, afterSlot);
         require(outcome(cas(escrowBlock, pendingSnapshot, escrowed, canonical)).equals("APPLIED"),
                 "Debited claim could not transition into the escrow evidence state");
         require(outcome(cas(escrowBlock, pendingSnapshot, escrowed, canonical)).equals("STALE"),
