@@ -5,6 +5,12 @@ Perform on a **disposable test server** with Paper 26.3, Java 25, upstream Rebar
 0.47.0-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
 SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this test.
 
+## Future powered-machine empty-installation rollback (inactive)
+
+- [ ] After authentic placement and permission/protection tests exist, verify a just-provisioned, empty machine with zero work can have its exact installation UUID safely removed before any item debit. The operation must return no item, drop no block, open no GUI and leave all other PDC untouched.
+- [ ] Verify missing/wrong/old installation IDs, foreign PDC, corrupt marker type, changed/filled source slots, an existing claim (even if all nine slots are later emptied), and an already-withdrawn tile cannot be released. Preserve all evidence for operator reconciliation.
+- [ ] Repeat with a clean saved-world restart. This does not establish sudden-crash consistency, owner-item refund safety, or automatic repair of pending/escrowed jobs.
+
 ## Future powered-machine permission and protection checks (not active)
 
 - [ ] Verify that a genuine powered machine item, once implemented, requires the `slimeworks.machine.place` permission (default denied) and exactly one enabled `PoweredMachinePlacementProtection` implementation registered in Bukkit ServicesManager. Missing, disabled, conflicting, throwing, slow, or refusing protection must deny; do not install a permissive bundled fallback.

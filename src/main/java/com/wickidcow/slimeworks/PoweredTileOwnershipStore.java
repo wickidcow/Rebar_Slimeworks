@@ -79,6 +79,44 @@ final class PoweredTileOwnershipStore {
     }
 
     /**
+     * Withdraw ONLY a pristine, never-claimed machine installation. This is
+     * intended for a future cancelled/aborted placement, before any work or
+     * player item transaction. Once a claim, any item, or foreign tile key is
+     * present, the machine must use explicit reconciled retirement instead.
+     *
+     * This is not a break, refund, item restoration or disk durability
+     * acknowledgement. On UNCERTAIN, preserve the tile and investigate;
+     * never retry blindly. No live listener invokes this prototype.
+     */
+    static Outcome withdrawEmptyInstallation(Block block, UUID expectedInstallation) {
+        if (expectedInstallation == null) return Outcome.INVALID;
+        Dispenser state = rawDispenser(block);
+        if (state == null) return Outcome.INVALID;
+        try {
+            var pdc = state.getPersistentDataContainer();
+            // Exactly one known typed marker must exist; no abandoned claim,
+            // wrong-typed PDC, or third-party block metadata is cleared.
+            if (pdc.getKeys().size() != 1 ||
+                    !pdc.has(INSTALLATION, PersistentDataType.STRING) ||
+                    !expectedInstallation.toString().equals(
+                            pdc.get(INSTALLATION, PersistentDataType.STRING)) ||
+                    !state.getInventory().isEmpty()) return Outcome.STALE;
+            pdc.remove(INSTALLATION);
+            if (!state.update(false, false)) return Outcome.UNCERTAIN;
+
+            // A successful Bukkit update may still have changed live state
+            // through callbacks. Fresh readback can confirm only in-memory
+            // removal; it cannot promise the tile or its inventory was fsynced.
+            Dispenser after = rawDispenser(block);
+            if (after == null || !after.getPersistentDataContainer().getKeys().isEmpty() ||
+                    !after.getInventory().isEmpty()) return Outcome.UNCERTAIN;
+            return Outcome.APPLIED;
+        } catch (RuntimeException uncertain) {
+            return Outcome.UNCERTAIN;
+        }
+    }
+
+    /**
      * Read the already provisioned owner without mutating the tile or
      * generating a replacement UUID. Refuse malformed/noncanonical PDC
      * values rather than silently starting another installation.

@@ -68,6 +68,7 @@ final class PoweredIntakeOwnershipNativeChecks {
         // A dispenser containing items, or with foreign PDC, cannot be
         // converted into a machine just because the carrier matches.
         verifyProvisioningRefusals(world);
+        PoweredEmptyInstallationNativeChecks.stage(world, logger);
         var pendingInventory = inventory(pendingBlock);
         var escrowInventory = inventory(escrowBlock);
         pendingInventory.setContents(doubled(canonical.inputs()));
@@ -120,6 +121,8 @@ final class PoweredIntakeOwnershipNativeChecks {
                 "Could not bind canonical claims to independently provisioned tiles");
         require(outcome(install(pendingBlock, prepared, canonical)).equals("STALE"),
                 "A second claim reused existing installation ownership");
+        PoweredEmptyInstallationNativeChecks.verifyClaimProtected(pendingBlock, pendingId);
+        PoweredEmptyInstallationNativeChecks.verifyClaimProtected(escrowBlock, escrowId);
         require(Arrays.equals(baseline, bytes(prepared)) &&
                 Arrays.equals(pendingBefore, snapshot(pendingInventory)) &&
                 Arrays.equals(escrowBefore, snapshot(escrowInventory)),
@@ -228,6 +231,8 @@ final class PoweredIntakeOwnershipNativeChecks {
         PoweredMachineLifecycleNativeChecks.verify(world, pendingBlock, escrowBlock, logger);
         PoweredMachineReconciliationNativeChecks.verify(
                 pendingBlock, pendingOwner, escrowBlock, escrowOwner, canonical, logger);
+        PoweredEmptyInstallationNativeChecks.verifyClaimProtected(pendingBlock, pendingId);
+        PoweredEmptyInstallationNativeChecks.verifyClaimProtected(escrowBlock, escrowId);
 
         // A replacement tile cannot inherit the previous installation key or
         // advance the pending job using its old expected snapshot.
@@ -278,6 +283,8 @@ final class PoweredIntakeOwnershipNativeChecks {
         refuseRead(escrowBlock, escrowOwner, changedRecipe);
         require(Arrays.equals(escrowRaw, bytes(read(escrowBlock, escrowOwner, canonical))),
                 "Refused recovery changed original escrow evidence");
+
+        PoweredEmptyInstallationNativeChecks.verifyRestart(world, logger);
 
         // Cleanup only after every assertion: a failure retains both tiles
         // for diagnosis in this disposable native-test world.
