@@ -97,7 +97,7 @@ public final class OutputChestSupport implements Listener {
         }
     }
 
-    private boolean unsafeMergePartner(Block placed, org.bukkit.block.data.type.Chest data) {
+    private static BlockFace mergeDirection(org.bukkit.block.data.type.Chest data) {
         BlockFace clockwise = switch (data.getFacing()) {
             case NORTH -> BlockFace.EAST;
             case EAST -> BlockFace.SOUTH;
@@ -105,8 +105,13 @@ public final class OutputChestSupport implements Listener {
             case WEST -> BlockFace.NORTH;
             default -> null;
         };
-        if (clockwise == null) return true;
-        BlockFace direction = data.getType() == Type.LEFT ? clockwise : clockwise.getOppositeFace();
+        if (clockwise == null || data.getType() == Type.SINGLE) return null;
+        return data.getType() == Type.LEFT ? clockwise : clockwise.getOppositeFace();
+    }
+
+    private boolean unsafeMergePartner(Block placed, org.bukkit.block.data.type.Chest data) {
+        BlockFace direction = mergeDirection(data);
+        if (direction == null) return true;
         Block partner = placed.getRelative(direction);
         // An unavailable partner may conceal a marked chest. Do not load it
         // or permit a merge that could disable its native output route.
@@ -174,9 +179,30 @@ public final class OutputChestSupport implements Listener {
             // A marked but unsupported tile is owned data, not an ordinary chest.
             // Never bypass it by choosing a later route or local output.
             if (isNativeChest(chest)) return new Route(true, chest);
-            if (chest.getPersistentDataContainer().has(marker)) return new Route(false, null);
+            if (chest.getPersistentDataContainer().has(marker) || !ordinaryChest(block, chest))
+                return new Route(false, null);
         }
         return new Route(true, null);
+    }
+
+    /**
+     * An unmarked half is ordinary storage only if its actual partner is
+     * loaded, reciprocal and unmarked too. Never obtain a combined inventory
+     * merely to inspect ownership; each tile carries its own PDC.
+     */
+    private boolean ordinaryChest(Block block, Chest chest) {
+        if (!(chest.getBlockData() instanceof org.bukkit.block.data.type.Chest data)) return false;
+        if (data.getType() == Type.SINGLE) return true;
+        BlockFace direction = mergeDirection(data);
+        if (direction == null) return false;
+        Block partner = block.getRelative(direction);
+        if (!SingleInputMachine.available(partner) || partner.getType() != Material.CHEST ||
+                !(partner.getState() instanceof Chest other) ||
+                other.getPersistentDataContainer().has(marker) ||
+                !(other.getBlockData() instanceof org.bukkit.block.data.type.Chest otherData)) return false;
+        return otherData.getFacing() == data.getFacing() &&
+                otherData.getType() != Type.SINGLE &&
+                mergeDirection(otherData) == direction.getOppositeFace();
     }
 
     /** Diagnostic lookup only: null does not distinguish local from unknown. */

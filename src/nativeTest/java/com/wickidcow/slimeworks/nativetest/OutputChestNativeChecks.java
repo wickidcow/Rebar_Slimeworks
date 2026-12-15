@@ -313,6 +313,69 @@ final class OutputChestNativeChecks {
             require(route.resolved() && route.chest() != null && east.equals(route.chest().getBlock()),
                     "Valid east route must recover when unsupported marker is removed");
         }
+        // Only the north half is a direct neighbor; the west half is
+        // diagonal to the dispenser. A marker on either tile must stop the
+        // machine, including when the adjacent tile itself is unmarked.
+        Block partner = north.getRelative(BlockFace.WEST);
+        require(partner.getType().isAir(), "Double route fixture must have empty partner position");
+        var original = north.getBlockData();
+        try {
+            partner.setType(Material.CHEST, false);
+            var adjacentData = (org.bukkit.block.data.type.Chest) north.getBlockData();
+            var partnerData = (org.bukkit.block.data.type.Chest) partner.getBlockData();
+            adjacentData.setFacing(BlockFace.NORTH);
+            adjacentData.setType(org.bukkit.block.data.type.Chest.Type.RIGHT);
+            partnerData.setFacing(BlockFace.NORTH);
+            partnerData.setType(org.bukkit.block.data.type.Chest.Type.LEFT);
+            north.setBlockData(adjacentData, false);
+            partner.setBlockData(partnerData, false);
+            Inventory near = ((Chest) north.getState()).getBlockInventory();
+            Inventory far = ((Chest) partner.getState()).getBlockInventory();
+            near.setItem(0, ItemStack.of(Material.DIRT, 3));
+            far.setItem(0, ItemStack.of(Material.COBBLESTONE, 5));
+            ItemStack[] nearBefore = snapshot(near), farBefore = snapshot(far);
+            var ordinary = chests.resolveNearby(dispenser);
+            require(ordinary.resolved() && ordinary.chest() != null &&
+                    east.equals(ordinary.chest().getBlock()), "Unmarked double chest must not intercept output");
+
+            for (Block half : List.of(north, partner)) {
+                for (int version : new int[]{1, 2}) {
+                    Chest marked = (Chest) half.getState();
+                    marked.getPersistentDataContainer().set(key, integer, version);
+                    require(marked.update(false, false), "Stage marked double chest");
+                    require(!chests.resolveNearby(dispenser).resolved(), "Marked double half was bypassed");
+                    require(machine.craft(table) == CHANGED, "Marked double half permitted shaped craft");
+                    require(com.wickidcow.slimeworks.SingleInputMachine.processRandom(dispenser, matchStone,
+                            List.of(result), () -> { rolls.incrementAndGet(); return 0; }, chests, log)
+                            == com.wickidcow.slimeworks.SingleInputMachine.Status.CHANGED,
+                            "Marked double half permitted random craft");
+                    require(rolls.get() == 0 && Arrays.equals(before, snapshot(inputs)) &&
+                            Arrays.equals(outputBefore, snapshot(outputs)) &&
+                            Arrays.equals(nearBefore, snapshot(near)) && Arrays.equals(farBefore, snapshot(far)),
+                            "Marked double route changed inventory or drew RNG");
+                    marked = (Chest) half.getState();
+                    require(Integer.valueOf(version).equals(marked.getPersistentDataContainer().get(key, integer)),
+                            "Double half marker changed");
+                    marked.getPersistentDataContainer().remove(key);
+                    require(marked.update(false, false), "Restore unmarked double half");
+                }
+            }
+            // Even without a marker, a nonreciprocal pair cannot establish
+            // that the route is ordinary. Reconnect only after refusal.
+            partnerData.setType(org.bukkit.block.data.type.Chest.Type.SINGLE);
+            partner.setBlockData(partnerData, false);
+            require(!chests.resolveNearby(dispenser).resolved(), "Nonreciprocal double route was bypassed");
+            partnerData.setType(org.bukkit.block.data.type.Chest.Type.LEFT);
+            partner.setBlockData(partnerData, false);
+            var recovered = chests.resolveNearby(dispenser);
+            require(recovered.resolved() && recovered.chest() != null &&
+                    east.equals(recovered.chest().getBlock()), "Ordinary double route did not recover");
+        } finally {
+            ((Chest) north.getState()).getBlockInventory().clear();
+            ((Chest) partner.getState()).getBlockInventory().clear();
+            north.setBlockData(original, false);
+            partner.setType(Material.AIR, false);
+        }
         log.info("SLIMEWORKS_NATIVE_UNSUPPORTED_OUTPUT_ROUTE_PASS");
     }
 
