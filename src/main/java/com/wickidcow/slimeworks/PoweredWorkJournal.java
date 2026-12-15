@@ -41,6 +41,18 @@ final class PoweredWorkJournal {
                 case OUTPUT_READY, CREDIT_PENDING, DELIVERED -> !cycle.complete();
                 case QUARANTINED -> false;
             }) throw new IllegalArgumentException("Powered phase/progress mismatch");
+            // These are protocol revisions, not an independent storage version.
+            // Each completed step has exactly two committed transitions. Pending
+            // debit/credit and its quarantined form retain the same odd revision;
+            // confirmed delivery adds the final second transition. Refuse saved
+            // states that could not have been produced by this protocol.
+            long expectedRevision = 2L * cycle.completedSteps() + switch (phase) {
+                case ACTIVE, OUTPUT_READY -> 0;
+                case DEBIT_PENDING, CREDIT_PENDING, QUARANTINED -> 1;
+                case DELIVERED -> 2;
+            };
+            if (revision != expectedRevision)
+                throw new IllegalArgumentException("Powered revision/progress mismatch");
         }
         Snapshot snapshot() {
             return new Snapshot(schemaVersion, reservationId, recipeId, revision,
@@ -89,7 +101,7 @@ final class PoweredWorkJournal {
                 new PoweredCycle(totalSteps, 0, energyPerStep), Phase.ACTIVE);
     }
 
-    /** Restore only known schema and exact progress. Unknown or in-flight work fails closed. */
+    /** Restore only reachable known-schema states; in-flight work becomes quarantined. */
     static State restore(Snapshot snapshot) {
         Objects.requireNonNull(snapshot, "snapshot");
         Phase phase;
@@ -120,6 +132,9 @@ final class PoweredWorkJournal {
     /**
      * The future energy adapter must supply a verified *actual debit receipt*.
      * A cached Rebar isPowered flag is NOT a receipt. This method never debits.
+     * This is a pure projection: retaining the same pending value permits the
+     * same result again. Only the owning store's compare-and-swap can authorize
+     * a transition once; this method is not a one-use receipt or a live read.
      */
     static State confirmStep(State persistedPending, StepTicket ticket, long actualDebited) {
         Objects.requireNonNull(persistedPending);
@@ -141,6 +156,8 @@ final class PoweredWorkJournal {
     /**
      * The future inventory adapter must prove exact debit/credit conservation.
      * If it cannot establish success, quarantine and require reconciliation.
+     * Retained pending values can repeat this pure projection. The owning store
+     * must reject a stale compare-and-swap before any external delivery attempt.
      */
     static State confirmDelivery(State persistedPending, DeliveryTicket ticket, boolean exactCreditConfirmed) {
         Objects.requireNonNull(persistedPending);

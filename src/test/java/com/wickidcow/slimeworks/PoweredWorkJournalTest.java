@@ -2,6 +2,7 @@ package com.wickidcow.slimeworks;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -54,7 +55,7 @@ class PoweredWorkJournalTest {
     }
 
     @Test
-    void onceOnlyDeliveryIsQuarantinedWhenCreditCannotBeProven() {
+    void deliveryConfirmationRequiresCurrentStateAndQuarantinesUnprovenCredit() {
         var first = PoweredWorkJournal.prepareStep(initial(1), 7, true).orElseThrow();
         var complete = PoweredWorkJournal.confirmStep(first.pending(), first, 7);
         var delivery = PoweredWorkJournal.prepareDelivery(complete, true).orElseThrow();
@@ -125,9 +126,89 @@ class PoweredWorkJournalTest {
         assertThrows(IllegalStateException.class, () -> PoweredWorkJournal.quarantine(state));
         var pending = PoweredWorkJournal.prepareStep(state, 7, true).orElseThrow();
         assertEquals(PoweredWorkJournal.Phase.QUARANTINED, PoweredWorkJournal.quarantine(pending.pending()).phase());
-        var tooHigh = new PoweredWorkJournal.State(1, state.reservationId(), state.recipeId(),
-                Long.MAX_VALUE, state.cycle(), PoweredWorkJournal.Phase.ACTIVE);
-        assertThrows(IllegalStateException.class, () -> PoweredWorkJournal.prepareStep(tooHigh, 7, true));
+        assertThrows(IllegalArgumentException.class, () -> new PoweredWorkJournal.State(
+                1, state.reservationId(), state.recipeId(), Long.MAX_VALUE,
+                state.cycle(), PoweredWorkJournal.Phase.ACTIVE));
+    }
+
+    @Test
+    void restoreRejectsUnreachableRevisionsAcrossEveryPhase() {
+        var reachable = new ArrayList<PoweredWorkJournal.State>();
+        var current = initial(3);
+        reachable.add(current);
+        for (int i = 0; i < 3; i++) {
+            var step = PoweredWorkJournal.prepareStep(current, 7, true).orElseThrow();
+            reachable.add(step.pending());
+            reachable.add(PoweredWorkJournal.quarantine(step.pending()));
+            current = PoweredWorkJournal.confirmStep(step.pending(), step, 7);
+            reachable.add(current);
+        }
+        var delivery = PoweredWorkJournal.prepareDelivery(current, true).orElseThrow();
+        reachable.add(delivery.pending());
+        reachable.add(PoweredWorkJournal.quarantine(delivery.pending()));
+        reachable.add(PoweredWorkJournal.confirmDelivery(delivery.pending(), delivery, true));
+
+        for (var state : reachable) {
+            var snapshot = state.snapshot();
+            var restored = PoweredWorkJournal.restore(snapshot);
+            var expected = switch (state.phase()) {
+                case DEBIT_PENDING, CREDIT_PENDING -> PoweredWorkJournal.quarantine(state);
+                default -> state;
+            };
+            assertEquals(expected, restored);
+            assertEquals(restored, PoweredWorkJournal.restore(restored.snapshot()));
+
+            for (long invalidRevision : new long[]{-1, 0, snapshot.revision() - 1,
+                    snapshot.revision() + 1, Long.MAX_VALUE}) {
+                if (invalidRevision == snapshot.revision()) continue;
+                var invalid = new PoweredWorkJournal.Snapshot(snapshot.schemaVersion(),
+                        snapshot.reservationId(), snapshot.recipeId(), invalidRevision,
+                        snapshot.totalSteps(), snapshot.completedSteps(),
+                        snapshot.energyPerStep(), snapshot.phase());
+                assertThrows(IllegalArgumentException.class,
+                        () -> PoweredWorkJournal.restore(invalid),
+                        "Accepted unreachable revision for " + snapshot.phase());
+            }
+        }
+    }
+
+    @Test
+    void retainedPendingValuesRepeatPureResultsAndNeedOwningStoreCompareAndSwap() {
+        var step = PoweredWorkJournal.prepareStep(initial(1), 7, true).orElseThrow();
+        var complete = PoweredWorkJournal.confirmStep(step.pending(), step, 7);
+        // A saved Java value is not an authoritative read or a single-use token.
+        // The storage owner, not this pure protocol, must consume the transition.
+        assertEquals(complete, PoweredWorkJournal.confirmStep(step.pending(), step, 7));
+        assertThrows(IllegalStateException.class,
+                () -> PoweredWorkJournal.confirmStep(complete, step, 7));
+
+        var delivery = PoweredWorkJournal.prepareDelivery(complete, true).orElseThrow();
+        var delivered = PoweredWorkJournal.confirmDelivery(delivery.pending(), delivery, true);
+        assertEquals(delivered,
+                PoweredWorkJournal.confirmDelivery(delivery.pending(), delivery, true));
+        assertThrows(IllegalStateException.class,
+                () -> PoweredWorkJournal.confirmDelivery(delivered, delivery, true));
+    }
+
+    @Test
+    void largestReachableRevisionKeepsExactLongArithmetic() {
+        int total = Integer.MAX_VALUE;
+        var almostComplete = PoweredWorkJournal.restore(new PoweredWorkJournal.Snapshot(
+                1, RESERVATION.toString(), "slimeworks:machine", 2L * (total - 1),
+                total, total - 1, 1, "ACTIVE"));
+        var step = PoweredWorkJournal.prepareStep(almostComplete, 1, true).orElseThrow();
+        var complete = PoweredWorkJournal.confirmStep(step.pending(), step, 1);
+        assertEquals(4_294_967_294L, complete.revision());
+        assertEquals(total, complete.cycle().completedSteps());
+        assertEquals(complete, PoweredWorkJournal.restore(complete.snapshot()));
+
+        var delivery = PoweredWorkJournal.prepareDelivery(complete, true).orElseThrow();
+        assertEquals(4_294_967_295L, delivery.pending().revision());
+        assertEquals(4_294_967_295L,
+                PoweredWorkJournal.restore(delivery.pending().snapshot()).revision());
+        var delivered = PoweredWorkJournal.confirmDelivery(delivery.pending(), delivery, true);
+        assertEquals(4_294_967_296L, delivered.revision());
+        assertEquals(delivered, PoweredWorkJournal.restore(delivered.snapshot()));
     }
 
     @Test

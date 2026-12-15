@@ -1,7 +1,6 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.EnhancedCraftingListener;
-import com.wickidcow.slimeworks.PoweredIngredientReservationNativeChecks;
 import com.wickidcow.slimeworks.SlimeworksItems;
 import io.github.pylonmc.rebar.item.RebarItem;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -248,6 +247,7 @@ public final class NativeChecks extends JavaPlugin {
         TechnicalNativeChecks.run(world, items, addon, getLogger());
         CoreComponentNativeChecks.run(world, items, addon, getLogger());
         PoweredIngredientReservationNativeChecks.run(world, items, getLogger());
+        PoweredRecoveryNativeChecks.stage(world, items, getLogger());
         MagicWorkbenchNativeChecks.run(world, items, addon, getLogger());
         KnowledgeFlaskNativeChecks.run(world, items, addon, getLogger());
         MagicalUtilityNativeChecks.run(world, items, getLogger());
@@ -325,6 +325,7 @@ public final class NativeChecks extends JavaPlugin {
         AncientAltarNativeChecks.verifyRestart(world, items, getLogger());
         RainbowNativeChecks.verifyRestart(world, items, getLogger());
         RainbowShapeRestartNativeChecks.verify(world, items, getLogger());
+        PoweredRecoveryNativeChecks.verifyRestart(world, items, getLogger());
     }
 
     private static void fill(Inventory inventory, int amount) {

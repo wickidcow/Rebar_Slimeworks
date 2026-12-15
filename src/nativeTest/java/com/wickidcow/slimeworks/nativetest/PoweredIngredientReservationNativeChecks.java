@@ -1,4 +1,9 @@
-package com.wickidcow.slimeworks;
+package com.wickidcow.slimeworks.nativetest;
+
+import com.wickidcow.slimeworks.CoreComponentRecipes;
+import com.wickidcow.slimeworks.ExternalInventoryCommit;
+import com.wickidcow.slimeworks.SlimeworksItems;
+import com.wickidcow.slimeworks.TechnicalCraftingRecipes;
 
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import org.bukkit.Material;
@@ -9,7 +14,6 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 
-import java.lang.reflect.InvocationTargetException;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,15 +24,20 @@ import java.util.logging.Logger;
  * JAR. Does not create a power consumer, schedule a task or deliver machine
  * output. It proves bounded intake preflight and local debit compatibility.
  */
-public final class PoweredIngredientReservationNativeChecks {
+final class PoweredIngredientReservationNativeChecks {
     private static final UUID ID = UUID.fromString("6c4ba18b-8174-4f46-a3ac-4245e5ed1f20");
+    private static final Class<?> JOURNAL = ProductionInternals.type("PoweredWorkJournal");
+    private static final Class<?> STATE = ProductionInternals.type("PoweredWorkJournal$State");
+    private static final Class<?> STEP = ProductionInternals.type("PoweredWorkJournal$StepTicket");
+    private static final Class<?> RESERVATION = ProductionInternals.type("PoweredIngredientReservation");
+    private static final Class<?> PLAN = ProductionInternals.type("PoweredIngredientReservation$Plan");
 
     private PoweredIngredientReservationNativeChecks() {}
 
-    public static void run(World world, SlimeworksItems items, Logger logger) {
+    static void run(World world, SlimeworksItems items, Logger logger) {
         var recipe = CoreComponentRecipes.electrical(items).stream()
                 .filter(entry -> entry.id().equals("craft_battery")).findFirst().orElseThrow();
-        var order = PlannerAccess.start(ID, "slimeworks:" + recipe.id(), 3, 7);
+        var order = startWork(ID, "slimeworks:" + recipe.id(), 3, 7);
         // Keep the disposable fixture above the natural terrain.
         var target = world.getBlockAt(93, world.getMaxHeight() - 25, 109);
         require(target.getType().isAir(), "Powered intake fixture must not replace world blocks");
@@ -39,11 +48,11 @@ public final class PoweredIngredientReservationNativeChecks {
             ItemStack[] doubled = doubleInputs(recipe.inputs());
             inventory.setContents(doubled);
             ItemStack[] before = snapshot(inventory);
-            var plan = PlannerAccess.prepare(order, recipe, before,
+            var plan = prepare(order, recipe, before,
                     inventory.getMaxStackSize()).orElseThrow(
                     () -> new AssertionError("Exact authentic shaped input reservation failed"));
             require(plan.matchesWork(order) &&
-                    !plan.matchesWork(PlannerAccess.start(ID,
+                    !plan.matchesWork(startWork(ID,
                             "slimeworks:" + recipe.id(), 3, 8)) &&
                     plan.matchesBefore(before) &&
                     plan.reservationId().equals(ID.toString()) &&
@@ -67,12 +76,15 @@ public final class PoweredIngredientReservationNativeChecks {
             var leaked = plan.before();
             leaked[3].setAmount(64);
             leaked[5] = ItemStack.of(Material.DIAMOND);
+            var leakedAfter = plan.after();
+            leakedAfter[3].setAmount(41);
             var leakedOutput = plan.output();
             leakedOutput.setAmount(10);
             var leakedSpent = plan.consumed();
             leakedSpent[3].setAmount(42);
             require(plan.matchesBefore(before) && plan.output().equals(recipe.output()) &&
-                    plan.consumed()[3].equals(recipe.inputs()[3]),
+                    plan.consumed()[3].equals(recipe.inputs()[3]) &&
+                    plan.matchesAfter(after),
                     "Mutable reservation snapshots escaped");
 
             // Stale inventory changes prevent a local debit with no repair,
@@ -110,25 +122,49 @@ public final class PoweredIngredientReservationNativeChecks {
             deny(order, recipe, inventory, "Unexpected ingredient in empty slot");
             inventory.setContents(doubled);
 
-            require(PlannerAccess.prepare(order, recipe, snapshot(inventory), 0).isEmpty() &&
-                    PlannerAccess.prepare(order, recipe, snapshot(inventory), 1).isEmpty(),
+            // Malformed source arrays are checked directly; an Inventory may
+            // normalize air/zero stacks or reject the wrong array length itself.
+            require(prepare(order, recipe, null, 64).isEmpty() &&
+                    prepare(order, recipe, new ItemStack[8], 64).isEmpty() &&
+                    prepare(order, recipe, new ItemStack[10], 64).isEmpty(),
+                    "Malformed source shape admitted");
+            var missing = recipe.inputs();
+            missing[3] = null;
+            require(prepare(order, recipe, missing, 64).isEmpty(),
+                    "Missing required ingredient admitted");
+            var overstacked = recipe.inputs();
+            overstacked[3].setAmount(overstacked[3].getMaxStackSize() + 1);
+            require(prepare(order, recipe, overstacked, 128).isEmpty(),
+                    "Oversized native ingredient admitted");
+
+            // Input capacity is independent from output capacity. Wire consumes
+            // one item per input slot but proposes eight items for its output.
+            var wire = CoreComponentRecipes.electrical(items).stream()
+                    .filter(entry -> entry.id().equals("craft_copper_wire")).findFirst().orElseThrow();
+            var wirePlan = prepare(startWork(ID, "slimeworks:" + wire.id(), 3, 7),
+                    wire, wire.inputs(), 1).orElseThrow();
+            require(wirePlan.output().getAmount() == 8,
+                    "Source inventory limit incorrectly applied to proposed output");
+
+            require(prepare(order, recipe, snapshot(inventory), 0).isEmpty() &&
+                    prepare(order, recipe, snapshot(inventory), 1).isEmpty(),
                     "Invalid or too-small inventory stack capacity admitted");
-            require(PlannerAccess.prepare(order, recipe, snapshot(inventory), 2).isPresent(),
+            require(prepare(order, recipe, snapshot(inventory), 2).isPresent(),
                     "Valid bounded two-item stacks rejected");
-            require(PlannerAccess.prepare(PlannerAccess.start(ID,
+            require(prepare(startWork(ID,
                             "slimeworks:wrong_recipe", 3, 7), recipe, snapshot(inventory), 64).isEmpty(),
                     "Unrelated work order claimed recipe inputs");
-            var step = PlannerAccess.prepareStep(order, 7, true);
-            var progressed = PlannerAccess.confirmStep(PlannerAccess.pending(step), step, 7);
-            require(PlannerAccess.prepare(progressed, recipe,
+            var step = prepareStep(order, 7, true).orElseThrow();
+            var progressed = confirmStep(pending(step), step, 7);
+            require(prepare(progressed, recipe,
                             snapshot(inventory), 64).isEmpty() &&
-                    PlannerAccess.prepare(PlannerAccess.pending(step), recipe,
+                    prepare(pending(step), recipe,
                             snapshot(inventory), 64).isEmpty(),
                     "Started or pending powered work reserved ingredients twice");
 
             // Exercise the existing real Paper local transaction only in this
             // disposable fixture. No gameplay integration or energy accounting.
-            var fresh = PlannerAccess.prepare(order, recipe,
+            var fresh = prepare(order, recipe,
                     snapshot(inventory), 64).orElseThrow();
             require(ExternalInventoryCommit.commitLocal(inventory, fresh.before(), fresh.after(),
                             logger, "CI-only powered intake") &&
@@ -136,134 +172,44 @@ public final class PoweredIngredientReservationNativeChecks {
                     !ExternalInventoryCommit.commitLocal(inventory, fresh.before(), fresh.after(),
                             logger, "CI-only duplicate powered intake") &&
                     fresh.matchesAfter(snapshot(inventory)),
-                    "Exact intake debit was lost, duplicated or replayed");
+                    "Exact debit or immediate stale-repeat rejection failed");
             require(inventory.getContents().length == 9 &&
                     fresh.output().equals(recipe.output()) &&
                     Arrays.equals(fresh.consumed(), recipe.inputs()),
                     "Intake fixture issued output or mutated the canonical recipe");
 
-            // A separate order with one recipe's exact inputs must deplete
-            // every occupied slot, rather than creating an output in a freed slot.
+            // Snapshot equality is not a one-shot reservation claim: refilling
+            // the original contents matches again. Do not debit that old plan.
+            // Real gameplay requires durable machine ownership and CAS.
+            inventory.setContents(fresh.before());
+            require(fresh.matchesBefore(snapshot(inventory)),
+                    "Read-only snapshot matcher unexpectedly tracks transaction ownership");
+
+            // Exact quantities exhaust all occupied cells without leaving a
+            // zero-amount stack or putting the proposed output in the source.
             inventory.setContents(recipe.inputs());
-            var singleOrder = PlannerAccess.start(
-                    UUID.fromString("20ff3df4-8392-49c3-9320-847db7cbf2c0"),
+            var exactOrder = startWork(UUID.fromString("20ff3df4-8392-49c3-9320-847db7cbf2c0"),
                     "slimeworks:" + recipe.id(), 3, 7);
-            var single = PlannerAccess.prepare(singleOrder, recipe,
-                    snapshot(inventory), inventory.getMaxStackSize()).orElseThrow();
-            require(Arrays.stream(single.after()).allMatch(item -> item == null) &&
-                    ExternalInventoryCommit.commitLocal(inventory, single.before(), single.after(),
-                            logger, "CI-only exact depletion") &&
-                    single.matchesAfter(snapshot(inventory)) &&
-                    !ExternalInventoryCommit.commitLocal(inventory, single.before(), single.after(),
-                            logger, "CI-only exact depletion replay") &&
-                    single.matchesAfter(snapshot(inventory)),
-                    "Exact depletion inserted an output or replayed the debit");
+            var exact = prepare(exactOrder, recipe, snapshot(inventory), 64).orElseThrow();
+            require(Arrays.stream(exact.after()).allMatch(stack -> stack == null) &&
+                    ExternalInventoryCommit.commitLocal(inventory, exact.before(), exact.after(),
+                            logger, "CI-only exact powered intake") && inventory.isEmpty() &&
+                    !ExternalInventoryCommit.commitLocal(inventory, exact.before(), exact.after(),
+                            logger, "CI-only stale exact powered intake") && inventory.isEmpty(),
+                    "Exact ingredient exhaustion or immediate stale-repeat rejection failed");
         } finally {
             inventory.clear();
             target.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_POWERED_INPUT_RESERVATION_PASS (exact PDC, capacity, stale debit and no replay)");
+        logger.info("SLIMEWORKS_NATIVE_POWERED_INPUT_RESERVATION_PASS (production classes, exact PDC, capacity, exhaustion and immediate stale repeat)");
     }
 
     private static void deny(Object state,
                              TechnicalCraftingRecipes.Recipe recipe, Inventory inventory, String label) {
         var before = snapshot(inventory);
-        require(PlannerAccess.prepare(state, recipe, before,
+        require(prepare(state, recipe, before,
                 inventory.getMaxStackSize()).isEmpty() &&
                 Arrays.equals(before, snapshot(inventory)), label + " accepted or mutated inventory");
-    }
-
-    /**
-     * The native test is a separate Paper plugin with its own class loader.
-     * The production planner is deliberately package-private; Java runtime
-     * packages include the defining loader, not just the package name.
-     * Resolve only the exact internal methods under test from the installation
-     * plugin's loader. Keep all reflective access in this CI-only fixture.
-     */
-    private static final class PlannerAccess {
-        private static final ClassLoader OWNER = SlimeworksItems.class.getClassLoader();
-        private static final Class<?> JOURNAL = owned("PoweredWorkJournal");
-        private static final Class<?> STATE = owned("PoweredWorkJournal$State");
-        private static final Class<?> STEP = owned("PoweredWorkJournal$StepTicket");
-        private static final Class<?> RESERVATION = owned("PoweredIngredientReservation");
-        private static final Class<?> PLAN = owned("PoweredIngredientReservation$Plan");
-
-        private static Class<?> owned(String name) {
-            try {
-                Class<?> type = Class.forName("com.wickidcow.slimeworks." + name, false, OWNER);
-                if (type.getClassLoader() != OWNER)
-                    throw new AssertionError("Planner was not loaded by Slimeworks: " + name);
-                return type;
-            } catch (ClassNotFoundException failure) {
-                throw new AssertionError("Missing installed planner: " + name, failure);
-            }
-        }
-
-        private static Object call(Class<?> owner, Object receiver, String name,
-                                   Class<?>[] parameters, Object... arguments) {
-            try {
-                var method = owner.getDeclaredMethod(name, parameters);
-                if (!method.trySetAccessible())
-                    throw new AssertionError("Cannot access native planner fixture method: " + name);
-                return method.invoke(receiver, arguments);
-            } catch (InvocationTargetException failure) {
-                throw new AssertionError("Installed planner failed: " + name, failure.getCause());
-            } catch (ReflectiveOperationException failure) {
-                throw new AssertionError("Installed planner signature changed: " + name, failure);
-            }
-        }
-
-        static Object start(UUID id, String recipe, int steps, long energy) {
-            return call(JOURNAL, null, "start",
-                    new Class<?>[]{UUID.class, String.class, int.class, long.class},
-                    id, recipe, steps, energy);
-        }
-
-        static Optional<PlanView> prepare(Object state, TechnicalCraftingRecipes.Recipe recipe,
-                                          ItemStack[] live, int limit) {
-            var result = (Optional<?>) call(RESERVATION, null, "prepare",
-                    new Class<?>[]{STATE, TechnicalCraftingRecipes.Recipe.class, ItemStack[].class, int.class},
-                    state, recipe, live, limit);
-            return result.map(PlanView::new);
-        }
-
-        static Object prepareStep(Object state, long energy, boolean outputReady) {
-            return ((Optional<?>) call(JOURNAL, null, "prepareStep",
-                    new Class<?>[]{STATE, long.class, boolean.class},
-                    state, energy, outputReady)).orElseThrow();
-        }
-
-        static Object pending(Object step) {
-            return call(STEP, step, "pending", new Class<?>[0]);
-        }
-
-        static Object confirmStep(Object pending, Object step, long energy) {
-            return call(JOURNAL, null, "confirmStep", new Class<?>[]{STATE, STEP, long.class},
-                    pending, step, energy);
-        }
-
-        private record PlanView(Object plan) {
-            private Object read(String name) {
-                return call(PLAN, plan, name, new Class<?>[0]);
-            }
-            String reservationId() { return (String) read("reservationId"); }
-            String recipeId() { return (String) read("recipeId"); }
-            ItemStack[] before() { return (ItemStack[]) read("before"); }
-            ItemStack[] after() { return (ItemStack[]) read("after"); }
-            ItemStack[] consumed() { return (ItemStack[]) read("consumed"); }
-            ItemStack output() { return (ItemStack) read("output"); }
-            boolean matchesBefore(ItemStack[] live) {
-                return (boolean) call(PLAN, plan, "matchesBefore",
-                        new Class<?>[]{ItemStack[].class}, (Object) live);
-            }
-            boolean matchesAfter(ItemStack[] live) {
-                return (boolean) call(PLAN, plan, "matchesAfter",
-                        new Class<?>[]{ItemStack[].class}, (Object) live);
-            }
-            boolean matchesWork(Object state) {
-                return (boolean) call(PLAN, plan, "matchesWork", new Class<?>[]{STATE}, state);
-            }
-        }
     }
 
     private static ItemStack[] doubleInputs(ItemStack[] required) {
@@ -282,6 +228,60 @@ public final class PoweredIngredientReservationNativeChecks {
 
     private static ItemStack[] snapshot(Inventory inventory) {
         return snapshot(inventory.getContents());
+    }
+
+
+    private static Object startWork(UUID id, String recipe, int totalSteps, long energyPerStep) {
+        return ProductionInternals.invokeStatic(JOURNAL, "start",
+                new Class<?>[]{UUID.class, String.class, int.class, long.class},
+                id, recipe, totalSteps, energyPerStep);
+    }
+
+    private static Optional<?> prepareStep(Object state, long energy, boolean outputReady) {
+        return (Optional<?>) ProductionInternals.invokeStatic(JOURNAL, "prepareStep",
+                new Class<?>[]{STATE, long.class, boolean.class}, state, energy, outputReady);
+    }
+
+    private static Object pending(Object step) {
+        return ProductionInternals.invoke(step, "pending", new Class<?>[0]);
+    }
+
+    private static Object confirmStep(Object state, Object step, long debit) {
+        return ProductionInternals.invokeStatic(JOURNAL, "confirmStep",
+                new Class<?>[]{STATE, STEP, long.class}, state, step, debit);
+    }
+
+    private static Optional<Plan> prepare(Object state, TechnicalCraftingRecipes.Recipe recipe,
+                                          ItemStack[] live, int limit) {
+        var result = (Optional<?>) ProductionInternals.invokeStatic(RESERVATION, "prepare",
+                new Class<?>[]{STATE, TechnicalCraftingRecipes.Recipe.class, ItemStack[].class, int.class},
+                state, recipe, live, limit);
+        return result.map(Plan::new);
+    }
+
+    /** Typed test views only; each operation invokes the actual installed plan. */
+    private record Plan(Object value) {
+        private Plan {
+            require(value.getClass() == PLAN, "Unexpected production reservation plan");
+        }
+        String reservationId() { return (String) read("reservationId"); }
+        String recipeId() { return (String) read("recipeId"); }
+        ItemStack[] before() { return (ItemStack[]) read("before"); }
+        ItemStack[] after() { return (ItemStack[]) read("after"); }
+        ItemStack[] consumed() { return (ItemStack[]) read("consumed"); }
+        ItemStack output() { return (ItemStack) read("output"); }
+        boolean matchesBefore(ItemStack[] live) { return matches("matchesBefore", live); }
+        boolean matchesAfter(ItemStack[] live) { return matches("matchesAfter", live); }
+        boolean matchesWork(Object state) {
+            return (boolean) ProductionInternals.invoke(value, "matchesWork", new Class<?>[]{STATE}, state);
+        }
+        private Object read(String method) {
+            return ProductionInternals.invoke(value, method, new Class<?>[0]);
+        }
+        private boolean matches(String method, ItemStack[] live) {
+            return (boolean) ProductionInternals.invoke(value, method,
+                    new Class<?>[]{ItemStack[].class}, (Object) live);
+        }
     }
 
     private static void require(boolean condition, String message) {

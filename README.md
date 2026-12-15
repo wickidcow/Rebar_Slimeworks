@@ -60,7 +60,7 @@ Developed and maintained by [wickidcow](https://github.com/wickidcow).
 - Slimeworks core version **0.0.1** (candidate, not published)
 - No Pylon, Slimefun4, or Slimefun Legacy runtime dependency
 - No automatic Legacy item or world conversion
-- Electricity is **not active**: internal bounded work-order, exact nine-slot ingredient preflight and tick-budget primitives exist, but upstream Rebar 0.47 still fails native energy-conservation diagnostics. No generators or power-consuming machines are registered, and ingredient snapshots are not yet durably escrowed.
+- Electricity is **not active**: internal bounded work-order, exact nine-slot ingredient preflight, machine-bound recovery evidence and tick-budget primitives exist, but upstream Rebar 0.47 still fails native energy-conservation diagnostics. No generators or power-consuming machines are registered, and ingredient snapshots are not yet durably escrowed.
 - Open the existing Rebar-backed Slimeworks guide with `/slimeworks open_guide` or `/sw open_guide` if the short alias is free; `/slimeworks` and `/sw` also work. Permission: `slimeworks.guide.open` (default allowed). The shortcut leads to the existing Core / Addons page, not a second guide folder.
 
 The active source is in [draft PR #2](https://github.com/wickidcow/Rebar_Slimeworks/pull/2); [PR #1](https://github.com/wickidcow/Rebar_Slimeworks/pull/1) is a separate guide foundation proposal. These must be reconciled before merging. The default `main` branch contains the landing page and license; gameplay remains in the draft until integration.
