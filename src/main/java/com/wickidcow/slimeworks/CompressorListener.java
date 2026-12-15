@@ -76,6 +76,11 @@ public final class CompressorListener implements Listener {
         if (!hasStructure(fence)) return SingleInputMachine.Status.INVALID_INVENTORY;
         Block block = fence.getRelative(BlockFace.DOWN);
         if (!(block.getState() instanceof Dispenser dispenser)) return SingleInputMachine.Status.INVALID_INVENTORY;
+        // Reject reserved powered tiles before cloning nine slots or walking
+        // recipes. Reuse the Dispenser BlockState already read by this method.
+        if (PoweredMachineLifecycleGuard.inspectState(dispenser) !=
+                PoweredMachineLifecycleGuard.Disposition.ORDINARY)
+            return SingleInputMachine.Status.INVALID_INVENTORY;
         ItemStack[] view = dispenser.getInventory().getContents();
         for (Recipe recipe : recipes) {
             if (!SingleInputMachine.hasIngredients(view, recipe.inputs())) continue;

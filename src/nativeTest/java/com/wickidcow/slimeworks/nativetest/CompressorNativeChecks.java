@@ -59,6 +59,8 @@ final class CompressorNativeChecks {
         CompressorListener machine = new CompressorListener(items, null, logger);
         try {
             check(CompressorListener.hasStructure(fence), "E/W Compressor rejected");
+            PoweredManualIsolationNativeChecks.expectEarlyOwnedRefusal(dispenser,
+                    () -> machine.compress(fence), "Compressor");
             face(dispenser, BlockFace.NORTH);
             check(machine.compress(fence) == Status.INVALID_INVENTORY, "Wrong dispenser facing accepted");
             face(dispenser, BlockFace.UP);

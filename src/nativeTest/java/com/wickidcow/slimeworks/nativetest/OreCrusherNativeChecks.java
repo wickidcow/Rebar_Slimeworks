@@ -52,6 +52,8 @@ final class OreCrusherNativeChecks {
         var crusher = new OreCrusherListener(items, null, logger);
         try {
             check(OreCrusherListener.hasStructure(fence), "E/W crusher not recognized");
+            PoweredManualIsolationNativeChecks.expectEarlyOwnedRefusal(dispenser,
+                    () -> crusher.crush(fence), "Ore Crusher");
             face(dispenser, BlockFace.NORTH);
             check(crusher.crush(fence) == Status.INVALID_INVENTORY, "Incorrect facing accepted");
             face(dispenser, BlockFace.UP);

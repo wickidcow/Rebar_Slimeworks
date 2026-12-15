@@ -68,6 +68,11 @@ public final class PressureChamberListener implements Listener {
         if (!hasStructure(cauldron)) return SingleInputMachine.Status.INVALID_INVENTORY;
         Block block = cauldron.getRelative(BlockFace.UP, 2);
         if (!(block.getState() instanceof Dispenser dispenser)) return SingleInputMachine.Status.INVALID_INVENTORY;
+        // Reject reserved powered tiles before cloning nine slots or walking
+        // recipes. Reuse the Dispenser BlockState already read by this method.
+        if (PoweredMachineLifecycleGuard.inspectState(dispenser) !=
+                PoweredMachineLifecycleGuard.Disposition.ORDINARY)
+            return SingleInputMachine.Status.INVALID_INVENTORY;
         ItemStack[] view = dispenser.getInventory().getContents();
         for (Recipe recipe : recipes) {
             if (!SingleInputMachine.hasIngredients(view, recipe.inputs())) continue;

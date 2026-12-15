@@ -132,6 +132,8 @@ final class CarbonadoNativeChecks {
         var machine = new PressureChamberListener(items, null, logger);
         try {
             check(PressureChamberListener.hasStructure(bottom), "E/W pressure structure invalid");
+            PoweredManualIsolationNativeChecks.expectEarlyOwnedRefusal(top,
+                    () -> machine.press(bottom), "Pressure Chamber");
             inv.setItem(5, amount(items.carbonChunk(), 2));
             var before = snapshot(inv);
             var direction = (Directional) top.getBlockData();

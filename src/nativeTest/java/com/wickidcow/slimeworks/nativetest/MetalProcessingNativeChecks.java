@@ -267,6 +267,8 @@ final class MetalProcessingNativeChecks {
         try {
             require(SmelteryListener.hasStructure(fence), "Smeltery multiblock is invalid");
             SmelteryListener smeltery = new SmelteryListener(items, null, logger);
+            PoweredManualIsolationNativeChecks.expectEarlyOwnedRefusal(dispenserBlock,
+                    () -> smeltery.smelt(fence), "Smeltery");
             for (MetalResource metal : MetalResource.values()) {
                 inventory.clear();
                 inventory.setItem(0, stack(items.dust(metal), 2));

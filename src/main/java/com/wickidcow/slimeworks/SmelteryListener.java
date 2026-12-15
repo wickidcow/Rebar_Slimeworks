@@ -128,6 +128,11 @@ public final class SmelteryListener implements Listener {
         if (!(dispenserBlock.getState() instanceof Dispenser dispenser)) {
             return SingleInputMachine.Status.INVALID_INVENTORY;
         }
+        // Reject reserved powered tiles before cloning nine slots or walking
+        // recipes. Reuse the Dispenser BlockState already read by this method.
+        if (PoweredMachineLifecycleGuard.inspectState(dispenser) !=
+                PoweredMachineLifecycleGuard.Disposition.ORDINARY)
+            return SingleInputMachine.Status.INVALID_INVENTORY;
         // A complete alloy takes priority. A missing ingredient leaves the
         // inventory unchanged; normal dust smelting then remains available.
         // A blocked complete alloy never falls back to consuming its dusts.

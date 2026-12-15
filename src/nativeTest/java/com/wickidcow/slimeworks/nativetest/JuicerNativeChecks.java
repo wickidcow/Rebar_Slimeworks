@@ -49,6 +49,8 @@ final class JuicerNativeChecks {
         var routed = new JuicerListener(items,support,logger);
         try {
             check(JuicerListener.hasStructure(fence), "Complete Juicer not recognized");
+            PoweredManualIsolationNativeChecks.expectEarlyOwnedRefusal(bottom,
+                    () -> local.juice(fence), "Juicer");
             check(Bukkit.getPluginManager().getPermission("slimeworks.juicer.use") != null &&
                     Bukkit.getPluginManager().getPermission("slimeworks.juicer.use").getDefault() ==
                             org.bukkit.permissions.PermissionDefault.TRUE, "Juicer permission missing");

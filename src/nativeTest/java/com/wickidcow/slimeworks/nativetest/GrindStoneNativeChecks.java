@@ -50,6 +50,8 @@ final class GrindStoneNativeChecks {
         var grinder = new GrindStoneListener(items, null, logger);
         try {
             check(GrindStoneListener.hasStructure(fence), "Grind Stone not recognized");
+            PoweredManualIsolationNativeChecks.expectEarlyOwnedRefusal(dispenser,
+                    () -> grinder.grind(fence), "Grind Stone");
             face(dispenser, BlockFace.NORTH);
             check(grinder.grind(fence) == Status.INVALID_INVENTORY, "Wrong dispenser facing accepted");
             face(dispenser, BlockFace.UP);

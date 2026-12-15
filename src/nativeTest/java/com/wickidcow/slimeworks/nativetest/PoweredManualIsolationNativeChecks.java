@@ -126,6 +126,48 @@ final class PoweredManualIsolationNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_POWERED_MANUAL_ISOLATION_PASS (manual, Enhanced, Magic, Armor Forge, late marker)");
     }
 
+
+
+    /** Require an early ownership refusal for both malformed installation and
+     * claim evidence. Each actual Paper fixture has a valid structure and an
+     * EMPTY Dispenser; without the early guard its recipe walk returns
+     * INPUT_MISSING rather than INVALID_INVENTORY. */
+    static void expectEarlyOwnedRefusal(Block source,
+                                        java.util.function.Supplier<SingleInputMachine.Status> operation,
+                                        String station) {
+        require(source.getType() == Material.DISPENSER, "Invalid source for " + station);
+        Dispenser initial = (Dispenser) source.getState();
+        ItemStack[] before = copy(initial.getInventory().getContents());
+        require(Arrays.stream(before).allMatch(item -> item == null || item.getType().isAir()),
+                "Ownership prefilter requires an empty native fixture: " + station);
+        for (NamespacedKey evidence : List.of(INSTALLATION, CLAIM)) {
+            Dispenser prepared = (Dispenser) source.getState();
+            var pdc = prepared.getPersistentDataContainer();
+            require(!pdc.has(CLAIM) && !pdc.has(INSTALLATION),
+                    "Existing protected source: " + station);
+            // Wrong-type PDC is not absence of ownership. Gameplay must neither
+            // interpret nor repair this disposable evidence.
+            pdc.set(evidence, PersistentDataType.INTEGER, 77);
+            require(prepared.update(false, false), "Could not stage owned source: " + station);
+            try {
+                require(operation.get() == SingleInputMachine.Status.INVALID_INVENTORY,
+                        station + " searched recipes before checking " + evidence);
+                Dispenser owned = (Dispenser) source.getState();
+                require(Arrays.equals(before, copy(owned.getInventory().getContents())) &&
+                        Integer.valueOf(77).equals(owned.getPersistentDataContainer().get(
+                                evidence, PersistentDataType.INTEGER)),
+                        station + " changed reserved ingredients or ownership evidence");
+            } finally {
+                Dispenser reset = (Dispenser) source.getState();
+                reset.getPersistentDataContainer().remove(evidence);
+                require(reset.update(false, false),
+                        "Could not clear disposable fixture evidence: " + station);
+            }
+        }
+        require(operation.get() == SingleInputMachine.Status.INPUT_MISSING,
+                station + " failed to resume ordinary empty-input behavior");
+    }
+
     private static ItemStack[] copy(ItemStack[] contents) {
         return Arrays.stream(contents).map(stack -> stack == null ? null : stack.clone())
                 .toArray(ItemStack[]::new);

@@ -63,6 +63,11 @@ public final class JuicerListener implements Listener {
         if (!hasStructure(fence)) return SingleInputMachine.Status.INVALID_INVENTORY;
         Block bottom = fence.getRelative(BlockFace.DOWN);
         if (!(bottom.getState() instanceof Dispenser dispenser)) return SingleInputMachine.Status.INVALID_INVENTORY;
+        // Reject reserved powered tiles before cloning nine slots or walking
+        // recipes. Reuse the Dispenser BlockState already read by this method.
+        if (PoweredMachineLifecycleGuard.inspectState(dispenser) !=
+                PoweredMachineLifecycleGuard.Disposition.ORDINARY)
+            return SingleInputMachine.Status.INVALID_INVENTORY;
         for (ItemStack stack : dispenser.getInventory().getContents()) {
             if (stack == null || stack.getType().isAir()) continue;
             Candidate candidate = recipes.get(stack.getType());
