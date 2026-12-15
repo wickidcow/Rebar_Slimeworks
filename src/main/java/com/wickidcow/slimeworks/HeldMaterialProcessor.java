@@ -31,6 +31,7 @@ public final class HeldMaterialProcessor {
         ItemStack actual = before[held];
         if (!Objects.equals(actual, expectedHand)) return Status.CHANGED;
         int limit = inventory.getMaxStackSize();
+        if (limit < 1) return Status.INVALID_INVENTORY;
         for (ItemStack stack : before) {
             if (stack != null && !stack.getType().isAir() &&
                     (stack.getAmount() < 1 || stack.getAmount() > Math.min(limit, stack.getMaxStackSize())))
@@ -47,6 +48,7 @@ public final class HeldMaterialProcessor {
         Inventory destination = chest == null ? null : chest.getInventory();
         ItemStack[] outputBefore = destination == null ? debited : copy(destination.getContents());
         int outputLimit = destination == null ? limit : destination.getMaxStackSize();
+        if (outputLimit < 1) return Status.OUTPUT_BLOCKED;
 
         // Never allow selective-capacity retries to bias random results.
         for (ItemStack outcome : outcomes) {
@@ -57,10 +59,17 @@ public final class HeldMaterialProcessor {
                 !structure.getAsBoolean() ||
                 (chests != null && !chests.routeStillMatches(outputAnchor, route)) ||
                 inventory.getHeldItemSlot() != held ||
+                inventory.getMaxStackSize() != limit ||
+                (destination != null && destination.getMaxStackSize() != outputLimit) ||
                 !Arrays.equals(before, inventory.getStorageContents()) ||
                 (destination != null && !Arrays.equals(outputBefore, destination.getContents())))
             return Status.CHANGED;
         int selected = select.getAsInt();
+        // A random callback is allowed to observe the world, not silently
+        // change the inventory limits that made this roll admissible.
+        if (inventory.getMaxStackSize() != limit ||
+                (destination != null && destination.getMaxStackSize() != outputLimit))
+            return Status.CHANGED;
         if (selected < 0 || selected >= outcomes.size()) throw new IllegalStateException("Outcome index out of range");
         ItemStack[] outputAfter = copy(outputBefore);
         if (!OutputChestSupport.insertResult(outputAfter, outcomes.get(selected), outputLimit, true))
@@ -69,6 +78,8 @@ public final class HeldMaterialProcessor {
                 !structure.getAsBoolean() ||
                 (chests != null && !chests.routeStillMatches(outputAnchor, route)) ||
                 inventory.getHeldItemSlot() != held ||
+                inventory.getMaxStackSize() != limit ||
+                (destination != null && destination.getMaxStackSize() != outputLimit) ||
                 !Arrays.equals(before, inventory.getStorageContents()) ||
                 (destination != null && !Arrays.equals(outputBefore, destination.getContents())))
             return Status.CHANGED;

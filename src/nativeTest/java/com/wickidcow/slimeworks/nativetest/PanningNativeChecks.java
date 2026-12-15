@@ -92,6 +92,29 @@ final class PanningNativeChecks {
             check(machine.pan(trapdoor, player, storage.getItem(4).clone()) == Status.CRAFTED &&
                     storage.getItem(4).equals(items.siftedOre()) && calls.get() == 201, "Freed input capacity failed");
 
+            // The random selector can invoke synchronous callbacks. A
+            // capacity change after preflight must not commit a stale plan.
+            storage.clear();
+            storage.setItem(4, ItemStack.of(Material.GRAVEL, 2));
+            var configuredLimit = new AtomicInteger(64);
+            var changingPlayer = TableSawNativeChecks.storageProxy(storage, configuredLimit::get);
+            var changingCalls = new AtomicInteger();
+            var changingLocal = new PanningMachineListener(items, null, logger, () -> {
+                changingCalls.incrementAndGet();
+                configuredLimit.set(1);
+                return 40;
+            });
+            before = snapshot(storage);
+            check(changingLocal.pan(trapdoor, changingPlayer, storage.getItem(4).clone()) == Status.CHANGED &&
+                    Arrays.equals(before, snapshot(storage)) && changingCalls.get() == 1,
+                    "Random callback changed local capacity and still consumed input");
+            configuredLimit.set(64);
+            var recovered = new PanningMachineListener(items, null, logger, () -> 40);
+            check(recovered.pan(trapdoor, changingPlayer, storage.getItem(4).clone()) == Status.CRAFTED &&
+                    storage.getItem(4).equals(ItemStack.of(Material.GRAVEL)) &&
+                    storage.getItem(0).equals(items.siftedOre()),
+                    "Local panning failed after capacity recovery");
+
             chest.setType(Material.CHEST, false);
             Inventory output = ((Chest) chest.getState()).getInventory();
             try {
@@ -110,6 +133,24 @@ final class PanningNativeChecks {
                         Arrays.equals(before, snapshot(storage)) && Arrays.equals(destBefore, snapshot(output)) &&
                         calls.get() == 201, "External selective capacity allowed a roll or fallback");
                 output.clear();
+                int outputLimit = output.getMaxStackSize();
+                var changingOutputCalls = new AtomicInteger();
+                var changingOutput = new PanningMachineListener(items, chests, logger, () -> {
+                    changingOutputCalls.incrementAndGet();
+                    output.setMaxStackSize(1);
+                    return 99;
+                });
+                before = snapshot(storage);
+                destBefore = snapshot(output);
+                try {
+                    check(changingOutput.pan(trapdoor, player, storage.getItem(4).clone()) == Status.CHANGED &&
+                            Arrays.equals(before, snapshot(storage)) &&
+                            Arrays.equals(destBefore, snapshot(output)) &&
+                            changingOutputCalls.get() == 1,
+                            "Random callback changed Output Chest capacity and still consumed input");
+                } finally {
+                    output.setMaxStackSize(outputLimit);
+                }
                 check(routed.pan(trapdoor, player, storage.getItem(4).clone()) == Status.CRAFTED &&
                         storage.getItem(4).equals(ItemStack.of(Material.SOUL_SAND)) &&
                         output.getItem(0).equals(ItemStack.of(Material.GHAST_TEAR)), "Routed soul reward failed");

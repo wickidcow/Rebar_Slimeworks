@@ -91,6 +91,25 @@ final class TableSawNativeChecks {
                     storage.getItem(4).equals(ItemStack.of(Material.OAK_PLANKS, 8)),
                     "Last input must free its own storage slot");
 
+            // Invalid and reduced player stack limits must never consume
+            // a held input or overfill any slot. The positive 8-item limit
+            // is enough for the exact normal log output.
+            var configuredLimit = new java.util.concurrent.atomic.AtomicInteger(0);
+            var limitedPlayer = storageProxy(storage, configuredLimit::get);
+            storage.clear();
+            storage.setItem(4, ItemStack.of(Material.OAK_LOG, 2));
+            before = snapshot(storage);
+            check(machine.cut(saw, limitedPlayer, storage.getItem(4).clone()) == Status.INVALID_INVENTORY &&
+                    Arrays.equals(before, snapshot(storage)), "Zero-limit saw consumed input");
+            configuredLimit.set(1);
+            check(machine.cut(saw, limitedPlayer, storage.getItem(4).clone()) == Status.INVALID_INVENTORY &&
+                    Arrays.equals(before, snapshot(storage)), "Reduced-limit saw consumed overstacked input");
+            configuredLimit.set(8);
+            check(machine.cut(saw, limitedPlayer, storage.getItem(4).clone()) == Status.CRAFTED &&
+                    storage.getItem(4).equals(ItemStack.of(Material.OAK_LOG)) &&
+                    storage.getItem(0).equals(ItemStack.of(Material.OAK_PLANKS, 8)),
+                    "Saw did not recover at a valid reduced stack limit");
+
             north.setType(Material.CHEST, false);
             Inventory output = ((Chest) north.getState()).getInventory();
             try {
@@ -265,12 +284,16 @@ final class TableSawNativeChecks {
     }
 
     static PlayerInventory storageProxy(Inventory storage) {
+        return storageProxy(storage, storage::getMaxStackSize);
+    }
+
+    static PlayerInventory storageProxy(Inventory storage, java.util.function.IntSupplier stackLimit) {
         return (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
                 new Class<?>[]{PlayerInventory.class}, (self, method, args) -> switch (method.getName()) {
                     case "getHeldItemSlot" -> 4;
                     case "getStorageContents" -> snapshot(storage);
                     case "setStorageContents" -> { storage.setContents((ItemStack[]) args[0]); yield null; }
-                    case "getMaxStackSize" -> storage.getMaxStackSize();
+                    case "getMaxStackSize" -> stackLimit.getAsInt();
                     case "toString" -> "TableSawNativeStorageProxy";
                     default -> throw new AssertionError("Saw accessed non-storage player inventory method: " + method.getName());
                 });
