@@ -246,6 +246,7 @@ public final class NativeChecks extends JavaPlugin {
         SupplementalSmelteryNativeChecks.run(world, items, addon, getLogger());
         TechnicalNativeChecks.run(world, items, addon, getLogger());
         CoreComponentNativeChecks.run(world, items, addon, getLogger());
+        NativePlacementAdmissionChecks.run(world, items, getLogger());
         PoweredIngredientReservationNativeChecks.run(world, items, getLogger());
         PoweredRecoveryNativeChecks.stage(world, items, getLogger());
         PoweredIntakeOwnershipNativeChecks.stage(world, items, getLogger());

@@ -5,6 +5,11 @@ Perform on a **disposable test server** with Paper 26.3, Java 25, upstream Rebar
 0.47.0-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
 SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this test.
 
+## Native placement identity acceptance
+
+- [ ] On a connected client, confirm a crafted authentic Output Chest still places and routes correctly, and that changing a vanilla chest name or giving it a matching item-model texture cannot create native output routing. Unsupported native item schemas should cancel rather than turn the item into a plain chest.
+- [ ] Before any powered Dispenser item is registered, confirm neither an existing native Output Chest token nor a copied/disguised item can provision a powered machine. Once genuine machine items exist, test permissions, claim plugins, wrong carrier, corrupt/foreign tile PDC, dispenser hopper behavior and exact item consumption using connected players. The current candidate does not activate this listener.
+
 ## Future authentic machine placement qualification (NOT yet enabled)
 
 - [ ] Once real powered-machine items and a permission/protection-aware placement listener exist, verify that each *authentic* new placement receives a unique server-generated installation UUID that is never read from the item metadata. Distinct machines and reinstalling at the same coordinate must never reuse one owner token.

@@ -56,8 +56,7 @@ public final class OutputChestSupport implements Listener {
      */
     public boolean markPlacedBlock(Block placed, ItemStack placedItem) {
         if (!SingleInputMachine.available(placed) || placed.getType() != Material.CHEST ||
-                placedItem == null || !template.isSimilar(placedItem) ||
-                placedItem.getAmount() < 1 || placedItem.getAmount() > template.getMaxStackSize()) {
+                !NativePlacementIdentity.matches(placedItem, items.outputChestKey(), template)) {
             return false;
         }
         if (!(placed.getState() instanceof Chest state)) return false;
