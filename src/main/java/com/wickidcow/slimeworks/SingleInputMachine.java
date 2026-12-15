@@ -79,25 +79,106 @@ public final class SingleInputMachine {
         return reserve(snapshot, ingredients) != null;
     }
 
+    /**
+     * Bounded allocation for overlapping ingredient predicates. A greedy
+     * first-match scan can spend the only IRON on "IRON or GOLD" and then
+     * incorrectly reject a later IRON-only requirement even with GOLD left.
+     *
+     * The fixed 9-slot/9-requirement residual graph reallocates those prior
+     * choices rather than changing the recipe's interpretation. Predicate
+     * checks occur ONCE per eligible slot pair (at most 81), and each
+     * augmenting path moves a positive integer amount. The common one-
+     * ingredient case retains the original no-graph fast path for TPS.
+     */
     private static int[] reserve(ItemStack[] snapshot, List<Requirement> ingredients) {
-        if (snapshot.length != 9 || ingredients.isEmpty() || ingredients.size() > 9) return null;
-        int[] remainingBySlot = new int[9];
+        if (snapshot == null || snapshot.length != 9 || ingredients == null ||
+                ingredients.isEmpty() || ingredients.size() > 9) return null;
+        int[] available = new int[9];
+        int supply = 0, demand = 0;
         for (int i = 0; i < 9; i++) {
             ItemStack stack = snapshot[i];
-            if (stack != null && !stack.getType().isAir()) remainingBySlot[i] = stack.getAmount();
+            if (stack == null || stack.getType().isAir()) continue;
+            int amount = stack.getAmount();
+            if (amount < 1 || amount > stack.getMaxStackSize()) return null;
+            available[i] = amount;
+            supply += amount;
         }
-        for (Requirement ingredient : ingredients) {
-            if (ingredient == null) return null;
-            int remaining = ingredient.amount();
-            for (int i = 0; i < 9 && remaining > 0; i++) {
-                if (remainingBySlot[i] <= 0 || !ingredient.matches().test(snapshot[i])) continue;
-                int consumed = Math.min(remaining, remainingBySlot[i]);
-                remainingBySlot[i] -= consumed;
-                remaining -= consumed;
+        for (Requirement requirement : ingredients) {
+            if (requirement == null) return null;
+            demand += requirement.amount();
+        }
+        if (supply < demand) return null;
+
+        if (ingredients.size() == 1) {
+            Requirement req = ingredients.getFirst();
+            int needed = req.amount();
+            for (int slot = 0; slot < 9 && needed > 0; slot++) {
+                if (available[slot] == 0 || !req.matches().test(snapshot[slot])) continue;
+                int used = Math.min(available[slot], needed);
+                available[slot] -= used;
+                needed -= used;
             }
-            if (remaining != 0) return null;
+            return needed == 0 ? available : null;
         }
-        return remainingBySlot;
+
+        int requirements = ingredients.size();
+        int slotsStart = requirements + 1;
+        int sink = slotsStart + 9;
+        int nodes = sink + 1; // <= 20: source, <= 9 requirements, nine slots, sink
+        int[][] residual = new int[nodes][nodes];
+        for (int slot = 0; slot < 9; slot++) {
+            residual[slotsStart + slot][sink] = available[slot];
+        }
+        for (int r = 0; r < requirements; r++) {
+            Requirement req = ingredients.get(r);
+            int required = req.amount(), node = r + 1;
+            residual[0][node] = required;
+            boolean any = false;
+            for (int slot = 0; slot < 9; slot++) {
+                if (available[slot] == 0 || !req.matches().test(snapshot[slot])) continue;
+                // Neither a single ingredient nor a single slot may exceed
+                // its declared amount, and all quantities are integral.
+                residual[node][slotsStart + slot] = Math.min(required, available[slot]);
+                any = true;
+            }
+            if (!any) return null;
+        }
+
+        int unassigned = demand;
+        int[] parent = new int[nodes], queue = new int[nodes];
+        while (unassigned > 0) {
+            Arrays.fill(parent, -1);
+            parent[0] = 0;
+            int front = 0, end = 1;
+            queue[0] = 0;
+            while (front < end && parent[sink] == -1) {
+                int from = queue[front++];
+                for (int to = 1; to < nodes; to++) {
+                    if (parent[to] != -1 || residual[from][to] <= 0) continue;
+                    parent[to] = from;
+                    queue[end++] = to;
+                    if (to == sink) break;
+                }
+            }
+            if (parent[sink] == -1) return null;
+            int moved = unassigned;
+            for (int node = sink; node != 0; node = parent[node])
+                moved = Math.min(moved, residual[parent[node]][node]);
+            for (int node = sink; node != 0; node = parent[node]) {
+                residual[parent[node]][node] -= moved;
+                residual[node][parent[node]] += moved;
+            }
+            unassigned -= moved;
+        }
+        int[] remaining = available.clone();
+        for (int slot = 0; slot < 9; slot++) {
+            int used = 0;
+            for (int r = 0; r < requirements; r++)
+                used += residual[slotsStart + slot][r + 1];
+            remaining[slot] -= used;
+            if (remaining[slot] < 0) throw new IllegalStateException("Reservation exceeded input slot");
+        }
+        return remaining;
     }
 
     /** One shapeless recipe with distinct ingredients; all must fit before any write. */

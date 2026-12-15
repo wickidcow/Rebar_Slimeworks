@@ -246,6 +246,7 @@ public final class NativeChecks extends JavaPlugin {
         SupplementalSmelteryNativeChecks.run(world, items, addon, getLogger());
         TechnicalNativeChecks.run(world, items, addon, getLogger());
         CoreComponentNativeChecks.run(world, items, addon, getLogger());
+        ShapelessReservationNativeChecks.run(world, items, getLogger());
         NativePlacementAdmissionChecks.run(world, items, getLogger());
         PoweredPlacementAuthorizationNativeChecks.run(world, this, items, getLogger());
         PoweredIngredientReservationNativeChecks.run(world, items, getLogger());

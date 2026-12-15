@@ -815,3 +815,8 @@ extra keep-list copy may exist alongside native drops. Validate the
 resource-pack overlays on Java clients and Geyser/Bedrock separately,
 loaded-chunk behavior, WorldGuard/Towny policies and representative TPS.
 The native CI fixture does not prove all these interactions.
+
+## Manual shapeless ingredient overlap and conservation — added regression
+
+- [ ] On an isolated, disposable Paper/Rebar server, exercise any future shapeless manual recipe with overlapping alternatives (for example, one IRON-only requirement and one IRON-or-GOLD requirement). A valid assignment must use the interchangeable GOLD instead of unnecessarily rejecting the recipe; each stack is debited at most its starting amount. Confirm exact leftovers and one output.
+- [ ] Fill all but the source slots, test a blocked output, add a lookalike native component, or supply too little of the narrow ingredient while total supply is sufficient. Require no debit or output. Repeat with a native Output Chest route, cancelled player interaction, and an already-owned powered machine tile. This native test is a bounded transaction fixture, not connected-player gameplay evidence.
