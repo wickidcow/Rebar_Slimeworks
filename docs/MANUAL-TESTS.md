@@ -5,6 +5,12 @@ Perform on a **disposable test server** with Paper 26.3, Java 25, upstream Rebar
 0.47.0-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
 SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this test.
 
+## Future powered-machine permission and protection checks (not active)
+
+- [ ] Verify that a genuine powered machine item, once implemented, requires the `slimeworks.machine.place` permission (default denied) and exactly one enabled `PoweredMachinePlacementProtection` implementation registered in Bukkit ServicesManager. Missing, disabled, conflicting, throwing, slow, or refusing protection must deny; do not install a permissive bundled fallback.
+- [ ] With Towny, WorldGuard, residence/region providers and other claim plugins, verify the provider checks the actual actor, exact block being replaced, supporting block, and machine key, including changing player location, permission, hand, or tile state while a callback executes. Confirm both normal and Creative/offhand/cancelled placement remain safe. Folia threading requires separate explicit implementation and tests.
+- [ ] Do not treat the test-only positive policy callback as successful placement: no registered powered Dispenser item exists in this candidate, and the real native+policy entry point must still reject all current tokens.
+
 ## Native placement identity acceptance
 
 - [ ] On a connected client, confirm a crafted authentic Output Chest still places and routes correctly, and that changing a vanilla chest name or giving it a matching item-model texture cannot create native output routing. Unsupported native item schemas should cancel rather than turn the item into a plain chest.

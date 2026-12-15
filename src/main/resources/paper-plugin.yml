@@ -13,6 +13,9 @@ dependencies:
       load: BEFORE
       join-classpath: true
 permissions:
+  slimeworks.machine.place:
+    default: false
+    description: Future powered machine placement; requires one live protection provider (currently inactive)
   slimeworks.guide.open:
     default: true
     description: Open the Slimeworks Core / Addons page using /slimeworks or /sw
