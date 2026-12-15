@@ -2,7 +2,6 @@ package com.wickidcow.slimeworks;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
 import org.bukkit.block.data.type.Chest.Type;
@@ -26,11 +25,6 @@ import java.util.Objects;
  */
 public final class CargoTransferPlanner {
     private static final int MAX_SLOTS = 54;
-    private static final NamespacedKey OUTPUT_SCHEMA =
-            new NamespacedKey("slimeworks", "output_chest_block_schema");
-    private static final NamespacedKey OUTPUT_INSTALLATION =
-            new NamespacedKey("slimeworks", "output_chest_installation_v1");
-
     private CargoTransferPlanner() {}
 
     public enum Status { READY, INVALID_REQUEST, SOURCE_UNAVAILABLE, INPUT_MISSING, OUTPUT_BLOCKED }
@@ -135,18 +129,25 @@ public final class CargoTransferPlanner {
         if (!SingleInputMachine.available(block))
             return null;
         var state = block.getState();
-        if (PoweredMachineLifecycleGuard.inspectState(state) !=
-                PoweredMachineLifecycleGuard.Disposition.ORDINARY)
-            return null;
-        if (state instanceof Chest chest) {
-            if (!(chest.getBlockData() instanceof org.bukkit.block.data.type.Chest data) ||
-                    data.getType() != Type.SINGLE) return null;
-            // A native Output Chest has its own installation and routing
-            // protocol. Treat even unknown-type/orphan markers as owned until
-            // a future authorized Cargo adapter can prove that relationship.
-            var pdc = chest.getPersistentDataContainer();
-            if (pdc.has(OUTPUT_SCHEMA) || pdc.has(OUTPUT_INSTALLATION)) return null;
-        }
+        if (!(state instanceof org.bukkit.block.Container) ||
+                !(state instanceof org.bukkit.block.TileState tile) ||
+                PoweredMachineLifecycleGuard.inspectState(state) !=
+                        PoweredMachineLifecycleGuard.Disposition.ORDINARY) return null;
+        // Specialized inventories (furnaces, brewing, crafters, hoppers, etc.)
+        // have slot-specific rules. Generic inventory insertion must not
+        // bypass those rules. Only basic, unrestricted containers are in scope.
+        boolean basicStorage = switch (state.getType()) {
+            case CHEST, TRAPPED_CHEST, BARREL, DISPENSER, DROPPER -> true;
+            default -> false;
+        };
+        if (!basicStorage) return null;
+        // Even opaque foreign tile-PDC keys can represent protected ownership.
+        // Never adopt a third-party chest, an Output Chest, or a reserved
+        // future powered tile as an ordinary Cargo endpoint.
+        if (!tile.getPersistentDataContainer().getKeys().isEmpty()) return null;
+        if (state instanceof Chest chest &&
+                (!(chest.getBlockData() instanceof org.bukkit.block.data.type.Chest data) ||
+                        data.getType() != Type.SINGLE)) return null;
         return block;
     }
 

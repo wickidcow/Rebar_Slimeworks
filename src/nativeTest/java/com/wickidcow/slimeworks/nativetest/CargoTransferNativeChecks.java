@@ -151,6 +151,64 @@ final class CargoTransferNativeChecks {
                     }
                 }
             }
+            // Plain Cargo only admits vanilla storage with unrestricted slots.
+            // Furnaces, brewing stands and hoppers require separate explicit
+            // slot adapters; they cannot be treated as 9/27-slot chests.
+            Block auxiliary = source.getRelative(BlockFace.SOUTH);
+            require(auxiliary.getType().isAir(), "Cargo slot-policy fixture would overwrite a block");
+            try {
+                for (Material special : new Material[]{Material.FURNACE, Material.HOPPER,
+                        Material.BREWING_STAND}) {
+                    auxiliary.setType(special, false);
+                    Inventory specialInventory =
+                            ((org.bukkit.block.Container) auxiliary.getState()).getInventory();
+                    require(CargoTransferPlanner.prepare(from, specialInventory, 8, nativeItem, 1)
+                                    .status() == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE &&
+                            CargoTransferPlanner.prepare(specialInventory, to, 0, nativeItem, 1)
+                                    .status() == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE &&
+                            Arrays.equals(once, snapshot(from)) && to.isEmpty() &&
+                            specialInventory.isEmpty(),
+                            "Specialized inventory was admitted into unrestricted Cargo: " + special);
+                }
+                // Allowed storage types keep their ordinary one-slot planner
+                // behavior without enabling any automatic cargo work.
+                for (Material ordinary : new Material[]{Material.BARREL,
+                        Material.TRAPPED_CHEST, Material.DROPPER}) {
+                    auxiliary.setType(ordinary, false);
+                    Inventory ordinaryInventory =
+                            ((org.bukkit.block.Container) auxiliary.getState()).getInventory();
+                    require(CargoTransferPlanner.prepare(from, ordinaryInventory, 8, nativeItem, 1)
+                                    .status() == CargoTransferPlanner.Status.READY &&
+                            ordinaryInventory.isEmpty() &&
+                            Arrays.equals(once, snapshot(from)),
+                            "Plain storage container unexpectedly denied: " + ordinary);
+                }
+            } finally {
+                if (auxiliary.getState() instanceof org.bukkit.block.Container container)
+                    container.getInventory().clear();
+                auxiliary.setType(Material.AIR, false);
+            }
+            // Unknown third-party ownership PDC is not a Cargo authorization.
+            // Neither source nor destination may be adopted or rewritten.
+            var foreignKey = new NamespacedKey("otherplugin", "container_claim");
+            for (Block ownedBlock : new Block[]{source, target}) {
+                var tile = (org.bukkit.block.TileState) ownedBlock.getState();
+                tile.getPersistentDataContainer().set(foreignKey, PersistentDataType.STRING, "foreign");
+                require(tile.update(false, false), "Stage foreign Cargo ownership");
+                try {
+                    require(CargoTransferPlanner.prepare(from, to, 8, nativeItem, 1)
+                                    .status() == CargoTransferPlanner.Status.SOURCE_UNAVAILABLE &&
+                            Arrays.equals(once, snapshot(from)) && to.isEmpty() &&
+                            "foreign".equals(((org.bukkit.block.TileState) ownedBlock.getState())
+                                    .getPersistentDataContainer().get(foreignKey, PersistentDataType.STRING)),
+                            "Cargo adopted or modified third-party container ownership");
+                } finally {
+                    var clean = (org.bukkit.block.TileState) ownedBlock.getState();
+                    clean.getPersistentDataContainer().remove(foreignKey);
+                    require(clean.update(false, false), "Restore foreign Cargo fixture");
+                }
+            }
+            logger.info("SLIMEWORKS_NATIVE_CARGO_STORAGE_POLICY_PASS");
             // Unknown native Output Chest schema/installation markers are
             // owned evidence too; Cargo must not silently adopt their tiles.
             for (String keyName : new String[]{"output_chest_block_schema",
