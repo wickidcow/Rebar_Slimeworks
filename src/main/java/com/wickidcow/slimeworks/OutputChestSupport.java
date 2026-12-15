@@ -138,7 +138,12 @@ public final class OutputChestSupport implements Listener {
         // Preserve item identity even if another plugin (or later vanilla
         // placement) changes the native tile into a double chest. Double
         // chests cannot route outputs, but must never lose their native drop.
-        if (!hasNativeMarker(event.getBlockState())) return;
+        // A powered installation/claim on the same tile is unresolved
+        // ownership evidence, not authorization to mint a native chest item.
+        // Do not reinterpret or clear that evidence during an ordinary drop.
+        if (!hasNativeMarker(event.getBlockState()) ||
+                PoweredMachineLifecycleGuard.inspectState(event.getBlockState()) !=
+                        PoweredMachineLifecycleGuard.Disposition.ORDINARY) return;
         for (Item dropped : event.getItems()) {
             ItemStack original = dropped.getItemStack();
             if (original != null && original.getAmount() == 1 &&

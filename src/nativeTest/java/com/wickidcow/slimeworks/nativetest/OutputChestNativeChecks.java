@@ -112,6 +112,31 @@ final class OutputChestNativeChecks {
                     org.bukkit.persistence.PersistentDataType.STRING)), "Wrong-type marker changed");
             unknown.getPersistentDataContainer().remove(tileSchema);
             require(unknown.update(false, false), "Restore clean fixture");
+            // Placement must inspect the pre-placement BlockState, not just
+            // the new unmarked tile. Keep the original snapshot's opaque PDC.
+            var poweredKeys = List.of(
+                    new org.bukkit.NamespacedKey("slimeworks", "powered_installation_v1"),
+                    new org.bukkit.NamespacedKey("slimeworks", "powered_intake_claim_v1"));
+            for (var poweredKey : poweredKeys) {
+                Chest old = (Chest) nativeChest.getState();
+                old.getPersistentDataContainer().set(poweredKey,
+                        org.bukkit.persistence.PersistentDataType.STRING, "old-owner");
+                require(old.update(false, false), "Stage pre-placement powered owner");
+                Chest replacedSnapshot = (Chest) nativeChest.getState();
+                Chest newlyPlaced = (Chest) nativeChest.getState();
+                newlyPlaced.getPersistentDataContainer().remove(poweredKey);
+                require(newlyPlaced.update(false, false), "Stage clean post-placement tile");
+                require(!((Chest) nativeChest.getState()).getPersistentDataContainer().has(poweredKey),
+                        "New tile still contains old ownership");
+                BlockPlaceEvent guardedPlace = new BlockPlaceEvent(nativeChest, replacedSnapshot,
+                        dispenser, items.outputChest(), synthetic, true);
+                chests.onPlace(guardedPlace);
+                require(guardedPlace.isCancelled() && !chests.hasNativeMarker(nativeChest.getState()),
+                        "New unmarked Output Chest overwrote powered replaced-state evidence");
+                require("old-owner".equals(replacedSnapshot.getPersistentDataContainer().get(poweredKey,
+                        org.bukkit.persistence.PersistentDataType.STRING)),
+                        "Protected replaced-state snapshot was modified");
+            }
             BlockPlaceEvent placed = new BlockPlaceEvent(nativeChest,
                     nativeChest.getState(), dispenser, items.outputChest(), synthetic, true);
             chests.onPlace(placed);
@@ -133,6 +158,35 @@ final class OutputChestNativeChecks {
                         "Output Chest drop must remain exactly one item");
             } finally {
                 rawChestDrop.remove();
+            }
+
+            // A doubly tagged chest must not manufacture a clean native
+            // Output Chest on drop while powered ownership is unresolved.
+            for (var poweredKey : poweredKeys) {
+                Chest owned = (Chest) nativeChest.getState();
+                owned.getPersistentDataContainer().set(poweredKey,
+                        org.bukkit.persistence.PersistentDataType.STRING, "opaque-owner");
+                require(owned.update(false, false), "Stage powered-owned native drop");
+                Item guardedDrop = world.dropItem(nativeChest.getLocation().add(0.5, 0.5, 0.5),
+                        ItemStack.of(Material.CHEST));
+                try {
+                    chests.onDrop(new BlockDropItemEvent(nativeChest, nativeChest.getState(), synthetic,
+                            new ArrayList<>(List.of(guardedDrop))));
+                    require(ItemStack.of(Material.CHEST).equals(guardedDrop.getItemStack()),
+                            "Powered-owned tile minted a clean native Output Chest drop");
+                    Chest stillOwned = (Chest) nativeChest.getState();
+                    require(chests.hasNativeMarker(stillOwned) && !chests.isNativeChest(stillOwned) &&
+                            "opaque-owner".equals(stillOwned.getPersistentDataContainer().get(poweredKey,
+                                    org.bukkit.persistence.PersistentDataType.STRING)),
+                            "Native marker or powered ownership was changed by drop handling");
+                } finally {
+                    guardedDrop.remove();
+                    Chest restore = (Chest) nativeChest.getState();
+                    restore.getPersistentDataContainer().remove(poweredKey);
+                    require(restore.update(false, false), "Restore ordinary native Output Chest");
+                }
+                require(chests.isNativeChest(nativeChest.getState()),
+                        "Ordinary Output Chest did not recover after ownership cleanup");
             }
 
             // Other plugins may modify the drop or combine several chests.
@@ -625,6 +679,9 @@ final class OutputChestNativeChecks {
         BlockFace[] facings = {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST};
         Player player = proxyPlayer();
         var marker = new org.bukkit.NamespacedKey("slimeworks", "output_chest_block_schema");
+        var poweredKeys = List.of(
+                new org.bukkit.NamespacedKey("slimeworks", "powered_installation_v1"),
+                new org.bukkit.NamespacedKey("slimeworks", "powered_intake_claim_v1"));
         require(!world.isChunkLoaded(62500, 62500), "Merge boundary fixture must be unloaded");
         Block unknown = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(),
                 new Class<?>[]{Block.class}, (proxy, method, args) -> switch (method.getName()) {
@@ -653,6 +710,25 @@ final class OutputChestNativeChecks {
                             ItemStack.of(Material.CHEST), player, true);
                     chests.onPlace(ordinary);
                     require(!ordinary.isCancelled(), "Ordinary double chest placement must remain allowed");
+                    // A vanilla chest must not merge with a powered-owned tile,
+                    // even when the ownership marker has an unknown type.
+                    for (var poweredKey : poweredKeys) {
+                        Chest ownedPartner = (Chest) partner.getState();
+                        ownedPartner.getPersistentDataContainer().set(poweredKey,
+                                org.bukkit.persistence.PersistentDataType.STRING, "merge-owner");
+                        require(ownedPartner.update(false, false), "Stage powered merge partner");
+                        BlockPlaceEvent protectedMerge = new BlockPlaceEvent(placed, placed.getState(),
+                                partner, ItemStack.of(Material.CHEST), player, true);
+                        chests.onPlace(protectedMerge);
+                        require(protectedMerge.isCancelled(),
+                                "Vanilla double chest merged into powered-owned partner: " + facings[i] + "/" + type);
+                        ownedPartner = (Chest) partner.getState();
+                        require("merge-owner".equals(ownedPartner.getPersistentDataContainer().get(poweredKey,
+                                org.bukkit.persistence.PersistentDataType.STRING)),
+                                "Rejected merge modified powered partner ownership");
+                        ownedPartner.getPersistentDataContainer().remove(poweredKey);
+                        require(ownedPartner.update(false, false), "Restore ordinary merge partner");
+                    }
                     // Simulate a cross-chunk merge partner that cannot be inspected.
                     BlockFace partnerFace = facings[(i +
                             (type == org.bukkit.block.data.type.Chest.Type.LEFT ? 1 : 3)) % 4];
