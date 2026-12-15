@@ -122,6 +122,41 @@ public final class SingleInputMachine {
         }
 
         int requirements = ingredients.size();
+        // Classify each eligible slot once. Most ordinary recipes have
+        // disjoint predicates: no residual graph is needed if each slot can
+        // satisfy at most one requirement. Keep exact predicate identity and
+        // original slot order, including split stacks.
+        int[] matching = new int[9];
+        boolean overlap = false;
+        for (int r = 0; r < requirements; r++) {
+            Requirement req = ingredients.get(r);
+            int bit = 1 << r, matchingSupply = 0;
+            for (int slot = 0; slot < 9; slot++) {
+                if (available[slot] == 0 || !req.matches().test(snapshot[slot])) continue;
+                overlap |= matching[slot] != 0;
+                matching[slot] |= bit;
+                matchingSupply += available[slot];
+            }
+            if (matchingSupply < req.amount()) return null;
+        }
+        int unionSupply = 0;
+        for (int slot = 0; slot < 9; slot++)
+            if (matching[slot] != 0) unionSupply += available[slot];
+        if (unionSupply < demand) return null;
+
+        if (!overlap) {
+            int[] needed = new int[requirements];
+            for (int r = 0; r < requirements; r++) needed[r] = ingredients.get(r).amount();
+            for (int slot = 0; slot < 9; slot++) {
+                if (matching[slot] == 0) continue;
+                int r = Integer.numberOfTrailingZeros(matching[slot]);
+                int used = Math.min(available[slot], needed[r]);
+                available[slot] -= used;
+                needed[r] -= used;
+            }
+            return available; // individual supply was verified above
+        }
+
         int slotsStart = requirements + 1;
         int sink = slotsStart + 9;
         int nodes = sink + 1; // <= 20: source, <= 9 requirements, nine slots, sink
@@ -133,15 +168,12 @@ public final class SingleInputMachine {
             Requirement req = ingredients.get(r);
             int required = req.amount(), node = r + 1;
             residual[0][node] = required;
-            boolean any = false;
             for (int slot = 0; slot < 9; slot++) {
-                if (available[slot] == 0 || !req.matches().test(snapshot[slot])) continue;
+                if ((matching[slot] & (1 << r)) == 0) continue;
                 // Neither a single ingredient nor a single slot may exceed
                 // its declared amount, and all quantities are integral.
                 residual[node][slotsStart + slot] = Math.min(required, available[slot]);
-                any = true;
             }
-            if (!any) return null;
         }
 
         int unassigned = demand;

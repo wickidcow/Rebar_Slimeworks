@@ -71,6 +71,52 @@ final class ShapelessReservationNativeChecks {
                     Arrays.equals(before, snapshot(inv.getContents())),
                     "Infeasible exact metal allocation debited source inventory");
 
+            // Disjoint multi-input recipes can reserve directly in slot
+            // order. Count predicates on the read-only snapshot; no slot
+            // may be classified twice for the same requirement.
+            inv.clear();
+            inv.setItem(0, ItemStack.of(Material.IRON_INGOT, 2));
+            inv.setItem(2, ItemStack.of(Material.GOLD_INGOT, 4));
+            inv.setItem(5, ItemStack.of(Material.IRON_INGOT, 3));
+            inv.setItem(8, ItemStack.of(Material.DIRT, 64));
+            before = snapshot(inv.getContents());
+            int[] calls = {0, 0};
+            Requirement exactIron = new Requirement(stack -> {
+                calls[0]++;
+                return stack.getType() == Material.IRON_INGOT;
+            }, 3);
+            Requirement exactGold = new Requirement(stack -> {
+                calls[1]++;
+                return stack.getType() == Material.GOLD_INGOT;
+            }, 2);
+            var disjoint = List.of(exactIron, exactGold);
+            require(SingleInputMachine.hasIngredients(before, disjoint) &&
+                    calls[0] == 4 && calls[1] == 4 &&
+                    Arrays.equals(before, snapshot(inv.getContents())),
+                    "Disjoint reservation repeated classification or changed the snapshot");
+            require(SingleInputMachine.processIngredients(source, disjoint,
+                            ItemStack.of(Material.DIAMOND), null, logger)
+                            == SingleInputMachine.Status.CRAFTED &&
+                    ItemStack.of(Material.DIAMOND).equals(inv.getItem(0)) &&
+                    ItemStack.of(Material.GOLD_INGOT, 2).equals(inv.getItem(2)) &&
+                    ItemStack.of(Material.IRON_INGOT, 2).equals(inv.getItem(5)) &&
+                    ItemStack.of(Material.DIRT, 64).equals(inv.getItem(8)),
+                    "Disjoint direct reservation changed slot order or exact quantities");
+
+            // Each requirement has enough matching supply individually,
+            // but they share the same three iron and unrelated dirt cannot
+            // fund their combined five-item demand.
+            inv.clear();
+            inv.setItem(0, ItemStack.of(Material.IRON_INGOT, 3));
+            inv.setItem(8, ItemStack.of(Material.DIRT, 64));
+            before = snapshot(inv.getContents());
+            require(!SingleInputMachine.hasIngredients(before, List.of(METAL, IRON)) &&
+                    SingleInputMachine.processIngredients(source, List.of(METAL, IRON),
+                            ItemStack.of(Material.DIAMOND), null, logger)
+                            == SingleInputMachine.Status.INPUT_MISSING &&
+                    Arrays.equals(before, snapshot(inv.getContents())),
+                    "Overlapping requirements counted shared supply twice");
+
             // The common one-requirement path must still consume precisely
             // the declared amount across stacks without scanning a registry.
             inv.clear();
@@ -126,7 +172,7 @@ final class ShapelessReservationNativeChecks {
             inv.clear();
             source.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_SHAPELESS_RESERVATION_PASS (overlap reassignment, exact conservation, rare inputs, 9x9 bound, native identity)");
+        logger.info("SLIMEWORKS_NATIVE_SHAPELESS_RESERVATION_PASS (overlap reassignment, disjoint allocation, shared supply rejection, exact conservation, rare inputs, 9x9 bound, native identity)");
     }
 
     private static ItemStack[] snapshot(ItemStack[] contents) {
