@@ -1,8 +1,10 @@
 package com.wickidcow.slimeworks;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.block.Dispenser;
 import org.bukkit.block.TileState;
 import org.bukkit.persistence.PersistentDataType;
 
@@ -129,7 +131,11 @@ final class PoweredTileOwnershipStore {
                 owner.z() != block.getZ() ||
                 !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
             return null;
-        return block.getState() instanceof TileState state ? state : null;
+        // This internal prototype is bound only to the genuine nine-slot
+        // Dispenser used by the recovery and intake fixtures. Never mark a
+        // chest/hopper/foreign tile as a machine by invoking install().
+        if (block.getType() != Material.DISPENSER) return null;
+        return block.getState() instanceof Dispenser state ? state : null;
     }
 
     private static boolean matches(Block block, PoweredRecoveryRecord.Owner owner, byte[] bytes) {

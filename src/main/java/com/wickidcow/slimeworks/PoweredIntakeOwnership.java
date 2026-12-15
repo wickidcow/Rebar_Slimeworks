@@ -51,7 +51,7 @@ final class PoweredIntakeOwnership {
                         case PREPARED -> revision == 0;
                         case DEBIT_PENDING -> revision == 1;
                         case ESCROWED -> revision == 2;
-                        case QUARANTINED -> revision == 1 || revision == 2;
+                        case QUARANTINED -> revision >= 0 && revision <= 2;
                     })) throw new IllegalArgumentException("Invalid input ownership claim");
         }
 
@@ -65,10 +65,15 @@ final class PoweredIntakeOwnership {
         ItemStack output() { return evidence.output(); }
         byte[] recoveryEvidence() { return recoveryBytes.clone(); }
 
-        /** Recovery is stopped evidence; never write this normalization automatically. */
+        /**
+         * Recovery is stopped evidence; never write this normalization
+         * automatically. Even a saved PREPARED claim must not be re-admitted
+         * just because the same source slots happen to match after restart:
+         * the inventory and tile journal have no shared durable commit.
+         */
         Claim onRestart() {
-            return phase == Phase.DEBIT_PENDING || phase == Phase.ESCROWED
-                    ? new Claim(evidence, recoveryBytes, Phase.QUARANTINED, revision) : this;
+            return phase == Phase.QUARANTINED ? this
+                    : new Claim(evidence, recoveryBytes, Phase.QUARANTINED, revision);
         }
 
         /** Read-only preflight. Only a new, unclaimed intake may begin. */
@@ -161,7 +166,9 @@ final class PoweredIntakeOwnership {
                     !reservationId().equals(next.reservationId()) ||
                     !Arrays.equals(recoveryBytes, next.recoveryBytes)) return false;
             return switch (phase) {
-                case PREPARED -> revision == 0 && next.phase == Phase.DEBIT_PENDING && next.revision == 1;
+                case PREPARED -> revision == 0 &&
+                        (next.phase == Phase.DEBIT_PENDING && next.revision == 1 ||
+                                next.phase == Phase.QUARANTINED && next.revision == 0);
                 case DEBIT_PENDING -> revision == 1 &&
                         (next.phase == Phase.ESCROWED && next.revision == 2 ||
                                 next.phase == Phase.QUARANTINED && next.revision == 1);

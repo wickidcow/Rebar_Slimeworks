@@ -64,6 +64,13 @@ final class PoweredIntakeOwnershipNativeChecks {
         var escrowPrepared = prepareClaim(canonical, escrowBefore, escrowInventory.getMaxStackSize(),
                 escrowOwner, ESCROW_JOB);
         byte[] baseline = bytes(prepared);
+        // A stored PREPARED claim is not a crash-safe replay permit. Reading
+        // identical ingredients after restart cannot prove no debit occurred.
+        Object parked = onRestart(prepared);
+        require(phase(parked).equals("QUARANTINED") &&
+                begin(parked, pendingBefore).isEmpty() &&
+                phase(onRestart(parked)).equals("QUARANTINED"),
+                "An initial persisted intake could be retried on restart");
 
         require(outcome(install(pendingBlock, prepared)).equals("APPLIED") &&
                 outcome(install(escrowBlock, escrowPrepared)).equals("APPLIED"),
@@ -117,6 +124,7 @@ final class PoweredIntakeOwnershipNativeChecks {
         require(live.getPersistentDataContainer().getKeys().stream()
                         .anyMatch(k -> k.getKey().equals("powered_intake_claim_v1")),
                 "Live tile did not retain the ownership PDC key");
+        PoweredMachineLifecycleNativeChecks.verify(world, pendingBlock, escrowBlock, logger);
         logger.info("SLIMEWORKS_NATIVE_POWERED_INTAKE_OWNERSHIP_STAGED (physical tile CAS, stale replay and exact debit)");
     }
 
@@ -148,6 +156,9 @@ final class PoweredIntakeOwnershipNativeChecks {
         require(Arrays.equals(pendingRaw, bytes(read(pendingBlock, pendingOwner, canonical))) &&
                 Arrays.equals(escrowRaw, bytes(read(escrowBlock, escrowOwner, canonical))),
                 "Recovery silently rewrote original ownership evidence");
+        // The old block must remain protected even on the second JVM,
+        // before any future repair or explicit release process runs.
+        PoweredMachineLifecycleNativeChecks.verify(world, pendingBlock, escrowBlock, logger);
 
         // A replacement tile cannot inherit the previous installation key or
         // advance the pending job using its old expected snapshot.

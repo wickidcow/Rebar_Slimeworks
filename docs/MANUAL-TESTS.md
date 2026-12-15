@@ -5,6 +5,11 @@ Perform on a **disposable test server** with Paper 26.3, Java 25, upstream Rebar
 0.47.0-26.3, the tested direct-install Slimeworks-0.0.1.jar, and the matching
 SlimeworksResourcepack.zip. Do not replace production AlbionMC files for this test.
 
+## Future machine lifecycle qualification (NOT enabled in this candidate)
+
+- [ ] When real powered machines and their recovery controls are eventually enabled, test actual connected-player block break, cancelled break, creative removal, block replacement, fluid damage, explosions, piston moves, dispenser redstone, GUI clicks/drags, hoppers from either direction, other plugins' automation and chunk unload. A protected machine must never create free drops or allow an unrecorded inventory debit. Reconcile stopped work explicitly rather than auto-refunding a possibly credited output. These are **pending live acceptance checks**, not currently playable commands or machines.
+- [ ] Verify that the lifecycle listener stays unregistered and ordinary vanilla dispensers remain unaffected in the current development build. Audit existing PDC keys and foreign plugin interactions before enabling any event guard. Validate future cleanup/release separately; never remove ownership evidence solely because a tile fails to deserialize.
+
 ## Fresh-install and guide
 
 - [ ] Boot a never-Slimefun world using only Rebar + Slimeworks. Confirm no Pylon, Slimefun4 or Slimefun Legacy dependency is required. Confirm upstream Rebar 0.47.0-26.3 and test all 24 Core Rainbow block registrations and restart recovery. The separately opted-in Rainbow preview must preserve slab/stair registration and restart behavior. Do not try Rebar 0.46 on an existing world.
