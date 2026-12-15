@@ -17,6 +17,12 @@ item:
       <arrow> Fire Aspect II, Sharpness II, Unbreaking IV
       <arrow> Life Steal: 45% chance to restore up to 2 Hearts on direct melee
       <arrow> Permission and research are required
+  cobalt_pickaxe:
+    name: "Cobalt Pickaxe"
+    lore: |-
+      <arrow> Efficiency VI and Unbreaking X on an Iron Pickaxe
+      <arrow> Enhanced Crafting Table: 3 Cobalt Ingots and 2 Nickel Ingots
+      <arrow> Uses vanilla mining, speed and durability
   gold_pan:
     name: "Gold Pan"
     lore: |-

@@ -450,3 +450,22 @@ earlier nonlethal hit from the same attacker in the same tick. This guard is
 not weapon attribution or authorization; no production listener calls it.
 A connected-player weapon snapshot and final-durability evidence remain
 separate prerequisites.
+
+### Core Cobalt Pickaxe (December 14, 2026)
+Independent vanilla-mining Iron Pickaxe with Efficiency VI and Unbreaking X,
+as documented by https://github.com/Slimefun/Slimefun4/wiki/Cobalt-Pickaxe.
+The material list (three Cobalt Ingots, two Nickel Ingots) is independently
+documented at https://cluelesscraft.com/slimefun/tools/.
+The owner's 565-row Slimeworks mapping reserves
+`slimeworks:cobalt_pickaxe` (2200258, minecraft:iron_pickaxe) with an
+existing model. The arrangement is the conventional pickaxe shape, not
+confirmed exact historical grid placement.
+
+Native Rebar identity uses the existing versioned schema and the two
+unsafe vanilla enchants. Its Enhanced Crafting Table recipe and Tools guide
+share one catalog. Actual dispenser/native Output Chest tests exercise
+ingredient identity, renamed/model-only/future-schema refusal, output
+capacity and no-replay conservation. No new mining listener, scheduler,
+world scan, alternate mining drops, power network, Pylon or Legacy code.
+Live mining speed/durability, PvP/protection plugins, client appearance,
+Folia and representative server MSPT are not yet established by these tests.

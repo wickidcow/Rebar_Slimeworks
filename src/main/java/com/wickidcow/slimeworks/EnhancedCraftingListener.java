@@ -139,6 +139,7 @@ public final class EnhancedCraftingListener implements Listener {
         shaped.addAll(MagicWorkbenchRecipes.enhanced(items));
         shaped.add(PortableCrafterRecipe.recipe(items));
         shaped.addAll(WalkingStickRecipes.catalog(items));
+        shaped.add(CobaltPickaxeRecipe.recipe(items));
         shaped.addAll(TextileRecipes.catalog(items));
         shaped.addAll(MedicalRecipes.catalog(items));
         shaped.addAll(DairyAndCanRecipes.catalog(items));

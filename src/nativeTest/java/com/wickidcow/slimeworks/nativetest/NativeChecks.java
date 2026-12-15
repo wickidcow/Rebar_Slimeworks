@@ -233,6 +233,7 @@ public final class NativeChecks extends JavaPlugin {
         GuideGraphChecks.run();
         getLogger().info("SLIMEWORKS_NATIVE_GUIDE_PASS (root, 20 categories, Output Chest)");
         WalkingStickNativeChecks.run(world, items, addon, getLogger());
+        CobaltPickaxeNativeChecks.run(world,items,addon,getLogger());
         VampireBladeNativeChecks.run(world,items,addon,getLogger());
         BeheadingNativeChecks.run(world,this,getLogger());
         MetalProcessingNativeChecks.run(world, items, addon, getLogger());

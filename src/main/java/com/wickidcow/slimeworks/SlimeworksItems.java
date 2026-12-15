@@ -21,6 +21,7 @@ public final class SlimeworksItems {
     private final NamespacedKey schemaVersionKey;
     private final ItemStack grandmasWalkingStick, grandpasWalkingStick;
     private final ItemStack bladeOfVampires;
+    private final ItemStack cobaltPickaxe;
     private final ItemStack goldPan;
     private final ItemStack netherGoldPan;
     private final ItemStack siftedOre;
@@ -156,6 +157,10 @@ public final class SlimeworksItems {
         bladeOfVampires.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.FIRE_ASPECT,2);
         bladeOfVampires.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.SHARPNESS,2);
         bladeOfVampires.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.UNBREAKING,4);
+        // Native mining and damage: no custom block listener or extra drops.
+        cobaltPickaxe = createTemplate(Material.IRON_PICKAXE,new NamespacedKey(plugin,"cobalt_pickaxe"));
+        cobaltPickaxe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.EFFICIENCY,6);
+        cobaltPickaxe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.UNBREAKING,10);
         this.goldPan = createTemplate(Material.BOWL, goldPanKey);
         this.netherGoldPan = createTemplate(Material.BOWL, new NamespacedKey(plugin, "nether_gold_pan"));
         this.siftedOre = createTemplate(Material.GUNPOWDER, siftedOreKey);
@@ -414,6 +419,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, grandmasWalkingStick);
         RebarItem.register(RebarItem.class, grandpasWalkingStick);
         RebarItem.register(RebarItem.class, bladeOfVampires);
+        RebarItem.register(RebarItem.class, cobaltPickaxe);
         RebarItem.register(RebarItem.class, goldPan);
         RebarItem.register(RebarItem.class, netherGoldPan);
         RebarItem.register(RebarItem.class, siftedOre);
@@ -582,6 +588,7 @@ public final class SlimeworksItems {
     public ItemStack grandmasWalkingStick() {return grandmasWalkingStick.clone();}
     public ItemStack grandpasWalkingStick() {return grandpasWalkingStick.clone();}
     public ItemStack bladeOfVampires() {return bladeOfVampires.clone();}
+    public ItemStack cobaltPickaxe() {return cobaltPickaxe.clone();}
     public ItemStack goldPan() {
         return goldPan.clone();
     }

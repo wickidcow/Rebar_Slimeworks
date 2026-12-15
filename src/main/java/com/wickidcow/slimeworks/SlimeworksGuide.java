@@ -164,6 +164,18 @@ public final class SlimeworksGuide {
             entry.setStationPage(workbenchPage);
             weaponPages.put(recipe.id(), entry);
         }
+        var cobaltRecipe = CobaltPickaxeRecipe.recipe(items);
+        var cobaltPickaxePage = new SlimeworksRecipePage(new RecipeViewDefinition(
+                new NamespacedKey(plugin,cobaltRecipe.id()),cobaltRecipe.title(),
+                RecipeViewLayout.Style.SHAPED,Material.CRAFTING_TABLE,"Enhanced Crafting Table",
+                cobaltRecipe.inputs(),new org.bukkit.inventory.ItemStack[]{cobaltRecipe.output()},
+                java.util.List.of("Three authentic Cobalt Ingots across the top row",
+                        "Two authentic Nickel Ingots as the central handle",
+                        "Right-click the Crafting Table above the Dispenser",
+                        "Native Iron Pickaxe with Efficiency VI and Unbreaking X",
+                        "Ordinary vanilla mining and wear; no custom listener",
+                        "Blocked native Output Chest consumes no ingredients")));
+        cobaltPickaxePage.setStationPage(workbenchPage);
         java.util.Map<String, SlimeworksRecipePage> utilityPages = new java.util.LinkedHashMap<>();
         var utilityRecipes = new java.util.ArrayList<>(CoreComponentRecipes.utility(items));
         utilityRecipes.addAll(MagicWorkbenchRecipes.enhanced(items));
@@ -972,6 +984,7 @@ public final class SlimeworksGuide {
             if (cat.id().equals("tools")) {
                 group.addPage(items.goldPan(), goldPanPage);
                 group.addPage(items.netherGoldPan(), netherPanPage);
+                group.addPage(items.cobaltPickaxe(),cobaltPickaxePage);
             }
             if (cat.id().equals("resources")) {
                 group.addPage(items.siftedOre(), oreRecipe);

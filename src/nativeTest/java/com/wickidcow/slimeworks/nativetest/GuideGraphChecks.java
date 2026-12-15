@@ -105,6 +105,7 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("grandmas_walking_stick"));
         expectedItemIds.add(key("grandpas_walking_stick"));
         expectedItemIds.add(key("blade_of_vampires"));
+        expectedItemIds.add(key("cobalt_pickaxe"));
         expectedItemIds.add(key("angel_talisman"));
         expectedItemIds.add(key("ender_angel_talisman"));
         expectedItemIds.add(key("fire_talisman"));
@@ -131,6 +132,10 @@ final class GuideGraphChecks {
                 "Basic Machines must link to Enhanced Crafting Table");
         check(recipe.getKey().equals(key("gold_pan_recipe")),
                 "Tools must link to the Gold Pan recipe");
+        GuidePage cobaltPickaxe = ((PageButton) buttons(((PageButton) categories.get(3)).getPage()).get(2)).getPage();
+        check(cobaltPickaxe.getKey().equals(key("craft_cobalt_pickaxe")) &&
+                cobaltPickaxe.getGui(null).getItem(7,5) instanceof PageButton cobaltStation &&
+                cobaltStation.getPage() == machine, "Native Cobalt Pickaxe guide/station link missing");
         GuidePage netherPan = ((PageButton) buttons(((PageButton) categories.get(3)).getPage()).get(1)).getPage();
         check(netherPan.getKey().equals(key("nether_gold_pan_recipe")) &&
                 machine.getGui(null).getItem(3, 5) instanceof PageButton netherLink && netherLink.getPage() == netherPan &&
@@ -676,7 +681,7 @@ final class GuideGraphChecks {
                 case "weapons" -> 3; // Two walking sticks and native Blade of Vampires.
                 case "basic_machines" -> 14;
                 case "armor" -> 6;
-                case "tools" -> 2;
+                case "tools" -> 3; // Gold Pan, Nether Pan, Cobalt Pickaxe.
                 case "useful_items" -> 6;
                 case "miscellaneous_items" -> 10;
                 case "technical_components" -> 12;

@@ -710,3 +710,14 @@ must remain inconclusive. Death counts and XP are observational only; compare
 actual native drops with the vanilla control. Stop and discard the test world
 and remove the native test plugin/flags afterward. Never distribute the probe
 or test-only sword as production gameplay.
+
+### Core Cobalt Pickaxe — live player checks (pending)
+On a disposable Paper/Rebar server, make one native Cobalt Pickaxe from
+three native Cobalt Ingots across the top of an Enhanced Crafting Table
+dispenser and two native Nickel Ingots in its central handle. Check the
+iron-pickaxe carrier, mapped model, Efficiency VI and Unbreaking X. Try
+ordinary/counterfeit ingots, alternate cell order, two complete batches,
+full native Output Chest, hoppers and repeated clicks. Mine blocks to
+validate vanilla mining speed, expected drops, durability and protection
+plugin cancellation. Restart with a used pickaxe and check persistence
+and inventory conservation; native proxy tests are not a connected player.
