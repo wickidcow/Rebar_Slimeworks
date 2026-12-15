@@ -362,8 +362,11 @@ public final class SlimeworksItems {
         this.soulboundElytra.editMeta(meta -> meta.addEnchant(org.bukkit.enchantments.Enchantment.MENDING, 1, false));
         this.soulboundElytra.setData(DataComponentTypes.EQUIPPABLE,
                 nativeEquipment.toBuilder().assetId(Key.key("slimeworks:soulbound_elytra")).build());
-        if (!AdvancedRuneListener.markSoulbound(this.soulboundElytra))
-            throw new IllegalStateException("Cannot bind crafted Soulbound Elytra");
+        // This exact native template must receive its marker before
+        // Rebar registration. Runtime Rune use and death retention still
+        // require a registered canonical schema; never bypass that gate.
+        if (!AdvancedRuneListener.seedCraftedSoulboundElytra(this.soulboundElytra))
+            throw new IllegalStateException("Cannot seed crafted Soulbound Elytra");
         // Modern native item components own consumption and the potion effect.
         // There is no custom inventory debit or scheduled speed refresh.
         this.magicSugar.setData(DataComponentTypes.FOOD,

@@ -25,6 +25,15 @@ final class NativeEquipmentIdentityNativeChecks {
 
     static void run(SlimeworksItems items, Logger logger) {
         var runes = new AdvancedRuneListener(items, size -> 0);
+        var seededWing = items.soulboundElytra();
+        require(AdvancedRuneListener.isBound(seededWing) &&
+                RebarItem.isRebarItem(seededWing,
+                        new NamespacedKey("slimeworks","soulbound_elytra")) &&
+                seededWing.hasData(DataComponentTypes.GLIDER) &&
+                seededWing.getData(DataComponentTypes.EQUIPPABLE) != null &&
+                Key.key("slimeworks:soulbound_elytra").equals(
+                        seededWing.getData(DataComponentTypes.EQUIPPABLE).assetId()),
+                "Crafted Soulbound Elytra pre-registration seed must survive native registration");
         for (ItemStack original : List.of(items.cobaltPickaxe(), items.bladeOfVampires())) {
             var result = runes.apply(original, items.soulboundRune());
             require(result.status() == AdvancedRuneListener.Status.APPLIED &&

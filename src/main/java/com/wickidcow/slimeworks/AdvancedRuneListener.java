@@ -283,11 +283,48 @@ public final class AdvancedRuneListener implements Listener {
                 item.hasData(DataComponentTypes.GLIDER);
     }
 
-    /** Shared by the rune and the independently crafted Soulbound Elytra.
-     * Only use on a private, fresh item or cloned transaction proposal. */
+    /**
+     * Once a native item has been registered, apply a Soulbound Rune to a
+     * private cloned proposal only. Never use this for pre-registration
+     * template creation, because runtime identity admission must fail closed.
+     */
     static boolean markSoulbound(ItemStack target) {
         if (!eligibleEquipment(target) || hasBindingMarker(target) ||
                 target.containsEnchantment(Enchantment.VANISHING_CURSE)) return false;
+        applySoulboundMetadata(target);
+        return isBound(target);
+    }
+
+    /**
+     * Bootstrap-only seed for our single trusted crafted Elytra template.
+     * SlimeworksItems constructs this stack BEFORE RebarItem.register(), so
+     * normal registry admission cannot be used here. The package-private
+     * method is deliberately restricted to this one exact ID, material,
+     * model, wearable asset and schema. It is never invoked on player items.
+     */
+    static boolean seedCraftedSoulboundElytra(ItemStack template) {
+        var model = net.kyori.adventure.key.Key.key(SOULBOUND_ELYTRA.toString());
+        if (template == null || template.getType() != Material.ELYTRA ||
+                template.getAmount() != 1 || template.getMaxStackSize() != 1 ||
+                !template.hasData(DataComponentTypes.GLIDER) ||
+                template.getData(DataComponentTypes.MAX_DAMAGE) == null ||
+                !model.equals(template.getData(DataComponentTypes.ITEM_MODEL)) ||
+                template.getData(DataComponentTypes.EQUIPPABLE) == null ||
+                !model.equals(template.getData(DataComponentTypes.EQUIPPABLE).assetId()) ||
+                !template.getPersistentDataContainer().has(ITEM_SCHEMA, PersistentDataType.INTEGER) ||
+                !Integer.valueOf(1).equals(template.getPersistentDataContainer().get(
+                        ITEM_SCHEMA, PersistentDataType.INTEGER)) ||
+                template.getPersistentDataContainer().getKeys().stream().noneMatch(
+                        key -> "rebar_item_key".equals(key.getKey())) ||
+                hasBindingMarker(template) ||
+                template.containsEnchantment(Enchantment.VANISHING_CURSE)) return false;
+        applySoulboundMetadata(template);
+        return template.getPersistentDataContainer().has(SOULBOUND, PersistentDataType.INTEGER) &&
+                Integer.valueOf(1).equals(template.getPersistentDataContainer().get(
+                        SOULBOUND, PersistentDataType.INTEGER));
+    }
+
+    private static void applySoulboundMetadata(ItemStack target) {
         target.editMeta(meta -> {
             meta.getPersistentDataContainer().set(SOULBOUND, PersistentDataType.INTEGER, 1);
             var lore = meta.lore();
@@ -295,7 +332,6 @@ public final class AdvancedRuneListener implements Listener {
             if (!lines.contains(BOUND_LORE)) lines.add(BOUND_LORE);
             meta.lore(lines);
         });
-        return isBound(target);
     }
 
     private static boolean eligibleEquipment(ItemStack item) {
