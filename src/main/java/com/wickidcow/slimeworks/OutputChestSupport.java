@@ -170,7 +170,11 @@ public final class OutputChestSupport implements Listener {
             if (!SingleInputMachine.available(block)) return new Route(false, null);
             if (block.getType() != Material.CHEST) continue;
             BlockState state = block.getState();
-            if (isNativeChest(state)) return new Route(true, (Chest) state);
+            if (!(state instanceof Chest chest)) return new Route(false, null);
+            // A marked but unsupported tile is owned data, not an ordinary chest.
+            // Never bypass it by choosing a later route or local output.
+            if (isNativeChest(chest)) return new Route(true, chest);
+            if (chest.getPersistentDataContainer().has(marker)) return new Route(false, null);
         }
         return new Route(true, null);
     }

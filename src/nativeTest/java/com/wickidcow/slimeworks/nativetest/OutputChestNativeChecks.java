@@ -164,6 +164,9 @@ final class OutputChestNativeChecks {
             require(chests.findNearby(dispenser) != null,
                     "Four-side loaded-neighbor detection must find the native Output Chest");
 
+            checkUnsupportedRoutes(chests, machine, table, dispenser,
+                    nativeChest, vanillaChest, inputs, outputs, vanilla, log);
+
             fill(inputs, 2);
             require(machine.craft(table) == CRAFTED, "First Gold Pan should enter Output Chest");
             require(countGold(outputs, items) == 1, "Output Chest must contain exactly one native Gold Pan");
@@ -265,6 +268,52 @@ final class OutputChestNativeChecks {
             dispenser.setType(Material.AIR, false);
             table.setType(Material.AIR, false);
         }
+    }
+
+    /** A marked but unsupported chest must not be bypassed as ordinary storage. */
+    private static void checkUnsupportedRoutes(OutputChestSupport chests,
+                                               EnhancedCraftingListener machine, Block table, Block dispenser,
+                                               Block east, Block north, Inventory inputs, Inventory outputs,
+                                               Inventory vanilla, Logger log) {
+        var key = new org.bukkit.NamespacedKey("slimeworks", "output_chest_block_schema");
+        var integer = org.bukkit.persistence.PersistentDataType.INTEGER;
+        var string = org.bukkit.persistence.PersistentDataType.STRING;
+        fill(inputs, 2);
+        ItemStack[] before = snapshot(inputs), outputBefore = snapshot(outputs), northBefore = snapshot(vanilla);
+        var rolls = new java.util.concurrent.atomic.AtomicInteger();
+        var matchStone = (java.util.function.Predicate<ItemStack>) stack -> stack.isSimilar(ItemStack.of(Material.STONE));
+        var result = ItemStack.of(Material.BOWL);
+        // First the only marked chest, then an earlier marked chest ahead of a valid east route.
+        for (Block target : List.of(east, north)) {
+            for (boolean wrongType : new boolean[]{false, true}) {
+                Chest state = (Chest) target.getState();
+                if (wrongType) state.getPersistentDataContainer().set(key, string, "future-schema");
+                else state.getPersistentDataContainer().set(key, integer, 2);
+                require(state.update(false, false), "Stage unsupported output route");
+                require(!chests.resolveNearby(dispenser).resolved(),
+                        "Unsupported marker must not permit local or later output");
+                require(machine.craft(table) == CHANGED, "Unsupported route must block shaped craft");
+                require(com.wickidcow.slimeworks.SingleInputMachine.processRandom(dispenser, matchStone,
+                        List.of(result), () -> { rolls.incrementAndGet(); return 0; }, chests, log)
+                        == com.wickidcow.slimeworks.SingleInputMachine.Status.CHANGED,
+                        "Unsupported route must block randomized processing");
+                require(rolls.get() == 0 && Arrays.equals(before, snapshot(inputs)) &&
+                        Arrays.equals(outputBefore, snapshot(outputs)) && Arrays.equals(northBefore, snapshot(vanilla)),
+                        "Unsupported route drew RNG or changed inventory");
+                Chest current = (Chest) target.getState();
+                require(wrongType ? "future-schema".equals(current.getPersistentDataContainer().get(key, string))
+                                : Integer.valueOf(2).equals(current.getPersistentDataContainer().get(key, integer)),
+                        "Unsupported route marker was modified");
+            }
+            Chest restored = (Chest) target.getState();
+            if (target.equals(east)) restored.getPersistentDataContainer().set(key, integer, 1);
+            else restored.getPersistentDataContainer().remove(key);
+            require(restored.update(false, false), "Restore original output marker");
+            var route = chests.resolveNearby(dispenser);
+            require(route.resolved() && route.chest() != null && east.equals(route.chest().getBlock()),
+                    "Valid east route must recover when unsupported marker is removed");
+        }
+        log.info("SLIMEWORKS_NATIVE_UNSUPPORTED_OUTPUT_ROUTE_PASS");
     }
 
     private static void checkUnknownRoutes(World world, SlimeworksItems items,
