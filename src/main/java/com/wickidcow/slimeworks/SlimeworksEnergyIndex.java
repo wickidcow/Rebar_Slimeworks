@@ -150,7 +150,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         if (bucket.isEmpty()) map.remove(key);
     }
 
-    private void requireOwner() {
+    void requireOwner() {
         if (Thread.currentThread() != owner) throw new IllegalStateException("Wrong energy index thread");
     }
 

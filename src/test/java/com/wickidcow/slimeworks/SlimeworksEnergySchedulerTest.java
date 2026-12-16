@@ -1,0 +1,315 @@
+package com.wickidcow.slimeworks;
+
+import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Kind;
+import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
+import com.wickidcow.slimeworks.SlimeworksEnergyScheduler.Request;
+import com.wickidcow.slimeworks.SlimeworksEnergyScheduler.Result;
+import com.wickidcow.slimeworks.SlimeworksEnergyScheduler.Status;
+import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.Phase;
+import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
+import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Probe;
+import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Reader;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SlimeworksEnergySchedulerTest {
+    private static final UUID WORLD = new UUID(1, 1);
+    private final SlimeworksEnergyIndex index = new SlimeworksEnergyIndex();
+    private final ArrayDeque<Runnable> writes = new ArrayDeque<>();
+    private final SlimeworksEnergyScheduler scheduler = new SlimeworksEnergyScheduler(index, writes::add);
+    private final List<SlimeworksEnergyStore> stores = new ArrayList<>();
+    @TempDir Path directory;
+
+    @AfterEach void close() throws IOException {
+        scheduler.close();
+        for (var store : stores) store.close();
+    }
+
+    private static final class Pair implements Reader {
+        final Thread owner = Thread.currentThread();
+        final Node generator;
+        final Node consumer;
+        UUID epoch;
+        boolean loaded = true;
+        int probes;
+        Runnable duringProbe = () -> {};
+
+        Pair(int id, int x) {
+            epoch = new UUID(2, id);
+            generator = new Node(new UUID(3, id), WORLD, x, 64, 0, Kind.GENERATOR, 10, 20, 0, 6, 0, 0);
+            consumer = new Node(new UUID(4, id), WORLD, x + 1, 64, 0, Kind.CONSUMER, 0, 0, 0, 0, 5, 0);
+        }
+
+        @Override public long revision() { return 7; }
+
+        @Override public Probe probe(Position position) {
+            assertSame(owner, Thread.currentThread());
+            probes++;
+            duringProbe.run();
+            if (!loaded) return Probe.unknown();
+            if (Position.of(generator).equals(position)) return Probe.node(generator);
+            if (Position.of(consumer).equals(position)) return Probe.node(consumer);
+            return Probe.empty();
+        }
+    }
+
+    private Request request(Pair pair) throws IOException {
+        var snapshot = SlimeworksEnergyTopology.discover(Position.of(pair.generator), pair);
+        var state = SlimeworksEnergyTickJournal.initialize(pair.epoch, snapshot);
+        var store = SlimeworksEnergyStore.create(directory, state);
+        stores.add(store);
+        pair.probes = 0;
+        return new Request(state, pair, () -> pair.epoch, 8, store);
+    }
+
+    private static void runWorker(Runnable task) throws Exception {
+        var future = new FutureTask<>(task, null);
+        Thread.startVirtualThread(future);
+        future.get(5, TimeUnit.SECONDS);
+    }
+
+    @Test void blockedReadersSpendTurnsAndResubmissionsGoBehindWaitingOwners() throws Exception {
+        var pairs = new ArrayList<Pair>();
+        var requests = new ArrayList<Request>();
+        for (int i = 0; i < SlimeworksEnergyScheduler.MAX_COMPONENTS; i++) {
+            var pair = new Pair(i, i * 4);
+            var request = request(pair);
+            pairs.add(pair);
+            requests.add(request);
+            pair.loaded = false;
+            assertTrue(scheduler.offer(request));
+            assertFalse(scheduler.offer(request));
+        }
+        var overflow = request(new Pair(100, 400));
+        assertFalse(scheduler.offer(overflow));
+        assertTrue(scheduler.tick(-1).isEmpty());
+        assertEquals(0, pairs.stream().mapToInt(p -> p.probes).sum());
+        for (int i = 0; i < requests.size(); i += SlimeworksEnergyScheduler.MAX_STARTS) {
+            var results = scheduler.tick(100L * i);
+            assertEquals(SlimeworksEnergyScheduler.MAX_STARTS, results.size());
+            for (int j = 0; j < results.size(); j++) {
+                assertEquals(Status.DEFERRED, results.get(j).status());
+                assertEquals(requests.get(i + j).epoch(), results.get(j).epoch());
+                assertTrue(scheduler.offer(requests.get(i + j)));
+            }
+            assertTrue(scheduler.tick(100L * i).isEmpty());
+            assertTrue(scheduler.tick(100L * i - 1).isEmpty());
+        }
+        for (var pair : pairs) assertEquals(1, pair.probes);
+        assertTrue(writes.isEmpty());
+    }
+
+    @Test void independentBudgetsBoundBurstsAndPreserveTheAdmissionTick() throws Exception {
+        var requests = new ArrayList<Request>();
+        for (int i = 0; i < 8; i++) {
+            var request = request(new Pair(i, i * 4));
+            requests.add(request);
+            assertTrue(scheduler.offer(request));
+        }
+        assertTrue(scheduler.tick(10).isEmpty());
+        assertEquals(4, writes.size());
+        assertTrue(scheduler.tick(20).isEmpty());
+        assertEquals(8, writes.size());
+        // Both waves return at once, in reverse order. A duplicate worker delivery has no effect.
+        while (!writes.isEmpty()) {
+            var work = writes.removeLast();
+            runWorker(work);
+            runWorker(work);
+        }
+        assertTrue(scheduler.tick(21).isEmpty());
+        assertEquals(4, writes.size());
+        assertTrue(scheduler.tick(21).isEmpty());
+        assertEquals(4, writes.size());
+        assertTrue(scheduler.tick(22).isEmpty());
+        assertEquals(8, writes.size());
+        while (!writes.isEmpty()) runWorker(writes.removeFirst());
+        var receipts = new ArrayList<Result>();
+        for (int tick : List.of(23, 24)) {
+            var batch = scheduler.tick(tick);
+            assertEquals(SlimeworksEnergyScheduler.MAX_COMPLETIONS, batch.size());
+            receipts.addAll(batch);
+        }
+        assertEquals(8, receipts.stream().map(Result::epoch).distinct().count());
+        for (var result : receipts) {
+            assertEquals(Status.SETTLED, result.status());
+            var request = requests.get((int) result.epoch().getLeastSignificantBits());
+            var receipt = result.receipt();
+            assertEquals(request.before(), receipt.ticket().before());
+            assertEquals(requests.indexOf(request) < 4 ? 10 : 20, receipt.after().lastSettledTick());
+            assertEquals(5, receipt.ticket().pending().pending().consumedUnits());
+            assertEquals(5, receipt.after().nodes().get(((Pair) request.reader()).generator.installation()).stored());
+            request.store().close();
+            try (var restored = SlimeworksEnergyStore.reopen(directory, result.epoch(), 2)) {
+                assertEquals(receipt.after(), restored.snapshot());
+            }
+        }
+        assertTrue(scheduler.tick(25).isEmpty());
+    }
+
+    @Test void delayedWriterDoesNotBlockOthersAndRetiredEpochStaysFenced() throws Exception {
+        var slow = new Pair(1, 0);
+        var first = request(slow);
+        var second = request(new Pair(2, 4));
+        assertTrue(scheduler.offer(first));
+        assertTrue(scheduler.offer(second));
+        scheduler.tick(1);
+        var delayed = writes.removeFirst();
+        runWorker(writes.removeFirst());
+        scheduler.tick(2);
+        runWorker(writes.removeFirst());
+        assertEquals(Status.SETTLED, scheduler.tick(3).getFirst().status());
+        runWorker(delayed);
+        slow.epoch = new UUID(5, 1);
+        var failed = scheduler.tick(4).getFirst();
+        assertEquals(Status.FENCED, failed.status());
+        assertNull(failed.receipt());
+        assertFalse(scheduler.offer(first));
+        assertFalse(scheduler.offer(request(new Pair(3, 0))));
+        var moved = new Pair(1, 8);
+        moved.epoch = new UUID(5, 2);
+        assertFalse(scheduler.offer(request(moved)));
+        assertTrue(writes.isEmpty());
+        first.store().close();
+        try (var restored = SlimeworksEnergyStore.reopen(directory, first.epoch(), 1)) {
+            assertEquals(Phase.QUARANTINED, restored.snapshot().phase());
+            assertEquals(first.before().nodes(), restored.snapshot().nodes());
+        }
+    }
+
+    @Test void unloadDuringRecheckCannotReenterOrSubmitSettlement() throws Exception {
+        var pair = new Pair(1, 0);
+        var request = request(pair);
+        assertTrue(scheduler.offer(request));
+        scheduler.tick(1);
+        runWorker(writes.removeFirst());
+        pair.duringProbe = () -> {
+            assertTrue(scheduler.tick(500).isEmpty());
+            index.chunkUnavailable(WORLD, -1, 0);
+        };
+        assertEquals(Status.FENCED, scheduler.tick(2).getFirst().status());
+        assertEquals(Phase.PENDING, request.store().snapshot().phase());
+        assertTrue(writes.isEmpty());
+        var other = request(new Pair(2, 8));
+        assertTrue(scheduler.offer(other));
+        scheduler.tick(3);
+        assertEquals(1, writes.size());
+    }
+
+    @Test void lateNoticeKeepsDurableEvidenceWithoutPublishingAnOrdinarySuccess() throws Exception {
+        var request = request(new Pair(1, 0));
+        assertTrue(scheduler.offer(request));
+        scheduler.tick(1);
+        runWorker(writes.removeFirst());
+        scheduler.tick(2);
+        runWorker(writes.removeFirst());
+        index.worldUnavailable(WORLD);
+        var result = scheduler.tick(3).getFirst();
+        assertEquals(Status.FENCED, result.status());
+        assertEquals(request.store().snapshot(), result.receipt().after());
+        assertFalse(scheduler.offer(request));
+        assertTrue(scheduler.tick(4).isEmpty());
+        assertTrue(writes.isEmpty());
+    }
+
+    @Test void inlineAndRejectedWorkersNeverWriteOrReplay() throws Exception {
+        var request = request(new Pair(1, 0));
+        for (boolean inline : List.of(true, false)) {
+            try (var other = new SlimeworksEnergyScheduler(new SlimeworksEnergyIndex(), work -> {
+                writes.add(work);
+                if (inline) work.run();
+                else throw new RejectedExecutionException();
+            })) {
+                assertTrue(other.offer(request));
+                other.tick(1);
+                var failed = other.tick(2).getFirst();
+                assertEquals(Status.DEFERRED, failed.status());
+                if (inline) assertInstanceOf(IllegalStateException.class, failed.failure());
+                else assertInstanceOf(RejectedExecutionException.class, failed.failure());
+                runWorker(writes.removeFirst());
+                assertTrue(other.tick(3).isEmpty());
+                assertEquals(request.before(), request.store().snapshot());
+            }
+        }
+    }
+
+    @Test void unloadBeforeWorkerEntryReleasesCapacityAndRequiresFreshDiscovery() throws Exception {
+        var pair = new Pair(1, 0);
+        var request = request(pair);
+        assertTrue(scheduler.offer(request));
+        scheduler.tick(1);
+        index.chunkUnavailable(WORLD, -1, 0);
+        assertFalse(scheduler.offer(request));
+        runWorker(writes.removeFirst());
+        assertEquals(Status.DEFERRED, scheduler.tick(2).getFirst().status());
+        assertEquals(request.before(), request.store().snapshot());
+        assertTrue(scheduler.offer(request));
+        pair.loaded = false;
+        assertEquals(Status.DEFERRED, scheduler.tick(3).getFirst().status());
+        assertTrue(writes.isEmpty());
+    }
+
+    @Test void rejectedSettlementAfterReservationKeepsOwnershipAndQuarantinesOnRestart() throws Exception {
+        var request = request(new Pair(1, 0));
+        try (var other = new SlimeworksEnergyScheduler(new SlimeworksEnergyIndex(), work -> {
+            writes.add(work);
+            if (writes.size() == 2) throw new RejectedExecutionException();
+        })) {
+            assertTrue(other.offer(request));
+            other.tick(1);
+            runWorker(writes.getFirst());
+            assertTrue(other.tick(2).isEmpty());
+            var result = other.tick(3).getFirst();
+            assertEquals(Status.FENCED, result.status());
+            assertInstanceOf(RejectedExecutionException.class, result.failure());
+            assertFalse(other.offer(request));
+            runWorker(writes.getLast());
+            assertEquals(Phase.PENDING, request.store().snapshot().phase());
+        }
+        request.store().close();
+        try (var restored = SlimeworksEnergyStore.reopen(directory, request.epoch(), 1)) {
+            assertEquals(Phase.QUARANTINED, restored.snapshot().phase());
+        }
+    }
+
+    @Test void failedStoreComparisonCannotReleaseAnUncertainComponent() throws Exception {
+        var request = request(new Pair(1, 0));
+        var other = request(new Pair(2, 8));
+        var stale = new Request(request.before(), request.reader(), request.liveEpoch(), 8, other.store());
+        assertTrue(scheduler.offer(stale));
+        scheduler.tick(1);
+        runWorker(writes.removeFirst());
+        var result = scheduler.tick(2).getFirst();
+        assertEquals(Status.FENCED, result.status());
+        assertInstanceOf(IOException.class, result.failure());
+        assertEquals(other.before(), other.store().snapshot());
+        assertFalse(scheduler.offer(request));
+    }
+
+    @Test void wrongThreadAndShutdownCannotSubmitOrReviveQueuedWork() throws Exception {
+        var request = request(new Pair(1, 0));
+        assertTrue(scheduler.offer(request));
+        runWorker(() -> {
+            assertThrows(IllegalStateException.class, () -> new SlimeworksEnergyScheduler(index, writes::add));
+            assertThrows(IllegalStateException.class, () -> scheduler.tick(1));
+        });
+        scheduler.tick(1);
+        scheduler.close();
+        runWorker(writes.removeFirst());
+        assertEquals(request.before(), request.store().snapshot());
+        assertFalse(scheduler.offer(request));
+        assertTrue(scheduler.tick(2).isEmpty());
+    }
+}
