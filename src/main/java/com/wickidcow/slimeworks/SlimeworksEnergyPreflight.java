@@ -43,6 +43,8 @@ final class SlimeworksEnergyPreflight {
                 if (!Objects.equals(plan.before().get(node.installation()), node.stored()))
                     throw new IllegalArgumentException("Energy plan does not match observed owner balances");
             }
+            if (!SlimeworksEnergyAudit.accepts(snapshot.nodes(), plan))
+                throw new IllegalArgumentException("Energy plan failed independent conservation audit");
         }
     }
 
@@ -78,6 +80,8 @@ final class SlimeworksEnergyPreflight {
             Status status = planStatus(plan.status());
             if (status != Status.PLANNED && status != Status.NO_WORK)
                 return rejected(status);
+            if (!SlimeworksEnergyAudit.accepts(snapshot.nodes(), plan))
+                return rejected(Status.INVALID);
             return new Result(status, new Candidate(seed, snapshot, plan, tick));
         } catch (RuntimeException uncertain) {
             // A failed read or internal inconsistency may never authorize
