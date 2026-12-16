@@ -40,12 +40,15 @@ final class PoweredEmptyInstallationNativeChecks {
         saved.setType(Material.DISPENSER, false);
         try {
             UUID first = newInstallation(now);
+            UUID persisted = newInstallation(saved);
+            var energy = EnergyTileNativeChecks.verify(now, first, saved, persisted);
             require("STALE".equals(withdraw(now, UUID.randomUUID())) &&
                     first.equals(installed(now)),
                     "Foreign UUID removed a different installation");
 
             var inv = ((Dispenser) now.getState()).getInventory();
             inv.setItem(0, ItemStack.of(Material.DIAMOND));
+            require(!energy.getAsBoolean(), "Occupied generator accepted by idle reader");
             require("STALE".equals(withdraw(now, first)) &&
                     inv.getItem(0).getType() == Material.DIAMOND,
                     "Occupied installation cleared its marker or deleted items");
@@ -56,6 +59,7 @@ final class PoweredEmptyInstallationNativeChecks {
             tile.getPersistentDataContainer().set(foreign,
                     PersistentDataType.STRING, "must-survive");
             require(tile.update(false, false), "Could not stage foreign owner metadata");
+            require(!energy.getAsBoolean(), "Foreign-owned generator accepted by idle reader");
             require("STALE".equals(withdraw(now, first)) &&
                     "must-survive".equals(((Dispenser) now.getState())
                             .getPersistentDataContainer().get(foreign, PersistentDataType.STRING)),
@@ -71,6 +75,7 @@ final class PoweredEmptyInstallationNativeChecks {
             require("STALE".equals(withdraw(now, first)),
                     "Repeated empty-install withdrawal was allowed");
             UUID second = newInstallation(now);
+            require(!energy.getAsBoolean(), "Replacement generator inherited old energy");
             require(!second.equals(first) &&
                     "STALE".equals(withdraw(now, first)) &&
                     second.equals(installed(now)) &&
@@ -87,7 +92,6 @@ final class PoweredEmptyInstallationNativeChecks {
                             .getPersistentDataContainer().get(INSTALLATION,
                                     PersistentDataType.INTEGER)),
                     "Corrupt installation marker was silently erased");
-            UUID persisted = newInstallation(saved);
             saved.getChunk().getPersistentDataContainer().set(
                     SAVED_OWNER, PersistentDataType.STRING, persisted.toString());
             require(persisted.equals(installed(saved)) &&
@@ -141,6 +145,19 @@ final class PoweredEmptyInstallationNativeChecks {
                 ((Dispenser) saved.getState()).getInventory().isEmpty() &&
                 ((Dispenser) saved.getState()).getPersistentDataContainer().getKeys().size() == 1,
                 "Save/restart changed the empty machine installation");
+
+        Block peer = target(world, Z_NOW);
+        require(peer.getType().isAir(), "Restart energy fixture must not replace a block");
+        peer.setType(Material.DISPENSER, false);
+        try {
+            UUID peerId = newInstallation(peer);
+            var energy = EnergyTileNativeChecks.verify(peer, peerId, saved, original);
+            require("APPLIED".equals(withdraw(peer, peerId)) && !energy.getAsBoolean(),
+                    "Withdrawn generator retained its energy ownership");
+        } finally {
+            peer.setType(Material.AIR, false);
+        }
+        logger.info("SLIMEWORKS_NATIVE_ENERGY_TILE_RESTART_PASS");
 
         require("APPLIED".equals(withdraw(saved, original)) &&
                 ((Dispenser) saved.getState()).getPersistentDataContainer().getKeys().isEmpty(),

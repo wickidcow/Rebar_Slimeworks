@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Inactive, blocking reference writer for one SW-EU component. Dedicated
@@ -25,10 +26,30 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     private static final Set<Path> OPEN = ConcurrentHashMap.newKeySet();
     private final Path directory, file, staging, marker;
     private final FileChannel lock;
-    private Ticket reserved;
+    private Reservation reserved;
     private State state;
     private byte[] image;
     private boolean uncertain;
+
+    /**
+     * One handoff from the disk worker to the owner thread. Do not hold the
+     * writer monitor during world reads. Any denied or incomplete observation
+     * leaves the durable pending image in place for reconciliation.
+     */
+    static final class Reservation {
+        private final Ticket ticket;
+        private final AtomicBoolean attempted = new AtomicBoolean();
+        private volatile boolean current;
+
+        private Reservation(Ticket ticket) { this.ticket = ticket; }
+
+        boolean revalidate(UUID liveEpoch, SlimeworksEnergyTopology.Reader live) {
+            if (!attempted.compareAndSet(false, true)) return false;
+            current = ticket.pending().componentEpoch().equals(liveEpoch) &&
+                    SlimeworksEnergyTickJournal.stillCurrent(ticket.pending(), ticket, live);
+            return current;
+        }
+    }
 
     /** Facts about one forced ledger update, never permission to run a machine. */
     static final class Receipt {
@@ -99,17 +120,19 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         return state;
     }
 
-    synchronized void reserve(Ticket ticket) throws IOException {
+    synchronized Reservation reserve(Ticket ticket) throws IOException {
         if (snapshot().phase() != Phase.READY || !state.equals(ticket.before()) ||
                 !ticket.equals(SlimeworksEnergyCheckpoint.canonical(state, ticket.pending().pending().tick())))
             throw new IOException("Stale or inconsistent energy proposal");
         publish(SlimeworksEnergyCheckpoint.transfer(ticket, -1), ticket.pending());
-        reserved = ticket;
+        reserved = new Reservation(ticket);
+        return reserved;
     }
 
     synchronized Receipt settle(Ticket ticket, long newTopologyRevision) throws IOException {
         // Only the immutable ticket retained by this open writer can settle.
-        if (snapshot().phase() != Phase.PENDING || reserved != ticket)
+        if (snapshot().phase() != Phase.PENDING || reserved == null ||
+                reserved.ticket != ticket || !reserved.current)
             throw new IOException("No matching active reservation");
         State next = SlimeworksEnergyCheckpoint.settled(ticket, newTopologyRevision);
         publish(SlimeworksEnergyCheckpoint.transfer(ticket, newTopologyRevision), next);

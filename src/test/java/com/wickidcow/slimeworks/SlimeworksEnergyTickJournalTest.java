@@ -201,7 +201,10 @@ class SlimeworksEnergyTickJournalTest {
         try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
             assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir, EPOCH, 0));
             assertThrows(IOException.class, () -> store.settle(ticket, 8));
-            store.reserve(ticket);
+            var reservation = store.reserve(ticket);
+            assertThrows(IOException.class, () -> store.settle(ticket, 8));
+            assertTrue(reservation.revalidate(EPOCH, f));
+            assertFalse(reservation.revalidate(EPOCH, f));
             assertThrows(IOException.class, () -> store.reserve(ticket));
             var copy = new SlimeworksEnergyTickJournal.Ticket(ticket.before(), ticket.pending());
             assertThrows(IOException.class, () -> store.settle(copy, 8));
@@ -218,7 +221,7 @@ class SlimeworksEnergyTickJournalTest {
             f.version = 8;
             f.put(generator(0, 5));
             var next = SlimeworksEnergyTickJournal.prepare(store.snapshot(), f.plan(24), f).orElseThrow();
-            store.reserve(next);
+            assertTrue(store.reserve(next).revalidate(EPOCH, f));
             assertEquals(0, store.settle(next, 9).after().nodes().get(id(0)).stored());
         }
         try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 4)) {
@@ -247,7 +250,7 @@ class SlimeworksEnergyTickJournalTest {
         var f = new Fixture(); f.put(generator(0, 10)); f.put(capacitor(1, 0));
         var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(12), f).orElseThrow();
         try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
-            store.reserve(ticket);
+            assertTrue(store.reserve(ticket).revalidate(EPOCH, f));
             var paid = store.settle(ticket, 8);
             assertEquals(0, paid.ticket().pending().pending().consumedUnits());
         }
@@ -262,7 +265,7 @@ class SlimeworksEnergyTickJournalTest {
         var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(12), f).orElseThrow();
         var staging = dir.resolve(EPOCH + ".pending");
         try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
-            store.reserve(ticket);
+            assertTrue(store.reserve(ticket).revalidate(EPOCH, f));
             Files.writeString(staging, "interrupted");
             assertThrows(IOException.class, () -> store.settle(ticket, 8));
             assertThrows(IllegalStateException.class, store::snapshot);
@@ -305,11 +308,43 @@ class SlimeworksEnergyTickJournalTest {
         try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
             assertThrows(IOException.class, () -> store.reserve(bad));
             assertEquals(ticket.before(), store.snapshot());
-            store.reserve(ticket);
+            assertTrue(store.reserve(ticket).revalidate(EPOCH, f));
             assertEquals(5, store.settle(ticket, 8).after().nodes().get(id(0)).stored());
         }
         // Even a correctly checksummed file must pass an independent reconstruction.
         var malformed = SlimeworksEnergyCheckpoint.transfer(bad, 8);
         assertThrows(IOException.class, () -> SlimeworksEnergyCheckpoint.restore(malformed, EPOCH));
+    }
+
+    @Test void staleObservationAfterDiskHandoffCannotBeRetried(@TempDir Path root) throws Exception {
+        for (String fault : new String[]{"epoch", "revision", "unload", "balance", "remove", "attach", "replace"}) {
+            var f = new Fixture(); f.seeded();
+            var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(23), f).orElseThrow();
+            var dir = Files.createDirectory(root.resolve(fault));
+            try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+                var reservation = store.reserve(ticket);
+                var path = dir.resolve(EPOCH + ".swe");
+                var pending = Files.readAllBytes(path);
+                UUID epoch = EPOCH;
+                switch (fault) {
+                    case "epoch" -> epoch = UUID.randomUUID();
+                    case "revision" -> f.version++;
+                    case "unload" -> f.cells.put(at(2), SlimeworksEnergyTopology.Probe.unknown());
+                    case "balance" -> f.put(generator(0, 9));
+                    case "remove" -> f.cells.remove(at(1));
+                    case "attach" -> f.put(capacitor(2, 0));
+                    case "replace" -> f.put(new SlimeworksEnergyNetwork.Node(UUID.randomUUID(), WORLD,
+                            0, 72, 0, SlimeworksEnergyNetwork.Kind.GENERATOR, 10, 20, 0, 6, 0, 0));
+                }
+                assertFalse(reservation.revalidate(epoch, f), fault);
+                var restored = new Fixture(); restored.seeded();
+                assertFalse(reservation.revalidate(EPOCH, restored), fault);
+                assertThrows(IOException.class, () -> store.settle(ticket, 8), fault);
+                assertArrayEquals(pending, Files.readAllBytes(path), fault);
+            }
+            try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 1)) {
+                assertEquals(SlimeworksEnergyTickJournal.onRestart(ticket.pending()), store.snapshot(), fault);
+            }
+        }
     }
 }

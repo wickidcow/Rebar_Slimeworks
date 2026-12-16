@@ -116,6 +116,17 @@ final class PoweredTileOwnershipStore {
         }
     }
 
+    /** The prototype energy reader accepts only idle, single-marker tiles.
+     * Never open a live inventory, populate loot or adopt an existing claim. */
+    static boolean matchesIdleInstallation(Block block, UUID expected) {
+        Dispenser state = rawDispenser(block);
+        if (state == null || expected == null || state.getLootTable() != null) return false;
+        var keys = state.getPersistentDataContainer();
+        return keys.getKeys().size() == 1 && keys.has(INSTALLATION, PersistentDataType.STRING) &&
+                expected.toString().equals(keys.get(INSTALLATION, PersistentDataType.STRING)) &&
+                state.getSnapshotInventory().isEmpty();
+    }
+
     /**
      * Read the already provisioned owner without mutating the tile or
      * generating a replacement UUID. Refuse malformed/noncanonical PDC

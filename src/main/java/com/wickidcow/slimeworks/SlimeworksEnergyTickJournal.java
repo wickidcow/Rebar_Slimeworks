@@ -210,6 +210,22 @@ final class SlimeworksEnergyTickJournal {
         }
     }
 
+    /**
+     * Re-observe the entire component on its owner thread after the disk worker
+     * reserved the transfer. This check can veto settlement, never authorize
+     * physical work or replace the writer's own CAS.
+     */
+    static boolean stillCurrent(State reserved, Ticket ticket, SlimeworksEnergyTopology.Reader live) {
+        if (reserved == null || ticket == null || live == null || reserved != ticket.pending() ||
+                reserved.phase() != Phase.PENDING) return false;
+        var seed = SlimeworksEnergyTopology.Position.of(reserved.nodes().values().iterator().next());
+        var observed = SlimeworksEnergyTopology.discover(seed, live);
+        return observed.status() == SlimeworksEnergyTopology.Status.COMPLETE &&
+                observed.revision() == reserved.topologyRevision() &&
+                observed.nodes().size() == reserved.nodes().size() &&
+                observed.nodes().stream().allMatch(node -> node.equals(reserved.nodes().get(node.installation())));
+    }
+
     /** Any uncertain or interrupted physical debit remains stopped. */
     static State onRestart(State state) {
         Objects.requireNonNull(state);
