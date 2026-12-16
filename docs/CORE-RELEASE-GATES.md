@@ -37,4 +37,8 @@ Progress in this file should follow real GitHub evidence; it must never turn a p
 
 ### Current staged hardware boundary (December 15, 2026)
 
-The existing draft contains eight craftable but deliberately non-placeable energy hardware items. Their staged recipe pages do not satisfy the functional electricity or guide-completion gates. No additional inert hardware is authorized. Both CI workflows at `9f9afa05` failed native test compilation; the follow-up corrects the duplicate local variable and adds synthetic placement guard coverage. Do not treat that correction as passed before exact-head CI, or as evidence of real player placement rollback. All physical electricity, durable receipts, player/protection and performance gates remain open.
+The existing draft contains eight craftable but deliberately non-placeable energy hardware items. Their staged recipe pages do not satisfy the functional electricity or guide-completion gates. No additional inert hardware is authorized. The translation fix and pure tick journal at `fe520a4` passed the [Java 25 build and native smoke](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/49703749050) and [rainbow restart check](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/49703749045). Those jobs predate the energy checkpoint writer.
+
+### Experimental energy storage
+
+The isolated [SW-EU checkpoint writer](SLIMEWORKS-ELECTRICITY.md#single-component-checkpoint) covers logical buffer accounting and interrupted transfers. It has no live registration. Keep physical electricity blocked until a trusted owner binds each installation to one epoch, coordinates fuel and machine receipts with recovery, rechecks chunk and claim ownership, and passes native restart, multiplayer and heavy-server tests. The reference writer performs blocking disk operations and must stay off server tick threads.
