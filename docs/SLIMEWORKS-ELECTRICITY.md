@@ -25,6 +25,12 @@ A pure, deterministic, read-only proposal for **one authenticated, already-loade
 
 **Explicit work limits:** one component has at most **256** nodes and at most **8,192** candidate source/consumer charging checks per proposal; each stored balance and rate is bounded. Results are deterministic given the full snapshot and tick. These values are initial conservative limits for test qualification, not promises of zero lag or adequate throughput for a heavily connected endgame server. A future adapter must handle larger player networks via bounded partitions or explicit backpressure, without silently partitioning physically continuous power or producing artificial energy across unloaded chunks.
 
+## Bounded loaded-component discovery contract
+
+`SlimeworksEnergyTopology` walks only six-face neighbors of an explicit seed, visiting each distinct position at most once. It admits at most 256 nodes and at most 1,537 probes (including the seed). A future owner-thread reader must check chunk availability before touching blocks, report positively known empty positions separately from unknown/unloaded/denied positions, authenticate native installation IDs, and provide a monotonically changing revision across topology, ownership, availability and balance changes. An unknown boundary, mismatched coordinate, duplicate UUID, oversized component, failed read or changed revision returns no partial component. Complete observations are immutable and still require commit-time CAS.
+
+Seven JUnit regressions cover face-only discovery, unique probes, unknown boundaries, copied IDs, wrong coordinates, revision changes, exact size limits, empty seeds and read failure. This is an inactive pure-Java contract: no actual loaded-chunk adapter, persistent revision authority, registration, scheduling, or debit receipt exists yet. New exact-head CI is pending.
+
 ## Before any live powered machine or generator
 
 1. Implement protected native installation/placement/removal and **loaded-chunk-only topology management**. Maintain bounded component indexes keyed by world and installation identity; reject unknown or unloaded boundary neighbors. Same-type block replacement must never adopt a former tile's energy.
