@@ -230,6 +230,16 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
     }
 
+    /** Historical owner acknowledgement only. No evidence of a world save or permission to credit. */
+    static SlimeworksEnergyFuel.Debit inspectFuelDebit(Path directory, UUID epoch, long minimumRevision)
+            throws IOException {
+        if (minimumRevision < 0) throw new IllegalArgumentException("Invalid revision floor");
+        try (var store = new SlimeworksEnergyStore(directory, epoch, null, minimumRevision, true)) {
+            return SlimeworksEnergyFuel.inspectDebit(read(store.staging, SlimeworksEnergyFuel.MAX_WITH_DEBIT),
+                    store.state, store.image);
+        }
+    }
+
     private SlimeworksEnergyStore(Path root, UUID epoch, byte[] initial, long floor, boolean inspectFuel)
             throws IOException {
         directory = root.toRealPath();
@@ -278,11 +288,12 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     }
 
     /**
-     * Proof of a forced intent only. Owner checks are single-use, outside the
-     * disk monitor, and cannot award energy or authorize physical consumption.
+     * A forced intent supports one observation OR one indexed owner operation.
+     * Neither path runs under the disk monitor or makes energy available.
      */
     static final class FuelReservation {
         private final SlimeworksEnergyFuel.Prepared prepared;
+        private final AtomicReference<SlimeworksEnergyFuel.Debit> acknowledged = new AtomicReference<>();
 
         private FuelReservation(SlimeworksEnergyFuel.Prepared prepared) { this.prepared = prepared; }
 
@@ -293,6 +304,16 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
 
         SlimeworksEnergyFuel.Prepared submission() { return prepared; }
+
+        boolean debit(SlimeworksEnergyFuel.Reader live, Object ownerKey, SlimeworksEnergyFuel.Owner owner) {
+            if (ownerKey == null || !revalidate(live, ownerKey)) return false;
+            // The gate is closed before entering the owner. A late veto cannot undo a
+            // completed physical edit. Preserve the evidence even if the watch retires.
+            var result = owner.compareAndDebit(prepared.plan());
+            if (result == null || !prepared.plan().equals(result.plan())) return false;
+            acknowledged.set(result);
+            return true;
+        }
 
         boolean revalidate(SlimeworksEnergyFuel.Reader live, Object ownerKey) {
             if (!prepared.beginCheck(ownerKey)) return false;
@@ -322,6 +343,32 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             throw new IOException("Staged fuel intent changed");
         fuel = new FuelReservation(prepared);
         return fuel;
+    }
+
+    /** Dedicated worker. Consume evidence once even if persistence fails. Never replace the intent. */
+    synchronized SlimeworksEnergyFuel.Debit recordFuelDebit(FuelReservation reservation) throws IOException {
+        if (!lock.isOpen() || reservation == null || reservation != fuel)
+            throw new IOException("Wrong fuel store or reservation");
+        var debit = reservation.acknowledged.getAndSet(null);
+        if (debit == null) throw new IOException("Missing or already submitted fuel debit");
+        verifyImage();
+        byte[] intent = SlimeworksEnergyFuel.encode(debit.plan(), image);
+        if (!Arrays.equals(intent, read(staging, SlimeworksEnergyFuel.MAX_BYTES)))
+            throw new IOException("Fuel intent changed before debit receipt");
+        var suffix = ByteBuffer.wrap(SlimeworksEnergyFuel.debitTrailer(debit, intent));
+        try (var out = FileChannel.open(staging, StandardOpenOption.APPEND, LinkOption.NOFOLLOW_LINKS)) {
+            if (out.size() != intent.length) throw new IOException("Fuel intent size changed");
+            while (suffix.hasRemaining()) {
+                if (out.write(suffix) <= 0) throw new IOException("Incomplete fuel debit receipt");
+            }
+            out.force(true);
+        }
+        forceDirectory();
+        verifyImage();
+        var stored = SlimeworksEnergyFuel.inspectDebit(read(staging, SlimeworksEnergyFuel.MAX_WITH_DEBIT),
+                state, image);
+        if (!debit.equals(stored)) throw new IOException("Stored fuel debit changed");
+        return stored;
     }
 
     synchronized Reservation reserve(Ticket ticket) throws IOException {

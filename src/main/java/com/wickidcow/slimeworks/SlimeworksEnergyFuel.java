@@ -9,12 +9,13 @@ import java.io.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Inactive single-item fuel intent. Neither a fuel debit nor spendable energy. */
+/** Inactive single-item fuel intents and owner debit evidence. No spendable energy. */
 final class SlimeworksEnergyFuel {
     private static final int MAGIC = 0x53574601; // SWF v1, never an installable SWE checkpoint
     static final int MAX_BYTES = 512;
@@ -42,6 +43,24 @@ final class SlimeworksEnergyFuel {
         // Check ownership and loaded status before reading any slot. Never load a chunk.
         // Return null on missing authority, unknown fuel, unload or busy inventory.
         Input fuel(UUID generator);
+    }
+
+    /**
+     * Trusted slot owner only. Compare the complete input, loaded installation and authority
+     * in the same non-yielding operation as removing one item. Verify the result under
+     * ownership. No disk I/O here. A missing or uncertain result must never trigger a retry.
+     */
+    interface Owner extends Reader {
+        Debit compareAndDebit(Plan expected);
+    }
+
+    /** The operation belongs to the plan. An empty slot is explicit, never an unavailable read. */
+    record Debit(Plan plan, long revision, int remaining, String unitSha256) {
+        Debit {
+            if (revision != plan.input().revision() + 1 || remaining != plan.remainingItems() ||
+                    !(remaining == 0 ? "" : plan.input().unitSha256()).equals(unitSha256))
+                throw new IllegalArgumentException("Inconsistent fuel debit");
+        }
     }
 
     record Plan(State before, UUID operation, long tick, Input input) {
@@ -158,6 +177,35 @@ final class SlimeworksEnergyFuel {
         } catch (IllegalArgumentException invalid) {
             throw new IOException("Invalid fuel intent", invalid);
         }
+    }
+
+    // SWD v1 follows the intact SWF intent. Every field is determined by the
+    // exact one-item transition. No truncated suffix constitutes a receipt.
+    private static final int DEBIT_BYTES = Integer.BYTES + Long.BYTES + Integer.BYTES + 32 + 32;
+    static final int MAX_WITH_DEBIT = MAX_BYTES + DEBIT_BYTES;
+
+    static byte[] debitTrailer(Debit debit, byte[] intent) throws IOException {
+        var bytes = new ByteArrayOutputStream(DEBIT_BYTES);
+        var out = new DataOutputStream(bytes);
+        out.writeInt(0x53574401);
+        out.writeLong(debit.revision());
+        out.writeInt(debit.remaining());
+        out.write(debit.remaining() == 0 ? new byte[32] : HexFormat.of().parseHex(debit.unitSha256()));
+        out.write(digest(intent));
+        return bytes.toByteArray();
+    }
+
+    static Debit inspectDebit(byte[] bytes, State before, byte[] checkpoint) throws IOException {
+        if (bytes.length <= DEBIT_BYTES || bytes.length > MAX_WITH_DEBIT)
+            throw new IOException("Invalid fuel debit length");
+        int split = bytes.length - DEBIT_BYTES;
+        byte[] intent = Arrays.copyOf(bytes, split);
+        var plan = inspect(intent, before, checkpoint);
+        var debit = new Debit(plan, plan.input().revision() + 1, plan.remainingItems(),
+                plan.remainingItems() == 0 ? "" : plan.input().unitSha256());
+        if (!Arrays.equals(Arrays.copyOfRange(bytes, split, bytes.length), debitTrailer(debit, intent)))
+            throw new IOException("Fuel debit does not match its intent");
+        return debit;
     }
 
     private static byte[] digest(byte[] bytes) throws IOException {

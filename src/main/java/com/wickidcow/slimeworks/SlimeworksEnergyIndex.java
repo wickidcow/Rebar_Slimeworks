@@ -113,6 +113,15 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
                 reservation.revalidate(watch.guardFuel(reader), ownerKey);
     }
 
+    /** Alternative to the read-only recheck. Both compete for the same single-use gate. */
+    boolean debitFuel(FuelReservation reservation, SlimeworksEnergyFuel.Owner owner) {
+        requireOwner();
+        var submission = reservation.submission();
+        var watch = epochs.get(submission.plan().before().componentEpoch());
+        return watch != null && watch.fuel == submission && !watch.revoked &&
+                reservation.debit(watch.guardFuel(owner), ownerKey, owner);
+    }
+
     /** Only a proven pre-worker cancellation can free this component for reuse. */
     boolean cancelFuel(Prepared submission) {
         requireOwner();
