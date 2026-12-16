@@ -9,6 +9,9 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -345,6 +348,160 @@ class SlimeworksEnergyTickJournalTest {
             try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 1)) {
                 assertEquals(SlimeworksEnergyTickJournal.onRestart(ticket.pending()), store.snapshot(), fault);
             }
+        }
+    }
+
+    @Test void invalidationDuringObservationCannotBeOverwrittenBySuccess(@TempDir Path dir) throws Exception {
+        var f = new Fixture(); f.seeded();
+        var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+        try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+            var reservation = store.reserve(ticket);
+            var entered = new CountDownLatch(1);
+            var resume = new CountDownLatch(1);
+            var reader = new Fixture() {
+                @Override public long revision() {
+                    entered.countDown();
+                    try {
+                        if (!resume.await(5, TimeUnit.SECONDS)) throw new AssertionError("Owner stalled");
+                    } catch (InterruptedException interrupted) {
+                        throw new AssertionError(interrupted);
+                    }
+                    return version;
+                }
+            };
+            reader.seeded();
+            var check = new FutureTask<>(() -> reservation.revalidate(EPOCH, reader));
+            Thread.startVirtualThread(check);
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                assertTrue(reservation.invalidate());
+            } finally {
+                resume.countDown();
+            }
+            assertFalse(check.get(5, TimeUnit.SECONDS));
+            assertFalse(reservation.revalidate(EPOCH, f));
+            assertThrows(IOException.class, () -> store.settle(ticket, 8));
+            assertEquals(ticket.pending(), store.snapshot());
+        }
+    }
+
+    @Test void invalidationAfterObservationKeepsOriginalPendingDebit(@TempDir Path dir) throws Exception {
+        var f = new Fixture(); f.seeded();
+        var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+        try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+            var reservation = store.reserve(ticket);
+            assertTrue(reservation.revalidate(EPOCH, f));
+            assertTrue(reservation.invalidate());
+            assertTrue(reservation.invalidate());
+            assertFalse(reservation.revalidate(EPOCH, f));
+            assertThrows(IOException.class, () -> store.settle(ticket, 8));
+            assertTrue(Files.notExists(dir.resolve(EPOCH + ".pending")));
+        }
+        try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 1)) {
+            assertEquals(SlimeworksEnergyTickJournal.onRestart(ticket.pending()), store.snapshot());
+        }
+    }
+
+    @Test void revocationAfterForceBlocksBufferCreditAndPreservesEvidence(@TempDir Path dir) throws Exception {
+        var f = new Fixture(); f.put(generator(0, 10)); f.put(capacitor(1, 0));
+        var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+        var file = dir.resolve(EPOCH + ".swe");
+        var stage = dir.resolve(EPOCH + ".pending");
+        try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+            var reservation = store.reserve(ticket);
+            assertTrue(reservation.revalidate(EPOCH, f));
+            var pending = Files.readAllBytes(file);
+            var transfer = store.stageSettlement(ticket, 8);
+            var staged = Files.readAllBytes(stage);
+            assertTrue(reservation.invalidate());
+            assertThrows(IOException.class, () -> store.commitSettlement(transfer));
+            assertThrows(IOException.class, () -> store.commitSettlement(transfer));
+            assertThrows(IllegalStateException.class, store::snapshot);
+            assertArrayEquals(pending, Files.readAllBytes(file));
+            assertArrayEquals(staged, Files.readAllBytes(stage));
+        }
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir, EPOCH, 1));
+    }
+
+    @Test void modifiedCheckpointOrStagingBlocksPublicationEvenAfterRestoration(@TempDir Path root) throws Exception {
+        for (var suffix : new String[]{".swe", ".pending"}) {
+            var dir = Files.createDirectory(root.resolve(suffix));
+            var f = new Fixture(); f.seeded();
+            var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+            try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+                assertTrue(store.reserve(ticket).revalidate(EPOCH, f));
+                var transfer = store.stageSettlement(ticket, 8);
+                var path = dir.resolve(EPOCH + suffix);
+                var original = Files.readAllBytes(path);
+                Files.writeString(path, "other image");
+                assertThrows(IOException.class, () -> store.commitSettlement(transfer));
+                assertEquals("other image", Files.readString(path));
+                Files.write(path, original);
+                assertThrows(IOException.class, () -> store.commitSettlement(transfer));
+                assertThrows(IllegalStateException.class, store::snapshot);
+            }
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir, EPOCH, 1));
+        }
+    }
+
+    @Test void stagedHandlesAreWriterSpecificAndLateInvalidationCannotRefund(@TempDir Path root) throws Exception {
+        var f = new Fixture(); f.seeded();
+        var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+        var first = Files.createDirectory(root.resolve("first"));
+        var second = Files.createDirectory(root.resolve("second"));
+        try (var a = SlimeworksEnergyStore.create(first, ticket.before());
+             var b = SlimeworksEnergyStore.create(second, ticket.before())) {
+            var owner = a.reserve(ticket);
+            assertTrue(owner.revalidate(EPOCH, f));
+            assertTrue(b.reserve(ticket).revalidate(EPOCH, f));
+            var staged = a.stageSettlement(ticket, 8);
+            var other = b.stageSettlement(ticket, 8);
+            assertThrows(IOException.class, () -> a.commitSettlement(other));
+            var paid = a.commitSettlement(staged);
+            assertFalse(owner.invalidate());
+            assertThrows(IOException.class, () -> a.commitSettlement(staged));
+            assertEquals(5, paid.after().nodes().get(id(0)).stored());
+            assertEquals(paid.after(), a.snapshot());
+        }
+        try (var a = SlimeworksEnergyStore.reopen(first, EPOCH, 2)) {
+            assertEquals(5, a.snapshot().nodes().get(id(0)).stored());
+        }
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(second, EPOCH, 1));
+    }
+
+    @Test void concurrentInvalidationAndCommitHaveExactlyOneWinner(@TempDir Path dir) throws Exception {
+        var f = new Fixture(); f.seeded();
+        var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+        boolean revoked;
+        try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+            var owner = store.reserve(ticket);
+            assertTrue(owner.revalidate(EPOCH, f));
+            var staged = store.stageSettlement(ticket, 8);
+            var start = new CountDownLatch(1);
+            var invalidation = new FutureTask<>(() -> {
+                start.await();
+                return owner.invalidate();
+            });
+            Thread.startVirtualThread(invalidation);
+            start.countDown();
+            SlimeworksEnergyStore.Receipt receipt = null;
+            try {
+                receipt = store.commitSettlement(staged);
+            } catch (IOException denied) {
+                assertEquals("Energy reservation revoked", denied.getMessage());
+            }
+            revoked = invalidation.get(5, TimeUnit.SECONDS);
+            assertEquals(revoked, receipt == null);
+            assertEquals(revoked, owner.invalidate());
+            assertThrows(IOException.class, () -> store.commitSettlement(staged));
+        }
+        var disk = SlimeworksEnergyCheckpoint.restore(Files.readAllBytes(dir.resolve(EPOCH + ".swe")), EPOCH);
+        if (revoked) {
+            assertEquals(SlimeworksEnergyTickJournal.onRestart(ticket.pending()), disk);
+            assertTrue(Files.exists(dir.resolve(EPOCH + ".pending")));
+        } else {
+            assertEquals(SlimeworksEnergyCheckpoint.settled(ticket, 8), disk);
+            assertTrue(Files.notExists(dir.resolve(EPOCH + ".pending")));
         }
     }
 }

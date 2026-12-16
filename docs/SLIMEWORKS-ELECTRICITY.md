@@ -84,6 +84,18 @@ The image retains the most recent transfer, not a history of outstanding machine
 
 The initial six disk tests exercise consecutive settlements, replay, exclusive ownership, capacitor charging, quarantine, corrupted or missing files, staging failure and a forged allocation with a valid checksum. Local Java 21 harness checks also halted a separate process immediately after each successful write. The pending case reopened quarantined with 10 SW-EU and the settled case reopened ready with 5 SW-EU. These synthetic tests do not simulate power loss or prove Paper performance.
 
+## Revoking a reservation during settlement
+
+The owner keeps the reservation through publication. Before relinquishing an installation or changing access, it must call `invalidate()`. This atomic operation never takes the writer lock or performs disk I/O. It can cancel an observation in progress, a verified reservation, or a transfer while the worker forces the staging file. A late successful observation cannot undo cancellation.
+
+On the worker, `settle` runs `stageSettlement` followed by `commitSettlement`. Only the creating writer accepts the single-use staged handle. After forcing the file, the worker compares both bounded images with their expected bytes under the writer lock. Immediately before atomic replacement it competes with invalidation using a single compare-and-set.
+
+- If invalidation returns true, publication cannot proceed. The original pending balances remain. If staging already started, preserve both files for review. Reopening refuses a leftover staging file.
+- If invalidation returns false, the worker already claimed publication. This does **not** confirm a successful write. Keep the component unavailable until the durable result is known. Never replay, refund or infer machine work from a late invalidation.
+- A receipt still requires successful atomic replacement and directory sync. Cooperative locking and a trusted directory remain mandatory. A file comparison cannot exclude a noncooperating writer after the comparison.
+
+Disk regressions exercise cancellation during observation, before staging and after forcing a capacitor transfer, altered files, cross-writer handles, replay and concurrent publication. The tests supply owner notifications directly. No production world listener drives this protocol yet.
+
 ## Paper idle tile check
 
 `SlimeworksEnergyTileReader` reads an immutable ledger snapshot on the owning thread. It checks world identity, region ownership and loaded chunks before fetching a block. For each indexed tile it also checks the supplied authorization policy, the exact server-issued installation UUID, an empty inventory snapshot and the absence of loot or extra persistent keys. An adjacent unindexed dispenser stops discovery, even if it might be an ordinary dispenser. This conservative rule applies only to the test carrier.

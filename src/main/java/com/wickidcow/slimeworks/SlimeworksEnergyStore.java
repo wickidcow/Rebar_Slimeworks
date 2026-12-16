@@ -13,7 +13,7 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Inactive, blocking reference writer for one SW-EU component. Dedicated
@@ -27,6 +27,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     private final Path directory, file, staging, marker;
     private final FileChannel lock;
     private Reservation reserved;
+    private StagedSettlement staged;
     private State state;
     private byte[] image;
     private boolean uncertain;
@@ -38,16 +39,43 @@ final class SlimeworksEnergyStore implements AutoCloseable {
      */
     static final class Reservation {
         private final Ticket ticket;
-        private final AtomicBoolean attempted = new AtomicBoolean();
-        private volatile boolean current;
+        private enum Gate { OPEN, CHECKING, VERIFIED, REVOKED, PUBLISHING }
+        private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.OPEN);
 
         private Reservation(Ticket ticket) { this.ticket = ticket; }
 
         boolean revalidate(UUID liveEpoch, SlimeworksEnergyTopology.Reader live) {
-            if (!attempted.compareAndSet(false, true)) return false;
-            current = ticket.pending().componentEpoch().equals(liveEpoch) &&
-                    SlimeworksEnergyTickJournal.stillCurrent(ticket.pending(), ticket, live);
-            return current;
+            if (!gate.compareAndSet(Gate.OPEN, Gate.CHECKING)) return false;
+            try {
+                return ticket.pending().componentEpoch().equals(liveEpoch) &&
+                        SlimeworksEnergyTickJournal.stillCurrent(ticket.pending(), ticket, live) &&
+                        gate.compareAndSet(Gate.CHECKING, Gate.VERIFIED);
+            } finally {
+                gate.compareAndSet(Gate.CHECKING, Gate.REVOKED);
+            }
+        }
+
+        /**
+         * Call before releasing the owner on unload, replacement or authorization loss.
+         * Never waits for disk. False means publication won the race, even if I/O later
+         * fails. Fence the component until the outcome is reconciled. Never refund it.
+         */
+        boolean invalidate() {
+            return gate.getAndUpdate(g -> g == Gate.PUBLISHING ? g : Gate.REVOKED) != Gate.PUBLISHING;
+        }
+
+        private boolean verified() { return gate.get() == Gate.VERIFIED; }
+        private boolean beginPublication() { return gate.compareAndSet(Gate.VERIFIED, Gate.PUBLISHING); }
+    }
+
+    /** Worker-only handle. The staged bytes are private and confer no machine credit. */
+    static final class StagedSettlement {
+        private final State after;
+        private final byte[] bytes;
+
+        private StagedSettlement(State after, byte[] bytes) {
+            this.after = after;
+            this.bytes = bytes;
         }
     }
 
@@ -96,9 +124,10 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             if (initial != null) {
                 if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS))
                     throw new IOException("Existing component cannot be initialized");
-                write(initial);
+                stage(initial);
+                install();
             }
-            image = read();
+            image = read(file);
             state = SlimeworksEnergyCheckpoint.restore(image, epoch);
             if (state.storeRevision() < floor) throw new IOException("Energy checkpoint rolled back");
             opened = true;
@@ -124,45 +153,74 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         if (snapshot().phase() != Phase.READY || !state.equals(ticket.before()) ||
                 !ticket.equals(SlimeworksEnergyCheckpoint.canonical(state, ticket.pending().pending().tick())))
             throw new IOException("Stale or inconsistent energy proposal");
-        publish(SlimeworksEnergyCheckpoint.transfer(ticket, -1), ticket.pending());
+        byte[] pending = SlimeworksEnergyCheckpoint.transfer(ticket, -1);
+        uncertain = true;
+        verifyImage();
+        stage(pending);
+        install();
+        state = ticket.pending();
+        image = pending;
         reserved = new Reservation(ticket);
+        uncertain = false;
         return reserved;
     }
 
     synchronized Receipt settle(Ticket ticket, long newTopologyRevision) throws IOException {
-        // Only the immutable ticket retained by this open writer can settle.
+        return commitSettlement(stageSettlement(ticket, newTopologyRevision));
+    }
+
+    synchronized StagedSettlement stageSettlement(Ticket ticket, long newTopologyRevision) throws IOException {
         if (snapshot().phase() != Phase.PENDING || reserved == null ||
-                reserved.ticket != ticket || !reserved.current)
+                reserved.ticket != ticket || !reserved.verified())
             throw new IOException("No matching active reservation");
         State next = SlimeworksEnergyCheckpoint.settled(ticket, newTopologyRevision);
-        publish(SlimeworksEnergyCheckpoint.transfer(ticket, newTopologyRevision), next);
-        reserved = null;
-        return new Receipt(ticket, next);
-    }
-
-    private void publish(byte[] next, State result) throws IOException {
+        byte[] bytes = SlimeworksEnergyCheckpoint.transfer(ticket, newTopologyRevision);
         uncertain = true;
-        if (!Arrays.equals(image, read())) throw new IOException("Stored energy component changed");
-        write(next);
-        state = result;
-        image = next;
-        uncertain = false;
+        verifyImage();
+        stage(bytes);
+        staged = new StagedSettlement(next, bytes);
+        return staged;
     }
 
-    private byte[] read() throws IOException {
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+    synchronized Receipt commitSettlement(StagedSettlement transfer) throws IOException {
+        if (!lock.isOpen() || transfer == null || transfer != staged)
+            throw new IOException("No matching staged settlement");
+        staged = null;
+        // A slow force can outlive an installation. Check both images again, then
+        // arbitrate with the owner immediately before the atomic replacement.
+        verifyImage();
+        if (!Arrays.equals(transfer.bytes, read(staging))) throw new IOException("Staged energy changed");
+        if (!reserved.beginPublication()) throw new IOException("Energy reservation revoked");
+        install();
+        state = transfer.after;
+        image = transfer.bytes;
+        var receipt = new Receipt(reserved.ticket, state);
+        reserved = null;
+        uncertain = false;
+        return receipt;
+    }
+
+    private void verifyImage() throws IOException {
+        if (!Arrays.equals(image, read(file))) throw new IOException("Stored energy component changed");
+    }
+
+    private static byte[] read(Path path) throws IOException {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
             throw new IOException("Missing energy checkpoint");
-        try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+        try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
             return input.readNBytes(SlimeworksEnergyCheckpoint.MAX_BYTES + 1);
         }
     }
 
-    private void write(byte[] bytes) throws IOException {
+    private void stage(byte[] bytes) throws IOException {
         try (var out = FileChannel.open(staging, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
             var buffer = ByteBuffer.wrap(bytes);
             while (buffer.hasRemaining()) out.write(buffer);
             out.force(true);
         }
+    }
+
+    private void install() throws IOException {
         Files.move(staging, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         try (var parent = FileChannel.open(directory, StandardOpenOption.READ)) {
             parent.force(true);
@@ -171,6 +229,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
 
     @Override public synchronized void close() throws IOException {
         if (lock.isOpen()) {
+            if (reserved != null) reserved.invalidate();
             lock.close();
             OPEN.remove(marker);
         }
