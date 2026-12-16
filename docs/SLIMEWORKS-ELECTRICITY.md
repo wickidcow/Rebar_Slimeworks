@@ -1,0 +1,41 @@
+# Slimeworks Core electricity — independent system
+
+**Owner decision, December 15, 2026:** Slimeworks will use its **own** electricity network. Rebar remains the required item, block and guide framework, but Rebar's `ElectricNetwork`, `ElectricityManager`, producer/consumer nodes and storage callbacks are **not** the power provider for Slimeworks Core. Prior Rebar 0.47 conservation investigations and the separately tested Rebar fork fix are historical engineering research, **not** dependencies or blockers for our own system. Slimeworks electricity must still pass its own accounting, persistence and heavy-server validation before activation.
+
+The gameplay should resemble familiar **Slimefun Core** electricity: connect generators, energy cables, capacitors/buffers and powered machines; charge buffers and run machines only when enough energy is available. This is a new original implementation of that observable design, **not a copy of Slimefun's or Rebar's source code, identity tags, data stores or network state.**
+
+## Units and system boundary
+
+- Use exact **integer Slimeworks energy units (SW-EU)** per admitted server tick. Avoid floats, watts-versus-energy conversions, infinity, negative balances or rounding losses. Energy costs and generation amounts for real items will be balanced separately; no historical Slimefun/Rebar numbers are asserted as already implemented.
+- `slimeworks:*` is authoritative for future item keys, installation UUIDs and persistence schemas. Rebar item registration does not confer permission to spend power. No Pylon or Slimefun runtime dependency, no hidden Rebar energy node, and no automatic migration of old server items/energy.
+- **Possible future interoperable AC/DC-like adapters** are intentionally deferred. These may be typed, explicit energy converters with a documented exchange rate, efficiency and permission boundary; **there is no adapter, implicit conversion or second power type in Core now**. AC/DC is a future gameplay concept, not a physics claim about the initial network.
+
+## First implemented foundation: `SlimeworksEnergyNetwork`
+
+A pure, deterministic, read-only proposal for **one authenticated, already-loaded, six-face-connected component**. No world scan, Bukkit access, forced chunk load, Rebar electricity registration, inventory mutation or scheduler is performed. Its caller must eventually prove the input topology complete and give every placed node a fresh, stable installation UUID.
+
+| Native role | Behavior in proposal |
+|---|---|
+| Generator | Offers **already produced, owned energy** from its stored buffer, limited by per-tick maximum output. Actual fuel consumption and energy production are NOT implemented here. |
+| Energy cable | Face-connects adjacent tiles; no local energy storage or fuel. |
+| Capacitor | Discharges at most its own stored energy and per-tick output rate to funded consumers. Otherwise, it can charge from **unused generator buffer energy**, bounded by free capacity and input rate. A capacitor that discharged this cycle cannot charge in the same cycle. |
+| Powered consumer | Gets its full requested energy quantum **or zero**. A failed tentative reservation never reduces a producer or capacitor balance. Equal-priority consumers rotate selection with the caller's monotonically increasing tick; priority tiers remain ordered. |
+
+**Conservation:** the sum of generator and capacitor balances before minus after must equal only the energy consumed by fully funded machines. Generator-to-capacitor transfers do not create or spend energy. A plan failing topology, size, operation budget or bounds returns **no proposed flows at all**. Every proposed flow and admission is an immutable **plan, not a debit receipt or permission to run a machine**.
+
+**Explicit work limits:** one component has at most **256** nodes and at most **8,192** candidate source/consumer charging checks per proposal; each stored balance and rate is bounded. Results are deterministic given the full snapshot and tick. These values are initial conservative limits for test qualification, not promises of zero lag or adequate throughput for a heavily connected endgame server. A future adapter must handle larger player networks via bounded partitions or explicit backpressure, without silently partitioning physically continuous power or producing artificial energy across unloaded chunks.
+
+## Before any live powered machine or generator
+
+1. Implement protected native installation/placement/removal and **loaded-chunk-only topology management**. Maintain bounded component indexes keyed by world and installation identity; reject unknown or unloaded boundary neighbors. Same-type block replacement must never adopt a former tile's energy.
+2. Give generators a fuel/renewable production transaction: exact consumed resource or observed production source, immutable proposed energy credit, durable journal and authenticated credit receipt. Buffer capacity, tick rate and fuel burn must not be inferred from a visual item.
+3. Persist each generator/capacitor balance and a complete monotonic tick/owner revision. Verify immutable old/new snapshots and use a **durable compare-and-swap acknowledgment** before any physical debit/credit. Never apply the same tick twice, silently reset a negative balance or accept partial write success as exact.
+4. Integrate `PoweredCycle`, `PoweredWorkJournal`, `PoweredIntakeOwnership` and machine output reservations using **Slimeworks-owned** energy receipts, not a cached `isPowered` flag or a read-only allocation. Output blockage, quit/unload, restart and unexpected exceptions must withhold ambiguous refunds and quarantine work for repair.
+5. Enforce protection providers, hopper/break/piston/explosion safety and bounded owner-thread scheduling. No synchronous file fsync in a Paper tick and no catch-up burst when chunks reload.
+6. Test with real connected players, Paper/relevant forks, native items, multiple competing machines, heavy networks, chunk churn, full/partial capacitor buffers, fuel depletion and owner-replacement races. Profile representative MSPT/TPS. Prove both energy and item conservation under simulated and abrupt crashes.
+
+## Verification boundary
+
+The initial independent planner has 12 JUnit regressions plus exhaustive small integer source/demand combinations covering multi-source conservation, rejected partial consumers, equal-priority fairness, capacitor charge/discharge, output rate limits, malformed topology, bounded operation budget and immutable replayable projections. The source itself compiled and those 12 tests passed a local Java 21 standalone check; **the repository's Java 25 CI is authoritative**. Three additional source-isolation tests ensure production Slimeworks never imports or registers Rebar electricity nodes and the old Rebar power diagnostic is not a required native smoke check.
+
+**This is infrastructure progress, not live electricity.** Generator, cable, capacitor and powered-machine gameplay items are still gated pending installation identity, durable energy ownership, native world/energy lifecycle and load testing. After that foundation works, finish actual Core item recipes and GUI/guide/model behavior, and only after Core publication let the owner choose the next addon.
