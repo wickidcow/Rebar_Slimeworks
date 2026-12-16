@@ -6,6 +6,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -33,27 +34,41 @@ final class FuelReceiptNativeChecks {
         var world = Bukkit.getWorlds().getFirst();
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(world, 4, restart);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(world, 1, restart);
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            try {
-                if (Bukkit.isPrimaryThread()) throw new AssertionError("Storage work on server thread");
-                if (!restart) Files.createDirectories(root);
-                for (var trial : new Trial[]{partial, empty}) {
-                    if (restart) {
-                        Object receipt = inspect(root, trial);
-                        onOwner(plugin, () -> trial.owner().accept(receipt));
-                    } else {
-                        stage(plugin, root, trial);
+        Runnable release = PoweredEmptyInstallationNativeChecks.retainDebitChunk(world, plugin);
+        try {
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+                Throwable problem = null;
+                try {
+                    if (Bukkit.isPrimaryThread()) throw new AssertionError("Storage work on server thread");
+                    if (!restart) Files.createDirectories(root);
+                    for (var trial : new Trial[]{partial, empty}) {
+                        if (restart) {
+                            Object receipt = inspect(root, trial);
+                            onOwner(plugin, () -> trial.owner().accept(receipt));
+                        } else {
+                            stage(plugin, root, trial);
+                        }
                     }
+                } catch (Throwable failure) {
+                    problem = failure;
                 }
-                onOwner(plugin, () -> {
-                    plugin.getLogger().info(restart ? "SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS"
-                            : "SLIMEWORKS_NATIVE_ENERGY_DEBIT_STAGED");
-                    done.run();
+                Throwable result = problem;
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    try {
+                        release.run();
+                        if (result != null) throw result;
+                        plugin.getLogger().info(restart ? "SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS"
+                                : "SLIMEWORKS_NATIVE_ENERGY_DEBIT_STAGED");
+                        done.run();
+                    } catch (Throwable failure) {
+                        plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+                    }
                 });
-            } catch (Throwable failure) {
-                plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
-            }
-        });
+            });
+        } catch (RuntimeException | Error rejected) {
+            release.run();
+            throw rejected;
+        }
     }
 
     private static void stage(JavaPlugin plugin, Path root, Trial trial) throws Exception {
@@ -76,11 +91,13 @@ final class FuelReceiptNativeChecks {
 
     // Only the disposable fixture worker waits. No disk monitor spans a server callback.
     private static void onOwner(JavaPlugin plugin, Completion action) throws Exception {
-        var task = Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+        // FutureTask propagates AssertionError as well as Exception to the waiting worker.
+        var task = new FutureTask<Void>(() -> {
             if (!Bukkit.isPrimaryThread()) throw new AssertionError("Wrong tile owner");
             action.run();
-            return true;
+            return null;
         });
+        Bukkit.getScheduler().runTask(plugin, task);
         try {
             task.get(30, TimeUnit.SECONDS);
         } finally {

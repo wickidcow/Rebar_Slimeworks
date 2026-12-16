@@ -198,6 +198,15 @@ final class PoweredEmptyInstallationNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_RESTART_PASS (saved owner, no claim, old token rejected)");
     }
 
+    // Both debit tiles and all their faces lie inside this one fixture chunk.
+    // Do not acquire a ticket for a missing chunk or remove another test's ticket.
+    static Runnable retainDebitChunk(World world, org.bukkit.plugin.java.JavaPlugin plugin) {
+        int x = X >> 4, z = Z_RESTART >> 4;
+        if (!world.isChunkLoaded(x, z) || !world.addPluginChunkTicket(x, z, plugin))
+            throw new AssertionError("Cannot retain the loaded debit fixture");
+        return () -> require(world.removePluginChunkTicket(x, z, plugin), "Lost debit fixture ticket");
+    }
+
     // The world witness is stored separately from the worker file. Both chunk
     // metadata and tile contents still share a save, so this tests clean restart only.
     static FuelReceiptNativeChecks.Trial debitFixture(World world, int count, boolean restart) {
