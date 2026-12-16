@@ -121,4 +121,54 @@ class CargoIntentLedgerTest {
             pool.shutdownNow();
         }
     }
+    @Test
+    void restartRebuildsBothClaimsAndQuarantinesPendingWithoutImplicitRefund() {
+        var first = plan(a, b);
+        var next = plan(c, d);
+        var pending = CargoIntentJournal.begin(first).pending();
+        var stopped = CargoIntentLedger.restoreStopped(5, java.util.List.of(pending, next));
+        assertEquals(CargoIntentJournal.Phase.QUARANTINED,
+                stopped.inspect(first.transaction()).phase());
+        assertEquals(next, stopped.inspect(next.transaction()));
+        assertEquals(CONFLICT, stopped.reserve(plan(b, d)));
+        assertEquals(CONFLICT, stopped.reserve(plan(owner(1), owner(4))));
+        assertEquals(STALE, stopped.settle(pending, CargoIntentJournal.begin(first),
+                observation(first, true)));
+        assertEquals(CargoIntentJournal.Phase.QUARANTINED,
+                stopped.inspect(first.transaction()).phase());
+
+        // A live staged clone must NOT perform restart quarantine while
+        // applying a new in-memory proposal before an fsynced checkpoint.
+        var active = new CargoIntentLedger(5);
+        assertEquals(APPLIED, active.reserve(first));
+        assertEquals(APPLIED, active.begin(first));
+        assertEquals(pending, active.copyActive().inspect(first.transaction()));
+    }
+
+    @Test
+    void corruptRecoveredOwnershipAndTransactionIdsAreNotPartiallyAdopted() {
+        var aToB = plan(a,b);
+        var cToD = plan(c,d);
+        assertThrows(IllegalArgumentException.class,
+                () -> CargoIntentLedger.restoreStopped(4, java.util.List.of(aToB,aToB)));
+        assertThrows(IllegalArgumentException.class,
+                () -> CargoIntentLedger.restoreStopped(4, java.util.List.of(aToB,plan(b,c))));
+        var movedInstallation = new CargoIntentJournal.Owner(world, 9,64,0, b.installation());
+        assertThrows(IllegalArgumentException.class,
+                () -> CargoIntentLedger.restoreStopped(4, java.util.List.of(aToB,plan(movedInstallation,d))));
+        assertThrows(IllegalArgumentException.class,
+                () -> CargoIntentLedger.restoreStopped(1, java.util.List.of(aToB,cToD)));
+        assertThrows(IllegalArgumentException.class,
+                () -> CargoIntentLedger.restoreStopped(4, null));
+        assertEquals(java.util.List.of(), CargoIntentLedger.restoreStopped(4,
+                java.util.List.of()).snapshot());
+
+        var completed = CargoIntentJournal.abortUnstarted(aToB);
+        var restored = CargoIntentLedger.restoreStopped(2, java.util.List.of(completed,cToD));
+        assertEquals(CargoIntentJournal.Phase.ABORTED, restored.inspect(aToB.transaction()).phase());
+        assertEquals(CONFLICT, restored.reserve(aToB));
+        assertEquals(CONFLICT, restored.reserve(plan(c,a)));
+        assertEquals(2, restored.snapshot().size());
+    }
+
 }

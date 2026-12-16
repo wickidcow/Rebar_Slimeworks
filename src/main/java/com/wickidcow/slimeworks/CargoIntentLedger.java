@@ -1,5 +1,7 @@
 package com.wickidcow.slimeworks;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -50,6 +52,53 @@ final class CargoIntentLedger {
         claim(prepared.source());
         claim(prepared.destination());
         return Result.APPLIED;
+    }
+
+    /** Bounded immutable snapshot in deterministic transaction-ID order.
+     * Tombstones MUST be retained; never silently evict old transaction IDs.
+     * An inactive persistent adapter can use this as its state input. */
+    synchronized java.util.List<CargoIntentJournal.State> snapshot() {
+        var ordered = new ArrayList<>(records.values());
+        ordered.sort(Comparator.comparing(state -> state.transaction().toString()));
+        return java.util.List.copyOf(ordered);
+    }
+
+    /** Clone the current in-memory state to validate a proposed CAS BEFORE
+     * any future durable write; unlike crash recovery this retains IN_FLIGHT. */
+    synchronized CargoIntentLedger copyActive() {
+        return reconstruct(capacity, snapshot(), false);
+    }
+
+    /** Rebuild both position AND installation claims from all records. An
+     * in-flight save is quarantined in MEMORY on restart; the original bytes
+     * must be preserved by the storage adapter for an actual investigation. */
+    static CargoIntentLedger restoreStopped(int capacity,
+                                             java.util.List<CargoIntentJournal.State> saved) {
+        return reconstruct(capacity, saved, true);
+    }
+
+    private static CargoIntentLedger reconstruct(int capacity,
+                                                 java.util.List<CargoIntentJournal.State> saved,
+                                                 boolean stopped) {
+        var result = new CargoIntentLedger(capacity);
+        if (saved == null || saved.size() > capacity)
+            throw new IllegalArgumentException("Missing or over-capacity Cargo ledger snapshot");
+        for (var value : saved) {
+            if (value == null || result.records.containsKey(value.transaction()))
+                throw new IllegalArgumentException("Duplicate or null Cargo transaction");
+            var state = stopped && value.phase() == CargoIntentJournal.Phase.IN_FLIGHT
+                    ? CargoIntentJournal.quarantine(value) : value;
+            boolean terminal = state.phase() == CargoIntentJournal.Phase.DELIVERED ||
+                    state.phase() == CargoIntentJournal.Phase.ABORTED;
+            if (!terminal && (result.busy(state.source()) || result.busy(state.destination())))
+                throw new IllegalArgumentException("Overlapping recovered Cargo ownership");
+            result.records.put(state.transaction(), state);
+            if (!terminal) {
+                result.claim(state.source());
+                result.claim(state.destination());
+            }
+        }
+        return result;
     }
 
     synchronized CargoIntentJournal.State inspect(UUID transaction) {
