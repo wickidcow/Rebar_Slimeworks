@@ -221,6 +221,16 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
     }
 
+    /** One locked worker snapshot for restart diagnostics, with no writable handle. */
+    static SlimeworksEnergyFuel.Evidence inspectFuelEvidence(Path directory, UUID epoch, long minimumRevision)
+            throws IOException {
+        if (minimumRevision < 0) throw new IllegalArgumentException("Invalid revision floor");
+        try (var store = new SlimeworksEnergyStore(directory, epoch, null, minimumRevision, true)) {
+            return SlimeworksEnergyFuel.inspectEvidence(read(store.staging, SlimeworksEnergyFuel.MAX_WITH_CREDIT),
+                    store.state, store.image);
+        }
+    }
+
     /** Worker-only inspection. Never return a writable store or a reusable reservation after restart. */
     static SlimeworksEnergyFuel.Plan inspectFuel(Path directory, UUID epoch, long minimumRevision) throws IOException {
         if (minimumRevision < 0) throw new IllegalArgumentException("Invalid revision floor");

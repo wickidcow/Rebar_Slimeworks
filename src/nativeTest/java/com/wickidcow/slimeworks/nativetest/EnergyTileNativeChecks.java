@@ -323,7 +323,25 @@ final class EnergyTileNativeChecks {
         if (matches.getAsBoolean()) throw new AssertionError("Tile alone proved a saved debit");
         if (!restart) return;
 
-        proof.set(true);
+        // Reconstructed evidence is a fixture. Disk inspection runs separately in worker tests.
+        Object index = construct(type("SlimeworksEnergyIndex"), new Class<?>[0]);
+        var review = new Class<?>[]{long.class, type("SlimeworksEnergyFuel$Evidence"),
+                type("SlimeworksEnergyFuel$SavedOwner")};
+        BooleanSupplier agrees = () -> (boolean) invoke(index, "matchesSavedFuel", review, 1L, debit, saved);
+        try {
+            if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a tile without save proof");
+            proof.set(true);
+            if (!agrees.getAsBoolean()) throw new AssertionError("Restart rejected a matching saved debit");
+            revision.incrementAndGet();
+            if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a newer slot revision");
+            revision.set(12);
+            if ((boolean) invoke(index, "matchesSavedFuel", review, 1L, plan, saved))
+                throw new AssertionError("Intent alone established a debit");
+            if ((boolean) invoke(index, "watchingFuel", new Class<?>[0]))
+                throw new AssertionError("Restart left a fuel watch attached");
+        } finally {
+            invoke(index, "close", new Class<?>[0]);
+        }
         Object component = invokeStatic(type("SlimeworksEnergyTopology"), "discover",
                 new Class<?>[]{POSITION, READER}, seed, saved);
         if (!matches.getAsBoolean() || !"COMPLETE".equals(invoke(component, "status", new Class<?>[0]).toString()))

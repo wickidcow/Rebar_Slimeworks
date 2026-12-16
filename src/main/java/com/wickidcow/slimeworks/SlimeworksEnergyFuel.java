@@ -63,8 +63,11 @@ final class SlimeworksEnergyFuel {
         Debit savedDebit(UUID generator, int slot);
     }
 
+    /** Historical evidence only. None of these values can resume an interrupted reservation. */
+    sealed interface Evidence permits Plan, Debit, Credit {}
+
     /** The operation belongs to the plan. An empty slot is explicit, never an unavailable read. */
-    record Debit(Plan plan, long revision, int remaining, String unitSha256) {
+    record Debit(Plan plan, long revision, int remaining, String unitSha256) implements Evidence {
         Debit {
             if (revision != plan.input().revision() + 1 || remaining != plan.remainingItems() ||
                     !(remaining == 0 ? "" : plan.input().unitSha256()).equals(unitSha256))
@@ -73,7 +76,7 @@ final class SlimeworksEnergyFuel {
     }
 
     /** Isolated, quarantined generator credit. Never a spendable component balance. */
-    record Credit(Debit debit, long before, long units, long after) {
+    record Credit(Debit debit, long before, long units, long after) implements Evidence {
         Credit {
             var plan = debit.plan();
             if (before != plan.storedBefore() || units != plan.input().units() || after != plan.proposedAfter())
@@ -86,7 +89,7 @@ final class SlimeworksEnergyFuel {
         }
     }
 
-    record Plan(State before, UUID operation, long tick, Input input) {
+    record Plan(State before, UUID operation, long tick, Input input) implements Evidence {
         Plan {
             Objects.requireNonNull(operation);
             var node = before.nodes().get(input.generator());
@@ -103,6 +106,12 @@ final class SlimeworksEnergyFuel {
 
         boolean current(Reader reader) {
             return current(reader, () -> input.equals(reader.fuel(input.generator())));
+        }
+
+        boolean matchesSaved(Debit recorded, SlimeworksEnergyTopology.Reader guarded,
+                             SavedOwner owner, java.util.function.BooleanSupplier valid) {
+            return equals(recorded.plan()) && current(guarded, () -> valid.getAsBoolean() &&
+                    recorded.equals(owner.savedDebit(input.generator(), input.slot()))) && valid.getAsBoolean();
         }
 
         private boolean current(SlimeworksEnergyTopology.Reader reader, java.util.function.BooleanSupplier matches) {
@@ -157,9 +166,7 @@ final class SlimeworksEnergyFuel {
             if (key == null || key != ownerKey || recorded == null || !plan.equals(recorded.plan()) ||
                     !gate.compareAndSet(Gate.DEBITING, Gate.CHECKING_SAVE)) return false;
             try {
-                var input = plan.input();
-                return plan.current(guarded, () -> gate.get() == Gate.CHECKING_SAVE &&
-                        recorded.equals(owner.savedDebit(input.generator(), input.slot()))) &&
+                return plan.matchesSaved(recorded, guarded, owner, () -> gate.get() == Gate.CHECKING_SAVE) &&
                         gate.compareAndSet(Gate.CHECKING_SAVE, Gate.SAVED);
             } finally {
                 gate.compareAndSet(Gate.CHECKING_SAVE, Gate.CLOSED);
@@ -233,8 +240,10 @@ final class SlimeworksEnergyFuel {
         out.writeLong(plan.proposedAfter());
     }
 
-    static Plan inspect(byte[] bytes, State before, byte[] checkpoint) throws IOException {
-        if (bytes.length > MAX_BYTES) throw new IOException("Oversized fuel intent");
+    // Decode the canonical prefix once. A torn or unknown suffix must never fall
+    // back to a shorter, otherwise valid record.
+    static Evidence inspectEvidence(byte[] bytes, State before, byte[] checkpoint) throws IOException {
+        if (bytes.length > MAX_WITH_CREDIT) throw new IOException("Oversized fuel evidence");
         try (var in = new DataInputStream(new ByteArrayInputStream(bytes))) {
             if (in.readInt() != MAGIC) throw new IOException("Not a fuel intent");
             UUID operation = readId(in);
@@ -242,11 +251,34 @@ final class SlimeworksEnergyFuel {
             var input = new Input(readId(in), readId(in), in.readInt(), in.readLong(), in.readInt(),
                     in.readUTF(), in.readUTF(), in.readLong());
             var plan = new Plan(before, operation, tick, input);
-            if (!Arrays.equals(bytes, encode(plan, checkpoint))) throw new IOException("Inconsistent fuel intent");
-            return plan;
+            byte[] intent = encode(plan, checkpoint);
+            int split = intent.length;
+            if (bytes.length < split || !Arrays.equals(bytes, 0, split, intent, 0, split))
+                throw new IOException("Inconsistent fuel intent");
+            if (bytes.length == split) return plan;
+
+            int end = split + DEBIT_BYTES;
+            if (bytes.length != end && bytes.length != end + CREDIT_BYTES)
+                throw new IOException("Incomplete or unexpected fuel evidence");
+            var debit = new Debit(plan, input.revision() + 1, plan.remainingItems(),
+                    plan.remainingItems() == 0 ? "" : input.unitSha256());
+            if (!Arrays.equals(Arrays.copyOfRange(bytes, split, end), debitTrailer(debit, intent)))
+                throw new IOException("Fuel debit does not match its intent");
+            if (bytes.length == end) return debit;
+
+            var credit = Credit.forDebit(debit);
+            if (!Arrays.equals(Arrays.copyOfRange(bytes, end, bytes.length),
+                    creditTrailer(credit, Arrays.copyOf(bytes, end))))
+                throw new IOException("Fuel credit does not match its debit");
+            return credit;
         } catch (IllegalArgumentException invalid) {
             throw new IOException("Invalid fuel intent", invalid);
         }
+    }
+
+    static Plan inspect(byte[] bytes, State before, byte[] checkpoint) throws IOException {
+        if (inspectEvidence(bytes, before, checkpoint) instanceof Plan plan) return plan;
+        throw new IOException("Expected only a fuel intent");
     }
 
     // SWD v1 follows the intact SWF intent. Every field is determined by the
@@ -266,16 +298,8 @@ final class SlimeworksEnergyFuel {
     }
 
     static Debit inspectDebit(byte[] bytes, State before, byte[] checkpoint) throws IOException {
-        if (bytes.length <= DEBIT_BYTES || bytes.length > MAX_WITH_DEBIT)
-            throw new IOException("Invalid fuel debit length");
-        int split = bytes.length - DEBIT_BYTES;
-        byte[] intent = Arrays.copyOf(bytes, split);
-        var plan = inspect(intent, before, checkpoint);
-        var debit = new Debit(plan, plan.input().revision() + 1, plan.remainingItems(),
-                plan.remainingItems() == 0 ? "" : plan.input().unitSha256());
-        if (!Arrays.equals(Arrays.copyOfRange(bytes, split, bytes.length), debitTrailer(debit, intent)))
-            throw new IOException("Fuel debit does not match its intent");
-        return debit;
+        if (inspectEvidence(bytes, before, checkpoint) instanceof Debit result) return result;
+        throw new IOException("Expected a fuel debit receipt");
     }
 
     // SWC v1 commits the generator-only amount to the entire SWF + SWD prefix.
@@ -294,14 +318,8 @@ final class SlimeworksEnergyFuel {
     }
 
     static Credit inspectCredit(byte[] bytes, State before, byte[] checkpoint) throws IOException {
-        if (bytes.length <= CREDIT_BYTES || bytes.length > MAX_WITH_CREDIT)
-            throw new IOException("Invalid fuel credit length");
-        int split = bytes.length - CREDIT_BYTES;
-        byte[] prefix = Arrays.copyOf(bytes, split);
-        var credit = Credit.forDebit(inspectDebit(prefix, before, checkpoint));
-        if (!Arrays.equals(Arrays.copyOfRange(bytes, split, bytes.length), creditTrailer(credit, prefix)))
-            throw new IOException("Fuel credit does not match its debit");
-        return credit;
+        if (inspectEvidence(bytes, before, checkpoint) instanceof Credit result) return result;
+        throw new IOException("Expected a fuel credit receipt");
     }
 
     static String unitDigest(byte[] image) throws IOException {

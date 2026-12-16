@@ -161,6 +161,14 @@ The reader requires the exact plain-coal remainder and eight other empty slots. 
 
 The two-JVM Paper check stages separate four-to-three and one-to-zero fixtures. The test invokes the installed coal writer through the index. It checks denied authority, changed revision, unrelated stock, changed count and duplicate calls. It simulates the storage worker handoff using a test-only reservation so the server thread never waits for disk. Separate JUnit tests exercise actual forced intents and receipt writes with synthetic owners. After a clean restart it reconstructs the expected operations from separate chunk metadata and fixed test inputs, checks both inventories and exercises refusal paths. That metadata shares the world save with the tiles. It cannot establish crash ordering, exclusive access or a production save barrier. No receipt is replayed and no energy becomes spendable.
 
+## Fuel restart comparison
+
+On a storage worker, `inspectFuelEvidence` reads one locked checkpoint and pending file for a known epoch and minimum store revision. It returns the exact complete intent, debit or credit. It rejects an invalid prefix, partial trailer or extra bytes. Loss of a whole trailer is indistinguishable from an earlier complete stage. The result describes only the bytes observed under the lock.
+
+On the owner thread, `matchesSavedFuel` refuses an intent without reading the world. For a debit or credit it compares the independently saved operation and current slot before and after bounded discovery of the original component. The check shares the index limit of four attempts per tick. It yields to active watches, observes unloads and inventory changes during comparison, and releases its temporary watch on return. Never use the worker result itself as the independent save proof.
+
+A match cannot prove crash ordering or freshness after the observation. Every outcome leaves the pending file in quarantine. Never resume consumption, refund fuel, publish energy or clear the file from this check. JUnit pairs real files with synthetic owners. The Paper restart fixture separately uses reconstructed evidence on saved tiles.
+
 ## Fuel reservation lifecycle
 
 The inactive owner index now admits a fuel proposal through `prepareFuel`. Fuel and transfer requests share the limit of four scheduling attempts per tick and 32 outstanding watches per index. Before reading the live slot or probing neighbors, the index watches the component, its installations and face boundaries. A competing reservation for the same component revokes the earlier proposal and refuses the new one.

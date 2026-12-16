@@ -131,6 +131,33 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
                 reservation.confirmSave(ownerKey, watch.guard(owner), owner);
     }
 
+    /**
+     * Compare a historical worker observation with an independent saved owner.
+     * A match is diagnostic only. Never recreate a permit or release the disk fence.
+     */
+    boolean matchesSavedFuel(long tick, SlimeworksEnergyFuel.Evidence evidence,
+                             SlimeworksEnergyFuel.SavedOwner owner) {
+        requireOwner();
+        if (evidence == null || owner == null || !charge(tick, tick)) return false;
+        var debit = switch (evidence) {
+            case SlimeworksEnergyFuel.Plan ignored -> null;
+            case SlimeworksEnergyFuel.Debit recorded -> recorded;
+            case SlimeworksEnergyFuel.Credit credit -> credit.debit();
+        };
+        if (debit == null) return false;
+        var plan = debit.plan();
+        if (epochs.size() >= MAX_RESERVATIONS) return false;
+        var watch = new Watch(new Footprint(plan.before()), null);
+        if (!attach(watch, false)) return false;
+        try {
+            watch.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
+            generators.put(watch.generator, watch);
+            return plan.matchesSaved(debit, watch.guard(owner), owner, () -> !watch.revoked);
+        } finally {
+            discard(watch);
+        }
+    }
+
     /** Only a proven pre-worker cancellation can free this component for reuse. */
     boolean cancelFuel(Prepared submission) {
         requireOwner();
@@ -222,15 +249,20 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     }
 
     private boolean attach(Watch watch) {
+        return attach(watch, true);
+    }
+
+    // Historical diagnostics must yield to live work without revoking it.
+    private boolean attach(Watch watch, boolean revokeConflicts) {
         if (closed) return false;
         var state = watch.footprint.before();
         // Check the entire proposal before inserting any keys. Two components can
         // share empty faces, but no node can occupy another component's boundary.
-        boolean conflict = revokeConflict(epochs.get(state.componentEpoch()));
+        boolean conflict = conflicts(epochs.get(state.componentEpoch()), revokeConflicts);
         for (var node : state.nodes().values()) {
-            conflict |= revokeConflict(installations.get(node.installation()));
+            conflict |= conflicts(installations.get(node.installation()), revokeConflicts);
             for (var existing : blocks.getOrDefault(Position.of(node), Set.of()))
-                conflict |= revokeConflict(existing);
+                conflict |= conflicts(existing, revokeConflicts);
         }
         if (conflict || epochs.size() >= MAX_RESERVATIONS) return false;
 
@@ -242,9 +274,9 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         return true;
     }
 
-    private static boolean revokeConflict(Watch existing) {
+    private static boolean conflicts(Watch existing, boolean revoke) {
         if (existing == null) return false;
-        existing.revoke();
+        if (revoke) existing.revoke();
         return true;
     }
 
