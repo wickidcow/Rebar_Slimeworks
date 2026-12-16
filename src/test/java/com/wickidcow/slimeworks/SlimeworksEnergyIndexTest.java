@@ -75,6 +75,46 @@ class SlimeworksEnergyIndexTest {
         return SlimeworksEnergyTickJournal.prepare(state, plan, pair).orElseThrow();
     }
 
+    @Test void onlyOriginalLiveWatchCanPromoteAndDiscardCannotDetachItsSuccessor() {
+        var ticket = proposal(WORLD, 0, 1, 1, 10);
+        var equivalent = proposal(WORLD, 0, 1, 1, 10);
+        assertEquals(ticket.before(), equivalent.before());
+        var stale = index.observe(ticket.before()).orElseThrow();
+        index.discard(stale);
+        var watch = index.observe(ticket.before()).orElseThrow();
+        index.discard(stale);
+        assertTrue(index.schedule(10, ticket, stale).isEmpty());
+        assertTrue(index.schedule(10, equivalent, watch).isEmpty());
+        try (var other = new SlimeworksEnergyIndex()) {
+            other.discard(watch);
+            assertTrue(other.schedule(10, ticket, watch).isEmpty());
+        }
+        assertTrue(index.schedule(9, ticket, watch).isEmpty());
+        var active = index.schedule(10, ticket, watch).orElseThrow();
+        assertTrue(index.schedule(10, ticket, watch).isEmpty());
+        index.discard(watch);
+        index.blockChanged(new Position(WORLD, 2, 64, 0));
+        assertEquals(Notice.REVOKED, active.notice());
+        assertTrue(index.cancel(active));
+    }
+
+    @Test void queuedAndActiveWatchesShareCapacityAndTickBudget() {
+        var ticket = proposal(WORLD, 0, 1, 1, 20);
+        var watch = index.observe(ticket.before()).orElseThrow();
+        for (int i = 1; i < SlimeworksEnergyIndex.MAX_RESERVATIONS; i++) {
+            var other = proposal(WORLD, 4 * i, i + 1, i + 1, 20);
+            if (i <= SlimeworksEnergyIndex.MAX_ATTEMPTS_PER_TICK)
+                assertTrue(index.schedule(20, other).isPresent());
+            else assertTrue(index.observe(other.before()).isPresent());
+        }
+        assertTrue(index.observe(proposal(WORLD, 200, 100, 100, 20).before()).isEmpty());
+        assertTrue(index.schedule(20, ticket, watch).isEmpty());
+        assertFalse(watch.revoked());
+        index.close();
+        assertTrue(watch.revoked());
+        assertTrue(index.observe(ticket.before()).isEmpty());
+    }
+
     @Test void fullIndexRefusesBeforeDiskAndNeverEvictsAnIndependentWatch() throws Exception {
         var watches = new ArrayList<Reservation>();
         for (int i = 0; i < SlimeworksEnergyIndex.MAX_RESERVATIONS; i++) {

@@ -106,7 +106,7 @@ A passing observation cannot freeze the world. Before live use, the component ow
 
 ## Reservation lifecycle events
 
-Each reservation computes its boundary once from the immutable ticket. The index covers up to 256 nodes and all six faces of each node, including empty positions. A new neighbor can change the component, and an unloaded neighboring chunk can hide one. Chunk coordinates use signed shifts so block -1 belongs to chunk -1. Neither event lookup nor revocation reads a tile or waits for disk.
+Each watch computes its boundary once from the immutable component state. The index covers up to 256 nodes and all six faces of each node, including empty positions. A new neighbor can change the component, and an unloaded neighboring chunk can hide one. Chunk coordinates use signed shifts so block -1 belongs to chunk -1. Neither event lookup nor revocation reads a tile or waits for disk.
 
 The inactive `SlimeworksEnergyLifecycle` adapter observes world and chunk unloads, block breaks and placements. It skips cancelled events and denied placements. It checks at most 16 replacement states per multi-placement. Larger lists conservatively invalidate every indexed reservation in that world. A matching notification records `REVOKED` if it stops publication or `PUBLICATION_CLAIMED` if the worker already won. In both cases keep the component unavailable for reconciliation. `NONE` only means no matching notification was recorded.
 
@@ -115,12 +115,12 @@ The inactive `SlimeworksEnergyLifecycle` adapter observes world and chunk unload
 
 ## Shared reservation index
 
-`SlimeworksEnergyIndex` routes block, chunk and world events to the affected reservations on its creating thread. The test limit is 32 simultaneous reservations, each with at most 256 nodes. Event handlers look up only the matching bucket. A face shared by two otherwise separate networks belongs to both watches. A changed block in that gap revokes both transfers. No handler loads chunks, reads inventory contents or waits for the worker.
+`SlimeworksEnergyIndex` routes block, chunk and world events to the affected reservations on its creating thread. The test limit is 32 watches shared by queued observations and active reservations, each with at most 256 nodes. Event handlers look up only the matching bucket. A face shared by two otherwise separate networks belongs to both watches. A changed block in that gap revokes both transfers. No handler loads chunks, reads inventory contents or waits for the worker.
 
 ### Reserve capacity before a pending write
 
-1. On the owner thread, pass the trusted monotonic tick and a matching proposal to `schedule`. The test limit is four attempts per tick per index, including conflicts and full-capacity refusals. Skipped ticks earn no extra attempts. A ticket from another tick or a clock rollback is refused before boundary construction.
-2. Scheduling installs a watch before dispatch. A duplicate component epoch, reused installation UUID, occupied position or direct face connection revokes conflicting watches and rejects the new proposal. An independent proposal at capacity is refused without eviction. Neither refusal sends a new ticket to disk.
+1. For direct scheduling on the owner thread, pass the trusted monotonic tick and a matching proposal to `schedule`. The test limit is four attempts per tick per index, including conflicts and full-capacity refusals. Skipped ticks earn no extra attempts. A ticket from another tick or a clock rollback is refused before boundary construction.
+2. Direct scheduling installs a watch before dispatch. A duplicate component epoch, reused installation UUID, occupied position or direct face connection revokes conflicting watches and rejects the new proposal. An independent proposal at capacity is refused without eviction. Neither refusal sends a new ticket to disk.
 3. On the storage worker, call `reserveScheduled` once with that watch. Revocation before the worker claims it leaves the ready image intact. While the worker holds the claim, cancellation vetoes settlement and retains the slot until the worker finishes. A veto racing disk I/O can still leave a pending image. Preserve it for reconciliation. A failed or duplicate call gives no authority to retry or run a machine.
 4. Only after worker success, call `recheck` on the original index with the authenticated epoch and fresh world reader. Only a successful observation can proceed to settlement. Deliver the worker's durable receipt to `complete`. It must identify the exact indexed reservation. Replaying an older receipt cannot detach a successor.
 5. Use `cancel` on the owner thread to retire a failed watch once the pending write has stopped. Publication already claimed by the settlement worker blocks cancellation. A late lifecycle notice blocks ordinary completion even with a receipt. Closing the index revokes outstanding watches and refuses further work.
@@ -136,6 +136,14 @@ Production registration remains disabled. Continuous revision tracking from disc
 - At most 32 components can be waiting, running or held for reconciliation in one scheduler. Admission reserves the epoch, installation IDs and positions. A direct face connection to an existing component requires fresh topology discovery. Duplicate offers cannot move an accepted request forward.
 - Each strictly newer tick takes up to four completed writes and starts up to four waiting components in arrival order. Collect completed writes before dispatching more work so a fast response cannot consume two turns for the same component. A failed or unloaded observation spends a turn. No catch-up occurs after a tick gap. Resubmit at the tail with current evidence for another turn. With a full queue the last accepted request gets a turn within eight scheduler ticks.
 - Each start performs at most two bounded discoveries. Each completed reservation needs at most one further discovery. A delayed writer does not hold up other returned results. Single-use tasks publish their outcome through a concurrent queue with at most one outstanding result per active reservation. The worker never calls the reader. No owner operation waits on a store lock.
+
+### Lifecycle events while waiting and discovering
+
+A successful scheduler offer indexes the ready state before the first live callback. Block changes on a node or any of its six faces, boundary chunk unloads and world unloads invalidate the matching watches. Reloading identical tiles cannot clear a notice. A revoked request spends its normal FIFO turn and returns `DEFERRED` without dispatch. If an event arrives inside a probe, that callback may finish but subsequent probes stop accessing the live reader.
+
+The scheduler promotes the same watch in place only for its original state object, index and tick-matched ticket. No event bucket is detached during promotion. A failed observation releases only its own queued watch. After promotion the existing reservation and publication rules apply. Indexing the footprint now costs work at offer time, so the caller must bound submissions as well as tick work.
+
+The Java tests simulate a shared face change, a negative boundary chunk unload, a final epoch callback and a 32-component backlog. The Paper fixture delivers a synthetic chunk unload directly to the listener before promotion and checks a fresh watch. This leaves actual unload during a transfer, events before admission, missing event sources and trustworthy monotonic revisions to qualify.
 
 ### Reading scheduler results
 

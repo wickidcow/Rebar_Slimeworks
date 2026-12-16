@@ -40,13 +40,15 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     record Chunk(UUID world, int x, int z) {}
 
     /** Same six-face boundary as discovery, computed once before attaching a watch. */
-    private static final class Footprint {
+    static final class Footprint {
+        private final State before;
         private final UUID world;
         private final HashSet<Position> blocks = new HashSet<>();
         private final HashSet<Chunk> chunks = new HashSet<>();
 
-        Footprint(Ticket ticket) {
-            var nodes = ticket.before().nodes().values();
+        Footprint(State before) {
+            this.before = before;
+            var nodes = before.nodes().values();
             world = nodes.iterator().next().world();
             for (var node : nodes) {
                 var position = Position.of(node);
@@ -56,6 +58,10 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             for (var block : blocks) chunks.add(new Chunk(world, block.x() >> 4, block.z() >> 4));
         }
 
+        State before() { return before; }
+        UUID world() { return world; }
+        Set<Chunk> chunks() { return Collections.unmodifiableSet(chunks); }
+        Set<Position> blocks() { return Collections.unmodifiableSet(blocks); }
         boolean inWorld(UUID id) { return world.equals(id); }
         boolean inChunk(UUID id, int x, int z) { return inWorld(id) && chunks.contains(new Chunk(id, x, z)); }
         boolean contains(Position position) { return blocks.contains(position); }
@@ -80,24 +86,23 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         private volatile Notice notice = Notice.NONE;
 
         private Reservation(Ticket ticket) {
-            this(ticket, null, Gate.OPEN);
+            this(ticket, null, Gate.OPEN, new Footprint(ticket.before()));
         }
 
-        static Reservation scheduled(Ticket ticket, Object ownerKey) {
-            return new Reservation(ticket, Objects.requireNonNull(ownerKey), Gate.SCHEDULED);
+        static Reservation scheduled(Ticket ticket, Object ownerKey, Footprint footprint) {
+            if (ticket.before() != footprint.before()) throw new IllegalArgumentException("Wrong energy footprint");
+            return new Reservation(ticket, Objects.requireNonNull(ownerKey), Gate.SCHEDULED, footprint);
         }
 
-        private Reservation(Ticket ticket, Object ownerKey, Gate initial) {
+        private Reservation(Ticket ticket, Object ownerKey, Gate initial, Footprint footprint) {
             this.ticket = ticket;
             this.ownerKey = ownerKey;
             gate = new AtomicReference<>(initial);
-            footprint = new Footprint(ticket);
+            this.footprint = footprint;
         }
 
         State before() { return ticket.before(); }
-        UUID world() { return footprint.world; }
-        Set<Chunk> chunks() { return Collections.unmodifiableSet(footprint.chunks); }
-        Set<Position> blocks() { return Collections.unmodifiableSet(footprint.blocks); }
+        Footprint footprint() { return footprint; }
         Notice notice() { return notice; }
 
         void worldUnavailable(UUID world) {

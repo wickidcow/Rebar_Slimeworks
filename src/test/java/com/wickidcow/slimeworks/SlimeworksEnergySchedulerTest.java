@@ -189,17 +189,98 @@ class SlimeworksEnergySchedulerTest {
         }
     }
 
+    @Test void queuedBoundaryUnloadSurvivesReloadWithoutBlockingUnrelatedWork() throws Exception {
+        var pair = new Pair(1, 0);
+        var request = request(pair);
+        var other = request(new Pair(2, 8));
+        assertTrue(scheduler.offer(request));
+        assertTrue(scheduler.offer(other));
+        // The reader can see the exact same nodes and revision again after reload.
+        index.chunkUnavailable(WORLD, -1, 0);
+        var results = scheduler.tick(1);
+        assertEquals(List.of(new Result(request.epoch(), Status.DEFERRED, null, null)), results);
+        assertEquals(0, pair.probes);
+        assertEquals(request.before(), request.store().snapshot());
+        assertEquals(1, writes.size());
+        runWorker(writes.removeFirst());
+        assertEquals(Phase.PENDING, other.store().snapshot().phase());
+        assertTrue(scheduler.offer(request));
+        assertTrue(scheduler.tick(2).isEmpty());
+        assertTrue(pair.probes > 0);
+        assertEquals(2, writes.size());
+    }
+
+    @Test void changedSharedFaceDuringDiscoveryDefersBothQueuedOwners() throws Exception {
+        var pair = new Pair(1, 0);
+        var neighbor = new Pair(2, 3);
+        var first = request(pair);
+        var second = request(neighbor);
+        assertTrue(scheduler.offer(first));
+        assertTrue(scheduler.offer(second));
+        pair.duringProbe = () -> index.blockChanged(new Position(WORLD, 2, 64, 0));
+        assertEquals(List.of(new Result(first.epoch(), Status.DEFERRED, null, null),
+                new Result(second.epoch(), Status.DEFERRED, null, null)), scheduler.tick(1));
+        assertEquals(1, pair.probes);
+        assertEquals(0, neighbor.probes);
+        assertTrue(writes.isEmpty());
+        assertEquals(first.before(), first.store().snapshot());
+        assertEquals(second.before(), second.store().snapshot());
+    }
+
+    @Test void unloadInFinalEpochCallbackCannotSlipBetweenDiscoveryAndDispatch() throws Exception {
+        var pair = new Pair(1, 0);
+        var request = request(pair);
+        assertTrue(scheduler.offer(new Request(request.before(), pair, () -> {
+            if (pair.probes > 0) index.worldUnavailable(WORLD);
+            return pair.epoch;
+        }, 8, request.store())));
+        assertEquals(List.of(new Result(pair.epoch, Status.DEFERRED, null, null)), scheduler.tick(1));
+        assertTrue(writes.isEmpty());
+        assertEquals(request.before(), request.store().snapshot());
+        assertTrue(scheduler.offer(request));
+        scheduler.tick(2);
+        runWorker(writes.removeFirst());
+        scheduler.tick(3);
+        runWorker(writes.removeFirst());
+        assertEquals(Status.SETTLED, scheduler.tick(4).getFirst().status());
+        assertEquals(5, request.store().snapshot().nodes().get(pair.generator.installation()).stored());
+    }
+
+    @Test void invalidatedBacklogSpendsFifoTurnsWithoutReadingWorldOrWritingDisk() throws Exception {
+        var requests = new ArrayList<Request>();
+        for (int i = 0; i < SlimeworksEnergyScheduler.MAX_COMPONENTS; i++) {
+            var request = request(new Pair(i, i * 4));
+            assertTrue(scheduler.offer(request));
+            requests.add(request);
+        }
+        index.worldUnavailable(WORLD);
+        for (int i = 0; i < requests.size(); i += SlimeworksEnergyScheduler.MAX_STARTS) {
+            var results = scheduler.tick(i + 1);
+            assertEquals(SlimeworksEnergyScheduler.MAX_STARTS, results.size());
+            for (int j = 0; j < results.size(); j++) {
+                var request = requests.get(i + j);
+                assertEquals(new Result(request.epoch(), Status.DEFERRED, null, null), results.get(j));
+                assertEquals(0, ((Pair) request.reader()).probes);
+                assertEquals(request.before(), request.store().snapshot());
+                assertTrue(scheduler.offer(request));
+            }
+        }
+        assertTrue(writes.isEmpty());
+    }
+
     @Test void unloadDuringRecheckCannotReenterOrSubmitSettlement() throws Exception {
         var pair = new Pair(1, 0);
         var request = request(pair);
         assertTrue(scheduler.offer(request));
         scheduler.tick(1);
         runWorker(writes.removeFirst());
+        int before = pair.probes;
         pair.duringProbe = () -> {
             assertTrue(scheduler.tick(500).isEmpty());
             index.chunkUnavailable(WORLD, -1, 0);
         };
         assertEquals(Status.FENCED, scheduler.tick(2).getFirst().status());
+        assertEquals(before + 1, pair.probes);
         assertEquals(Phase.PENDING, request.store().snapshot().phase());
         assertTrue(writes.isEmpty());
         var other = request(new Pair(2, 8));

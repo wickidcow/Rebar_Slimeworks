@@ -114,8 +114,23 @@ final class EnergyTileNativeChecks {
         var manager = Bukkit.getPluginManager();
         try {
             manager.registerEvents(listener, manager.getPlugin("SlimeworksNativeChecks"));
-            // Route a boundary change before the storage worker has even claimed the ticket.
-            var scheduled = (Optional<?>) invoke(index, "schedule", new Class<?>[]{long.class, TICKET}, 1L, ticket);
+            // Exercise the queue window with the same visible tiles and unchanged revision.
+            var watchType = type("SlimeworksEnergyIndex$Watch");
+            var state = invoke(ticket, "before", new Class<?>[0]);
+            var observe = new Class<?>[]{STATE};
+            var promote = new Class<?>[]{long.class, TICKET, watchType};
+            var queued = ((Optional<?>) invoke(index, "observe", observe, state)).orElseThrow();
+            deliver(listener, new ChunkUnloadEvent(source.getChunk(), true));
+            if (!((boolean) invoke(queued, "revoked", new Class<?>[0])) ||
+                    ((Optional<?>) invoke(index, "schedule", promote, 1L, ticket, queued)).isPresent())
+                throw new AssertionError("Queued energy observation survived chunk unload");
+            invoke(index, "discard", new Class<?>[]{watchType}, queued);
+
+            var fresh = ((Optional<?>) invoke(index, "observe", observe, state)).orElseThrow();
+            deliver(listener, cancelled);
+            deliver(listener, denied);
+            deliver(listener, new BlockBreakEvent(outside, player));
+            var scheduled = (Optional<?>) invoke(index, "schedule", promote, 1L, ticket, fresh);
             Object waiting = scheduled.orElseThrow(() -> new AssertionError("Idle energy scheduling failed"));
             deliver(listener, multi);
             if (!"REVOKED".equals(invoke(waiting, "notice", new Class<?>[0]).toString()) ||

@@ -1,5 +1,6 @@
 package com.wickidcow.slimeworks;
 
+import com.wickidcow.slimeworks.SlimeworksEnergyIndex.Watch;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Receipt;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Reservation;
 import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.Phase;
@@ -51,10 +52,12 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
         UUID epoch() { return before.componentEpoch(); }
     }
 
+    private record Waiting(Request request, Watch watch) {}
+
     private final Thread owner = Thread.currentThread();
     private final SlimeworksEnergyIndex index;
     private final Executor worker;
-    private final ArrayDeque<Request> waiting = new ArrayDeque<>();
+    private final ArrayDeque<Waiting> waiting = new ArrayDeque<>();
     private final Map<Reservation, Request> running = new HashMap<>();
     // One single-use worker callback per running watch, including rejected submissions.
     private final Queue<Write> completed = new ConcurrentLinkedQueue<>();
@@ -82,10 +85,12 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
             if (installations.contains(node.installation()) || positions.contains(at)
                     || at.neighbors().stream().anyMatch(positions::contains)) return false;
         }
+        var watch = index.observe(state);
+        if (watch.isEmpty()) return false;
         epochs.add(request.epoch());
         installations.addAll(state.nodes().keySet());
         for (var node : state.nodes().values()) positions.add(Position.of(node));
-        waiting.addLast(request);
+        waiting.addLast(new Waiting(request, watch.get()));
         return true;
     }
 
@@ -113,32 +118,37 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
         }
     }
 
-    private void start(Request request, long tick, List<Result> results) {
+    private void start(Waiting entry, long tick, List<Result> results) {
+        var request = entry.request();
+        var watch = entry.watch();
         Optional<Ticket> ticket;
         try {
-            ticket = prepare(request, tick);
+            ticket = watch.revoked() ? Optional.empty() : prepare(request, watch, tick);
         } catch (RuntimeException unavailable) {
+            index.discard(watch);
             release(request, results, null, unavailable);
             return;
         }
-        var watch = ticket.flatMap(plan -> index.schedule(tick, plan));
-        if (watch.isEmpty()) {
+        var reservation = ticket.flatMap(plan -> index.schedule(tick, plan, watch));
+        if (reservation.isEmpty()) {
+            index.discard(watch);
             release(request, results, null, null);
             return;
         }
-        running.put(watch.get(), request);
-        dispatch(request, watch.get(), ticket.orElseThrow(), false);
+        running.put(reservation.get(), request);
+        dispatch(request, reservation.get(), ticket.orElseThrow(), false);
     }
 
-    private Optional<Ticket> prepare(Request request, long tick) {
+    private Optional<Ticket> prepare(Request request, Watch watch, long tick) {
         var state = request.before();
         if (tick <= state.lastSettledTick() || !request.epoch().equals(request.liveEpoch().get()) || closed)
             return Optional.empty();
         var seed = Position.of(state.nodes().values().iterator().next());
-        var plan = SlimeworksEnergyPreflight.propose(seed, request.reader(), tick);
+        var reader = watch.guard(request.reader());
+        var plan = SlimeworksEnergyPreflight.propose(seed, reader, tick);
         if (closed || plan.status() != SlimeworksEnergyPreflight.Status.PLANNED) return Optional.empty();
-        var ticket = SlimeworksEnergyTickJournal.prepare(state, plan.candidate(), request.reader());
-        return ticket.isPresent() && request.epoch().equals(request.liveEpoch().get()) && !closed
+        var ticket = SlimeworksEnergyTickJournal.prepare(state, plan.candidate(), reader);
+        return ticket.isPresent() && !watch.revoked() && request.epoch().equals(request.liveEpoch().get()) && !closed
                 ? ticket : Optional.empty();
     }
 
