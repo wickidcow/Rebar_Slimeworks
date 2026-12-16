@@ -391,6 +391,37 @@ item:
   cooling_unit:
     name: "Cooling Unit"
 
+  # Electricity hardware can be crafted but has NO active installed power
+  # behavior. Do not imply its buffer is live or usable.
+  energy_regulator:
+    name: "Energy Regulator"
+    lore: |-
+      <arrow> Energy network Core hardware (development)
+      <arrow> Craftable; placement and power are disabled
+  energy_connector:
+    name: "Energy Connector"
+    lore: |-
+      <arrow> Craft eight per Enhanced Crafting Table recipe
+      <arrow> Electricity installation is not active yet
+  small_capacitor:
+    name: "Small Energy Capacitor"
+    lore: "<arrow> Staged storage hardware; cannot be placed or charged"
+  medium_capacitor:
+    name: "Medium Energy Capacitor"
+    lore: "<arrow> Staged storage hardware; cannot be placed or charged"
+  big_capacitor:
+    name: "Big Energy Capacitor"
+    lore: "<arrow> Staged storage hardware; cannot be placed or charged"
+  large_capacitor:
+    name: "Large Energy Capacitor"
+    lore: "<arrow> Staged storage hardware; cannot be placed or charged"
+  carbonado_edged_capacitor:
+    name: "Carbonado-Edged Energy Capacitor"
+    lore: "<arrow> Staged storage hardware; cannot be placed or charged"
+  energized_capacitor:
+    name: "Energized Energy Capacitor"
+    lore: "<arrow> Staged storage hardware; cannot be placed or charged"
+
   chain:
     name: "Chain"
 
