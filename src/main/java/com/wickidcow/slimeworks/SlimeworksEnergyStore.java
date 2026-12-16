@@ -289,7 +289,13 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         void invalidate() { prepared.invalidate(); }
 
         boolean revalidate(SlimeworksEnergyFuel.Reader live) {
-            if (!prepared.beginCheck()) return false;
+            return revalidate(live, null);
+        }
+
+        SlimeworksEnergyFuel.Prepared submission() { return prepared; }
+
+        boolean revalidate(SlimeworksEnergyFuel.Reader live, Object ownerKey) {
+            if (!prepared.beginCheck(ownerKey)) return false;
             try {
                 return prepared.plan().current(live) && prepared.finishCheck();
             } finally {

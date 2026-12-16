@@ -6,10 +6,15 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
+import org.bukkit.inventory.Inventory;
 
 import java.util.Objects;
 
@@ -59,6 +64,35 @@ final class SlimeworksEnergyLifecycle implements Listener {
                         state.getX(), state.getY(), state.getZ()));
             }
         }
+    }
+
+    // These notifications veto a proposal even if the same stack reappears.
+    // They neither cancel vanilla actions nor infer how many items moved.
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTransfer(InventoryMoveItemEvent event) {
+        if (!index.watchingFuel()) return;
+        touched(event.getSource());
+        touched(event.getDestination());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onOpen(InventoryOpenEvent event) {
+        if (index.watchingFuel()) touched(event.getInventory());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDispense(BlockDispenseEvent event) {
+        if (!index.watchingFuel()) return;
+        var block = event.getBlock();
+        index.fuelChanged(new Position(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ()));
+    }
+
+    private void touched(Inventory inventory) {
+        if (inventory.getType() != InventoryType.DISPENSER) return;
+        var location = inventory.getLocation();
+        if (location != null && location.isWorldLoaded())
+            index.fuelChanged(new Position(location.getWorld().getUID(),
+                    location.getBlockX(), location.getBlockY(), location.getBlockZ()));
     }
 
     private void changed(Block block) {

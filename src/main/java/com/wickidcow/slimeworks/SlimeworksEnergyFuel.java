@@ -79,23 +79,41 @@ final class SlimeworksEnergyFuel {
     /** Only a successful live observation can issue a submission. Inspection never does. */
     static final class Prepared {
         private final Plan plan;
-        private enum Gate { FRESH, SUBMITTED, CHECKING, CLOSED }
+        private final Object ownerKey;
+        private enum Gate { FRESH, CANCELLED_BEFORE_WRITE, SUBMITTED, CHECKING, CLOSED }
         private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.FRESH);
 
-        private Prepared(Plan plan) { this.plan = plan; }
+        private Prepared(Plan plan, Object ownerKey) {
+            this.plan = plan;
+            this.ownerKey = ownerKey;
+        }
 
         Plan plan() { return plan; }
-        void invalidate() { gate.set(Gate.CLOSED); }
+        // Cancellation must never erase evidence that the worker won the claim race.
+        void invalidate() {
+            gate.updateAndGet(previous -> switch (previous) {
+                case FRESH, CANCELLED_BEFORE_WRITE -> Gate.CANCELLED_BEFORE_WRITE;
+                default -> Gate.CLOSED;
+            });
+        }
+        boolean cancelledBeforeWrite() { return gate.get() == Gate.CANCELLED_BEFORE_WRITE; }
         boolean claim() { return gate.compareAndSet(Gate.FRESH, Gate.SUBMITTED); }
-        boolean beginCheck() { return gate.compareAndSet(Gate.SUBMITTED, Gate.CHECKING); }
+        boolean beginCheck(Object key) {
+            return key == ownerKey && gate.compareAndSet(Gate.SUBMITTED, Gate.CHECKING);
+        }
         boolean finishCheck() { return gate.compareAndSet(Gate.CHECKING, Gate.CLOSED); }
     }
 
     static Optional<Prepared> prepare(State before, UUID operation, long tick, Input input, Reader live) {
+        return prepare(before, operation, tick, input, live, null);
+    }
+
+    static Optional<Prepared> prepare(State before, UUID operation, long tick, Input input, Reader live,
+                                      Object ownerKey) {
         if (before == null || operation == null || input == null || live == null) return Optional.empty();
         try {
             var plan = new Plan(before, operation, tick, input);
-            return plan.current(live) ? Optional.of(new Prepared(plan)) : Optional.empty();
+            return plan.current(live) ? Optional.of(new Prepared(plan, ownerKey)) : Optional.empty();
         } catch (IllegalArgumentException invalid) {
             return Optional.empty();
         }

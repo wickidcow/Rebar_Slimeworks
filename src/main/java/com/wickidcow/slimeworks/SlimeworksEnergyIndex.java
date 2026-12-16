@@ -1,6 +1,9 @@
 package com.wickidcow.slimeworks;
 
+import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Input;
+import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Prepared;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Chunk;
+import com.wickidcow.slimeworks.SlimeworksEnergyStore.FuelReservation;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Footprint;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Receipt;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Reservation;
@@ -34,12 +37,15 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private final Map<UUID, Set<Watch>> worlds = new HashMap<>();
     private final Map<Chunk, Set<Watch>> chunks = new HashMap<>();
     private final Map<Position, Set<Watch>> blocks = new HashMap<>();
+    private final Map<Position, Watch> generators = new HashMap<>();
     private boolean closed;
 
     /** One owner-side routing entry from FIFO admission through worker acknowledgement. */
     static final class Watch {
         private final Footprint footprint;
         private Reservation reservation;
+        private Position generator;
+        private Prepared fuel;
         private boolean revoked;
 
         private Watch(Footprint footprint, Reservation reservation) {
@@ -60,10 +66,73 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
             };
         }
 
+        SlimeworksEnergyFuel.Reader guardFuel(SlimeworksEnergyFuel.Reader live) {
+            var topology = guard(live);
+            return new SlimeworksEnergyFuel.Reader() {
+                @Override public long revision() { return topology.revision(); }
+                @Override public Probe probe(Position position) { return topology.probe(position); }
+                @Override public Input fuel(UUID id) { return revoked ? null : live.fuel(id); }
+            };
+        }
+
         private void revoke() {
             revoked = true;
             if (reservation != null) reservation.revoke();
+            if (fuel != null) fuel.invalidate();
         }
+    }
+
+    /** Install the whole component and source watch before the first live callback. */
+    Optional<Prepared> prepareFuel(State before, UUID operation, long tick, Input input,
+                                   SlimeworksEnergyFuel.Reader reader) {
+        requireOwner();
+        if (!charge(tick, tick) || before == null || operation == null || input == null || reader == null ||
+                !before.componentEpoch().equals(input.epoch())) return Optional.empty();
+        var node = before.nodes().get(input.generator());
+        if (node == null || node.kind() != SlimeworksEnergyNetwork.Kind.GENERATOR) return Optional.empty();
+        var watch = observe(before).orElse(null);
+        if (watch == null) return Optional.empty();
+        watch.generator = Position.of(node);
+        generators.put(watch.generator, watch);
+        try {
+            var result = SlimeworksEnergyFuel.prepare(before, operation, tick, input, watch.guardFuel(reader), ownerKey);
+            if (watch.revoked || result.isEmpty()) return Optional.empty();
+            watch.fuel = result.get();
+            return result;
+        } finally {
+            if (watch.fuel == null) detach(watch);
+        }
+    }
+
+    /** A forced intent remains quarantined even when the owner observation succeeds. */
+    boolean recheckFuel(FuelReservation reservation, SlimeworksEnergyFuel.Reader reader) {
+        requireOwner();
+        var submission = reservation.submission();
+        var watch = epochs.get(submission.plan().before().componentEpoch());
+        return watch != null && watch.fuel == submission && !watch.revoked &&
+                reservation.revalidate(watch.guardFuel(reader), ownerKey);
+    }
+
+    /** Only a proven pre-worker cancellation can free this component for reuse. */
+    boolean cancelFuel(Prepared submission) {
+        requireOwner();
+        var watch = epochs.get(submission.plan().before().componentEpoch());
+        if (watch == null || watch.fuel != submission) return false;
+        watch.revoke();
+        if (!submission.cancelledBeforeWrite()) return false;
+        detach(watch);
+        return true;
+    }
+
+    boolean watchingFuel() {
+        requireOwner();
+        return !generators.isEmpty();
+    }
+
+    void fuelChanged(Position source) {
+        requireOwner();
+        var watch = generators.get(source);
+        if (watch != null) watch.revoke();
     }
 
     Optional<Watch> observe(State before) {
@@ -99,12 +168,16 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     }
 
     private boolean charge(long tick, Ticket ticket) {
+        return charge(tick, ticket.pending().pending().tick());
+    }
+
+    private boolean charge(long tick, long proposedTick) {
         if (closed || tick < 0 || tick < lastTick) return false;
         if (tick > lastTick) {
             lastTick = tick;
             attempts = 0;
         }
-        if (tick != ticket.pending().pending().tick() || attempts >= MAX_ATTEMPTS_PER_TICK) return false;
+        if (tick != proposedTick || attempts >= MAX_ATTEMPTS_PER_TICK) return false;
         attempts++;
         return true;
     }
@@ -197,6 +270,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     }
 
     private void detach(Watch r) {
+        if (r.generator != null) generators.remove(r.generator, r);
         epochs.remove(r.footprint.before().componentEpoch(), r);
         for (var id : r.footprint.before().nodes().keySet()) installations.remove(id, r);
         remove(worlds, r.footprint.world(), r);
@@ -222,6 +296,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         requireOwner();
         closed = true;
         for (var r : epochs.values()) r.revoke();
+        generators.clear();
         epochs.clear();
         installations.clear();
         worlds.clear();

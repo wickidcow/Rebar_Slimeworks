@@ -71,6 +71,113 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    @Test void fuelWatchCoversDiscoveryAndBoundaryUntilPreWriteCancellation() throws Exception {
+        var live = new Live();
+        var before = live.start();
+        var index = new SlimeworksEnergyIndex();
+        live.probes = 0;
+        live.during = () -> index.fuelChanged(Position.of(live.generator));
+        assertTrue(index.prepareFuel(before, OP, 8, live.slot, live).isEmpty());
+        assertEquals(1, live.probes);
+        assertFalse(index.watchingFuel());
+
+        live.during = () -> {};
+        var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+        index.fuelChanged(Position.of(live.consumer));
+        assertFalse(prepared.cancelledBeforeWrite());
+        index.chunkUnavailable(WORLD, -2, 0); // empty face at x = -17
+        assertTrue(prepared.cancelledBeforeWrite());
+        assertTrue(index.cancelFuel(prepared));
+        try (var store = SlimeworksEnergyStore.create(dir, before)) {
+            assertThrows(IOException.class, () -> store.reserveFuel(prepared));
+            assertTrue(Files.notExists(dir.resolve(EPOCH + ".pending")));
+            assertEquals(before, store.snapshot());
+        }
+        var next = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+        assertFalse(index.cancelFuel(prepared));
+        assertTrue(index.watchingFuel());
+        index.close();
+        assertTrue(next.cancelledBeforeWrite());
+        assertFalse(index.watchingFuel());
+    }
+
+    @Test void transfersAndFuelShareComponentOwnershipAndTickBudget() throws IOException {
+        var live = new Live();
+        var before = live.start();
+        var index = new SlimeworksEnergyIndex();
+        var transfer = SlimeworksEnergyCheckpoint.canonical(before, 8);
+        var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+        assertTrue(index.schedule(8, transfer).isEmpty());
+        assertTrue(prepared.cancelledBeforeWrite());
+        assertTrue(index.cancelFuel(prepared));
+
+        var payment = index.schedule(8, transfer).orElseThrow();
+        live.probes = 0;
+        assertTrue(index.prepareFuel(before, OP, 8, live.slot, live).isEmpty());
+        assertTrue(index.cancel(payment));
+        assertTrue(index.prepareFuel(before, OP, 8, live.slot, live).isEmpty());
+        assertEquals(0, live.probes);
+        assertTrue(index.cancelFuel(index.prepareFuel(before, OP, 9, live.slot, live).orElseThrow()));
+    }
+
+    @Test void onlySchedulingIndexCanRecheckAndNoRecheckCanReleasePendingFuel() throws Exception {
+        var live = new Live();
+        var before = live.start();
+        var index = new SlimeworksEnergyIndex();
+        var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+        try (var store = SlimeworksEnergyStore.create(dir, before)) {
+            var worker = new FutureTask<>(() -> store.reserveFuel(prepared));
+            Thread.startVirtualThread(worker);
+            var hold = worker.get(5, TimeUnit.SECONDS);
+            assertFalse(hold.revalidate(live));
+            assertFalse(new SlimeworksEnergyIndex().recheckFuel(hold, live));
+            assertTrue(index.recheckFuel(hold, live));
+            assertFalse(index.recheckFuel(hold, live));
+            assertFalse(index.cancelFuel(prepared));
+            assertTrue(index.watchingFuel());
+            assertTrue(index.observe(before).isEmpty());
+        }
+        index.close();
+        assertEquals(prepared.plan(), SlimeworksEnergyStore.inspectFuel(dir, EPOCH, 0));
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir, EPOCH, 0));
+    }
+
+    @Test void withdrawalEvenWithAnIdenticalReplacementVetoesWorkerResult() throws Exception {
+        var live = new Live();
+        var before = live.start();
+        var index = new SlimeworksEnergyIndex();
+        var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+        try (var store = SlimeworksEnergyStore.create(dir, before)) {
+            var hold = store.reserveFuel(prepared);
+            live.probes = 0;
+            live.during = () -> index.fuelChanged(Position.of(live.generator));
+            assertFalse(index.recheckFuel(hold, live));
+            assertEquals(1, live.probes);
+            live.during = () -> {};
+            assertFalse(index.recheckFuel(hold, live));
+            assertFalse(index.cancelFuel(prepared));
+            assertTrue(index.watchingFuel());
+        }
+        assertEquals(prepared.plan(), SlimeworksEnergyStore.inspectFuel(dir, EPOCH, 0));
+    }
+
+    @Test void failedWorkerClaimedWriteRemainsFenced() throws Exception {
+        var live = new Live();
+        var before = live.start();
+        var index = new SlimeworksEnergyIndex();
+        var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+        var stage = dir.resolve(EPOCH + ".pending");
+        try (var store = SlimeworksEnergyStore.create(dir, before)) {
+            Files.writeString(stage, "interrupted");
+            assertThrows(IOException.class, () -> store.reserveFuel(prepared));
+            index.worldUnavailable(WORLD);
+            assertFalse(index.cancelFuel(prepared));
+            assertFalse(prepared.cancelledBeforeWrite());
+            assertTrue(index.observe(before).isEmpty());
+            assertEquals("interrupted", Files.readString(stage));
+        }
+    }
+
     @Test void oneItemFitsExactlyWithoutChangingTheSourceOrAllocatingEnergy() throws Exception {
         var live = new Live();
         var before = live.start();

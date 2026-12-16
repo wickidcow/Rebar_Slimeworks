@@ -127,6 +127,16 @@ The disposable server fixture saves four coal alongside a second, empty installa
 
 This check is read-only in production code. It neither locks the inventory nor feeds a real mutation counter. Native hopper and player exclusion, claim plugins, the physical debit, durable credit reconciliation, crash testing and profiling remain open. Never infer consumption from a smaller stack observed after restart.
 
+## Fuel reservation lifecycle
+
+The inactive owner index now admits a fuel proposal through `prepareFuel`. Fuel and transfer requests share the limit of four scheduling attempts per tick and 32 outstanding watches per index. Before reading the live slot or probing neighbors, the index watches the component, its installations and face boundaries. A competing reservation for the same component revokes the earlier proposal and refuses the new one.
+
+Unload and block notices cover the same footprint as a transfer. Inventory opens, inbound or outbound hopper events and dispensing target the selected generator. An uncancelled notification vetoes the proposal even if the slot looks identical again. The listener never moves an item or cancels the underlying event. It cannot detect silent edits by another plugin or replace an authoritative slot revision.
+
+Only `cancelFuel` that wins before the storage worker claims the submission can release a prepared watch. After a claim, even an I/O failure leaves the component blocked. Only the admitting index can recheck a staged proposal, once. A successful recheck does not authorize consumption or credit. Closing the index discards in-memory watches and leaves all disk evidence in place. Preserve any `.pending` file for reconciliation.
+
+The two-boot Paper fixture delivers synthetic transfer, dispense and chunk unload events to a temporary listener on the saved coal fixture. JUnit separately exercises the worker handoff, conflicting transfers and failed staging with real files. Actual hopper movement, player access and crash recovery during a physical debit remain unverified.
+
 ## Reservation lifecycle events
 
 Each watch computes its boundary once from the immutable component state. The index covers up to 256 nodes and all six faces of each node, including empty positions. A new neighbor can change the component, and an unloaded neighboring chunk can hide one. Chunk coordinates use signed shifts so block -1 belongs to chunk -1. Neither event lookup nor revocation reads a tile or waits for disk.

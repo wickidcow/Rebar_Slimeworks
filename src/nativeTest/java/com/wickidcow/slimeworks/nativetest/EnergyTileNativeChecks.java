@@ -11,13 +11,16 @@ import org.bukkit.event.EventException;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Vector;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -33,7 +36,7 @@ import java.util.function.LongSupplier;
 
 import static com.wickidcow.slimeworks.nativetest.ProductionInternals.*;
 
-/** Synthetic SW-EU balances on real, freshly authenticated dispenser tiles. No disk or item writes. */
+/** Synthetic SW-EU balances on disposable Paper dispensers. No ledger writes or fuel debit. */
 final class EnergyTileNativeChecks {
     private static final Class<?> NODE = type("SlimeworksEnergyNetwork$Node");
     private static final Class<?> KIND = type("SlimeworksEnergyNetwork$Kind");
@@ -131,6 +134,7 @@ final class EnergyTileNativeChecks {
                 !Long.valueOf(20).equals(invoke(plan, "proposedAfter", new Class<?>[0])))
             throw new AssertionError("One-of-four coal projection failed");
 
+        verifyFuelWatch(source, load, state, input, reader);
         var inventory = ((Dispenser) source.getState()).getInventory();
         var original = ItemStack.of(Material.COAL, 4);
         if (!original.equals(inventory.getItem(4))) throw new AssertionError("Fuel probe changed inventory");
@@ -158,6 +162,40 @@ final class EnergyTileNativeChecks {
         if (!Arrays.equals(original.serializeAsBytes(), inventory.getItem(4).serializeAsBytes()))
             throw new AssertionError("Coal image changed");
         return (String) invoke(input, "unitSha256", new Class<?>[0]);
+    }
+
+    private static void verifyFuelWatch(Block source, Block load, Object state, Object input, Object reader) {
+        var indexType = type("SlimeworksEnergyIndex");
+        Object index = construct(indexType, new Class<?>[0]);
+        var listener = (Listener) construct(type("SlimeworksEnergyLifecycle"), new Class<?>[]{indexType}, index);
+        var fuel = ((Dispenser) source.getState()).getInventory();
+        var other = ((Dispenser) load.getState()).getInventory();
+        var cancelled = new InventoryMoveItemEvent(fuel, ItemStack.of(Material.COAL), other, false);
+        cancelled.setCancelled(true);
+        try {
+            Bukkit.getPluginManager().registerEvents(listener, Bukkit.getPluginManager().getPlugin("SlimeworksNativeChecks"));
+            long tick = 20;
+            for (Event event : List.of(new InventoryMoveItemEvent(fuel, ItemStack.of(Material.COAL), other, false),
+                    new InventoryMoveItemEvent(other, ItemStack.of(Material.COAL), fuel, true),
+                    new BlockDispenseEvent(source, ItemStack.of(Material.COAL), new Vector()),
+                    new ChunkUnloadEvent(source.getChunk(), true))) {
+                var result = (Optional<?>) invoke(index, "prepareFuel",
+                        new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), type("SlimeworksEnergyFuel$Reader")},
+                        state, UUID.randomUUID(), tick++, input, reader);
+                var prepared = result.orElseThrow(() -> new AssertionError("Missing fuel watch"));
+                deliver(listener, cancelled);
+                deliver(listener, new BlockDispenseEvent(load, ItemStack.of(Material.COAL), new Vector()));
+                if ((boolean) invoke(prepared, "cancelledBeforeWrite", new Class<?>[0]))
+                    throw new AssertionError("Cancelled or unrelated event revoked fuel");
+                deliver(listener, event);
+                if (!(boolean) invoke(prepared, "cancelledBeforeWrite", new Class<?>[0]) ||
+                        !(boolean) invoke(index, "cancelFuel", new Class<?>[]{prepared.getClass()}, prepared))
+                    throw new AssertionError("Fuel survived " + event.getEventName());
+            }
+        } finally {
+            HandlerList.unregisterAll(listener);
+            invoke(index, "close", new Class<?>[0]);
+        }
     }
 
     private static void verifyLifecycle(Block source, Object ticket, UUID epoch, Object reader) {
