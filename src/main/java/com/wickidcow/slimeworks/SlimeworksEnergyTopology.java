@@ -18,7 +18,7 @@ final class SlimeworksEnergyTopology {
         static Position of(SlimeworksEnergyNetwork.Node node) {
             return new Position(node.world(), node.x(), node.y(), node.z());
         }
-        private List<Position> neighbors() {
+        List<Position> neighbors() {
             return List.of(new Position(world, x+1, y, z), new Position(world, x-1, y, z),
                     new Position(world, x, y+1, z), new Position(world, x, y-1, z),
                     new Position(world, x, y, z+1), new Position(world, x, y, z-1));

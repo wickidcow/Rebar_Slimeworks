@@ -1,5 +1,7 @@
 package com.wickidcow.slimeworks;
 
+import com.wickidcow.slimeworks.SlimeworksEnergyStore.Reservation.Notice;
+import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -348,6 +350,89 @@ class SlimeworksEnergyTickJournalTest {
             try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 1)) {
                 assertEquals(SlimeworksEnergyTickJournal.onRestart(ticket.pending()), store.snapshot(), fault);
             }
+        }
+    }
+
+    @Test void unloadOfNodeOrEmptyFaceChunkQuarantinesOriginalBalances(@TempDir Path root) throws Exception {
+        var f = new Fixture(); f.seeded();
+        var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+        // Nodes at (0,72,0) and (1,72,0) require empty faces in both negative chunks.
+        for (var chunk : new int[][]{{0, 0}, {-1, 0}, {0, -1}}) {
+            Path dir = Files.createDirectory(root.resolve(chunk[0] + "_" + chunk[1]));
+            try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+                var reservation = store.reserve(ticket);
+                assertTrue(reservation.revalidate(EPOCH, f));
+                reservation.chunkUnavailable(WORLD, chunk[0], chunk[1]);
+                assertEquals(Notice.REVOKED, reservation.notice());
+                assertThrows(IOException.class, () -> store.settle(ticket, 8));
+            }
+            try (var recovered = SlimeworksEnergyStore.reopen(dir, EPOCH, 1)) {
+                assertEquals(SlimeworksEnergyTickJournal.Phase.QUARANTINED, recovered.snapshot().phase());
+                assertEquals(ticket.before().nodes(), recovered.snapshot().nodes());
+            }
+        }
+    }
+
+    @Test void changesAtEitherNodeOrItsBoundaryCannotBeUndoneByRestoringBlocks(@TempDir Path root)
+            throws Exception {
+        var f = new Fixture(); f.seeded();
+        var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+        int i = 0;
+        for (var pos : new Position[]{at(0), at(1), at(-1), at(2), new Position(WORLD, 1, 71, 0),
+                new Position(WORLD, 0, 73, 0), new Position(WORLD, 1, 72, 1), new Position(WORLD, 0, 72, -1)}) {
+            var dir = Files.createDirectory(root.resolve("change" + i++));
+            try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+                var reservation = store.reserve(ticket);
+                reservation.blockChanged(pos);
+                reservation.blockChanged(pos);
+                assertEquals(Notice.REVOKED, reservation.notice());
+                assertFalse(reservation.revalidate(EPOCH, f));
+                assertThrows(IOException.class, () -> store.settle(ticket, 8));
+            }
+        }
+    }
+
+    @Test void worldUnloadAfterStagingPreservesBothImages(@TempDir Path dir) throws Exception {
+        var f = new Fixture(); f.put(generator(0, 10)); f.put(capacitor(1, 0));
+        var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+        try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+            var reservation = store.reserve(ticket);
+            assertTrue(reservation.revalidate(EPOCH, f));
+            var staged = store.stageSettlement(ticket, 8);
+            var original = Files.readAllBytes(dir.resolve(EPOCH + ".swe"));
+            var proposed = Files.readAllBytes(dir.resolve(EPOCH + ".pending"));
+            reservation.worldUnavailable(WORLD);
+            assertEquals(Notice.REVOKED, reservation.notice());
+            assertThrows(IOException.class, () -> store.commitSettlement(staged));
+            assertArrayEquals(original, Files.readAllBytes(dir.resolve(EPOCH + ".swe")));
+            assertArrayEquals(proposed, Files.readAllBytes(dir.resolve(EPOCH + ".pending")));
+        }
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir, EPOCH, 1));
+    }
+
+    @Test void unrelatedNoticesAllowOneDebitAndLateUnloadCannotRefundIt(@TempDir Path dir) throws Exception {
+        var f = new Fixture(); f.seeded();
+        var ticket = SlimeworksEnergyTickJournal.prepare(f.start(), f.plan(1), f).orElseThrow();
+        try (var store = SlimeworksEnergyStore.create(dir, ticket.before())) {
+            var reservation = store.reserve(ticket);
+            assertTrue(reservation.revalidate(EPOCH, f));
+            UUID other = new UUID(3, 100);
+            reservation.worldUnavailable(other);
+            reservation.chunkUnavailable(other, 0, 0);
+            reservation.blockChanged(new Position(other, 0, 72, 0));
+            reservation.chunkUnavailable(WORLD, -1, -1);
+            reservation.blockChanged(new Position(WORLD, 1, 73, 1));
+            reservation.blockChanged(at(3));
+            assertEquals(Notice.NONE, reservation.notice());
+            var paid = store.settle(ticket, 8);
+            reservation.chunkUnavailable(WORLD, 0, 0);
+            reservation.blockChanged(at(0));
+            assertEquals(Notice.PUBLICATION_CLAIMED, reservation.notice());
+            assertEquals(paid.after(), store.snapshot());
+            assertThrows(IOException.class, () -> store.settle(ticket, 9));
+        }
+        try (var recovered = SlimeworksEnergyStore.reopen(dir, EPOCH, 2)) {
+            assertEquals(5, recovered.snapshot().nodes().get(id(0)).stored());
         }
     }
 

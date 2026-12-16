@@ -1,8 +1,23 @@
 package com.wickidcow.slimeworks.nativetest;
 
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventException;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockMultiPlaceEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.event.world.WorldUnloadEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,6 +67,7 @@ final class EnergyTileNativeChecks {
         BooleanSupplier current = () -> (boolean) invokeStatic(JOURNAL, "stillCurrent",
                 new Class<?>[]{STATE, TICKET, READER}, pending, ticket, reader);
         if (!current.getAsBoolean()) throw new AssertionError("Idle energy pair changed");
+        verifyLifecycle(source, ticket, epoch, reader);
         allowed.set(false);
         if (current.getAsBoolean()) throw new AssertionError("Revoked owner accepted");
         allowed.set(true);
@@ -76,6 +92,57 @@ final class EnergyTileNativeChecks {
         if (!"UNKNOWN".equals(invoke(probe, "presence", new Class<?>[0]).toString()) ||
                 world.isChunkLoaded(x >> 4, z >> 4)) throw new AssertionError("Unloaded energy probe was unsafe");
         return unchanged;
+    }
+
+    private static void verifyLifecycle(Block source, Object ticket, UUID epoch, Object reader) {
+        var player = PoweredMachineLifecycleNativeChecks.player();
+        var cancelled = new WorldUnloadEvent(source.getWorld());
+        cancelled.setCancelled(true);
+        var above = source.getRelative(0, 1, 0);
+        var outside = source.getRelative(0, 2, 0);
+        // Only the second replacement intersects the observed six-face boundary.
+        var multi = new BlockMultiPlaceEvent(List.of(outside.getState(), above.getState()), source,
+                ItemStack.of(Material.OAK_DOOR), player, true, EquipmentSlot.HAND);
+        var oversized = new BlockMultiPlaceEvent(Collections.nCopies(17, outside.getState()), source,
+                ItemStack.of(Material.OAK_DOOR), player, true, EquipmentSlot.HAND);
+        var denied = new BlockPlaceEvent(above, above.getState(), source, ItemStack.of(Material.STONE),
+                player, false, EquipmentSlot.HAND);
+        for (Event event : List.of(new ChunkUnloadEvent(source.getChunk(), true),
+                new WorldUnloadEvent(source.getWorld()), new BlockBreakEvent(source, player), multi, oversized)) {
+            // No disk on the server thread. The JUnit suite exercises real writer-issued reservations.
+            var reservationType = type("SlimeworksEnergyStore$Reservation");
+            Object reservation = construct(reservationType, new Class<?>[]{TICKET}, ticket);
+            var listener = (Listener) construct(type("SlimeworksEnergyLifecycle"),
+                    new Class<?>[]{reservationType}, reservation);
+            var manager = Bukkit.getPluginManager();
+            try {
+                manager.registerEvents(listener, manager.getPlugin("SlimeworksNativeChecks"));
+                deliver(listener, cancelled);
+                deliver(listener, denied);
+                deliver(listener, new BlockBreakEvent(outside, player));
+                if (!(boolean) invoke(reservation, "revalidate", new Class<?>[]{UUID.class, READER}, epoch, reader))
+                    throw new AssertionError("Cancelled or unrelated event revoked reservation");
+                deliver(listener, event);
+                if (!"REVOKED".equals(invoke(reservation, "notice", new Class<?>[0]).toString()))
+                    throw new AssertionError("Energy reservation survived " + event.getEventName());
+            } finally {
+                HandlerList.unregisterAll(listener);
+            }
+        }
+    }
+
+    /** Only dispatch to the fixture listener. Never tell other plugins that a real chunk unloaded. */
+    private static void deliver(Listener listener, Event event) {
+        for (var handler : event.getHandlers().getRegisteredListeners()) {
+            if (handler.getListener() != listener) continue;
+            try {
+                handler.callEvent(event);
+                return;
+            } catch (EventException failed) {
+                throw new AssertionError("Energy lifecycle callback failed", failed);
+            }
+        }
+        throw new AssertionError("Missing handler for " + event.getEventName());
     }
 
     private static Object node(Block block, UUID id, boolean generator) {

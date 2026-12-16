@@ -103,3 +103,14 @@ Disk regressions exercise cancellation during observation, before staging and af
 The existing native restart fixture uses two adjacent provisioned dispensers and synthetic generator and consumer balances. It checks permission withdrawal, stale generation, a distant unloaded chunk, occupied and foreign-owned tiles, same-position replacement and reuse of the saved installation after a fresh JVM boot. No generator is registered and no fuel is taken. Separate disk tests exercise the one-shot check across the storage worker handoff.
 
 A passing observation cannot freeze the world. Before live use, the component owner must hold a reservation across the final write, invalidate it on unload or replacement and authenticate the epoch and revision independently of the stored image. The idle reader deliberately refuses claimed machines. Real fuel and machine receipts, claims integration and profiling under competing load remain open.
+
+## Reservation lifecycle events
+
+Each reservation indexes its own immutable ticket on the storage worker. The index covers up to 256 nodes and all six faces of each node, including empty positions. A new neighbor can change the component, and an unloaded neighboring chunk can hide one. Chunk coordinates use signed shifts so block -1 belongs to chunk -1. Neither event lookup nor revocation reads a tile or waits for disk.
+
+The inactive `SlimeworksEnergyLifecycle` adapter observes world and chunk unloads, block breaks and placements. It skips cancelled events and denied placements. It checks at most 16 replacement states per multi-placement. Larger lists conservatively invalidate the reservation in that world. A matching notification records `REVOKED` if it stops publication or `PUBLICATION_CLAIMED` if the worker already won. In both cases keep the component unavailable for reconciliation. `NONE` only means no matching notification was recorded.
+
+- JUnit uses real checkpoint files to check negative chunk boundaries, world unload after staging, changes on all six faces, unrelated events, late notifications and balances after reopen.
+- The two-boot Paper fixture temporarily registers one listener for a synthetic reservation on real idle tiles. It delivers synthetic events directly to that listener, including a secondary placement and an oversized list. It never broadcasts a fake unload. These checks do not unload a chunk during disk work or involve a connected player.
+
+Production registration remains disabled. A live owner needs a bounded shared event index, continuous revision tracking from discovery through publication, explicit invalidation for non-event changes, and coverage for piston, explosion, inventory, protection and shutdown paths. Validate real unload and reload during competing transfers before enabling machinery.

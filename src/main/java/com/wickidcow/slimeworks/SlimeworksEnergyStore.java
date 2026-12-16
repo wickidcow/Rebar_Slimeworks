@@ -3,6 +3,7 @@ package com.wickidcow.slimeworks;
 import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.Phase;
 import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.State;
 import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.Ticket;
+import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -10,6 +11,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.*;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,6 +34,29 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     private byte[] image;
     private boolean uncertain;
 
+    /** Same six-face boundary as discovery, precomputed on the storage worker. */
+    private static final class Footprint {
+        private record Chunk(int x, int z) {}
+        private final UUID world;
+        private final HashSet<Position> blocks = new HashSet<>();
+        private final HashSet<Chunk> chunks = new HashSet<>();
+
+        Footprint(Ticket ticket) {
+            var nodes = ticket.before().nodes().values();
+            world = nodes.iterator().next().world();
+            for (var node : nodes) {
+                var position = Position.of(node);
+                blocks.add(position);
+                blocks.addAll(position.neighbors());
+            }
+            for (var block : blocks) chunks.add(new Chunk(block.x() >> 4, block.z() >> 4));
+        }
+
+        boolean inWorld(UUID id) { return world.equals(id); }
+        boolean inChunk(UUID id, int x, int z) { return inWorld(id) && chunks.contains(new Chunk(x, z)); }
+        boolean contains(Position position) { return blocks.contains(position); }
+    }
+
     /**
      * One handoff from the disk worker to the owner thread. Do not hold the
      * writer monitor during world reads. Any denied or incomplete observation
@@ -42,7 +67,35 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         private enum Gate { OPEN, CHECKING, VERIFIED, REVOKED, PUBLISHING }
         private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.OPEN);
 
-        private Reservation(Ticket ticket) { this.ticket = ticket; }
+        private final Footprint footprint;
+
+        // The last matching lifecycle notice is sticky, even across an unload/reload
+        // or a replacement that restores the same material at the same coordinates.
+        enum Notice { NONE, REVOKED, PUBLICATION_CLAIMED }
+        private volatile Notice notice = Notice.NONE;
+
+        private Reservation(Ticket ticket) {
+            this.ticket = ticket;
+            footprint = new Footprint(ticket);
+        }
+
+        Notice notice() { return notice; }
+
+        void worldUnavailable(UUID world) {
+            if (footprint.inWorld(world)) revoke();
+        }
+
+        void chunkUnavailable(UUID world, int chunkX, int chunkZ) {
+            if (footprint.inChunk(world, chunkX, chunkZ)) revoke();
+        }
+
+        void blockChanged(Position position) {
+            if (footprint.contains(position)) revoke();
+        }
+
+        private void revoke() {
+            notice = invalidate() ? Notice.REVOKED : Notice.PUBLICATION_CLAIMED;
+        }
 
         boolean revalidate(UUID liveEpoch, SlimeworksEnergyTopology.Reader live) {
             if (!gate.compareAndSet(Gate.OPEN, Gate.CHECKING)) return false;

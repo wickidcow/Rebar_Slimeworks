@@ -178,7 +178,7 @@ final class PoweredMachineLifecycleNativeChecks {
                 .map(i -> i == null ? null : i.clone()).toArray(ItemStack[]::new);
     }
 
-    private static Player player() {
+    static Player player() {
         var id = UUID.fromString("9559a159-1cf8-4f4c-89d0-e2c9820648ca");
         return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
                 (self, method, args) -> switch (method.getName()) {
