@@ -3,12 +3,14 @@ package com.wickidcow.slimeworks;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Chunk;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Receipt;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Reservation;
+import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.Ticket;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Reader;
 
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,6 +21,10 @@ import java.util.UUID;
  */
 final class SlimeworksEnergyIndex implements AutoCloseable {
     static final int MAX_RESERVATIONS = 32;
+    static final int MAX_ATTEMPTS_PER_TICK = 4;
+    private final Object ownerKey = new Object();
+    private long lastTick = -1;
+    private int attempts;
     private final Thread owner = Thread.currentThread();
     private final Map<UUID, Reservation> epochs = new HashMap<>();
     private final Map<UUID, Reservation> installations = new HashMap<>();
@@ -27,13 +33,36 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private final Map<Position, Set<Reservation>> blocks = new HashMap<>();
     private boolean closed;
 
-    /** Index before the first world read, including callbacks reentering during discovery. */
+    /**
+     * Charge even conflicting attempts before building a footprint. The caller supplies
+     * the owner clock independently of the proposed transfer. Never queue old tickets.
+     */
+    Optional<Reservation> schedule(long tick, Ticket ticket) {
+        requireOwner();
+        if (closed || tick < 0 || tick < lastTick) return Optional.empty();
+        if (tick > lastTick) {
+            lastTick = tick;
+            attempts = 0;
+        }
+        if (tick != ticket.pending().pending().tick() || attempts >= MAX_ATTEMPTS_PER_TICK) return Optional.empty();
+        attempts++;
+        var reservation = Reservation.scheduled(ticket, ownerKey);
+        return attach(reservation) ? Optional.of(reservation) : Optional.empty();
+    }
+
+    /** Only the original index can recheck a scheduled reservation after the worker returns. */
+    boolean recheck(Reservation reservation, UUID epoch, Reader reader) {
+        requireOwner();
+        return tracked(reservation) && reservation.revalidate(epoch, reader, ownerKey, () -> true);
+    }
+
+    /** Low-level fixture path for reservations already persisted without scheduling. */
     boolean admit(Reservation reservation, UUID epoch, Reader reader) {
         requireOwner();
         if (tracked(reservation)) return false;
         boolean verified = false;
         try {
-            verified = reservation.revalidate(epoch, reader, () -> attach(reservation));
+            verified = reservation.revalidate(epoch, reader, null, () -> attach(reservation));
             return verified;
         } finally {
             if (!verified) cancel(reservation);
@@ -82,10 +111,10 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         for (var r : worlds.getOrDefault(world, Set.of())) r.worldUnavailable(world);
     }
 
-    /** A worker that claimed publication cannot be detached by cancellation. */
+    /** Keep the watch until an in-flight pending write returns. Publication still requires reconciliation. */
     boolean cancel(Reservation reservation) {
         requireOwner();
-        if (!tracked(reservation) || !reservation.invalidate()) return false;
+        if (!tracked(reservation) || !reservation.invalidate() || reservation.writingPending()) return false;
         detach(reservation);
         return true;
     }

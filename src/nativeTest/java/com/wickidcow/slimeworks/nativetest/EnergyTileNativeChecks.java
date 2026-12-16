@@ -114,6 +114,14 @@ final class EnergyTileNativeChecks {
         var manager = Bukkit.getPluginManager();
         try {
             manager.registerEvents(listener, manager.getPlugin("SlimeworksNativeChecks"));
+            // Route a boundary change before the storage worker has even claimed the ticket.
+            var scheduled = (Optional<?>) invoke(index, "schedule", new Class<?>[]{long.class, TICKET}, 1L, ticket);
+            Object waiting = scheduled.orElseThrow(() -> new AssertionError("Idle energy scheduling failed"));
+            deliver(listener, multi);
+            if (!"REVOKED".equals(invoke(waiting, "notice", new Class<?>[0]).toString()) ||
+                    !(boolean) invoke(index, "cancel", new Class<?>[]{reservationType}, waiting))
+                throw new AssertionError("Queued energy watch missed a placement");
+
             for (Event event : List.of(new ChunkUnloadEvent(source.getChunk(), true),
                     new WorldUnloadEvent(source.getWorld()), new BlockBreakEvent(source, player), multi, oversized)) {
                 // No disk on the server thread. JUnit exercises real writer-issued reservations.

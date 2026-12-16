@@ -13,6 +13,7 @@ import java.nio.file.*;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,7 +39,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
 
     record Chunk(UUID world, int x, int z) {}
 
-    /** Same six-face boundary as discovery, precomputed on the storage worker. */
+    /** Same six-face boundary as discovery, computed once before attaching a watch. */
     private static final class Footprint {
         private final UUID world;
         private final HashSet<Position> blocks = new HashSet<>();
@@ -61,14 +62,15 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     }
 
     /**
-     * One handoff from the disk worker to the owner thread. Do not hold the
+     * Single-use handoff between owner and disk worker. Do not hold the
      * writer monitor during world reads. Any denied or incomplete observation
      * leaves the durable pending image in place for reconciliation.
      */
     static final class Reservation {
         private final Ticket ticket;
-        private enum Gate { OPEN, CHECKING, VERIFIED, REVOKED, PUBLISHING }
-        private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.OPEN);
+        private enum Gate { SCHEDULED, WRITING, CANCELLING, OPEN, CHECKING, VERIFIED, REVOKED, PUBLISHING }
+        private final AtomicReference<Gate> gate;
+        private final Object ownerKey;
 
         private final Footprint footprint;
 
@@ -78,7 +80,17 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         private volatile Notice notice = Notice.NONE;
 
         private Reservation(Ticket ticket) {
+            this(ticket, null, Gate.OPEN);
+        }
+
+        static Reservation scheduled(Ticket ticket, Object ownerKey) {
+            return new Reservation(ticket, Objects.requireNonNull(ownerKey), Gate.SCHEDULED);
+        }
+
+        private Reservation(Ticket ticket, Object ownerKey, Gate initial) {
             this.ticket = ticket;
+            this.ownerKey = ownerKey;
+            gate = new AtomicReference<>(initial);
             footprint = new Footprint(ticket);
         }
 
@@ -105,11 +117,11 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
 
         boolean revalidate(UUID liveEpoch, SlimeworksEnergyTopology.Reader live) {
-            return revalidate(liveEpoch, live, () -> true);
+            return revalidate(liveEpoch, live, null, () -> true);
         }
 
-        boolean revalidate(UUID liveEpoch, SlimeworksEnergyTopology.Reader live, BooleanSupplier attach) {
-            if (!gate.compareAndSet(Gate.OPEN, Gate.CHECKING)) return false;
+        boolean revalidate(UUID liveEpoch, SlimeworksEnergyTopology.Reader live, Object key, BooleanSupplier attach) {
+            if (key != ownerKey || !gate.compareAndSet(Gate.OPEN, Gate.CHECKING)) return false;
             try {
                 return ticket.pending().componentEpoch().equals(liveEpoch) && attach.getAsBoolean() &&
                         SlimeworksEnergyTickJournal.stillCurrent(ticket.pending(), ticket, live) &&
@@ -125,7 +137,27 @@ final class SlimeworksEnergyStore implements AutoCloseable {
          * fails. Fence the component until the outcome is reconciled. Never refund it.
          */
         boolean invalidate() {
-            return gate.getAndUpdate(g -> g == Gate.PUBLISHING ? g : Gate.REVOKED) != Gate.PUBLISHING;
+            return gate.getAndUpdate(g -> switch (g) {
+                case PUBLISHING -> Gate.PUBLISHING;
+                case WRITING, CANCELLING -> Gate.CANCELLING;
+                default -> Gate.REVOKED;
+            }) != Gate.PUBLISHING;
+        }
+
+        boolean writingPending() {
+            var current = gate.get();
+            return current == Gate.WRITING || current == Gate.CANCELLING;
+        }
+
+        private boolean beginWrite() { return gate.compareAndSet(Gate.SCHEDULED, Gate.WRITING); }
+
+        private boolean cancelledWrite() { return gate.get() == Gate.CANCELLING; }
+        private boolean openAfterWrite() { return gate.compareAndSet(Gate.WRITING, Gate.OPEN); }
+
+        private void endWrite() {
+            // A concurrent veto must survive both successful and failed writes.
+            gate.compareAndSet(Gate.WRITING, Gate.REVOKED);
+            gate.compareAndSet(Gate.CANCELLING, Gate.REVOKED);
         }
 
         private boolean verified() { return gate.get() == Gate.VERIFIED; }
@@ -215,6 +247,27 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     }
 
     synchronized Reservation reserve(Ticket ticket) throws IOException {
+        var reservation = new Reservation(ticket);
+        persistPending(reservation);
+        return reservation;
+    }
+
+    /** Dedicated worker only. False never authorizes retry, even if the write completed. */
+    boolean reserveScheduled(Reservation reservation) throws IOException {
+        if (!reservation.beginWrite()) return false;
+        try {
+            synchronized (this) {
+                if (reservation.cancelledWrite()) return false;
+                persistPending(reservation);
+                return reservation.openAfterWrite();
+            }
+        } finally {
+            reservation.endWrite();
+        }
+    }
+
+    private void persistPending(Reservation reservation) throws IOException {
+        var ticket = reservation.ticket;
         if (snapshot().phase() != Phase.READY || !state.equals(ticket.before()) ||
                 !ticket.equals(SlimeworksEnergyCheckpoint.canonical(state, ticket.pending().pending().tick())))
             throw new IOException("Stale or inconsistent energy proposal");
@@ -225,9 +278,8 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         install();
         state = ticket.pending();
         image = pending;
-        reserved = new Reservation(ticket);
+        reserved = reservation;
         uncertain = false;
-        return reserved;
     }
 
     synchronized Receipt settle(Ticket ticket, long newTopologyRevision) throws IOException {

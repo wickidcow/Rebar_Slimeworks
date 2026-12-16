@@ -52,17 +52,165 @@ class SlimeworksEnergyIndexTest {
     }
 
     private Transfer transfer(UUID world, int x, int installation, int epoch) throws IOException {
+        var ticket = proposal(world, x, installation, epoch, 1);
+        var store = SlimeworksEnergyStore.create(Files.createTempDirectory(root, "component"), ticket.before());
+        stores.add(store);
+        return new Transfer(store, ticket, pairFor(ticket), store.reserve(ticket));
+    }
+
+    private static Pair pairFor(Ticket ticket) {
+        var nodes = ticket.before().nodes().values();
+        return new Pair(nodes.stream().filter(n -> n.kind() == Kind.GENERATOR).findFirst().orElseThrow(),
+                nodes.stream().filter(n -> n.kind() == Kind.CONSUMER).findFirst().orElseThrow());
+    }
+
+    private static Ticket proposal(UUID world, int x, int installation, int epoch, long tick) {
         var pair = new Pair(new Node(new UUID(20, installation), world, x, 64, 0,
                 Kind.GENERATOR, 10, 20, 0, 6, 0, 0),
                 new Node(new UUID(21, installation), world, x + 1, 64, 0, Kind.CONSUMER, 0, 0, 0, 0, 5, 0));
         var seed = Position.of(pair.generator);
         var state = SlimeworksEnergyTickJournal.initialize(new UUID(30, epoch),
                 SlimeworksEnergyTopology.discover(seed, pair));
-        var plan = SlimeworksEnergyPreflight.propose(seed, pair, 1).candidate();
-        var ticket = SlimeworksEnergyTickJournal.prepare(state, plan, pair).orElseThrow();
-        var store = SlimeworksEnergyStore.create(Files.createTempDirectory(root, "component"), state);
-        stores.add(store);
-        return new Transfer(store, ticket, pair, store.reserve(ticket));
+        var plan = SlimeworksEnergyPreflight.propose(seed, pair, tick).candidate();
+        return SlimeworksEnergyTickJournal.prepare(state, plan, pair).orElseThrow();
+    }
+
+    @Test void fullIndexRefusesBeforeDiskAndNeverEvictsAnIndependentWatch() throws Exception {
+        var watches = new ArrayList<Reservation>();
+        for (int i = 0; i < SlimeworksEnergyIndex.MAX_RESERVATIONS; i++) {
+            long tick = i + 1;
+            watches.add(index.schedule(tick, proposal(WORLD, i * 4, i, i, tick)).orElseThrow());
+        }
+        var extra = proposal(WORLD, 200, 100, 100, 100);
+        try (var store = SlimeworksEnergyStore.create(root, extra.before())) {
+            assertTrue(index.schedule(100, extra).isEmpty());
+            for (var watch : watches) assertEquals(Notice.NONE, watch.notice());
+            assertTrue(index.cancel(watches.getFirst()));
+            var waiting = index.schedule(100, extra).orElseThrow();
+            index.close();
+            assertFalse(store.reserveScheduled(waiting));
+            assertTrue(index.schedule(100, extra).isEmpty());
+        }
+        try (var store = SlimeworksEnergyStore.reopen(root, extra.before().componentEpoch(), 0)) {
+            assertEquals(extra.before(), store.snapshot());
+        }
+    }
+
+    @Test void conflictsAndCancellationsConsumeBudgetWithoutCatchUpOrClockRollback() {
+        var one = proposal(WORLD, 0, 1, 1, 1);
+        var two = proposal(WORLD, 2, 2, 2, 1);
+        var first = index.schedule(1, one).orElseThrow();
+        assertTrue(index.schedule(1, two).isEmpty());
+        assertEquals(Notice.REVOKED, first.notice());
+        assertTrue(index.cancel(first));
+        for (int i = 2; i < SlimeworksEnergyIndex.MAX_ATTEMPTS_PER_TICK; i++)
+            assertTrue(index.cancel(index.schedule(1, one).orElseThrow()));
+        assertTrue(index.schedule(1, one).isEmpty());
+        assertTrue(index.schedule(100, one).isEmpty());
+        assertTrue(index.schedule(2, proposal(WORLD, 0, 1, 1, 2)).isEmpty());
+        var later = proposal(WORLD, 0, 1, 1, 100);
+        for (int i = 0; i < SlimeworksEnergyIndex.MAX_ATTEMPTS_PER_TICK; i++)
+            assertTrue(index.cancel(index.schedule(100, later).orElseThrow()));
+        assertTrue(index.schedule(100, later).isEmpty());
+    }
+
+    @Test void boundaryUnloadBeforeWorkerClaimLeavesCheckpointReady() throws Exception {
+        var ticket = proposal(WORLD, 0, 1, 1, 1);
+        var epoch = ticket.before().componentEpoch();
+        try (var store = SlimeworksEnergyStore.create(root, ticket.before())) {
+            var watch = index.schedule(1, ticket).orElseThrow();
+            index.chunkUnavailable(WORLD, -1, 0);
+            assertEquals(Notice.REVOKED, watch.notice());
+            assertFalse(store.reserveScheduled(watch));
+            assertTrue(index.cancel(watch));
+            assertFalse(store.reserveScheduled(watch));
+        }
+        try (var store = SlimeworksEnergyStore.reopen(root, epoch, 0)) {
+            assertEquals(ticket.before(), store.snapshot());
+        }
+    }
+
+    @Test void cancellationKeepsTheSlotUntilAClaimedWriterReturns() throws Exception {
+        var ticket = proposal(WORLD, 0, 1, 1, 1);
+        var watch = index.schedule(1, ticket).orElseThrow();
+        try (var store = SlimeworksEnergyStore.create(root, ticket.before())) {
+            var task = new FutureTask<>(() -> store.reserveScheduled(watch));
+            // Hold the disk monitor so the worker can claim the ticket but cannot write.
+            synchronized (store) {
+                Thread.startVirtualThread(task);
+                long start = System.nanoTime();
+                while (!watch.writingPending() && System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5))
+                    Thread.sleep(1);
+                assertTrue(watch.writingPending());
+                assertFalse(index.cancel(watch));
+                index.worldUnavailable(WORLD);
+                assertEquals(Notice.REVOKED, watch.notice());
+                assertTrue(index.schedule(1, ticket).isEmpty());
+                assertFalse(index.cancel(watch));
+            }
+            assertFalse(task.get(5, TimeUnit.SECONDS));
+            assertEquals(ticket.before(), store.snapshot());
+            assertTrue(index.cancel(watch));
+            assertTrue(index.schedule(1, ticket).isPresent());
+        }
+    }
+
+    @Test void durableReservationRequiresTheSchedulingOwnerAndFreshObservation() throws Exception {
+        var ticket = proposal(WORLD, 0, 1, 1, 1);
+        var epoch = ticket.before().componentEpoch();
+        var pair = pairFor(ticket);
+        try (var store = SlimeworksEnergyStore.create(root, ticket.before());
+             var other = new SlimeworksEnergyIndex()) {
+            var watch = index.schedule(1, ticket).orElseThrow();
+            assertFalse(index.recheck(watch, epoch, pair));
+            var task = new FutureTask<>(() -> store.reserveScheduled(watch));
+            Thread.startVirtualThread(task);
+            assertTrue(task.get(5, TimeUnit.SECONDS));
+            assertSame(ticket.pending(), store.snapshot());
+            assertFalse(store.reserveScheduled(watch));
+            assertFalse(other.admit(watch, epoch, pair));
+            assertFalse(other.recheck(watch, epoch, pair));
+            assertFalse(watch.revalidate(epoch, pair));
+            assertThrows(IOException.class, () -> store.settle(ticket, 8));
+            assertTrue(index.recheck(watch, epoch, pair));
+            assertFalse(index.recheck(watch, epoch, pair));
+            var receipt = store.settle(ticket, 8);
+            assertSame(watch, receipt.reservation());
+            assertTrue(index.complete(receipt));
+            assertFalse(index.complete(receipt));
+            assertEquals(5, receipt.after().nodes().get(pair.generator.installation()).stored());
+        }
+    }
+
+    @Test void failedWorkerClaimCannotBeReplayedOnTheCorrectStore() throws Exception {
+        var ticket = proposal(WORLD, 0, 1, 1, 1);
+        var other = proposal(OTHER, 0, 1, 1, 1);
+        var watch = index.schedule(1, ticket).orElseThrow();
+        try (var wrong = SlimeworksEnergyStore.create(Files.createDirectory(root.resolve("other")), other.before());
+             var right = SlimeworksEnergyStore.create(root, ticket.before())) {
+            assertThrows(IOException.class, () -> wrong.reserveScheduled(watch));
+            assertFalse(watch.writingPending());
+            assertFalse(right.reserveScheduled(watch));
+            assertEquals(other.before(), wrong.snapshot());
+            assertEquals(ticket.before(), right.snapshot());
+            assertTrue(index.cancel(watch));
+        }
+    }
+
+    @Test void unloadAfterPendingWriteQuarantinesOnRestart() throws Exception {
+        var ticket = proposal(WORLD, 0, 1, 1, 1);
+        var epoch = ticket.before().componentEpoch();
+        try (var store = SlimeworksEnergyStore.create(root, ticket.before())) {
+            var watch = index.schedule(1, ticket).orElseThrow();
+            assertTrue(store.reserveScheduled(watch));
+            index.worldUnavailable(WORLD);
+            assertFalse(index.recheck(watch, epoch, pairFor(ticket)));
+            assertThrows(IOException.class, () -> store.settle(ticket, 8));
+            assertTrue(index.cancel(watch));
+        }
+        try (var store = SlimeworksEnergyStore.reopen(root, epoch, 1)) {
+            assertEquals(SlimeworksEnergyTickJournal.onRestart(ticket.pending()), store.snapshot());
+        }
     }
 
     @Test void sharedEmptyFaceRevokesBothNeighborsWithoutAffectingOtherComponents() throws Exception {
