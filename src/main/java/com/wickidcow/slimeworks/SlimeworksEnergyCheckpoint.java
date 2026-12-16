@@ -18,29 +18,39 @@ import java.util.*;
  * A change to allocation policy or the binary layout requires a new version.
  */
 final class SlimeworksEnergyCheckpoint {
-    private static final int MAGIC = 0x53574501; // SWE v1
+    private static final int V1 = 0x53574501; // Rotation by admission tick, read only
+    private static final int V2 = 0x53574502; // Rotation by completed transfers
     // 256 nodes, 8192 flows (40 bytes each), 256 admissions and fixed header.
     static final int MAX_BYTES = 384 * 1024;
 
     private SlimeworksEnergyCheckpoint() {}
 
     static byte[] initial(State state) throws IOException {
+        return initial(state, V2);
+    }
+
+    private static byte[] initial(State state, int format) throws IOException {
         if (state.phase() != Phase.READY || state.storeRevision() != 0 || state.lastSettledTick() != -1)
             throw new IOException("Not a fresh component");
         var plan = SlimeworksEnergyNetwork.propose(List.copyOf(state.nodes().values()), 0, true);
         if (!SlimeworksEnergyAudit.accepts(List.copyOf(state.nodes().values()), plan))
             throw new IOException("Unusable initial topology");
-        return encode(state, null, -1);
+        return encode(format, state, null, -1);
     }
 
     // A constructed ticket is not authority. Recompute the exact deterministic
-    // allocation from the stored owner image, including priority and tick rotation.
+    // allocation from the stored owner image, including priority and versioned peer rotation.
     static Ticket canonical(State before, long tick) throws IOException {
+        return canonical(before, tick, V2);
+    }
+
+    private static Ticket canonical(State before, long tick, int format) throws IOException {
         if (before.phase() != Phase.READY || tick <= before.lastSettledTick() ||
                 before.storeRevision() > Long.MAX_VALUE - 2 || before.topologyRevision() == Long.MAX_VALUE)
             throw new IOException("Stale or exhausted energy component");
         var nodes = List.copyOf(before.nodes().values());
-        var plan = SlimeworksEnergyNetwork.propose(nodes, tick, true);
+        long turn = format == V1 ? tick : before.completedTransfers();
+        var plan = SlimeworksEnergyNetwork.propose(nodes, turn, true);
         if (plan.status() != SlimeworksEnergyNetwork.Status.PLANNED ||
                 !SlimeworksEnergyAudit.accepts(nodes, plan))
             throw new IOException("Unpayable energy allocation");
@@ -60,13 +70,13 @@ final class SlimeworksEnergyCheckpoint {
     }
 
     static byte[] transfer(Ticket ticket, long revision) throws IOException {
-        return encode(ticket.before(), ticket.pending().pending(), revision);
+        return encode(V2, ticket.before(), ticket.pending().pending(), revision);
     }
 
-    private static byte[] encode(State before, Intent intent, long revision) throws IOException {
+    private static byte[] encode(int format, State before, Intent intent, long revision) throws IOException {
         var bytes = new ByteArrayOutputStream();
         var out = new DataOutputStream(bytes);
-        out.writeInt(MAGIC);
+        out.writeInt(format);
         uuid(out, before.componentEpoch());
         out.writeLong(before.storeRevision());
         out.writeLong(before.lastSettledTick());
@@ -110,7 +120,9 @@ final class SlimeworksEnergyCheckpoint {
     static State restore(byte[] image, UUID epoch) throws IOException {
         if (image.length > MAX_BYTES) throw new IOException("Oversized checkpoint");
         try (var in = new DataInputStream(new ByteArrayInputStream(image))) {
-            if (in.readInt() != MAGIC || !epoch.equals(uuid(in))) throw new IOException("Wrong format or epoch");
+            int format = in.readInt();
+            if ((format != V1 && format != V2) || !epoch.equals(uuid(in)))
+                throw new IOException("Wrong format or epoch");
             long store = in.readLong(), last = in.readLong(), topology = in.readLong();
             long tick = in.readLong(), revision = in.readLong();
             int count = in.readInt();
@@ -128,11 +140,11 @@ final class SlimeworksEnergyCheckpoint {
             byte[] expected;
             State result;
             if (tick == -1) {
-                expected = initial(before);
+                expected = initial(before, format);
                 result = before;
             } else {
-                var ticket = canonical(before, tick);
-                expected = transfer(ticket, revision);
+                var ticket = canonical(before, tick, format);
+                expected = encode(format, before, ticket.pending().pending(), revision);
                 result = revision == -1 ? SlimeworksEnergyTickJournal.onRestart(ticket.pending())
                         : settled(ticket, revision);
             }

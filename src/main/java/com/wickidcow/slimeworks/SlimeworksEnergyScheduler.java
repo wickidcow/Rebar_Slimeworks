@@ -156,7 +156,7 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
             return Optional.empty();
         var seed = Position.of(state.nodes().values().iterator().next());
         var reader = watch.guard(request.reader());
-        var plan = SlimeworksEnergyPreflight.propose(seed, reader, tick);
+        var plan = SlimeworksEnergyPreflight.propose(seed, reader, tick, state.completedTransfers());
         if (closed || plan.status() != SlimeworksEnergyPreflight.Status.PLANNED) return Optional.empty();
         var ticket = SlimeworksEnergyTickJournal.prepare(state, plan.candidate(), reader);
         return ticket.isPresent() && !watch.revoked() && request.epoch().equals(request.liveEpoch().get()) && !closed

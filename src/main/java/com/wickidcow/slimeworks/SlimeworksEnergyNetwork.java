@@ -99,13 +99,13 @@ final class SlimeworksEnergyNetwork {
 
     /**
      * Caller is responsible for an authenticated, already-loaded topology
-     * snapshot and strictly monotonic tick. A false completeness flag, stale
+     * snapshot and a nonnegative rotation turn. A false completeness flag, stale
      * owner, or oversize/fragmented snapshot cannot authorize any transfer.
      * Only face-connected cables/nodes participate; no world/chunk access.
      */
-    static Plan propose(List<Node> nodes, long tick, boolean completeLoadedSnapshot) {
+    static Plan propose(List<Node> nodes, long turn, boolean completeLoadedSnapshot) {
         if (!completeLoadedSnapshot) return refused(Status.UNKNOWN_TOPOLOGY, 0);
-        if (nodes == null || tick < 0) return refused(Status.INVALID_TOPOLOGY, 0);
+        if (nodes == null || turn < 0) return refused(Status.INVALID_TOPOLOGY, 0);
         if (nodes.size() > MAX_COMPONENT_NODES) return refused(Status.TOO_LARGE, 0);
         if (nodes.isEmpty()) return refused(Status.NO_WORK, 0);
 
@@ -138,7 +138,7 @@ final class SlimeworksEnergyNetwork {
         generators.sort(ID_ORDER);
         capacitors.sort(ID_ORDER);
         consumers.sort(Comparator.comparingInt(Node::priority).thenComparing(ID_ORDER));
-        var ordered = rotatedWithinPriority(consumers, tick);
+        var ordered = rotatedWithinPriority(consumers, turn);
         var after = new LinkedHashMap<>(balances);
         var spentOutput = new HashMap<UUID, Long>();
         var dischargedCapacitors = new HashSet<UUID>();
@@ -235,15 +235,14 @@ final class SlimeworksEnergyNetwork {
         return seen.size() == nodes.size();
     }
 
-    /** Rotate *only* equal-priority peers; stable ID ordering within each tier
-     * plus a caller-owned tick prevents a permanently starved first item. */
-    private static List<Node> rotatedWithinPriority(List<Node> sorted, long tick) {
+    /** Rotate only equal-priority peers in stable installation order. */
+    private static List<Node> rotatedWithinPriority(List<Node> sorted, long turn) {
         var result = new ArrayList<Node>(sorted.size());
         for (int begin = 0; begin < sorted.size();) {
             int end = begin + 1;
             while (end < sorted.size() && sorted.get(end).priority() == sorted.get(begin).priority()) end++;
             int length = end - begin;
-            int offset = (int) (tick % length);
+            int offset = (int) (turn % length);
             for (int i = 0; i < length; i++) result.add(sorted.get(begin + (offset + i) % length));
             begin = end;
         }

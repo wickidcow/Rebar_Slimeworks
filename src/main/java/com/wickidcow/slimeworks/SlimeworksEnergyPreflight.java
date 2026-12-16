@@ -66,13 +66,19 @@ final class SlimeworksEnergyPreflight {
      */
     static Result propose(SlimeworksEnergyTopology.Position seed,
                           SlimeworksEnergyTopology.Reader reader, long tick) {
-        if (seed == null || reader == null || tick < 0)
+        // Standalone previews have no durable owner. Retain their tick-based ordering.
+        return propose(seed, reader, tick, tick);
+    }
+
+    static Result propose(SlimeworksEnergyTopology.Position seed,
+                          SlimeworksEnergyTopology.Reader reader, long tick, long turn) {
+        if (seed == null || reader == null || tick < 0 || turn < 0)
             return rejected(Status.INVALID);
         var snapshot = SlimeworksEnergyTopology.discover(seed, reader);
         if (snapshot.status() != SlimeworksEnergyTopology.Status.COMPLETE)
             return rejected(topologyStatus(snapshot.status()));
         try {
-            var plan = SlimeworksEnergyNetwork.propose(snapshot.nodes(), tick, true);
+            var plan = SlimeworksEnergyNetwork.propose(snapshot.nodes(), turn, true);
             // Discovery checks revision at both ends, but the allocator may
             // also have run while the source snapshot changed.
             if (reader.revision() != snapshot.revision())

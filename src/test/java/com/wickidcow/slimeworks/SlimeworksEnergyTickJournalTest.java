@@ -5,15 +5,19 @@ import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.InflaterInputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -65,6 +69,129 @@ class SlimeworksEnergyTickJournalTest {
         return new SlimeworksEnergyTickJournal.SettlementEvidence(
                 ticket.pending().componentEpoch(), ticket.pending().storeRevision(),
                 i.tick(), version, i.before(), i.after(), i.consumedUnits());
+    }
+
+    @Test void fixedTickGapsRotateEqualPeersAcrossDeferralsAndReopens(@TempDir Path dir) throws Exception {
+        var f = new Fixture();
+        f.put(generator(0, 20));
+        for (int x = 1; x <= 3; x++) f.put(load(x, 5));
+        var before = f.start();
+        for (int turn = 0; turn < 4; turn++) {
+            long tick = 12L + 6L * turn;
+            var jobs = new ArrayDeque<Runnable>();
+            try (var store = turn == 0 ? SlimeworksEnergyStore.create(dir, before)
+                                       : SlimeworksEnergyStore.reopen(dir, EPOCH, before.storeRevision());
+                 var scheduler = new SlimeworksEnergyScheduler(new SlimeworksEnergyIndex(), jobs::add)) {
+                assertEquals(before, store.snapshot());
+                var request = new SlimeworksEnergyScheduler.Request(
+                        store.snapshot(), f, () -> EPOCH, f.version + 1, store);
+                // A failed discovery must not spend the next peer's turn.
+                f.cells.put(at(-1), SlimeworksEnergyTopology.Probe.unknown());
+                assertTrue(scheduler.offer(request));
+                assertEquals(SlimeworksEnergyScheduler.Status.DEFERRED, scheduler.tick(tick - 1).getFirst().status());
+                f.cells.remove(at(-1));
+                assertTrue(scheduler.offer(request));
+                for (int step = 0; step < 2; step++) {
+                    assertTrue(scheduler.tick(tick + step).isEmpty());
+                    var work = new FutureTask<Void>(jobs.removeFirst(), null);
+                    Thread.startVirtualThread(work);
+                    work.get(5, TimeUnit.SECONDS);
+                }
+                var result = scheduler.tick(tick + 2).getFirst();
+                assertEquals(SlimeworksEnergyScheduler.Status.SETTLED, result.status());
+                var intent = result.receipt().ticket().pending().pending();
+                assertEquals(tick, intent.tick());
+                assertEquals(1, intent.consumers().size());
+                assertEquals(id(1 + turn % 3), intent.consumers().getFirst().consumerInstallation());
+                before = result.receipt().after();
+                assertEquals(tick, before.lastSettledTick());
+                assertEquals(15 - turn * 5, before.nodes().get(id(0)).stored());
+                f.version = before.topologyRevision();
+                f.put(before.nodes().get(id(0)));
+            }
+        }
+    }
+
+    // Zlib-compressed checkpoint images written by 87e9ce6d. At tick 9, V1
+    // selects the second peer, whereas the first V2 turn selects the first.
+    private static byte[] historical(String encoded) throws IOException {
+        try (var input = new InflaterInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(encoded)))) {
+            return input.readAllBytes();
+        }
+    }
+
+    @Test void previousPendingImageKeepsItsOriginalPayeeInQuarantine(@TempDir Path dir) throws Exception {
+        var bytes = historical(
+                "eJwLDndlZIAALigtAqUZ/kMBlMsOpTmRxJnR5FKgNEw8GUp7QHS6u/q5BjmG+AfhshIK2BgwAcyKVCxWMMKt4H"
+                + "D29wsO9XUNYiAOsGKxIQ2LDUxUsYEVjxpYNKAHJbqrsKmFy2msSDD9/f5P9KfdN9S25rpPk90zbavAx+nh/asu"
+                + "sfb8Ly8EAHV8L2o=");
+        var file = Files.write(dir.resolve(EPOCH + ".swe"), bytes);
+        Files.createFile(dir.resolve(EPOCH + ".lock"));
+        try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 1)) {
+            var state = store.snapshot();
+            assertEquals(SlimeworksEnergyTickJournal.Phase.QUARANTINED, state.phase());
+            assertEquals(0, state.completedTransfers());
+            assertEquals(10, state.nodes().get(id(0)).stored());
+            assertEquals(9, state.pending().tick());
+            assertEquals(id(2), state.pending().consumers().getFirst().consumerInstallation());
+        }
+        assertArrayEquals(bytes, Files.readAllBytes(file));
+    }
+
+    @Test void previousSettlementAdvancesOnlyOnFreshReservation(@TempDir Path dir) throws Exception {
+        var bytes = historical(
+                "eJwLDndlZIAALigtAqUZ/kMBlMsOpTmhNAcQM6PJpUBpmHgylPaA6HR39XMNcgzxD8JlJRSwMWACmBWpWKxghF"
+                + "vB4ezvFxzq6xrEQBxgxWJDGhYbmKhiAyseNbBoQA9KdFdhUwuXu37q6YsT4v8rfoX8a9/KnnrXdipbbufJ5KVH"
+                + "eCVtWCIKfwAA6fomsw==");
+        var file = Files.write(dir.resolve(EPOCH + ".swe"), bytes);
+        Files.createFile(dir.resolve(EPOCH + ".lock"));
+        SlimeworksEnergyStore.Receipt receipt;
+        try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 2)) {
+            var state = store.snapshot();
+            assertArrayEquals(bytes, Files.readAllBytes(file));
+            assertEquals(9, state.lastSettledTick());
+            assertEquals(5, state.nodes().get(id(0)).stored());
+            assertEquals(1, state.completedTransfers());
+            var f = new Fixture();
+            f.version = state.topologyRevision();
+            state.nodes().values().forEach(f::put);
+            var next = SlimeworksEnergyCheckpoint.canonical(state, 12);
+            assertEquals(id(2), next.pending().pending().consumers().getFirst().consumerInstallation());
+            assertTrue(store.reserve(next).revalidate(EPOCH, f));
+            var pending = Files.readAllBytes(file);
+            assertEquals(2, pending[3]);
+            assertEquals(SlimeworksEnergyTickJournal.onRestart(next.pending()),
+                    SlimeworksEnergyCheckpoint.restore(pending, EPOCH));
+            receipt = store.settle(next, 9);
+            assertEquals(0, receipt.after().nodes().get(id(0)).stored());
+        }
+        assertEquals(2, Files.readAllBytes(file)[3]);
+        SlimeworksEnergyStore.verifySettlement(dir, EPOCH, 4, receipt);
+    }
+
+    @Test void currentWriterRejectsOldTickOrderEvenWithValidDigest(@TempDir Path dir) throws Exception {
+        var bytes = historical(
+                "eJwLDndlZIAALigtAqUZ/kMBlMv+Hw0AxZhhclA6BUrDxJOhtAeY5HR39XMNcgzxD8JlJRSwMWACmBWpWKxghF"
+                + "vB4ezvFxzq6xrEQBxgxWJDGhYbmCizQWu+81PjT+pHY3bEWXzzUpP895uTb9qxE0KzORVevS0PDwEAILwzRg==");
+        var file = Files.write(dir.resolve(EPOCH + ".swe"), bytes);
+        Files.createFile(dir.resolve(EPOCH + ".lock"));
+        var f = new Fixture();
+        f.seeded();
+        f.put(load(2, 5));
+        try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 0)) {
+            assertEquals(f.start(), store.snapshot());
+            var old = SlimeworksEnergyTickJournal.prepare(store.snapshot(), f.plan(9), f).orElseThrow();
+            assertEquals(id(2), old.pending().pending().consumers().getFirst().consumerInstallation());
+            assertThrows(IOException.class, () -> store.reserve(old));
+            assertArrayEquals(bytes, Files.readAllBytes(file));
+            for (long revision : new long[]{-1, 8}) {
+                var inconsistent = SlimeworksEnergyCheckpoint.transfer(old, revision);
+                assertThrows(IOException.class, () -> SlimeworksEnergyCheckpoint.restore(inconsistent, EPOCH));
+            }
+            var valid = SlimeworksEnergyCheckpoint.canonical(store.snapshot(), 9);
+            assertEquals(id(1), valid.pending().pending().consumers().getFirst().consumerInstallation());
+            assertTrue(store.reserve(valid).revalidate(EPOCH, f));
+        }
     }
 
     @Test void successfulProjectionUsesExactTickAndRejectsReplay() {

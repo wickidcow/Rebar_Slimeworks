@@ -30,6 +30,10 @@ final class SlimeworksEnergyTickJournal {
                  long topologyRevision, Phase phase,
                  Map<UUID, SlimeworksEnergyNetwork.Node> nodes,
                  Intent pending) {
+        // READY -> PENDING -> READY costs two durable revisions. A pending
+        // reservation, a deferred attempt or a gap in server ticks earns no turn.
+        long completedTransfers() { return storeRevision / 2; }
+
         State {
             Objects.requireNonNull(componentEpoch);
             Objects.requireNonNull(phase);
