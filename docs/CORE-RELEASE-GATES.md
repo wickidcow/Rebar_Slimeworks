@@ -9,6 +9,10 @@
 - **Experimental** means opt-in/test-only. It does **not** count as finished.
 - **Planned** means no runnable machine/content is registered. Models or static rosters do not count as gameplay.
 
+## Owner-directed build order — infrastructure before items
+
+Build and validate the **shared Core dependencies first**: energy network accounting and receipt safety on the supported Rebar runtime; durable machine and Cargo ownership/intent/recovery; bounded transfer, GPS and Android execution infrastructure; native resource-pack/key and guide contracts; and anti-dupe/protection/lifecycle performance gates. Then complete the actual Core item, generator, machine, cargo, GPS and Android mechanics and their authentic recipes. Finish connected-player, load, restart and release validation last. Do not activate dependent items before their foundations pass, invent a second electricity network, or begin any addon without the owner's explicit choice after Core publication.
+
 ## Core completion requirements
 
 - [x] Original Slimeworks namespace and identity separation from Slimefun/Legacy. No automatic migration, aliases or player-world modifications.
@@ -16,7 +20,7 @@
 - [x] A substantial native manual Core gameplay path: crafting/multiblocks, resource processing, output chests, tools, foods, talismans, equipment and 24 Rainbow block families. Current behavior and limitations are documented in `docs/PROGRESS.md`.
 - [x] Existing Paper 26.3 / Rebar 0.47 CI uses direct installable JAR and standalone resource pack. CI-native inventories, restarts and synthetic events are **not** an actual client qualification.
 - [ ] Complete and verify all intended Core mechanics in the **Energy and Electricity**, **Cargo Management**, **GPS Based Machines** and **Programmable Androids** categories. Read-only transfer planners, work journals, UI placeholders and artwork do not satisfy this gate. An inactive Cargo intent journal, exact native-item evidence fingerprint, two-endpoint CAS model and bounded fsynced file-checkpoint reference now exist. The checkpoint persists **test-only intent evidence**, not authoritative Bukkit inventory changes; no playable Cargo transfer or independently verified receipt exists. The inactive Cargo planner currently refuses specialized-slot inventories, foreign-owned block PDC, vanilla locks and attached loot tables, and supplies read-only snapshot/endpoint revalidation for future transactions (lock/loot exact-head CI pending); no live Cargo throughput or durable receipt exists.
-- [ ] Verify producer, consumer, storage, and mixed-load energy conservation in the actual supported upstream Rebar runtime. Rebar 0.47 native probes documented under `docs/POWERED-MACHINES.md` show mismatches; do not enable power on a cached `isPowered` flag or invent a second electricity network.
+- [ ] Verify producer, consumer, storage, and mixed-load energy conservation in the actual supported upstream Rebar runtime. An inactive seven-case numeric prerequisite is now provided; a recorded gate does NOT demonstrate conservation or authorize power. Rebar 0.47 native probes documented under `docs/POWERED-MACHINES.md` show mismatches; do not enable power on a cached `isPowered` flag or invent a second electricity network.
 - [ ] Make machine/cargo item ownership crash-safe: durable prepared intent, authoritative revisions/CAS, exact before/after item evidence, permission/claim admission, chunk unload/reload and shutdown recovery, bounded processing and safe reconciliation of uncertain outcomes. No blind rollback/refund of a possibly credited output.
 - [ ] Run genuine connected-player gameplay, Rebar guide navigation, item consumption, Soulbound death/respawn, hoppers and protection-plugin integration, including rapid and denied interactions.
 - [ ] Verify supported client rendering and pack behavior, Bedrock/Geyser claims separately, and review every redistributed artwork license/attribution.
