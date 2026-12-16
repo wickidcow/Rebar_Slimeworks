@@ -44,6 +44,8 @@ class SlimeworksEnergyFuelTest {
         Node generator = generator(10);
         Input slot = input(1, 7, 10);
         long revision = 17;
+        UUID expectedGenerator = GEN;
+        int fuelReads;
         int probes;
         boolean loaded = true;
         Runnable during = () -> {};
@@ -93,7 +95,8 @@ class SlimeworksEnergyFuelTest {
 
         @Override public Input fuel(UUID id) {
             assertSame(owner, Thread.currentThread());
-            assertEquals(GEN, id);
+            assertEquals(expectedGenerator, id);
+            fuelReads++;
             return slot;
         }
 
@@ -117,6 +120,61 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    @Test void simultaneousWorkerReturnsShareTheCurrentTickBudget() throws Exception {
+        int limit = SlimeworksEnergyIndex.MAX_ATTEMPTS_PER_TICK;
+        var owners = new Live[limit + 2];
+        var holds = new SlimeworksEnergyStore.FuelReservation[owners.length];
+        var stores = new java.util.ArrayList<SlimeworksEnergyStore>();
+        try (var index = new SlimeworksEnergyIndex()) {
+            // Separate generators admitted over two ticks. All forced intents return together.
+            for (int i = 0; i < owners.length; i++) {
+                var live = new Live();
+                owners[i] = live;
+                var epoch = new UUID(10, i);
+                var id = new UUID(11, i);
+                live.expectedGenerator = id;
+                live.consumer = null;
+                live.generator = new Node(id, WORLD, i * 16, 64, 0, Kind.GENERATOR, 10, 20, 0, 5, 0, 0);
+                live.slot = new Input(epoch, id, 0, 7, 1, DIGEST, "slimeworks:test_fuel", 10);
+                var before = SlimeworksEnergyTickJournal.initialize(epoch,
+                        SlimeworksEnergyTopology.discover(Position.of(live.generator), live));
+                var prepared = index.prepareFuel(before, new UUID(12, i), 8 + i / limit, live.slot, live).orElseThrow();
+                var store = SlimeworksEnergyStore.create(dir, before);
+                stores.add(store);
+                holds[i] = store.reserveFuel(prepared);
+                live.probes = 0;
+                live.fuelReads = 0;
+            }
+            for (int i = 0; i < limit; i++) {
+                if (i % 2 == 0) assertTrue(index.recheckFuel(10, holds[i], owners[i]));
+                else assertTrue(index.debitFuel(10, holds[i], owners[i]));
+                assertTrue(owners[i].probes > 0);
+            }
+            var waiting = owners[limit];
+            var unloading = owners[limit + 1];
+            assertFalse(index.debitFuel(10, holds[limit], waiting));
+            assertFalse(index.recheckFuel(10, holds[limit + 1], unloading));
+            assertFalse(index.debitFuel(9, holds[limit], waiting));
+            assertEquals(0, waiting.fuelReads);
+            assertEquals(0, unloading.fuelReads);
+            assertEquals(0, waiting.probes);
+            assertEquals(0, waiting.calls);
+            assertEquals(1, waiting.slot.count());
+            assertEquals(0, unloading.probes);
+
+            index.chunkUnavailable(WORLD, limit + 1, 0);
+            assertFalse(index.recheckFuel(11, holds[limit + 1], unloading));
+            assertEquals(0, unloading.probes);
+            assertTrue(index.debitFuel(11, holds[limit], waiting));
+            assertFalse(index.debitFuel(12, holds[limit], waiting));
+            assertEquals(1, waiting.calls);
+            assertNull(waiting.slot);
+            assertEquals(0, stores.get(limit).recordFuelDebit(holds[limit]).remaining());
+        } finally {
+            for (var store : stores) store.close();
+        }
+    }
+
     @Test void isolatedOwnerCanRetireAfterDebitWithoutLosingWorkerEvidenceOrFundingCredit() throws Exception {
         for (int count : new int[]{4, 1}) {
             var root = Files.createDirectory(dir.resolve("isolated-" + count));
@@ -133,8 +191,8 @@ class SlimeworksEnergyFuelTest {
                 var store = worker.submit(() -> SlimeworksEnergyStore.create(root, before)).get(5, TimeUnit.SECONDS);
                 try {
                     var hold = worker.submit(() -> store.reserveFuel(prepared)).get(5, TimeUnit.SECONDS);
-                    assertTrue(index.debitFuel(hold, live));
-                    assertFalse(index.debitFuel(hold, live));
+                    assertTrue(index.debitFuel(8, hold, live));
+                    assertFalse(index.debitFuel(8, hold, live));
                     index.close();
                     live.saved = expected;
                     assertFalse(index.confirmFuelSave(9, hold, live));
@@ -177,7 +235,7 @@ class SlimeworksEnergyFuelTest {
                     var hold = store.reserveFuel(prepared);
                     assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelEvidence(root, EPOCH, 0));
                     // Even an exact physical edit with no durable debit is ambiguous.
-                    assertTrue(index.debitFuel(hold, live));
+                    assertTrue(index.debitFuel(8, hold, live));
                     expected = prepared.plan();
                     if (!stage.equals("intent")) {
                         live.saved = store.recordFuelDebit(hold);
@@ -223,7 +281,7 @@ class SlimeworksEnergyFuelTest {
              var store = SlimeworksEnergyStore.create(dir, before)) {
             var hold = store.reserveFuel(index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow());
             intentEnd = Math.toIntExact(Files.size(pending));
-            assertTrue(index.debitFuel(hold, live));
+            assertTrue(index.debitFuel(8, hold, live));
             live.saved = store.recordFuelDebit(hold);
             debitEnd = Math.toIntExact(Files.size(pending));
             assertTrue(index.confirmFuelSave(9, hold, live));
@@ -289,7 +347,7 @@ class SlimeworksEnergyFuelTest {
         assertEquals(0, live.savedReads);
         try (var store = SlimeworksEnergyStore.create(dir, before)) {
             var hold = store.reserveFuel(active);
-            assertTrue(index.debitFuel(hold, live));
+            assertTrue(index.debitFuel(8, hold, live));
             assertEquals(live.saved, store.recordFuelDebit(hold));
         }
         index.close();
@@ -351,7 +409,7 @@ class SlimeworksEnergyFuelTest {
             try (var store = SlimeworksEnergyStore.create(root, before)) {
                 initial = Files.readAllBytes(checkpoint);
                 var hold = store.reserveFuel(prepared);
-                assertTrue(index.debitFuel(hold, live));
+                assertTrue(index.debitFuel(8, hold, live));
                 assertFalse(index.confirmFuelSave(9, hold, live));
                 assertEquals(0, live.savedReads);
                 live.saved = store.recordFuelDebit(hold);
@@ -389,7 +447,7 @@ class SlimeworksEnergyFuelTest {
             var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
             try (var store = SlimeworksEnergyStore.create(root, before)) {
                 var hold = store.reserveFuel(prepared);
-                assertTrue(index.debitFuel(hold, live));
+                assertTrue(index.debitFuel(8, hold, live));
                 var debit = store.recordFuelDebit(hold);
                 live.saved = debit;
                 switch (mode) {
@@ -430,7 +488,7 @@ class SlimeworksEnergyFuelTest {
         try (var store = SlimeworksEnergyStore.create(dir, before);
              var other = SlimeworksEnergyStore.create(Files.createDirectory(dir.resolve("other")), before)) {
             var hold = store.reserveFuel(prepared);
-            assertTrue(index.debitFuel(hold, live));
+            assertTrue(index.debitFuel(8, hold, live));
             live.saved = store.recordFuelDebit(hold);
             var foreign = new FutureTask<>(() -> index.confirmFuelSave(9, hold, live));
             Thread.startVirtualThread(foreign);
@@ -472,7 +530,7 @@ class SlimeworksEnergyFuelTest {
             var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
             try (var store = SlimeworksEnergyStore.create(root, before)) {
                 var hold = store.reserveFuel(prepared);
-                assertTrue(index.debitFuel(hold, live));
+                assertTrue(index.debitFuel(8, hold, live));
                 live.saved = store.recordFuelDebit(hold);
                 assertTrue(index.confirmFuelSave(9, hold, live));
                 var path = root.resolve(EPOCH + extension);
@@ -538,17 +596,17 @@ class SlimeworksEnergyFuelTest {
                 initial = Files.readAllBytes(checkpoint);
                 var hold = store.reserveFuel(prepared);
                 assertThrows(IOException.class, () -> store.recordFuelDebit(hold));
-                assertFalse(new SlimeworksEnergyIndex().debitFuel(hold, live));
+                assertFalse(new SlimeworksEnergyIndex().debitFuel(8, hold, live));
                 live.afterDebit = () -> {
-                    assertFalse(index.debitFuel(hold, live), "No reentrant debit");
+                    assertFalse(index.debitFuel(8, hold, live), "No reentrant debit");
                     index.chunkUnavailable(WORLD, -1, 0);
                 };
-                assertTrue(index.debitFuel(hold, live));
+                assertTrue(index.debitFuel(8, hold, live));
                 assertEquals(1, live.calls);
                 assertEquals(count == 1 ? null : input(count - 1, 8, 10), live.slot);
                 assertFalse(index.cancelFuel(prepared));
-                assertFalse(index.recheckFuel(hold, live));
-                assertFalse(index.debitFuel(hold, live));
+                assertFalse(index.recheckFuel(8, hold, live));
+                assertFalse(index.debitFuel(8, hold, live));
                 var worker = new FutureTask<>(() -> store.recordFuelDebit(hold));
                 Thread.startVirtualThread(worker);
                 assertEquals(expected, worker.get(5, TimeUnit.SECONDS));
@@ -590,10 +648,10 @@ class SlimeworksEnergyFuelTest {
                         }
                     }
                 };
-                if (mode.equals("throw")) assertThrows(IllegalStateException.class, () -> index.debitFuel(hold, live));
-                else assertEquals(mode.equals("wrong-thread"), index.debitFuel(hold, live));
+                if (mode.equals("throw")) assertThrows(IllegalStateException.class, () -> index.debitFuel(8, hold, live));
+                else assertEquals(mode.equals("wrong-thread"), index.debitFuel(8, hold, live));
                 assertFalse(live.lastPermit.claim());
-                assertFalse(index.debitFuel(hold, live));
+                assertFalse(index.debitFuel(8, hold, live));
                 assertEquals(1, live.calls);
                 if (mode.equals("wrong-thread")) {
                     assertNull(live.slot);
@@ -619,15 +677,15 @@ class SlimeworksEnergyFuelTest {
                 switch (mode) {
                     case "probe" -> live.during = () -> index.worldUnavailable(WORLD);
                     case "slot" -> live.slot = input(1, 8, 10);
-                    case "read-only" -> assertTrue(index.recheckFuel(hold, live));
+                    case "read-only" -> assertTrue(index.recheckFuel(8, hold, live));
                     case "cas" -> live.beforeDebit = () -> live.slot = input(1, 8, 10);
                     case "throw" -> live.afterDebit = () -> { throw new IllegalStateException("Lost reply"); };
                     case "foreign" -> live.foreignOperation = true;
                     default -> fail(mode);
                 }
-                if (mode.equals("throw")) assertThrows(IllegalStateException.class, () -> index.debitFuel(hold, live));
-                else assertFalse(index.debitFuel(hold, live), mode);
-                assertFalse(index.debitFuel(hold, live));
+                if (mode.equals("throw")) assertThrows(IllegalStateException.class, () -> index.debitFuel(8, hold, live));
+                else assertFalse(index.debitFuel(8, hold, live), mode);
+                assertFalse(index.debitFuel(8, hold, live));
                 assertEquals(switch (mode) {
                     case "cas", "throw", "foreign" -> 1;
                     default -> 0;
@@ -665,13 +723,13 @@ class SlimeworksEnergyFuelTest {
              var other = SlimeworksEnergyStore.create(otherRoot, before)) {
             var hold = store.reserveFuel(prepared);
             other.reserveFuel(live.prepare(before));
-            var offThread = new FutureTask<>(() -> index.debitFuel(hold, live));
+            var offThread = new FutureTask<>(() -> index.debitFuel(8, hold, live));
             Thread.startVirtualThread(offThread);
             var rejected = assertThrows(ExecutionException.class,
                     () -> offThread.get(5, TimeUnit.SECONDS));
             assertInstanceOf(IllegalStateException.class, rejected.getCause());
             assertEquals(0, live.calls);
-            assertTrue(index.debitFuel(hold, live));
+            assertTrue(index.debitFuel(8, hold, live));
             assertThrows(IOException.class, () -> other.recordFuelDebit(hold));
 
             var start = new CountDownLatch(1);
@@ -704,7 +762,7 @@ class SlimeworksEnergyFuelTest {
             var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
             try (var store = SlimeworksEnergyStore.create(root, before)) {
                 var hold = store.reserveFuel(prepared);
-                assertTrue(index.debitFuel(hold, live));
+                assertTrue(index.debitFuel(8, hold, live));
                 var path = root.resolve(EPOCH + file);
                 var initial = Files.readAllBytes(path);
                 var changed = initial.clone();
@@ -730,7 +788,7 @@ class SlimeworksEnergyFuelTest {
         try (var store = SlimeworksEnergyStore.create(dir, before)) {
             var hold = store.reserveFuel(prepared);
             split = Files.readAllBytes(path).length;
-            assertTrue(index.debitFuel(hold, live));
+            assertTrue(index.debitFuel(8, hold, live));
             store.recordFuelDebit(hold);
         }
         byte[] bytes = Files.readAllBytes(path);
@@ -813,9 +871,9 @@ class SlimeworksEnergyFuelTest {
             Thread.startVirtualThread(worker);
             var hold = worker.get(5, TimeUnit.SECONDS);
             assertFalse(hold.revalidate(live));
-            assertFalse(new SlimeworksEnergyIndex().recheckFuel(hold, live));
-            assertTrue(index.recheckFuel(hold, live));
-            assertFalse(index.recheckFuel(hold, live));
+            assertFalse(new SlimeworksEnergyIndex().recheckFuel(8, hold, live));
+            assertTrue(index.recheckFuel(8, hold, live));
+            assertFalse(index.recheckFuel(8, hold, live));
             assertFalse(index.cancelFuel(prepared));
             assertTrue(index.watchingFuel());
             assertTrue(index.observe(before).isEmpty());
@@ -834,10 +892,10 @@ class SlimeworksEnergyFuelTest {
             var hold = store.reserveFuel(prepared);
             live.probes = 0;
             live.during = () -> index.fuelChanged(Position.of(live.generator));
-            assertFalse(index.recheckFuel(hold, live));
+            assertFalse(index.recheckFuel(8, hold, live));
             assertEquals(1, live.probes);
             live.during = () -> {};
-            assertFalse(index.recheckFuel(hold, live));
+            assertFalse(index.recheckFuel(8, hold, live));
             assertFalse(index.cancelFuel(prepared));
             assertTrue(index.watchingFuel());
         }

@@ -321,9 +321,9 @@ final class EnergyTileNativeChecks {
                         !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
                     throw new AssertionError("Debit fixture unloaded during worker handoff");
                 if (!restart) {
-                    var signature = new Class<?>[]{evidence.getClass(), type("SlimeworksEnergyFuel$Owner")};
-                    if (!(boolean) invoke(index, "debitFuel", signature, evidence, owner) ||
-                            (boolean) invoke(index, "debitFuel", signature, evidence, owner) || version.get() != 12)
+                    var signature = new Class<?>[]{long.class, evidence.getClass(), type("SlimeworksEnergyFuel$Owner")};
+                    if (!(boolean) invoke(index, "debitFuel", signature, 9L, evidence, owner) ||
+                            (boolean) invoke(index, "debitFuel", signature, 9L, evidence, owner) || version.get() != 12)
                         throw new AssertionError("Forced reservation did not debit exactly once");
                     checkStock(block, count - 1, 2);
                 }
@@ -422,10 +422,10 @@ final class EnergyTileNativeChecks {
                 case "extra" -> inventory.setItem(0, ItemStack.of(Material.DIAMOND));
                 case "count" -> inventory.setItem(4, ItemStack.of(Material.COAL, count + 1));
             }
-            var signature = new Class<?>[]{hold.getClass(), type("SlimeworksEnergyFuel$Owner")};
+            var signature = new Class<?>[]{long.class, hold.getClass(), type("SlimeworksEnergyFuel$Owner")};
             long before = version.get();
-            if ((boolean) invoke(index, "debitFuel", signature, hold, owner) ||
-                    (boolean) invoke(index, "debitFuel", signature, hold, owner))
+            if ((boolean) invoke(index, "debitFuel", signature, 8L, hold, owner) ||
+                    (boolean) invoke(index, "debitFuel", signature, 8L, hold, owner))
                 throw new AssertionError("Incorrect debit or replay: " + mode);
             if (version.get() != before) throw new AssertionError("Veto advanced revision");
             checkStock(block, count + (mode.equals("count") ? 1 : 0), 1);

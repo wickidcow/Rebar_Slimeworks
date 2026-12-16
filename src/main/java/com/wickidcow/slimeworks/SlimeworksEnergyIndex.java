@@ -104,31 +104,32 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         }
     }
 
-    /** A forced intent remains quarantined even when the owner observation succeeds. */
-    boolean recheckFuel(FuelReservation reservation, SlimeworksEnergyFuel.Reader reader) {
+    // Worker completions from many earlier ticks can arrive together. Charge the
+    // current owner tick before taking a one-shot gate or making any live read.
+    private Watch admitFuelCallback(long tick, FuelReservation reservation) {
         requireOwner();
         var submission = reservation.submission();
         var watch = epochs.get(submission.plan().before().componentEpoch());
-        return watch != null && watch.fuel == submission && !watch.revoked &&
-                reservation.revalidate(watch.guardFuel(reader), ownerKey);
+        if (watch == null || watch.fuel != submission || watch.revoked || !charge(tick, tick)) return null;
+        return watch;
+    }
+
+    /** A forced intent remains quarantined even when the owner observation succeeds. */
+    boolean recheckFuel(long tick, FuelReservation reservation, SlimeworksEnergyFuel.Reader reader) {
+        var watch = admitFuelCallback(tick, reservation);
+        return watch != null && reservation.revalidate(watch.guardFuel(reader), ownerKey);
     }
 
     /** Alternative to the read-only recheck. Both compete for the same single-use gate. */
-    boolean debitFuel(FuelReservation reservation, SlimeworksEnergyFuel.Owner owner) {
-        requireOwner();
-        var submission = reservation.submission();
-        var watch = epochs.get(submission.plan().before().componentEpoch());
-        return watch != null && watch.fuel == submission && !watch.revoked &&
-                reservation.debit(watch.guardFuel(owner), ownerKey, owner);
+    boolean debitFuel(long tick, FuelReservation reservation, SlimeworksEnergyFuel.Owner owner) {
+        var watch = admitFuelCallback(tick, reservation);
+        return watch != null && reservation.debit(watch.guardFuel(owner), ownerKey, owner);
     }
 
     /** Budget a fresh bounded observation after the slot owner has independently saved the debit. */
     boolean confirmFuelSave(long tick, FuelReservation reservation, SlimeworksEnergyFuel.SavedOwner owner) {
-        requireOwner();
-        var submission = reservation.submission();
-        var watch = epochs.get(submission.plan().before().componentEpoch());
-        return watch != null && watch.fuel == submission && !watch.revoked && charge(tick, tick) &&
-                reservation.confirmSave(ownerKey, watch.guard(owner), owner);
+        var watch = admitFuelCallback(tick, reservation);
+        return watch != null && reservation.confirmSave(ownerKey, watch.guard(owner), owner);
     }
 
     /**
