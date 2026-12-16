@@ -50,10 +50,11 @@ class SlimeworksEnergyPreflightTest {
         reader.initialized();
         var result = SlimeworksEnergyPreflight.propose(at(0), reader, 7);
         assertEquals(SlimeworksEnergyPreflight.Status.PLANNED, result.status());
-        var candidate = assertNotNull(result.candidate());
+        var candidate = result.candidate();
+        assertNotNull(candidate);
         assertEquals(2, candidate.snapshot().nodes().size());
         assertEquals(5, candidate.plan().consumedUnits());
-        assertEquals(5, candidate.plan().after().get(new UUID(23L, 1)));
+        assertEquals(5L, candidate.plan().after().get(new UUID(23L, 1)).longValue());
         assertEquals(SlimeworksEnergyPreflight.Freshness.CURRENT,
                 SlimeworksEnergyPreflight.revalidate(candidate, reader));
         assertTrue(reader.probeCount <= SlimeworksEnergyTopology.MAX_PROBES * 2);
