@@ -146,6 +146,24 @@ public final class SlimeworksGuide {
             technicalCrafting.addPage(recipe.output(), entry);
             technicalPages.put(recipe.id(), entry);
         }
+
+        // Eight passive, independently-registered classic power items.
+        // No actual generator, cable, capacitor or receipt is active.
+        var energyHardwarePages = new java.util.LinkedHashMap<String, SlimeworksRecipePage>();
+        for (var recipe : EnergyHardwareRecipes.catalog(items)) {
+            var entry = new SlimeworksRecipePage(new RecipeViewDefinition(
+                    new NamespacedKey(plugin, recipe.id()), recipe.title(),
+                    RecipeViewLayout.Style.SHAPED, Material.CRAFTING_TABLE,
+                    "Enhanced Crafting Table", recipe.inputs(),
+                    new org.bukkit.inventory.ItemStack[]{recipe.output()},
+                    java.util.List.of("Load the displayed native ingredients into the Dispenser",
+                            "Right-click the Crafting Table directly above it",
+                            "Consumes one complete recipe; Output Chest supported",
+                            "STAGED: electricity is not enabled yet",
+                            "Do not place this hardware until energy installation is released")));
+            entry.setStationPage(workbenchPage);
+            energyHardwarePages.put(recipe.id(), entry);
+        }
         // Native starter weapons share the Enhanced Crafting Table, without
         // introducing any new combat event handler or server-wide task.
         var weaponPages = new java.util.LinkedHashMap<String, SlimeworksRecipePage>();
@@ -1113,6 +1131,10 @@ public final class SlimeworksGuide {
                     for (var family:RemainingTalismans.Family.values())
                         group.addPage(items.remainingTalismanTemplate(family,true),
                                 magicWorkbenchPages.get("craft_"+family.spec().id(true).getKey()));
+            }
+            if (cat.id().equals("energy_and_electricity")) {
+                for (var recipe : EnergyHardwareRecipes.catalog(items))
+                    group.addPage(recipe.output(), energyHardwarePages.get(recipe.id()));
             }
             if (cat.id().equals("technical_components")) {
                 group.addPage(items.basicCircuitBoard(), basicBoardPage);

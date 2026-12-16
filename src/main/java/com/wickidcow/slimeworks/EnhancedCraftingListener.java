@@ -135,6 +135,7 @@ public final class EnhancedCraftingListener implements Listener {
         var nativeInputs = new java.util.LinkedHashMap<String, ItemStack>();
         var shaped = new java.util.ArrayList<>(TechnicalCraftingRecipes.catalog(items));
         shaped.addAll(CoreComponentRecipes.electrical(items));
+        shaped.addAll(EnergyHardwareRecipes.catalog(items));
         shaped.addAll(CoreComponentRecipes.utility(items));
         shaped.addAll(MagicWorkbenchRecipes.enhanced(items));
         shaped.add(PortableCrafterRecipe.recipe(items));

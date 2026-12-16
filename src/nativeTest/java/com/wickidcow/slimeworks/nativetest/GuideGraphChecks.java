@@ -274,6 +274,18 @@ final class GuideGraphChecks {
         for (int i = 1; i <= 2; i++)
             check(((PageButton) buttons(specialSmelting).get(i)).getPage() ==
                     ((PageButton) buttons(crystals).get(3 + i)).getPage(), "Shared gem recipe link mismatch");
+        GuidePage energy = ((PageButton) categories.get(16)).getPage();
+        var hardwareKeys = List.of("energy_regulator", "energy_connector",
+                "small_capacitor", "medium_capacitor", "big_capacitor",
+                "large_capacitor", "carbonado_edged_capacitor", "energized_capacitor");
+        check(buttons(energy).size() == hardwareKeys.size(),
+                "Energy and Electricity must contain eight native hardware recipes");
+        for (int i = 0; i < hardwareKeys.size(); i++) {
+            var page = ((PageButton) buttons(energy).get(i)).getPage();
+            check(page.getKey().equals(key("craft_" + hardwareKeys.get(i))) &&
+                    page.getGui(null).getItem(7, 5) instanceof PageButton link &&
+                    link.getPage() == machine, "Energy hardware recipe/station missing");
+        }
         GuidePage technical = ((PageButton) categories.get(11)).getPage();
         var technicalKeys = List.of("obtain_basic_circuit_board", "craft_advanced_circuit_board",
                 "smelt_magnet", "craft_power_crystal", "craft_solar_panel",
@@ -708,6 +720,7 @@ final class GuideGraphChecks {
                 case "useful_items" -> 6;
                 case "miscellaneous_items" -> 10;
                 case "technical_components" -> 12;
+                case "energy_and_electricity" -> 8;
                 case "magic_items" -> 25;
                 case "magical_gadgets" -> 40; // Sixteen utilities/components and twenty-four rainbow blocks.
                 case "food" -> 18; // Two original foods, six jerkies, four specialties, six juices.

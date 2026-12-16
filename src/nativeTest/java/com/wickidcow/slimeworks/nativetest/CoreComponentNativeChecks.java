@@ -1,6 +1,8 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import com.wickidcow.slimeworks.CoreComponentRecipes;
+import com.wickidcow.slimeworks.EnergyHardwareRecipes;
+import com.wickidcow.slimeworks.EnergyHardwarePlacementGuard;
 import com.wickidcow.slimeworks.TechnicalCraftingRecipes;
 import com.wickidcow.slimeworks.MetalResource;
 import com.wickidcow.slimeworks.EnhancedCraftingListener;
@@ -33,9 +35,10 @@ final class CoreComponentNativeChecks {
     static void run(World world, SlimeworksItems items, JavaPlugin addon, Logger logger) {
         var recipes = new ArrayList<>(CoreComponentRecipes.electrical(items));
         recipes.addAll(CoreComponentRecipes.utility(items));
+        recipes.addAll(EnergyHardwareRecipes.catalog(items));
         recipes.addAll(com.wickidcow.slimeworks.TextileRecipes.catalog(items));
         recipes.addAll(com.wickidcow.slimeworks.MedicalRecipes.catalog(items));
-        check(recipes.size() == 14, "Expected fourteen component shaped recipes");
+        check(recipes.size() == 22, "Expected fourteen component recipes and eight passive power recipes");
         Map<String, TechnicalCraftingRecipes.Recipe> byId = new HashMap<>();
         for (var recipe : recipes) check(byId.put(recipe.id(), recipe) == null, "Duplicate component recipe");
 
@@ -83,6 +86,52 @@ final class CoreComponentNativeChecks {
                 rag, string, rag, null, null, null, null, null, null);
         assertRecipe(byId, "splint", amount(items.splint(), 4),
                 null, iron, null, stick, stick, stick, null, iron, null);
+
+
+        // Independent classic recipe fixtures, including the entire upgrade
+        // ladder and its native, strictly model-independent ingredient identity.
+        var silver = items.ingot(MetalResource.SILVER);
+        var damascus = items.damascusSteel();
+        var carbon = items.carbon();
+        var rsBlock = ItemStack.of(Material.REDSTONE_BLOCK);
+        var redstone = ItemStack.of(Material.REDSTONE);
+        var rsAlloy = items.redstoneAlloy();
+        var duralumin = items.duralumin();
+        var billon = items.billon();
+        var steel = items.steel();
+        var alloy = items.reinforcedAlloy();
+        var carbonado = items.carbonado();
+        assertRecipe(byId, "energy_regulator", items.energyRegulator(),
+                silver, damascus, silver, damascus, items.electricMotor(), damascus, silver, damascus, silver);
+        assertRecipe(byId, "energy_connector", amount(items.energyConnector(), 8),
+                carbon, wire, carbon, wire, rsBlock, wire, carbon, wire, carbon);
+        assertRecipe(byId, "small_capacitor", items.smallCapacitor(),
+                duralumin, sulfate, duralumin, rsAlloy, items.energyConnector(), rsAlloy,
+                duralumin, redstone, duralumin);
+        assertRecipe(byId, "medium_capacitor", items.mediumCapacitor(),
+                billon, rsAlloy, billon, redstone, items.smallCapacitor(), redstone,
+                billon, rsAlloy, billon);
+        assertRecipe(byId, "big_capacitor", items.bigCapacitor(),
+                steel, rsAlloy, steel, redstone, items.mediumCapacitor(), redstone,
+                steel, rsAlloy, steel);
+        assertRecipe(byId, "large_capacitor", items.largeCapacitor(),
+                alloy, rsAlloy, alloy, redstone, items.bigCapacitor(), redstone,
+                alloy, rsAlloy, alloy);
+        assertRecipe(byId, "carbonado_edged_capacitor", items.carbonadoEdgedCapacitor(),
+                carbonado, rsAlloy, carbonado, redstone, items.largeCapacitor(), redstone,
+                carbonado, rsAlloy, carbonado);
+        assertRecipe(byId, "energized_capacitor", items.energizedCapacitor(),
+                carbonado, rsAlloy, carbonado, ItemStack.of(Material.NETHER_STAR),
+                items.carbonadoEdgedCapacitor(), ItemStack.of(Material.NETHER_STAR),
+                carbonado, rsAlloy, carbonado);
+        for (var entry : EnergyHardwareRecipes.catalog(items))
+            check(EnergyHardwarePlacementGuard.isDormantHardware(entry.output()),
+                    "Native energy hardware must refuse ordinary head placement: " + entry.id());
+        var lookalike = ItemStack.of(Material.PLAYER_HEAD);
+        lookalike.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:energy_connector"));
+        check(!EnergyHardwarePlacementGuard.isDormantHardware(lookalike) &&
+                !EnergyHardwarePlacementGuard.isDormantHardware(ItemStack.of(Material.STONE)),
+                "Model-only and ordinary blocks must preserve vanilla placement");
 
         Block table = world.getBlockAt(54, world.getMinHeight() + 55, 54);
         Block dispenser = table.getRelative(BlockFace.DOWN);
@@ -250,7 +299,7 @@ final class CoreComponentNativeChecks {
             dispenser.setType(Material.AIR, false);
             table.setType(Material.AIR, false);
         }
-        logger.info("SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS (14 exact grids, textile/medical/electrical progression, survival Output Chest and capacity)");
+        logger.info("SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS (22 exact grids, passive energy hardware, textile/medical progression and routed capacity)");
     }
 
     private static ItemStack craftOnce(TechnicalCraftingRecipes.Recipe recipe, Inventory inv, Inventory output,

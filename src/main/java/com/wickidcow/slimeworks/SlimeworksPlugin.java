@@ -52,6 +52,8 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
         SlimeworksItems items = new SlimeworksItems(this);
         items.register();
         if (rainbowPreview) items.registerRainbowPreview();
+        // Genuine crafted hardware must never fall back to ordinary head placement.
+        getServer().getPluginManager().registerEvents(new EnergyHardwarePlacementGuard(), this);
         rainbowAnimation = new RainbowAnimation(this, getConfig().getInt("rainbow.blocks-per-update", 32),
                 getConfig().getInt("rainbow.color-interval-ticks", 20),
                 getConfig().getInt("rainbow.max-tracked-blocks", 4096), getConfig().getBoolean("rainbow.animate", true));

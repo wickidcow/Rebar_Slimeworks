@@ -73,6 +73,8 @@ public final class SlimeworksItems {
     private final ItemStack electricMotor;
     private final ItemStack heatingCoil;
     private final ItemStack coolingUnit;
+    /** Registered inventory hardware; placement/power remain disabled. */
+    private final ItemStack energyRegulator, energyConnector, smallCapacitor, mediumCapacitor, bigCapacitor, largeCapacitor, carbonadoEdgedCapacitor, energizedCapacitor;
     private final ItemStack chain;
     private final ItemStack magicalBookCover;
     private final ItemStack commonTalisman, angelTalisman, enderAngelTalisman, fireTalisman, enderFireTalisman;
@@ -214,6 +216,14 @@ public final class SlimeworksItems {
         this.electricMotor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "electric_motor"));
         this.heatingCoil = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "heating_coil"));
         this.coolingUnit = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "cooling_unit"));
+        this.energyRegulator = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "energy_regulator"));
+        this.energyConnector = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "energy_connector"));
+        this.smallCapacitor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "small_capacitor"));
+        this.mediumCapacitor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "medium_capacitor"));
+        this.bigCapacitor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "big_capacitor"));
+        this.largeCapacitor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "large_capacitor"));
+        this.carbonadoEdgedCapacitor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "carbonado_edged_capacitor"));
+        this.energizedCapacitor = createTemplate(Material.PLAYER_HEAD, new NamespacedKey(plugin, "energized_capacitor"));
         this.chain = createTemplate(Material.STRING, new NamespacedKey(plugin, "chain"));
         this.magicalBookCover = createTemplate(Material.PAPER, new NamespacedKey(plugin, "magical_book_cover"));
         this.commonTalisman = createTemplate(Material.EMERALD, new NamespacedKey(plugin, "common_talisman"));
@@ -485,6 +495,15 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, electricMotor);
         RebarItem.register(RebarItem.class, heatingCoil);
         RebarItem.register(RebarItem.class, coolingUnit);
+        // Craftable mapped native items, not registered electricity nodes.
+        RebarItem.register(RebarItem.class, energyRegulator);
+        RebarItem.register(RebarItem.class, energyConnector);
+        RebarItem.register(RebarItem.class, smallCapacitor);
+        RebarItem.register(RebarItem.class, mediumCapacitor);
+        RebarItem.register(RebarItem.class, bigCapacitor);
+        RebarItem.register(RebarItem.class, largeCapacitor);
+        RebarItem.register(RebarItem.class, carbonadoEdgedCapacitor);
+        RebarItem.register(RebarItem.class, energizedCapacitor);
         RebarItem.register(RebarItem.class, chain);
         RebarItem.register(RebarItem.class, magicalBookCover);
         RebarItem.register(RebarItem.class, commonTalisman);
@@ -735,6 +754,14 @@ public final class SlimeworksItems {
     public ItemStack heatingCoil() { return heatingCoil.clone(); }
 
     public ItemStack coolingUnit() { return coolingUnit.clone(); }
+    public ItemStack energyRegulator() { return energyRegulator.clone(); }
+    public ItemStack energyConnector() { return energyConnector.clone(); }
+    public ItemStack smallCapacitor() { return smallCapacitor.clone(); }
+    public ItemStack mediumCapacitor() { return mediumCapacitor.clone(); }
+    public ItemStack bigCapacitor() { return bigCapacitor.clone(); }
+    public ItemStack largeCapacitor() { return largeCapacitor.clone(); }
+    public ItemStack carbonadoEdgedCapacitor() { return carbonadoEdgedCapacitor.clone(); }
+    public ItemStack energizedCapacitor() { return energizedCapacitor.clone(); }
 
     public ItemStack chain() { return chain.clone(); }
 
