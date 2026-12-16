@@ -186,6 +186,34 @@ final class SlimeworksEnergyFuel {
     static byte[] encode(Plan plan, byte[] checkpoint) throws IOException {
         var bytes = new ByteArrayOutputStream();
         var out = new DataOutputStream(bytes);
+        writePlan(out, plan);
+        out.write(digest(checkpoint));
+        out.write(digest(bytes.toByteArray()));
+        if (bytes.size() > MAX_BYTES) throw new IOException("Oversized fuel intent");
+        return bytes.toByteArray();
+    }
+
+    // Fixed-size tile witness. Bind the same fields as SWF plus the physical
+    // owner and ledger generation. A digest is not authorization or a save receipt.
+    static byte[] slotMarker(Debit debit) throws IOException {
+        var plan = debit.plan();
+        var before = plan.before();
+        var node = before.nodes().get(plan.input().generator());
+        var bytes = new ByteArrayOutputStream();
+        var out = new DataOutputStream(bytes);
+        out.writeInt(0x53574d01); // SWM v1
+        writePlan(out, plan);
+        writeId(out, node.world());
+        out.writeInt(node.x());
+        out.writeInt(node.y());
+        out.writeInt(node.z());
+        out.writeLong(before.storeRevision());
+        out.writeLong(before.topologyRevision());
+        out.writeLong(debit.revision());
+        return digest(bytes.toByteArray());
+    }
+
+    private static void writePlan(DataOutputStream out, Plan plan) throws IOException {
         var fuel = plan.input();
         out.writeInt(MAGIC);
         writeId(out, plan.operation());
@@ -201,10 +229,6 @@ final class SlimeworksEnergyFuel {
         out.writeInt(plan.remainingItems());
         out.writeLong(plan.storedBefore());
         out.writeLong(plan.proposedAfter());
-        out.write(digest(checkpoint));
-        out.write(digest(bytes.toByteArray()));
-        if (bytes.size() > MAX_BYTES) throw new IOException("Oversized fuel intent");
-        return bytes.toByteArray();
     }
 
     static Plan inspect(byte[] bytes, State before, byte[] checkpoint) throws IOException {
@@ -276,6 +300,10 @@ final class SlimeworksEnergyFuel {
         if (!Arrays.equals(Arrays.copyOfRange(bytes, split, bytes.length), creditTrailer(credit, prefix)))
             throw new IOException("Fuel credit does not match its debit");
         return credit;
+    }
+
+    static String unitDigest(byte[] image) throws IOException {
+        return HexFormat.of().formatHex(digest(image));
     }
 
     private static byte[] digest(byte[] bytes) throws IOException {

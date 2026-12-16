@@ -110,6 +110,36 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    @Test void tileMarkerBindsOperationSlotRemainderAndGeneratorGeneration() throws IOException {
+        var live = new Live();
+        var before = live.start();
+        var fuel = input(4, 7, 10);
+        var plan = new Plan(before, OP, 8, fuel);
+        byte[] marker = markerFor(plan);
+        assertEquals(32, marker.length);
+        assertArrayEquals(marker, markerFor(new Plan(live.start(), OP, 8, fuel)));
+        var otherSlot = new Input(EPOCH, GEN, 1, 7, 4, DIGEST, fuel.rule(), 10);
+        live.revision++;
+        for (Plan changed : new Plan[]{
+                new Plan(before, UUID.randomUUID(), 8, fuel),
+                new Plan(before, OP, 9, fuel),
+                new Plan(before, OP, 8, otherSlot),
+                new Plan(before, OP, 8, input(1, 7, 10)),
+                new Plan(before, OP, 8, input(4, 8, 10)),
+                new Plan(before, OP, 8, input(4, 7, 9)),
+                new Plan(live.start(), OP, 8, fuel)}) {
+            assertFalse(Arrays.equals(marker, markerFor(changed)));
+        }
+        live.revision--;
+        live.generator = new Node(GEN, WORLD, -14, 64, 0, Kind.GENERATOR, 10, 20, 0, 5, 0, 0);
+        assertFalse(Arrays.equals(marker, markerFor(new Plan(live.start(), OP, 8, fuel))));
+    }
+
+    private static byte[] markerFor(Plan plan) throws IOException {
+        return SlimeworksEnergyFuel.slotMarker(new Debit(plan, plan.input().revision() + 1,
+                plan.remainingItems(), plan.remainingItems() == 0 ? "" : plan.input().unitSha256()));
+    }
+
     @Test void savedDebitCreatesOneIsolatedCreditAndNeverOpensTheComponent() throws Exception {
         for (int count : new int[]{1, 64}) {
             var root = Files.createDirectory(dir.resolve("credit-" + count));

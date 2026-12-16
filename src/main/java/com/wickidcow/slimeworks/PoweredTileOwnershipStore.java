@@ -30,6 +30,9 @@ final class PoweredTileOwnershipStore {
     private static final NamespacedKey CLAIM =
             new NamespacedKey("slimeworks", "powered_intake_claim_v1");
 
+    private static final NamespacedKey FUEL_DEBIT =
+            new NamespacedKey("slimeworks", "powered_fuel_debit_v1");
+
     private PoweredTileOwnershipStore() {}
 
     enum Outcome { APPLIED, STALE, INVALID, UNCERTAIN }
@@ -129,6 +132,33 @@ final class PoweredTileOwnershipStore {
         var keys = state.getPersistentDataContainer();
         return keys.getKeys().size() == 1 && keys.has(INSTALLATION, PersistentDataType.STRING) &&
                 expected.toString().equals(keys.get(INSTALLATION, PersistentDataType.STRING)) ? state : null;
+    }
+
+    /** Examine one snapshot, including the final-item case. An unavailable tile is never empty. */
+    static boolean matchesCoalDebit(Block block, SlimeworksEnergyFuel.Debit debit, byte[] marker) {
+        Dispenser state = rawDispenser(block);
+        if (state == null || state.getLootTable() != null || state.isLocked() ||
+                !state.getInventory().getViewers().isEmpty()) return false;
+        var input = debit.plan().input();
+        var source = debit.plan().before().nodes().get(input.generator());
+        if (!source.world().equals(block.getWorld().getUID()) || source.x() != block.getX() ||
+                source.y() != block.getY() || source.z() != block.getZ()) return false;
+        var pdc = state.getPersistentDataContainer();
+        if (pdc.getKeys().size() != 2 || !pdc.has(INSTALLATION, PersistentDataType.STRING) ||
+                !input.generator().toString().equals(pdc.get(INSTALLATION, PersistentDataType.STRING)) ||
+                !pdc.has(FUEL_DEBIT, PersistentDataType.BYTE_ARRAY) ||
+                !Arrays.equals(marker, pdc.get(FUEL_DEBIT, PersistentDataType.BYTE_ARRAY))) return false;
+        var inventory = state.getSnapshotInventory();
+        if (inventory.getSize() != 9 || inventory.getMaxStackSize() < debit.remaining()) return false;
+        for (int i = 0; i < inventory.getSize(); i++) {
+            var item = inventory.getItem(i);
+            if (i != input.slot() || debit.remaining() == 0) {
+                if (item != null && !item.isEmpty()) return false;
+            } else if (item == null || item.getType() != Material.COAL || item.hasItemMeta() ||
+                    item.getAmount() != debit.remaining() || !Arrays.equals(item.serializeAsBytes(),
+                            ItemStack.of(Material.COAL, debit.remaining()).serializeAsBytes())) return false;
+        }
+        return true;
     }
 
     /** Read one detached stack. Never treat a claimed, shared or loot-bearing carrier as a fuel source. */

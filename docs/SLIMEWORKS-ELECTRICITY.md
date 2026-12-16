@@ -147,6 +147,14 @@ The disposable server fixture saves four coal alongside a second, empty installa
 
 This check is read-only in production code. It neither locks the inventory nor feeds a real mutation counter. Native hopper and player exclusion, claim plugins, the physical debit, durable credit reconciliation, crash testing and profiling remain open. Never infer consumption from a smaller stack observed after restart.
 
+## Saved coal debit observation
+
+The inactive `savedCoal` view checks one loaded dispenser against a specific debit. The owner must provide a separate saved receipt, authorization and a current slot revision. The tile must carry only the installation UUID and `slimeworks:powered_fuel_debit_v1`. This 32-byte SHA-256 marker binds the operation and fuel plan to the generator position, world, ledger revisions and resulting slot revision. It cannot authorize a debit or prove a successful save on its own. The original fuel intent format is unchanged.
+
+The reader requires the exact plain-coal remainder and eight other empty slots. A final-item debit requires a positively observed empty inventory and the original plain-coal digest. A missing chunk, extra stock, changed marker or unavailable proof leaves the source unknown. Ordinary idle discovery and empty-installation withdrawal still reject the marked dispenser.
+
+The two-JVM Paper check stages separate four-to-three and one-to-zero fixtures. Only the test plugin writes the simulated results. After a clean restart it reconstructs the expected operations from separate chunk metadata and fixed test inputs, checks both inventories and exercises refusal paths. That metadata shares the world save with the tiles. It cannot establish crash ordering, exclusive access or a production save barrier. No receipt is replayed and no energy becomes spendable.
+
 ## Fuel reservation lifecycle
 
 The inactive owner index now admits a fuel proposal through `prepareFuel`. Fuel and transfer requests share the limit of four scheduling attempts per tick and 32 outstanding watches per index. Before reading the live slot or probing neighbors, the index watches the component, its installations and face boundaries. A competing reservation for the same component revokes the earlier proposal and refuses the new one.

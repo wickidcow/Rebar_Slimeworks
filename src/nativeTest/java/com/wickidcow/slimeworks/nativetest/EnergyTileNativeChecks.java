@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import static com.wickidcow.slimeworks.nativetest.ProductionInternals.*;
 
@@ -276,6 +277,89 @@ final class EnergyTileNativeChecks {
             }
         }
         throw new AssertionError("Missing handler for " + event.getEventName());
+    }
+
+    /** Simulate the physical owner only on disposable tiles. No real debit or credit is submitted. */
+    static void verifyDebit(Block block, UUID id, UUID epoch, UUID operation,
+                            int count, String digest, boolean restart) {
+        var fuel = type("SlimeworksEnergyFuel");
+        var key = new NamespacedKey("slimeworks", "powered_fuel_debit_v1");
+        var generator = node(block, id, true);
+        Object ledger = construct(STATE, new Class<?>[]{UUID.class, long.class, long.class, long.class,
+                        PHASE, Map.class, type("SlimeworksEnergyTickJournal$Intent")},
+                epoch, 0L, -1L, 7L, constant(PHASE, "READY"), Map.of(id, generator), null);
+        var allowed = new AtomicBoolean(true);
+        BiPredicate<UUID, Object> permits = (owner, node) ->
+                allowed.get() && epoch.equals(owner) && generator.equals(node);
+        Object idle = construct(type("SlimeworksEnergyTileReader"),
+                new Class<?>[]{World.class, STATE, LongSupplier.class, BiPredicate.class},
+                block.getWorld(), ledger, (LongSupplier) () -> 7L, permits);
+        Object input = construct(type("SlimeworksEnergyFuel$Input"),
+                new Class<?>[]{UUID.class, UUID.class, int.class, long.class, int.class,
+                        String.class, String.class, long.class},
+                epoch, id, 4, 11L, count, digest, "slimeworks:coal", 10L);
+        Object plan = construct(type("SlimeworksEnergyFuel$Plan"),
+                new Class<?>[]{STATE, UUID.class, long.class, input.getClass()}, ledger, operation, 8L, input);
+        Object debit = construct(type("SlimeworksEnergyFuel$Debit"),
+                new Class<?>[]{plan.getClass(), long.class, int.class, String.class},
+                plan, 12L, count - 1, count == 1 ? "" : digest);
+        if (!restart) {
+            ((Dispenser) block.getState()).getInventory().setItem(4, ItemStack.of(Material.COAL, count));
+            Object reader = invoke(idle, "coal", new Class<?>[]{UUID.class, int.class, LongSupplier.class, long.class},
+                    id, 4, (LongSupplier) () -> 11L, 10L);
+            var prepared = (Optional<?>) invokeStatic(fuel, "prepare",
+                    new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), type("SlimeworksEnergyFuel$Reader")},
+                    ledger, operation, 8L, input, reader);
+            if (!plan.equals(invoke(prepared.orElseThrow(), "plan", new Class<?>[0])))
+                throw new AssertionError("Coal debit fixture did not match live input");
+            byte[] marker = (byte[]) invokeStatic(fuel, "slotMarker", new Class<?>[]{debit.getClass()}, debit);
+            var tile = (Dispenser) block.getState();
+            tile.getSnapshotInventory().setItem(4, count == 1 ? null : ItemStack.of(Material.COAL, count - 1));
+            tile.getPersistentDataContainer().set(key, PersistentDataType.BYTE_ARRAY, marker);
+            if (!tile.update(false, false)) throw new AssertionError("Cannot stage coal debit");
+        }
+
+        Object seed = invokeStatic(POSITION, "of", new Class<?>[]{NODE}, generator);
+        Object probe = invoke(idle, "probe", new Class<?>[]{POSITION}, seed);
+        if (!"UNKNOWN".equals(invoke(probe, "presence", new Class<?>[0]).toString()))
+            throw new AssertionError("Debit marker admitted to idle discovery");
+        var revision = new AtomicLong(12);
+        var proof = new AtomicBoolean(false);
+        Object saved = invoke(idle, "savedCoal", new Class<?>[]{debit.getClass(), LongSupplier.class, Supplier.class},
+                debit, (LongSupplier) revision::get, (Supplier<Object>) () -> proof.get() ? debit : null);
+        var signature = new Class<?>[]{UUID.class, int.class};
+        BooleanSupplier matches = () -> debit.equals(invoke(saved, "savedDebit", signature, id, 4));
+        if (matches.getAsBoolean()) throw new AssertionError("Tile alone proved a saved debit");
+        if (!restart) return;
+
+        proof.set(true);
+        Object component = invokeStatic(type("SlimeworksEnergyTopology"), "discover",
+                new Class<?>[]{POSITION, READER}, seed, saved);
+        if (!matches.getAsBoolean() || !"COMPLETE".equals(invoke(component, "status", new Class<?>[0]).toString()))
+            throw new AssertionError("Saved coal debit did not survive restart for count " + count);
+        if (invoke(saved, "savedDebit", signature, id, 3) != null ||
+                invoke(saved, "savedDebit", signature, UUID.randomUUID(), 4) != null)
+            throw new AssertionError("Debit accepted for wrong slot or owner");
+        allowed.set(false);
+        if (matches.getAsBoolean()) throw new AssertionError("Revoked debit authorized");
+        allowed.set(true);
+        revision.incrementAndGet();
+        if (matches.getAsBoolean()) throw new AssertionError("Stale slot revision accepted");
+        revision.set(12);
+        var inventory = ((Dispenser) block.getState()).getInventory();
+        inventory.setItem(0, ItemStack.of(Material.COAL));
+        if (matches.getAsBoolean()) throw new AssertionError("Shared inventory accepted");
+        inventory.setItem(0, null);
+        inventory.setItem(4, ItemStack.of(Material.COAL, count));
+        if (matches.getAsBoolean()) throw new AssertionError("Refilled slot accepted");
+        inventory.setItem(4, count == 1 ? null : ItemStack.of(Material.COAL, count - 1));
+        if (!matches.getAsBoolean()) throw new AssertionError("Restored debit fixture unavailable");
+        var tile = (Dispenser) block.getState();
+        byte[] marker = tile.getPersistentDataContainer().get(key, PersistentDataType.BYTE_ARRAY);
+        marker[0] ^= 1;
+        tile.getPersistentDataContainer().set(key, PersistentDataType.BYTE_ARRAY, marker);
+        if (!tile.update(false, false) || matches.getAsBoolean())
+            throw new AssertionError("Changed debit marker accepted");
     }
 
     private static Object node(Block block, UUID id, boolean generator) {
