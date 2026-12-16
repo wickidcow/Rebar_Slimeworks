@@ -39,6 +39,11 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
     enum Status { DEFERRED, SETTLED, FENCED }
     record Result(UUID epoch, Status status, Receipt receipt, Exception failure) {}
 
+    /** Remaining includes workers still inside storage and terminal results not yet collected. */
+    record Drain(List<Result> results, int remaining) {
+        Drain { results = List.copyOf(results); }
+    }
+
     /** All live reads, including authentication, stay on the owner. Never enqueue a precomputed plan. */
     record Request(State before, Reader reader, Supplier<UUID> liveEpoch, long nextRevision,
                    SlimeworksEnergyStore store) {
@@ -58,7 +63,10 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
     private final SlimeworksEnergyIndex index;
     private final Executor worker;
     private final ArrayDeque<Waiting> waiting = new ArrayDeque<>();
-    private final Map<Reservation, Request> running = new HashMap<>();
+    private final Map<Write, Request> running = new HashMap<>();
+    // Shutdown retains only logical evidence. Never retain the owner's live readers for a slow worker.
+    private final ArrayDeque<UUID> deferred = new ArrayDeque<>();
+    private final Set<Write> draining = new HashSet<>();
     // One single-use worker callback per running watch, including rejected submissions.
     private final Queue<Write> completed = new ConcurrentLinkedQueue<>();
     private final Set<UUID> epochs = new HashSet<>();
@@ -109,7 +117,11 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
                 if (write == null) break;
                 wave.add(write);
             }
-            for (var write : wave) finish(write, results);
+            for (var write : wave) {
+                // An earlier owner callback may have closed us with this result already off the queue.
+                if (closed) completed.add(write);
+                else finish(write, results);
+            }
             for (int i = 0; !closed && i < MAX_STARTS && !waiting.isEmpty(); i++)
                 start(waiting.removeFirst(), tick, results);
             return List.copyOf(results);
@@ -135,7 +147,6 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
             release(request, results, null, null);
             return;
         }
-        running.put(reservation.get(), request);
         dispatch(request, reservation.get(), ticket.orElseThrow(), false);
     }
 
@@ -154,13 +165,14 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
 
     private void finish(Write write, List<Result> results) {
         var watch = write.watch;
-        var request = running.get(watch);
+        // Claim this outcome before calling out. Reentrant close leaves this result
+        // to the current tick and takes ownership only of the other writes.
+        var request = running.remove(write);
         if (request == null) return;
         Exception failure = write.failure;
         // The worker alone can establish that it never entered the store. Once reservation
         // I/O was attempted, a false return or exception cannot prove the checkpoint stayed ready.
         if (!write.settlement && !write.attempted && index.cancel(watch)) {
-            running.remove(watch);
             release(request, results, null, failure);
             return;
         }
@@ -169,7 +181,6 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
                 var epoch = request.liveEpoch().get();
                 if (write.settlement) {
                     if (request.epoch().equals(epoch) && !closed && index.complete(write.receipt)) {
-                        running.remove(watch);
                         release(request, results, write.receipt, null);
                         return;
                     }
@@ -186,7 +197,6 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
         // Even an exception can follow a successful atomic move. Keep all ownership keys
         // fenced for reconciliation regardless of whether the event watch can be detached.
         index.cancel(watch);
-        running.remove(watch);
         results.add(new Result(request.epoch(), Status.FENCED, write.receipt, failure));
     }
 
@@ -201,10 +211,11 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
 
     private void dispatch(Request request, Reservation watch, Ticket ticket, boolean settlement) {
         var write = new Write(owner, completed, request.store(), watch, ticket, request.nextRevision(), settlement);
+        running.put(write, request);
         try {
             worker.execute(write);
         } catch (RuntimeException rejected) {
-            write.reject(rejected);
+            write.stopBeforeEntry(rejected);
         }
     }
 
@@ -233,7 +244,7 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
             this.settlement = settlement;
         }
 
-        private void reject(RuntimeException rejected) {
+        private void stopBeforeEntry(RuntimeException rejected) {
             if (!claimed.compareAndSet(false, true)) return;
             failure = rejected;
             completed.add(this);
@@ -259,15 +270,41 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
         if (Thread.currentThread() != owner) throw new IllegalStateException("Wrong energy scheduler thread");
     }
 
+    /**
+     * Stop admission and revoke the index without waiting for a disk monitor. Claim
+     * queued jobs before the executor can discard them. A worker that won the claim
+     * must still report its own outcome, even if publication already won the race.
+     */
     @Override public void close() {
         requireOwner();
+        if (closed) return;
         closed = true;
         index.close();
-        waiting.clear();
+        while (!waiting.isEmpty()) deferred.addLast(waiting.removeFirst().request().epoch());
+        draining.addAll(running.keySet());
         running.clear();
-        completed.clear();
+        for (var write : draining) write.stopBeforeEntry(null);
         epochs.clear();
         installations.clear();
         positions.clear();
+    }
+
+    /** Poll only after close and outside tick. Empty results alone do not mean drained. */
+    Drain drain() {
+        requireOwner();
+        if (!closed || ticking) throw new IllegalStateException("Energy scheduler has not stopped");
+        var results = new ArrayList<Result>(MAX_COMPLETIONS);
+        while (results.size() < MAX_COMPLETIONS) {
+            var write = completed.poll();
+            if (write == null) break;
+            if (!draining.remove(write)) throw new IllegalStateException("Unexpected energy completion");
+            // A settlement task always follows a durable reservation. Even a cancelled
+            // settlement must remain fenced. Only a skipped initial write is safe to defer.
+            var status = write.settlement || write.attempted ? Status.FENCED : Status.DEFERRED;
+            results.add(new Result(write.ticket.before().componentEpoch(), status, write.receipt, write.failure));
+        }
+        while (results.size() < MAX_COMPLETIONS && !deferred.isEmpty())
+            results.add(new Result(deferred.removeFirst(), Status.DEFERRED, null, null));
+        return new Drain(results, draining.size() + deferred.size());
     }
 }

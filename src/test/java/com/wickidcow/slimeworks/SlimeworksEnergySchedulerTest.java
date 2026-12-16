@@ -379,6 +379,191 @@ class SlimeworksEnergySchedulerTest {
         assertFalse(scheduler.offer(request));
     }
 
+    @Test void shutdownReclaimsDroppedJobsAndBoundsEveryDrainWithoutLiveReads() throws Exception {
+        assertThrows(IllegalStateException.class, scheduler::drain);
+        var requests = new ArrayList<Request>();
+        for (int i = 0; i < SlimeworksEnergyScheduler.MAX_COMPONENTS; i++) {
+            var request = request(new Pair(i, 4 * i));
+            requests.add(request);
+            assertTrue(scheduler.offer(request));
+        }
+        scheduler.tick(1);
+        scheduler.tick(2);
+        assertEquals(8, writes.size());
+        for (var request : requests) ((Pair) request.reader()).duringProbe = () -> fail("Read after close");
+        scheduler.close();
+        runWorker(() -> assertThrows(IllegalStateException.class, scheduler::drain));
+        var seen = new java.util.HashSet<UUID>();
+        for (int remaining = requests.size(); remaining > 0;) {
+            scheduler.close();
+            var batch = scheduler.drain();
+            assertEquals(SlimeworksEnergyScheduler.MAX_COMPLETIONS, batch.results().size());
+            for (var result : batch.results()) {
+                assertTrue(seen.add(result.epoch()));
+                assertEquals(Status.DEFERRED, result.status());
+                assertNull(result.receipt());
+            }
+            remaining -= batch.results().size();
+            assertEquals(remaining, batch.remaining());
+        }
+        // Simulate an executor replaying tasks after reporting that it discarded them.
+        while (!writes.isEmpty()) runWorker(writes.removeLast());
+        for (var request : requests) {
+            assertTrue(seen.contains(request.epoch()));
+            assertEquals(request.before(), request.store().snapshot());
+        }
+        assertTrue(scheduler.drain().results().isEmpty());
+    }
+
+    @Test void shutdownDoesNotWaitForClaimedWriterOrDeclareItDrained() throws Exception {
+        var request = request(new Pair(1, 0));
+        assertTrue(scheduler.offer(request));
+        scheduler.tick(1);
+        var task = new FutureTask<>(writes.removeFirst(), null);
+        synchronized (request.store()) {
+            var worker = Thread.startVirtualThread(task);
+            long start = System.nanoTime();
+            while (worker.getState() != Thread.State.BLOCKED && System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5))
+                Thread.sleep(1);
+            assertEquals(Thread.State.BLOCKED, worker.getState());
+            scheduler.close();
+            var batch = scheduler.drain();
+            assertTrue(batch.results().isEmpty());
+            assertEquals(1, batch.remaining());
+        }
+        task.get(5, TimeUnit.SECONDS);
+        var done = scheduler.drain();
+        assertEquals(0, done.remaining());
+        assertEquals(Status.FENCED, done.results().getFirst().status());
+        assertInstanceOf(IOException.class, done.results().getFirst().failure());
+        assertEquals(request.before(), request.store().snapshot());
+    }
+
+    @Test void closingBeforeSettlementPreservesPendingForRestartEvenIfTaskIsReplayed() throws Exception {
+        var first = request(new Pair(1, 0));
+        var second = request(new Pair(2, 4));
+        assertTrue(scheduler.offer(first));
+        scheduler.tick(1);
+        runWorker(writes.removeFirst());
+        assertTrue(scheduler.offer(second));
+        scheduler.tick(2);
+        var settlement = writes.removeFirst();
+        runWorker(writes.removeFirst());
+        // One settlement queued, another reservation completed but not yet processed.
+        scheduler.close();
+        var batch = scheduler.drain();
+        assertEquals(0, batch.remaining());
+        assertEquals(2, batch.results().size());
+        runWorker(settlement);
+        for (var result : batch.results()) {
+            assertEquals(Status.FENCED, result.status());
+            assertNull(result.receipt());
+        }
+        for (var request : List.of(first, second)) {
+            request.store().close();
+            try (var reopened = SlimeworksEnergyStore.reopen(directory, request.epoch(), 1)) {
+                assertEquals(Phase.QUARANTINED, reopened.snapshot().phase());
+                assertEquals(request.before().nodes(), reopened.snapshot().nodes());
+            }
+        }
+        assertTrue(scheduler.drain().results().isEmpty());
+    }
+
+    @Test void publishedReceiptSurvivesCloseAndRequiresExactTransferOnDisk() throws Exception {
+        var request = request(new Pair(1, 0));
+        assertTrue(scheduler.offer(request));
+        scheduler.tick(1);
+        runWorker(writes.removeFirst());
+        scheduler.tick(2);
+        runWorker(writes.removeFirst());
+        scheduler.close();
+        var batch = scheduler.drain();
+        assertEquals(0, batch.remaining());
+        var result = batch.results().getFirst();
+        assertEquals(Status.FENCED, result.status());
+        var receipt = result.receipt();
+        assertEquals(request.store().snapshot(), receipt.after());
+        assertEquals(5, receipt.ticket().pending().pending().consumedUnits());
+        assertThrows(IOException.class, () ->
+                SlimeworksEnergyStore.verifySettlement(directory, result.epoch(), 2, receipt));
+        request.store().close();
+        SlimeworksEnergyStore.verifySettlement(directory, result.epoch(), 2, receipt);
+        assertThrows(IOException.class, () ->
+                SlimeworksEnergyStore.verifySettlement(directory, result.epoch(), 3, receipt));
+        assertThrows(IOException.class, () ->
+                SlimeworksEnergyStore.verifySettlement(directory, UUID.randomUUID(), 2, receipt));
+        // A canonical alternative history reaches exactly the same final state.
+        var before = request.before();
+        var alternative = new SlimeworksEnergyTickJournal.State(result.epoch(), 0, -1, 6,
+                Phase.READY, before.nodes(), null);
+        var ticket = SlimeworksEnergyCheckpoint.canonical(alternative, 1);
+        assertEquals(receipt.after(), SlimeworksEnergyCheckpoint.settled(ticket, 8));
+        var image = SlimeworksEnergyCheckpoint.transfer(ticket, 8);
+        var file = directory.resolve(result.epoch() + ".swe");
+        java.nio.file.Files.write(file, image);
+        assertThrows(IOException.class, () ->
+                SlimeworksEnergyStore.verifySettlement(directory, result.epoch(), 2, receipt));
+        assertArrayEquals(image, java.nio.file.Files.readAllBytes(file));
+        assertTrue(scheduler.drain().results().isEmpty());
+    }
+
+    @Test void closeInsideRecheckDoesNotLoseOrDoubleReportFrozenWave() throws Exception {
+        var pair = new Pair(1, 0);
+        var first = request(pair);
+        var second = request(new Pair(2, 4));
+        assertTrue(scheduler.offer(first));
+        assertTrue(scheduler.offer(second));
+        scheduler.tick(1);
+        runWorker(writes.removeFirst());
+        runWorker(writes.removeFirst());
+        pair.duringProbe = () -> {
+            scheduler.close();
+            assertThrows(IllegalStateException.class, scheduler::drain);
+        };
+        assertEquals(List.of(new Result(first.epoch(), Status.FENCED, null, null)), scheduler.tick(2));
+        var batch = scheduler.drain();
+        assertEquals(List.of(new Result(second.epoch(), Status.FENCED, null, null)), batch.results());
+        assertEquals(0, batch.remaining());
+        assertTrue(writes.isEmpty());
+        assertTrue(scheduler.tick(3).isEmpty());
+        assertTrue(scheduler.drain().results().isEmpty());
+    }
+
+    @Test void closingFromDiscoveryReturnsCurrentTurnAndDrainsOnlyTheBacklog() throws Exception {
+        var pair = new Pair(1, 0);
+        var first = request(pair);
+        var second = request(new Pair(2, 4));
+        assertTrue(scheduler.offer(first));
+        assertTrue(scheduler.offer(second));
+        pair.duringProbe = scheduler::close;
+        assertEquals(List.of(new Result(first.epoch(), Status.DEFERRED, null, null)), scheduler.tick(1));
+        assertEquals(1, pair.probes);
+        var batch = scheduler.drain();
+        assertEquals(List.of(new Result(second.epoch(), Status.DEFERRED, null, null)), batch.results());
+        assertEquals(0, batch.remaining());
+        assertTrue(writes.isEmpty());
+    }
+
+    @Test void executorClosingAndRejectingDuringSubmissionCannotDuplicateAnOutcome() throws Exception {
+        var request = request(new Pair(1, 0));
+        var reference = new java.util.concurrent.atomic.AtomicReference<SlimeworksEnergyScheduler>();
+        try (var other = new SlimeworksEnergyScheduler(new SlimeworksEnergyIndex(), work -> {
+            writes.add(work);
+            reference.get().close();
+            throw new RejectedExecutionException();
+        })) {
+            reference.set(other);
+            assertTrue(other.offer(request));
+            assertTrue(other.tick(1).isEmpty());
+            var batch = other.drain();
+            assertEquals(List.of(new Result(request.epoch(), Status.DEFERRED, null, null)), batch.results());
+            assertEquals(0, batch.remaining());
+            runWorker(writes.removeFirst());
+            assertTrue(other.drain().results().isEmpty());
+            assertEquals(request.before(), request.store().snapshot());
+        }
+    }
+
     @Test void wrongThreadAndShutdownCannotSubmitOrReviveQueuedWork() throws Exception {
         var request = request(new Pair(1, 0));
         assertTrue(scheduler.offer(request));

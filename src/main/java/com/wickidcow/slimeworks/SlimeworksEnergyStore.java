@@ -205,6 +205,21 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         return new SlimeworksEnergyStore(directory, epoch, null, minimumRevision);
     }
 
+    /**
+     * Worker-only readback after the old store releases its lock. Match the complete
+     * transfer, since identical final balances can follow different before-images.
+     * Success is historical evidence only. Never publish a machine output from it.
+     */
+    static void verifySettlement(Path directory, UUID epoch, long minimumRevision, Receipt receipt) throws IOException {
+        if (!receipt.after().componentEpoch().equals(epoch)) throw new IOException("Wrong settlement owner");
+        try (var reopened = reopen(directory, epoch, minimumRevision)) {
+            if (!reopened.snapshot().equals(receipt.after()) ||
+                    !Arrays.equals(reopened.image, SlimeworksEnergyCheckpoint.transfer(
+                            receipt.ticket(), receipt.after().topologyRevision())))
+                throw new IOException("Settlement does not match the current checkpoint");
+        }
+    }
+
     private SlimeworksEnergyStore(Path root, UUID epoch, byte[] initial, long floor) throws IOException {
         directory = root.toRealPath();
         file = directory.resolve(epoch + ".swe");
