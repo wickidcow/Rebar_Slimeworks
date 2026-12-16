@@ -51,6 +51,8 @@ The [single-item fuel reservation](SLIMEWORKS-ELECTRICITY.md#generator-fuel-rese
 
 [Paper coal observation](SLIMEWORKS-ELECTRICITY.md#paper-coal-observation) adds an isolated read-only check for an identified generator and a saved stack. The test injects its revision, authorization and SW-EU yield. A passing restart proves only that the fixture can recognize the same untouched fuel. Live fuel ownership, revision tracking across transfers, consumption and credit remain blocked.
 
+The [inactive Paper coal writer](SLIMEWORKS-ELECTRICITY.md#paper-coal-debit) is exercised only on disposable test tiles. The native test simulates the worker handoff. Before activation, run the complete forced intent, physical debit and independently verified save sequence with real inventory exclusion, interruption at each boundary, and a persistent mutation counter. An in-memory debit cannot authorize a credit.
+
 The [saved coal debit check](SLIMEWORKS-ELECTRICITY.md#saved-coal-debit-observation) covers partial and empty remainders on disposable Paper tiles across a clean restart. Its chunk evidence, authorization and slot revisions are test inputs. Keep credits quarantined until a trusted production owner proves the debit persisted independently and crash tests exclude replay, stale writes and double credit.
 
 The [fuel reservation lifecycle](SLIMEWORKS-ELECTRICITY.md#fuel-reservation-lifecycle) shares bounded component watches with transfers and keeps worker-claimed proposals quarantined. Paper events in the restart fixture are synthetic. Before enabling generators, verify exclusive inventory access with real players, claims and hoppers across unloads, durable debit and credit receipts, restart reconciliation and tick cost under load.

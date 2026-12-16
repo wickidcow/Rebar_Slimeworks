@@ -86,7 +86,7 @@ The initial six disk tests exercise consecutive settlements, replay, exclusive o
 
 ## Generator fuel reservation
 
-The inactive fuel path records a proposal to consume **one** item and add its entire yield to the same generator. Only a synthetic slot owner exercises the debit contract. There is no Paper inventory writer, spendable generator credit or automatic recovery. No scheduler or plugin calls it.
+The inactive fuel path records a proposal to consume **one** item and add its entire yield to the same generator. A disposable Paper fixture exercises the inactive coal writer. Gameplay does not call it. There is no spendable generator credit or automatic recovery.
 
 1. On the owning thread, `SlimeworksEnergyFuel.prepare` checks the fuel before and after bounded, loaded-only component discovery. The reader must authenticate the component epoch, installation and slot ownership, supply a monotonic slot revision, hash the exact one-item native image including metadata, and resolve a trusted server fuel rule and integer SW-EU yield. Missing authority, a busy slot or an unloaded boundary must fail closed. The test contract bounds slots to 0–8 and stack counts to 1–64. Actual inventory limits still need native validation.
 2. The component must be ready, the tick newer than the last settlement and the full yield must fit. The plan keeps the original stack count, remainder and generator balances before and after the proposed credit. Invalidate the single-use submission on unload or ownership loss. A veto before the worker claims it prevents staging.
@@ -99,7 +99,7 @@ A local Java 25 process halted immediately after reserving one of four synthetic
 
 ## Generator debit receipt
 
-After the intent is forced, the admitting index can use `debitFuel` instead of the read-only recheck. Both consume the same one-shot gate. The index verifies the component and slot again, then claims the one permitted debit before calling the trusted slot owner on its owning thread. The owner must check authority and compare the full expected input under exclusive ownership, remove exactly one item and verify the result without yielding. A matching acknowledgement must name the entire plan, advance the slot revision by one and retain the original per-unit digest for any remainder. The last item requires an explicit empty result. An exception, empty reply or inconsistent result leaves the proposal quarantined. Never retry or refund based on the current stack count.
+After the intent is forced, the admitting index can use `debitFuel` instead of the read-only recheck. Both consume the same one-shot gate. The index verifies the component and slot again, then gives the trusted slot owner a one-use permit scoped to this callback and thread. Revocation before the final claim prevents the edit. An unclaimed permit expires on return or exception, even if the callback reports success. The owner must check authority and compare the full expected input under exclusive ownership, remove exactly one item and verify the result without yielding. A matching acknowledgement must name the entire plan, advance the slot revision by one and retain the original per-unit digest for any remainder. The last item requires an explicit empty result. An exception, empty reply or inconsistent result leaves the proposal quarantined. Never retry or refund based on the current stack count.
 
 `recordFuelDebit` runs on the original storage worker. Under the component lock it consumes the acknowledgement once, verifies the checkpoint and pending intent, then appends and forces an 80-byte SWD v1 trailer. The trailer records the new revision, remaining count, unit digest (32 zero-valued bytes for an empty slot) and SHA-256 of the complete SWF intent. The worker checks both files again before returning. A late unload cannot safely undo a completed debit, so the worker may preserve that evidence even after a veto. The watch stays blocked and the spendable balance stays unchanged.
 
@@ -109,7 +109,7 @@ A Java 25 process test halted separate synthetic owners after removing one of fo
 
 ## Quarantined generator credit
 
-Only the synthetic owner implements the save contract. After the worker verifies the forced debit, the original index can call `confirmFuelSave` on the owner thread. It spends one shared attempt and checks the full saved debit before and after bounded, loaded-only topology discovery. The owner must independently identify the persisted operation and compare the live slot under exclusive ownership, including its revision and an explicit empty result. Never infer persistence from an empty slot, an item count or the SWD trailer. A missing or inconsistent answer during this check, an exception or a revoked watch ends the attempt.
+The Paper reader requires independently supplied proof. Only tests currently supply it. After the worker verifies the forced debit, the original index can call `confirmFuelSave` on the owner thread. It spends one shared attempt and checks the full saved debit before and after bounded, loaded-only topology discovery. The owner must independently identify the persisted operation and compare the live slot under exclusive ownership, including its revision and an explicit empty result. Never infer persistence from an empty slot, an item count or the SWD trailer. A missing or inconsistent answer during this check, an exception or a revoked watch ends the attempt.
 
 The original worker can call `recordFuelCredit` once after confirmation. It compares both files, appends and forces a 60-byte SWC v1 trailer and verifies the result. The trailer records the original generator balance, exact yield and resulting balance, plus SHA-256 of the entire intent and debit. An unload before the claim blocks the write. A late notification or failed write leaves the component quarantined. No tick-thread disk work, consumer funding or change to the spendable checkpoint occurs.
 
@@ -145,7 +145,13 @@ The view checks the loaded world and owning region, installation UUID, ledger ro
 
 The disposable server fixture saves four coal alongside a second, empty installation. It checks a projected change from 10 to 20 SW-EU and a remainder of three while the actual inventory retains four. A second JVM checks the same installation, count and per-unit digest. The fixture also simulates withdrawal, foreign metadata, an extra occupied slot, permission loss and revision changes. Its yield, balances, slot revision and policy are test inputs. The fixture restores the test stack after each simulated edit and retires the carrier after verification.
 
-This check is read-only in production code. It neither locks the inventory nor feeds a real mutation counter. Native hopper and player exclusion, claim plugins, the physical debit, durable credit reconciliation, crash testing and profiling remain open. Never infer consumption from a smaller stack observed after restart.
+This check is read-only in production code. It neither locks the inventory nor feeds a real mutation counter. Native hopper and player exclusion, claim plugins, integration with durable credit reconciliation, crash testing and profiling remain open. Never infer consumption from a smaller stack observed after restart.
+
+## Paper coal debit
+
+The inactive `coalOwner` adapter accepts a trusted yield and an installation-specific mutation counter. It reads the complete coal input again under the supplied authorization policy. The tile writer then checks the installation, block position, exact plain-coal image and count, empty neighboring slots, absence of foreign keys, locks, loot and viewers on a fresh snapshot. It claims the permit and advances the counter by compare-and-swap before changing the snapshot. The same tile update records the one-item decrement and operation marker. A fresh read must match the expected remainder and marker. A failed or uncertain update consumes the attempt. Never rewind the revision, repeat the debit or replace inventory from a prior snapshot.
+
+This counter does not intercept player or hopper edits. Production must serialize every mutation under an exclusive owner, preserve generations across unloads and prove the world save independently. A successful update only acknowledges an in-memory edit.
 
 ## Saved coal debit observation
 
@@ -153,7 +159,7 @@ The inactive `savedCoal` view checks one loaded dispenser against a specific deb
 
 The reader requires the exact plain-coal remainder and eight other empty slots. A final-item debit requires a positively observed empty inventory and the original plain-coal digest. A missing chunk, extra stock, changed marker or unavailable proof leaves the source unknown. Ordinary idle discovery and empty-installation withdrawal still reject the marked dispenser.
 
-The two-JVM Paper check stages separate four-to-three and one-to-zero fixtures. Only the test plugin writes the simulated results. After a clean restart it reconstructs the expected operations from separate chunk metadata and fixed test inputs, checks both inventories and exercises refusal paths. That metadata shares the world save with the tiles. It cannot establish crash ordering, exclusive access or a production save barrier. No receipt is replayed and no energy becomes spendable.
+The two-JVM Paper check stages separate four-to-three and one-to-zero fixtures. The test invokes the installed coal writer through the index. It checks denied authority, changed revision, unrelated stock, changed count and duplicate calls. It simulates the storage worker handoff using a test-only reservation so the server thread never waits for disk. Separate JUnit tests exercise actual forced intents and receipt writes with synthetic owners. After a clean restart it reconstructs the expected operations from separate chunk metadata and fixed test inputs, checks both inventories and exercises refusal paths. That metadata shares the world save with the tiles. It cannot establish crash ordering, exclusive access or a production save barrier. No receipt is replayed and no energy becomes spendable.
 
 ## Fuel reservation lifecycle
 

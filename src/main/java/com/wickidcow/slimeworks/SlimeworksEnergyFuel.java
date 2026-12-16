@@ -51,7 +51,7 @@ final class SlimeworksEnergyFuel {
      * ownership. No disk I/O here. A missing or uncertain result must never trigger a retry.
      */
     interface Owner extends Reader {
-        Debit compareAndDebit(Plan expected);
+        Debit compareAndDebit(SlimeworksEnergyStore.DebitPermit permit);
     }
 
     /**
@@ -125,7 +125,7 @@ final class SlimeworksEnergyFuel {
     static final class Prepared {
         private final Plan plan;
         private final Object ownerKey;
-        private enum Gate { FRESH, CANCELLED_BEFORE_WRITE, SUBMITTED, CHECKING, DEBITING, CHECKING_SAVE, SAVED, CLOSED }
+        private enum Gate { FRESH, CANCELLED_BEFORE_WRITE, SUBMITTED, CHECKING, AUTHORIZING, DEBITING, CHECKING_SAVE, SAVED, CLOSED }
         private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.FRESH);
 
         private Prepared(Plan plan, Object ownerKey) {
@@ -147,8 +147,10 @@ final class SlimeworksEnergyFuel {
             return key == ownerKey && gate.compareAndSet(Gate.SUBMITTED, Gate.CHECKING);
         }
         boolean finishCheck(boolean debit) {
-            return gate.compareAndSet(Gate.CHECKING, debit ? Gate.DEBITING : Gate.CLOSED);
+            return gate.compareAndSet(Gate.CHECKING, debit ? Gate.AUTHORIZING : Gate.CLOSED);
         }
+        boolean claimDebit() { return gate.compareAndSet(Gate.AUTHORIZING, Gate.DEBITING); }
+        void abandonDebit() { gate.compareAndSet(Gate.AUTHORIZING, Gate.CLOSED); }
         void abandonCheck() { gate.compareAndSet(Gate.CHECKING, Gate.CLOSED); }
 
         boolean confirmSave(Object key, Debit recorded, SlimeworksEnergyTopology.Reader guarded, SavedOwner owner) {

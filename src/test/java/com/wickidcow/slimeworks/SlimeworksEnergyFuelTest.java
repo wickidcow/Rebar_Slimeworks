@@ -50,6 +50,8 @@ class SlimeworksEnergyFuelTest {
 
         int calls;
         boolean foreignOperation;
+        boolean skipClaim;
+        SlimeworksEnergyStore.DebitPermit lastPermit;
         Runnable beforeDebit = () -> {};
         Runnable afterDebit = () -> {};
 
@@ -69,11 +71,16 @@ class SlimeworksEnergyFuelTest {
             return java.util.Objects.equals(expected, slot) ? saved : null;
         }
 
-        @Override public Debit compareAndDebit(Plan expected) {
+        @Override public Debit compareAndDebit(SlimeworksEnergyStore.DebitPermit permit) {
+            lastPermit = permit;
+            Plan expected = permit.plan();
             assertSame(owner, Thread.currentThread());
             calls++;
             beforeDebit.run();
             if (!expected.input().equals(slot)) return null;
+            if (skipClaim) return new Debit(expected, slot.revision() + 1, 0, "");
+            if (!permit.claim()) return null;
+            assertFalse(permit.claim());
             long next = slot.revision() + 1;
             slot = slot.count() == 1 ? null : input(slot.count() - 1, next, slot.units());
             afterDebit.run();
@@ -364,6 +371,48 @@ class SlimeworksEnergyFuelTest {
             assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(root, EPOCH, 0));
             assertArrayEquals(initial, Files.readAllBytes(checkpoint));
             assertEquals(10, live.generator.stored());
+        }
+    }
+
+    @Test void finalDebitClaimIsOwnerScopedRevocableAndCannotEscapeTheCallback() throws Exception {
+        for (String mode : new String[]{"withdraw", "unclaimed", "throw", "wrong-thread"}) {
+            var root = Files.createDirectory(dir.resolve(mode));
+            var live = new Live();
+            var before = live.start();
+            var index = new SlimeworksEnergyIndex();
+            var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+            try (var store = SlimeworksEnergyStore.create(root, before)) {
+                var hold = store.reserveFuel(prepared);
+                live.beforeDebit = () -> {
+                    switch (mode) {
+                        case "withdraw" -> index.worldUnavailable(WORLD);
+                        case "unclaimed" -> live.skipClaim = true;
+                        case "throw" -> throw new IllegalStateException("lost owner");
+                        case "wrong-thread" -> {
+                            var claim = new FutureTask<>(live.lastPermit::claim);
+                            Thread.startVirtualThread(claim);
+                            try {
+                                assertFalse(claim.get(5, TimeUnit.SECONDS));
+                            } catch (Exception error) {
+                                throw new AssertionError(error);
+                            }
+                        }
+                    }
+                };
+                if (mode.equals("throw")) assertThrows(IllegalStateException.class, () -> index.debitFuel(hold, live));
+                else assertEquals(mode.equals("wrong-thread"), index.debitFuel(hold, live));
+                assertFalse(live.lastPermit.claim());
+                assertFalse(index.debitFuel(hold, live));
+                assertEquals(1, live.calls);
+                if (mode.equals("wrong-thread")) {
+                    assertNull(live.slot);
+                    assertEquals(0, store.recordFuelDebit(hold).remaining());
+                } else {
+                    assertEquals(input(1, 7, 10), live.slot);
+                    assertThrows(IOException.class, () -> store.recordFuelDebit(hold));
+                }
+            }
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(root, EPOCH, 0));
         }
     }
 

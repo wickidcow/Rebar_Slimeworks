@@ -16,12 +16,13 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * Read-only Paper adapter for provisioned, idle dispenser carriers. Inactive.
+ * Paper adapter for provisioned dispenser carriers. Inactive.
  * The owner must supply a trusted immutable ledger snapshot and a nonblocking
  * epoch/installation authorization check. Neither a marker nor a matching
  * material by itself confers ownership. No store I/O on the server thread.
@@ -83,6 +84,41 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
                 slot < 0 || slot >= 9 || units <= 0 || units > SlimeworksEnergyNetwork.MAX_UNITS)
             throw new IllegalArgumentException("Invalid coal source");
         return new Coal(generator, slot, Objects.requireNonNull(slotRevision), units);
+    }
+
+    /**
+     * Inactive, exclusive owner only. All mutations must share this counter and the
+     * owner must hold the installation throughout the non-yielding operation.
+     * A successful result acknowledges memory only. Never infer a world save here.
+     */
+    SlimeworksEnergyFuel.Owner coalOwner(UUID id, int slot, AtomicLong version, long units) {
+        var reader = coal(id, slot, version::get, units);
+        var source = Position.of(ledger.nodes().get(id));
+        return new SlimeworksEnergyFuel.Owner() {
+            @Override public long revision() { return reader.revision(); }
+            @Override public Probe probe(Position pos) { return reader.probe(pos); }
+            @Override public SlimeworksEnergyFuel.Input fuel(UUID generator) { return reader.fuel(generator); }
+
+            @Override public SlimeworksEnergyFuel.Debit compareAndDebit(SlimeworksEnergyStore.DebitPermit permit) {
+                try {
+                    var plan = permit.plan();
+                    var input = plan.input();
+                    if (!ledger.equals(plan.before()) || !input.equals(fuel(id))) return null;
+                    int left = plan.remainingItems();
+                    var debit = new SlimeworksEnergyFuel.Debit(plan, input.revision() + 1, left,
+                            left == 0 ? "" : input.unitSha256());
+                    byte[] marker = SlimeworksEnergyFuel.slotMarker(debit);
+                    int cx = source.x() >> 4, cz = source.z() >> 4;
+                    if (!accessible(cx, cz)) return null;
+                    var block = world.getBlockAt(source.x(), source.y(), source.z());
+                    return PoweredTileOwnershipStore.debitCoal(block, permit, debit, marker, version)
+                            ? debit : null;
+                } catch (RuntimeException | IOException uncertain) {
+                    // A write may have happened. Leave the reservation quarantined.
+                    return null;
+                }
+            }
+        };
     }
 
     /**

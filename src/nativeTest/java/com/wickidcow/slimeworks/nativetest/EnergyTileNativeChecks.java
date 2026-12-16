@@ -37,7 +37,7 @@ import java.util.function.Supplier;
 
 import static com.wickidcow.slimeworks.nativetest.ProductionInternals.*;
 
-/** Synthetic SW-EU balances on disposable Paper dispensers. No ledger writes or fuel debit. */
+/** Synthetic SW-EU balances on disposable Paper dispensers. Only disposable test fuel is consumed. */
 final class EnergyTileNativeChecks {
     private static final Class<?> NODE = type("SlimeworksEnergyNetwork$Node");
     private static final Class<?> KIND = type("SlimeworksEnergyNetwork$Kind");
@@ -279,10 +279,9 @@ final class EnergyTileNativeChecks {
         throw new AssertionError("Missing handler for " + event.getEventName());
     }
 
-    /** Simulate the physical owner only on disposable tiles. No real debit or credit is submitted. */
+    /** Exercise the installed debit path on disposable tiles. No spendable credit is submitted. */
     static void verifyDebit(Block block, UUID id, UUID epoch, UUID operation,
                             int count, String digest, boolean restart) {
-        var fuel = type("SlimeworksEnergyFuel");
         var key = new NamespacedKey("slimeworks", "powered_fuel_debit_v1");
         var generator = node(block, id, true);
         Object ledger = construct(STATE, new Class<?>[]{UUID.class, long.class, long.class, long.class,
@@ -304,19 +303,11 @@ final class EnergyTileNativeChecks {
                 new Class<?>[]{plan.getClass(), long.class, int.class, String.class},
                 plan, 12L, count - 1, count == 1 ? "" : digest);
         if (!restart) {
-            ((Dispenser) block.getState()).getInventory().setItem(4, ItemStack.of(Material.COAL, count));
-            Object reader = invoke(idle, "coal", new Class<?>[]{UUID.class, int.class, LongSupplier.class, long.class},
-                    id, 4, (LongSupplier) () -> 11L, 10L);
-            var prepared = (Optional<?>) invokeStatic(fuel, "prepare",
-                    new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), type("SlimeworksEnergyFuel$Reader")},
-                    ledger, operation, 8L, input, reader);
-            if (!plan.equals(invoke(prepared.orElseThrow(), "plan", new Class<?>[0])))
-                throw new AssertionError("Coal debit fixture did not match live input");
-            byte[] marker = (byte[]) invokeStatic(fuel, "slotMarker", new Class<?>[]{debit.getClass()}, debit);
-            var tile = (Dispenser) block.getState();
-            tile.getSnapshotInventory().setItem(4, count == 1 ? null : ItemStack.of(Material.COAL, count - 1));
-            tile.getPersistentDataContainer().set(key, PersistentDataType.BYTE_ARRAY, marker);
-            if (!tile.update(false, false)) throw new AssertionError("Cannot stage coal debit");
+            var inventory = ((Dispenser) block.getState()).getInventory();
+            inventory.setItem(4, ItemStack.of(Material.COAL, count));
+            for (String mode : List.of("revoked", "slot", "extra", "count", "apply")) {
+                exerciseDebit(block, id, operation, count, ledger, input, idle, allowed, mode);
+            }
         }
 
         Object seed = invokeStatic(POSITION, "of", new Class<?>[]{NODE}, generator);
@@ -360,6 +351,53 @@ final class EnergyTileNativeChecks {
         tile.getPersistentDataContainer().set(key, PersistentDataType.BYTE_ARRAY, marker);
         if (!tile.update(false, false) || matches.getAsBoolean())
             throw new AssertionError("Changed debit marker accepted");
+    }
+
+    private static void exerciseDebit(Block block, UUID id, UUID operation, int count,
+                                      Object ledger, Object input, Object idle, AtomicBoolean allowed, String mode) {
+        var version = new AtomicLong(11);
+        Object owner = invoke(idle, "coalOwner", new Class<?>[]{UUID.class, int.class, AtomicLong.class, long.class},
+                id, 4, version, 10L);
+        Object index = construct(type("SlimeworksEnergyIndex"), new Class<?>[0]);
+        var inventory = ((Dispenser) block.getState()).getInventory();
+        try {
+            boolean apply = mode.equals("apply");
+            var prepared = (Optional<?>) invoke(index, "prepareFuel",
+                    new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), type("SlimeworksEnergyFuel$Reader")},
+                    ledger, apply ? operation : UUID.randomUUID(), 8L, input, owner);
+            // Simulate only the worker handoff. Real forced file writes run in the store tests.
+            Object submission = prepared.orElseThrow();
+            if (!(boolean) invoke(submission, "claim", new Class<?>[0])) throw new AssertionError("Claim refused");
+            Object hold = construct(type("SlimeworksEnergyStore$FuelReservation"),
+                    new Class<?>[]{submission.getClass()}, submission);
+            switch (mode) {
+                case "revoked" -> allowed.set(false);
+                case "slot" -> version.incrementAndGet();
+                case "extra" -> inventory.setItem(0, ItemStack.of(Material.DIAMOND));
+                case "count" -> inventory.setItem(4, ItemStack.of(Material.COAL, count + 1));
+            }
+            var signature = new Class<?>[]{hold.getClass(), type("SlimeworksEnergyFuel$Owner")};
+            long before = version.get();
+            if ((boolean) invoke(index, "debitFuel", signature, hold, owner) != apply ||
+                    (boolean) invoke(index, "debitFuel", signature, hold, owner))
+                throw new AssertionError("Incorrect debit or replay: " + mode);
+            var tile = (Dispenser) block.getState();
+            int expected = count + (mode.equals("count") ? 1 : 0) - (apply ? 1 : 0);
+            var stock = tile.getInventory().getItem(4);
+            if (version.get() != before + (apply ? 1 : 0) ||
+                    (expected == 0 ? stock != null && !stock.isEmpty() : !ItemStack.of(Material.COAL, expected).equals(stock)) ||
+                    tile.getPersistentDataContainer().getKeys().size() != (apply ? 2 : 1))
+                throw new AssertionError("Incorrect generator state: " + mode);
+            if (mode.equals("extra")) {
+                if (!ItemStack.of(Material.DIAMOND).equals(inventory.getItem(0)))
+                    throw new AssertionError("Unrelated stock changed");
+                inventory.setItem(0, null);
+            }
+            if (mode.equals("count")) inventory.setItem(4, ItemStack.of(Material.COAL, count));
+        } finally {
+            allowed.set(true);
+            invoke(index, "close", new Class<?>[0]);
+        }
     }
 
     private static Object node(Block block, UUID id, boolean generator) {

@@ -297,6 +297,23 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         return state;
     }
 
+    /** Only the indexed owner callback can claim the physical edit, after its final comparison. */
+    static final class DebitPermit {
+        private final Thread thread = Thread.currentThread();
+        private final SlimeworksEnergyFuel.Prepared prepared;
+        private boolean claimed;
+
+        private DebitPermit(SlimeworksEnergyFuel.Prepared prepared) { this.prepared = prepared; }
+
+        SlimeworksEnergyFuel.Plan plan() { return prepared.plan(); }
+
+        boolean claim() {
+            if (Thread.currentThread() != thread || !prepared.claimDebit()) return false;
+            claimed = true;
+            return true;
+        }
+    }
+
     /**
      * A forced intent supports one observation OR one indexed owner operation.
      * Neither path runs under the disk monitor or makes energy available.
@@ -320,12 +337,16 @@ final class SlimeworksEnergyStore implements AutoCloseable {
 
         boolean debit(SlimeworksEnergyFuel.Reader live, Object ownerKey, SlimeworksEnergyFuel.Owner owner) {
             if (ownerKey == null || !check(live, ownerKey, true)) return false;
-            // The debit is claimed before entering the owner. A late veto cannot undo a
-            // completed physical edit. Preserve the evidence even if the watch retires.
-            var result = owner.compareAndDebit(prepared.plan());
-            if (result == null || !prepared.plan().equals(result.plan())) return false;
-            acknowledged.set(result);
-            return true;
+            var permit = new DebitPermit(prepared);
+            try {
+                var result = owner.compareAndDebit(permit);
+                if (!permit.claimed || result == null || !prepared.plan().equals(result.plan())) return false;
+                // A veto after the physical claim cannot undo an edit. Preserve the evidence.
+                acknowledged.set(result);
+                return true;
+            } finally {
+                prepared.abandonDebit();
+            }
         }
 
         boolean revalidate(SlimeworksEnergyFuel.Reader live, Object ownerKey) {

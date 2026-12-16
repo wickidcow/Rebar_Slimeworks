@@ -12,6 +12,7 @@ import org.bukkit.persistence.PersistentDataType;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Single-tile, owning-main-thread compare-and-replace gate for input ownership.
@@ -134,15 +135,40 @@ final class PoweredTileOwnershipStore {
                 expected.toString().equals(keys.get(INSTALLATION, PersistentDataType.STRING)) ? state : null;
     }
 
+    /** Compare and edit one fresh tile snapshot after all external authority callbacks.
+     * No other slots, keys or loot are admitted. Never retry an uncertain update. */
+    static boolean debitCoal(Block block, SlimeworksEnergyStore.DebitPermit permit,
+                             SlimeworksEnergyFuel.Debit debit, byte[] marker, AtomicLong version) {
+        var input = permit.plan().input();
+        if (permit.plan() != debit.plan() || !atGenerator(block, debit)) return false;
+        var tile = unclaimed(block, input.generator());
+        var stack = isolatedFuel(tile, input.slot());
+        if (stack == null || stack.getType() != Material.COAL || stack.hasItemMeta() ||
+                stack.getAmount() != input.count() || !Arrays.equals(stack.serializeAsBytes(),
+                        ItemStack.of(Material.COAL, input.count()).serializeAsBytes())) return false;
+
+        var remainder = debit.remaining() == 0 ? null : ItemStack.of(Material.COAL, debit.remaining());
+        if (!permit.claim() || !version.compareAndSet(input.revision(), debit.revision())) return false;
+        tile.getSnapshotInventory().setItem(input.slot(), remainder);
+        tile.getPersistentDataContainer().set(FUEL_DEBIT, PersistentDataType.BYTE_ARRAY, marker);
+        // The mutation generation stays advanced even when Paper cannot confirm the update.
+        return tile.update(false, false) && version.get() == debit.revision() &&
+                matchesCoalDebit(block, debit, marker);
+    }
+
+    private static boolean atGenerator(Block block, SlimeworksEnergyFuel.Debit debit) {
+        var source = debit.plan().before().nodes().get(debit.plan().input().generator());
+        return source.world().equals(block.getWorld().getUID()) && source.x() == block.getX() &&
+                source.y() == block.getY() && source.z() == block.getZ();
+    }
+
     /** Examine one snapshot, including the final-item case. An unavailable tile is never empty. */
     static boolean matchesCoalDebit(Block block, SlimeworksEnergyFuel.Debit debit, byte[] marker) {
         Dispenser state = rawDispenser(block);
         if (state == null || state.getLootTable() != null || state.isLocked() ||
                 !state.getInventory().getViewers().isEmpty()) return false;
         var input = debit.plan().input();
-        var source = debit.plan().before().nodes().get(input.generator());
-        if (!source.world().equals(block.getWorld().getUID()) || source.x() != block.getX() ||
-                source.y() != block.getY() || source.z() != block.getZ()) return false;
+        if (!atGenerator(block, debit)) return false;
         var pdc = state.getPersistentDataContainer();
         if (pdc.getKeys().size() != 2 || !pdc.has(INSTALLATION, PersistentDataType.STRING) ||
                 !input.generator().toString().equals(pdc.get(INSTALLATION, PersistentDataType.STRING)) ||
@@ -163,7 +189,10 @@ final class PoweredTileOwnershipStore {
 
     /** Read one detached stack. Never treat a claimed, shared or loot-bearing carrier as a fuel source. */
     static ItemStack isolatedFuel(Block block, UUID expected, int slot) {
-        Dispenser state = unclaimed(block, expected);
+        return isolatedFuel(unclaimed(block, expected), slot);
+    }
+
+    private static ItemStack isolatedFuel(Dispenser state, int slot) {
         if (state == null || slot < 0 || slot >= 9 || state.isLocked() ||
                 !state.getInventory().getViewers().isEmpty()) return null;
         var snapshot = state.getSnapshotInventory();
