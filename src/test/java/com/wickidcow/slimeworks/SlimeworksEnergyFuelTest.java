@@ -38,7 +38,7 @@ class SlimeworksEnergyFuelTest {
         return new Node(GEN, WORLD, -16, 64, 0, Kind.GENERATOR, stored, 20, 0, 5, 0, 0);
     }
 
-    private static final class Live implements SlimeworksEnergyFuel.Owner {
+    private static final class Live implements SlimeworksEnergyFuel.Owner, SlimeworksEnergyFuel.SavedOwner {
         final Thread owner = Thread.currentThread();
         Node consumer = new Node(LOAD, WORLD, -15, 64, 0, Kind.CONSUMER, 0, 0, 0, 0, 5, 0);
         Node generator = generator(10);
@@ -52,6 +52,22 @@ class SlimeworksEnergyFuelTest {
         boolean foreignOperation;
         Runnable beforeDebit = () -> {};
         Runnable afterDebit = () -> {};
+
+        Debit saved;
+        int savedReads;
+        Runnable onSavedRead = () -> {};
+
+        @Override public Debit savedDebit(UUID generator, int slotIndex) {
+            assertSame(owner, Thread.currentThread());
+            assertEquals(GEN, generator);
+            assertEquals(0, slotIndex);
+            savedReads++;
+            onSavedRead.run();
+            if (saved == null) return null;
+            var expected = saved.remaining() == 0 ? null
+                    : input(saved.remaining(), saved.revision(), saved.plan().input().units());
+            return java.util.Objects.equals(expected, slot) ? saved : null;
+        }
 
         @Override public Debit compareAndDebit(Plan expected) {
             assertSame(owner, Thread.currentThread());
@@ -92,6 +108,191 @@ class SlimeworksEnergyFuelTest {
         SlimeworksEnergyFuel.Prepared prepare(State before) {
             return SlimeworksEnergyFuel.prepare(before, OP, 8, slot, this).orElseThrow();
         }
+    }
+
+    @Test void savedDebitCreatesOneIsolatedCreditAndNeverOpensTheComponent() throws Exception {
+        for (int count : new int[]{1, 64}) {
+            var root = Files.createDirectory(dir.resolve("credit-" + count));
+            var live = new Live();
+            live.slot = input(count, 7, 10);
+            var before = live.start();
+            var index = new SlimeworksEnergyIndex();
+            var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+            var checkpoint = root.resolve(EPOCH + ".swe");
+            byte[] initial;
+            try (var store = SlimeworksEnergyStore.create(root, before)) {
+                initial = Files.readAllBytes(checkpoint);
+                var hold = store.reserveFuel(prepared);
+                assertTrue(index.debitFuel(hold, live));
+                assertFalse(index.confirmFuelSave(9, hold, live));
+                assertEquals(0, live.savedReads);
+                live.saved = store.recordFuelDebit(hold);
+                assertThrows(IOException.class, () -> store.recordFuelCredit(hold));
+                assertFalse(new SlimeworksEnergyIndex().confirmFuelSave(9, hold, live));
+                int probes = live.probes;
+                assertTrue(index.confirmFuelSave(9, hold, live));
+                assertTrue(live.probes > probes && live.probes - probes <= SlimeworksEnergyTopology.MAX_PROBES);
+                assertFalse(index.confirmFuelSave(9, hold, live));
+                assertEquals(2, live.savedReads);
+                var credit = store.recordFuelCredit(hold);
+                assertEquals(new SlimeworksEnergyFuel.Credit(live.saved, 10, 10, 20), credit);
+                assertThrows(IOException.class, () -> store.recordFuelCredit(hold));
+                assertThrows(IllegalStateException.class, store::snapshot);
+                assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelCredit(root, EPOCH, 0));
+            }
+            assertEquals(live.saved, SlimeworksEnergyStore.inspectFuelCredit(root, EPOCH, 0).debit());
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelCredit(root, EPOCH, 1));
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelDebit(root, EPOCH, 0));
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(root, EPOCH, 0));
+            assertArrayEquals(initial, Files.readAllBytes(checkpoint));
+            assertEquals(10, live.generator.stored());
+            assertEquals(1, live.calls);
+            assertTrue(index.watchingFuel());
+        }
+    }
+
+    @Test void missingReplacedOrRevokedSaveDoesNotSurviveARetry() throws Exception {
+        for (var mode : new String[]{"missing", "wrong-operation", "refilled", "changed", "unloaded",
+                "exception", "veto-during-read", "veto-during-probe", "veto-before-write", "shutdown"}) {
+            var root = Files.createDirectory(dir.resolve(mode));
+            var live = new Live();
+            var before = live.start();
+            var index = new SlimeworksEnergyIndex();
+            var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+            try (var store = SlimeworksEnergyStore.create(root, before)) {
+                var hold = store.reserveFuel(prepared);
+                assertTrue(index.debitFuel(hold, live));
+                var debit = store.recordFuelDebit(hold);
+                live.saved = debit;
+                switch (mode) {
+                    case "missing" -> live.saved = null;
+                    case "wrong-operation" -> live.saved = new Debit(
+                            new Plan(before, UUID.randomUUID(), 8, prepared.plan().input()), 8, 0, "");
+                    case "refilled" -> live.slot = input(1, 9, 10);
+                    case "changed" -> live.during = () -> live.saved = null;
+                    case "unloaded" -> live.loaded = false;
+                    case "exception" -> live.onSavedRead = () -> { throw new IllegalStateException("busy"); };
+                    case "veto-during-read" -> live.onSavedRead = () -> index.fuelChanged(Position.of(live.generator));
+                    case "veto-during-probe" -> live.during = () -> index.chunkUnavailable(WORLD, -1, 0);
+                    case "veto-before-write", "shutdown" -> {
+                        assertTrue(index.confirmFuelSave(9, hold, live));
+                        if (mode.equals("shutdown")) index.close();
+                        else index.fuelChanged(Position.of(live.generator));
+                    }
+                }
+                assertFalse(index.confirmFuelSave(9, hold, live), mode);
+                if (mode.startsWith("veto-during")) assertEquals(1, live.savedReads);
+                live.slot = null;
+                live.saved = debit;
+                live.loaded = true;
+                live.during = live.onSavedRead = () -> {};
+                assertFalse(index.confirmFuelSave(10, hold, live), mode);
+                assertThrows(IOException.class, () -> store.recordFuelCredit(hold), mode);
+            }
+            assertEquals(live.saved, SlimeworksEnergyStore.inspectFuelDebit(root, EPOCH, 0));
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelCredit(root, EPOCH, 0));
+        }
+    }
+
+    @Test void creditRequiresOwnerBudgetAndOnlyOneCompetingWorkerCanAppend() throws Exception {
+        var live = new Live();
+        var before = live.start();
+        var index = new SlimeworksEnergyIndex();
+        var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+        try (var store = SlimeworksEnergyStore.create(dir, before);
+             var other = SlimeworksEnergyStore.create(Files.createDirectory(dir.resolve("other")), before)) {
+            var hold = store.reserveFuel(prepared);
+            assertTrue(index.debitFuel(hold, live));
+            live.saved = store.recordFuelDebit(hold);
+            var foreign = new FutureTask<>(() -> index.confirmFuelSave(9, hold, live));
+            Thread.startVirtualThread(foreign);
+            assertInstanceOf(IllegalStateException.class,
+                    assertThrows(ExecutionException.class, () -> foreign.get(5, TimeUnit.SECONDS)).getCause());
+            for (int i = 0; i < SlimeworksEnergyIndex.MAX_ATTEMPTS_PER_TICK; i++)
+                assertTrue(index.prepareFuel(before, OP, 9, null, live).isEmpty());
+            assertFalse(index.confirmFuelSave(9, hold, live));
+            assertEquals(0, live.savedReads);
+            assertTrue(index.confirmFuelSave(10, hold, live));
+            assertThrows(IOException.class, () -> other.recordFuelCredit(hold));
+
+            var start = new CountDownLatch(1);
+            Callable<Boolean> attempt = () -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                try {
+                    store.recordFuelCredit(hold);
+                    return true;
+                } catch (IOException lost) {
+                    return false;
+                }
+            };
+            var first = new FutureTask<>(attempt);
+            var second = new FutureTask<>(attempt);
+            Thread.startVirtualThread(first);
+            Thread.startVirtualThread(second);
+            start.countDown();
+            assertNotEquals(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
+        }
+        assertEquals(live.saved, SlimeworksEnergyStore.inspectFuelCredit(dir, EPOCH, 0).debit());
+    }
+
+    @Test void creditWorkerChecksBothFilesAndBurnsTheClaimOnMismatch() throws Exception {
+        for (var extension : new String[]{".swe", ".pending"}) {
+            var root = Files.createDirectory(dir.resolve(extension));
+            var live = new Live();
+            var before = live.start();
+            var index = new SlimeworksEnergyIndex();
+            var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+            try (var store = SlimeworksEnergyStore.create(root, before)) {
+                var hold = store.reserveFuel(prepared);
+                assertTrue(index.debitFuel(hold, live));
+                live.saved = store.recordFuelDebit(hold);
+                assertTrue(index.confirmFuelSave(9, hold, live));
+                var path = root.resolve(EPOCH + extension);
+                byte[] original = Files.readAllBytes(path);
+                var changed = original.clone();
+                changed[changed.length - 1] ^= 1;
+                Files.write(path, changed);
+                assertThrows(IOException.class, () -> store.recordFuelCredit(hold));
+                assertArrayEquals(changed, Files.readAllBytes(path));
+                Files.write(path, original);
+                assertThrows(IOException.class, () -> store.recordFuelCredit(hold));
+            }
+            assertEquals(live.saved, SlimeworksEnergyStore.inspectFuelDebit(root, EPOCH, 0));
+        }
+    }
+
+    @Test void incompleteDamagedOrTransplantedCreditNeverPassesInspection() throws Exception {
+        var live = new Live();
+        var before = live.start();
+        var checkpoint = SlimeworksEnergyCheckpoint.initial(before);
+        var plan = live.prepare(before).plan();
+        var debit = new Debit(plan, 8, 0, "");
+        var credit = SlimeworksEnergyFuel.Credit.forDebit(debit);
+        assertThrows(IllegalArgumentException.class, () -> new SlimeworksEnergyFuel.Credit(debit, 9, 11, 20));
+        byte[] intent = SlimeworksEnergyFuel.encode(plan, checkpoint);
+        byte[] prefix = join(intent, SlimeworksEnergyFuel.debitTrailer(debit, intent));
+        byte[] trailer = SlimeworksEnergyFuel.creditTrailer(credit, prefix);
+        byte[] bytes = join(prefix, trailer);
+        assertEquals(credit, SlimeworksEnergyFuel.inspectCredit(bytes, before, checkpoint));
+        for (int i = prefix.length; i < bytes.length; i++) {
+            byte[] partial = Arrays.copyOf(bytes, i);
+            assertThrows(IOException.class, () -> SlimeworksEnergyFuel.inspectCredit(partial, before, checkpoint));
+            var damaged = bytes.clone();
+            damaged[i] ^= 1;
+            assertThrows(IOException.class, () -> SlimeworksEnergyFuel.inspectCredit(damaged, before, checkpoint));
+        }
+        var other = new Plan(before, UUID.randomUUID(), 8, plan.input());
+        var otherIntent = SlimeworksEnergyFuel.encode(other, checkpoint);
+        var otherPrefix = join(otherIntent, SlimeworksEnergyFuel.debitTrailer(new Debit(other, 8, 0, ""), otherIntent));
+        for (var invalid : new byte[][]{join(otherPrefix, trailer), join(bytes, trailer),
+                new byte[SlimeworksEnergyFuel.MAX_WITH_CREDIT + 1]})
+            assertThrows(IOException.class, () -> SlimeworksEnergyFuel.inspectCredit(invalid, before, checkpoint));
+    }
+
+    private static byte[] join(byte[] first, byte[] second) {
+        byte[] both = Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, both, first.length, second.length);
+        return both;
     }
 
     @Test void forcedOwnerDebitIsSingleUseAndNeverPaysTheGenerator() throws Exception {

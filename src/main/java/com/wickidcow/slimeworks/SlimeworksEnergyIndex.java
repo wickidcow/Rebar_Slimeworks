@@ -122,6 +122,15 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
                 reservation.debit(watch.guardFuel(owner), ownerKey, owner);
     }
 
+    /** Budget a fresh bounded observation after the slot owner has independently saved the debit. */
+    boolean confirmFuelSave(long tick, FuelReservation reservation, SlimeworksEnergyFuel.SavedOwner owner) {
+        requireOwner();
+        var submission = reservation.submission();
+        var watch = epochs.get(submission.plan().before().componentEpoch());
+        return watch != null && watch.fuel == submission && !watch.revoked && charge(tick, tick) &&
+                reservation.confirmSave(ownerKey, watch.guard(owner), owner);
+    }
+
     /** Only a proven pre-worker cancellation can free this component for reuse. */
     boolean cancelFuel(Prepared submission) {
         requireOwner();

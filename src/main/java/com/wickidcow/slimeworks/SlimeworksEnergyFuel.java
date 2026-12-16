@@ -54,12 +54,35 @@ final class SlimeworksEnergyFuel {
         Debit compareAndDebit(Plan expected);
     }
 
+    /**
+     * Owner thread, read only. Return the independently saved operation only if the
+     * exact live slot (including an explicit empty result) still matches it under
+     * exclusive ownership. No blocking loads or saves. Unknown or busy means null.
+     */
+    interface SavedOwner extends SlimeworksEnergyTopology.Reader {
+        Debit savedDebit(UUID generator, int slot);
+    }
+
     /** The operation belongs to the plan. An empty slot is explicit, never an unavailable read. */
     record Debit(Plan plan, long revision, int remaining, String unitSha256) {
         Debit {
             if (revision != plan.input().revision() + 1 || remaining != plan.remainingItems() ||
                     !(remaining == 0 ? "" : plan.input().unitSha256()).equals(unitSha256))
                 throw new IllegalArgumentException("Inconsistent fuel debit");
+        }
+    }
+
+    /** Isolated, quarantined generator credit. Never a spendable component balance. */
+    record Credit(Debit debit, long before, long units, long after) {
+        Credit {
+            var plan = debit.plan();
+            if (before != plan.storedBefore() || units != plan.input().units() || after != plan.proposedAfter())
+                throw new IllegalArgumentException("Wrong generator credit");
+        }
+
+        static Credit forDebit(Debit debit) {
+            var plan = debit.plan();
+            return new Credit(debit, plan.storedBefore(), plan.input().units(), plan.proposedAfter());
         }
     }
 
@@ -79,16 +102,19 @@ final class SlimeworksEnergyFuel {
         int remainingItems() { return input.count() - 1; }
 
         boolean current(Reader reader) {
+            return current(reader, () -> input.equals(reader.fuel(input.generator())));
+        }
+
+        private boolean current(SlimeworksEnergyTopology.Reader reader, java.util.function.BooleanSupplier matches) {
             try {
-                if (reader.revision() != before.topologyRevision() ||
-                        !input.equals(reader.fuel(input.generator()))) return false;
+                if (reader.revision() != before.topologyRevision() || !matches.getAsBoolean()) return false;
                 var seed = Position.of(before.nodes().get(input.generator()));
                 var observed = SlimeworksEnergyTopology.discover(seed, reader);
                 return observed.status() == SlimeworksEnergyTopology.Status.COMPLETE &&
                         observed.revision() == before.topologyRevision() &&
                         observed.nodes().size() == before.nodes().size() &&
                         observed.nodes().stream().allMatch(n -> n.equals(before.nodes().get(n.installation()))) &&
-                        input.equals(reader.fuel(input.generator())) && reader.revision() == before.topologyRevision();
+                        matches.getAsBoolean() && reader.revision() == before.topologyRevision();
             } catch (RuntimeException unavailable) {
                 return false;
             }
@@ -99,7 +125,7 @@ final class SlimeworksEnergyFuel {
     static final class Prepared {
         private final Plan plan;
         private final Object ownerKey;
-        private enum Gate { FRESH, CANCELLED_BEFORE_WRITE, SUBMITTED, CHECKING, CLOSED }
+        private enum Gate { FRESH, CANCELLED_BEFORE_WRITE, SUBMITTED, CHECKING, DEBITING, CHECKING_SAVE, SAVED, CLOSED }
         private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.FRESH);
 
         private Prepared(Plan plan, Object ownerKey) {
@@ -120,7 +146,25 @@ final class SlimeworksEnergyFuel {
         boolean beginCheck(Object key) {
             return key == ownerKey && gate.compareAndSet(Gate.SUBMITTED, Gate.CHECKING);
         }
-        boolean finishCheck() { return gate.compareAndSet(Gate.CHECKING, Gate.CLOSED); }
+        boolean finishCheck(boolean debit) {
+            return gate.compareAndSet(Gate.CHECKING, debit ? Gate.DEBITING : Gate.CLOSED);
+        }
+        void abandonCheck() { gate.compareAndSet(Gate.CHECKING, Gate.CLOSED); }
+
+        boolean confirmSave(Object key, Debit recorded, SlimeworksEnergyTopology.Reader guarded, SavedOwner owner) {
+            if (key == null || key != ownerKey || recorded == null || !plan.equals(recorded.plan()) ||
+                    !gate.compareAndSet(Gate.DEBITING, Gate.CHECKING_SAVE)) return false;
+            try {
+                var input = plan.input();
+                return plan.current(guarded, () -> gate.get() == Gate.CHECKING_SAVE &&
+                        recorded.equals(owner.savedDebit(input.generator(), input.slot()))) &&
+                        gate.compareAndSet(Gate.CHECKING_SAVE, Gate.SAVED);
+            } finally {
+                gate.compareAndSet(Gate.CHECKING_SAVE, Gate.CLOSED);
+            }
+        }
+
+        boolean claimCredit() { return gate.compareAndSet(Gate.SAVED, Gate.CLOSED); }
     }
 
     static Optional<Prepared> prepare(State before, UUID operation, long tick, Input input, Reader live) {
@@ -206,6 +250,32 @@ final class SlimeworksEnergyFuel {
         if (!Arrays.equals(Arrays.copyOfRange(bytes, split, bytes.length), debitTrailer(debit, intent)))
             throw new IOException("Fuel debit does not match its intent");
         return debit;
+    }
+
+    // SWC v1 commits the generator-only amount to the entire SWF + SWD prefix.
+    private static final int CREDIT_BYTES = Integer.BYTES + 3 * Long.BYTES + 32;
+    static final int MAX_WITH_CREDIT = MAX_WITH_DEBIT + CREDIT_BYTES;
+
+    static byte[] creditTrailer(Credit credit, byte[] prefix) throws IOException {
+        var bytes = new ByteArrayOutputStream(CREDIT_BYTES);
+        var out = new DataOutputStream(bytes);
+        out.writeInt(0x53574301);
+        out.writeLong(credit.before());
+        out.writeLong(credit.units());
+        out.writeLong(credit.after());
+        out.write(digest(prefix));
+        return bytes.toByteArray();
+    }
+
+    static Credit inspectCredit(byte[] bytes, State before, byte[] checkpoint) throws IOException {
+        if (bytes.length <= CREDIT_BYTES || bytes.length > MAX_WITH_CREDIT)
+            throw new IOException("Invalid fuel credit length");
+        int split = bytes.length - CREDIT_BYTES;
+        byte[] prefix = Arrays.copyOf(bytes, split);
+        var credit = Credit.forDebit(inspectDebit(prefix, before, checkpoint));
+        if (!Arrays.equals(Arrays.copyOfRange(bytes, split, bytes.length), creditTrailer(credit, prefix)))
+            throw new IOException("Fuel credit does not match its debit");
+        return credit;
     }
 
     private static byte[] digest(byte[] bytes) throws IOException {
