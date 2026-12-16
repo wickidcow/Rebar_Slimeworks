@@ -99,7 +99,9 @@ class CargoIntentCheckpointStoreTest {
         try (var store = CargoIntentCheckpointStore.open(checkpoint(), 4)) {
             assertEquals(APPLIED, store.reserve(initial));
             assertEquals(APPLIED, store.begin(initial));
-            assertEquals(STALE, store.settle(initial, ticket, observation(initial, true)));
+            // A non-IN_FLIGHT settle request is malformed, not merely a
+            // stale compare-and-swap. Never silently authorize a receipt.
+            assertEquals(INVALID, store.settle(initial, ticket, observation(initial, true)));
             assertEquals(APPLIED,
                     store.settle(ticket.pending(), ticket, observation(initial, true)));
             assertEquals(STALE,
