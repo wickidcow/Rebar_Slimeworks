@@ -123,6 +123,13 @@ final class GuideGraphChecks {
         expectedItemIds.add(key("traveller_talisman"));
         expectedItemIds.add(key("ender_traveller_talisman"));
         expectedItemIds.add(key("strange_nether_goo"));
+        // Passive power hardware counts as registered native inventory items,
+        // not as playable energy nodes; the placement guard denies real blocks.
+        for (String hardwareId : List.of(
+                "energy_regulator", "energy_connector",
+                "small_capacitor", "medium_capacitor", "big_capacitor",
+                "large_capacitor", "carbonado_edged_capacitor", "energized_capacitor"))
+            expectedItemIds.add(key(hardwareId));
         check(workingItems.equals(expectedItemIds),
                 "Only registered and modeled metals / core functional items may exist");
 
