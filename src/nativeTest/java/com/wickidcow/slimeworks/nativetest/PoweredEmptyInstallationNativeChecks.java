@@ -15,7 +15,7 @@ import java.util.logging.Logger;
 /**
  * Disposable real Paper tile test of the installed, inactive empty-install
  * rollback. Never delivers an item, authorizes a break, or retries a claim.
- * Uses the already-existing full two-JVM world restart, with no new task.
+ * Shares the two-JVM world restart with the asynchronous fuel receipt test.
  */
 final class PoweredEmptyInstallationNativeChecks {
     private static final Class<?> STORE = ProductionInternals.type("PoweredTileOwnershipStore");
@@ -111,9 +111,6 @@ final class PoweredEmptyInstallationNativeChecks {
         ((Dispenser) generator.getState()).getInventory().setItem(4, ItemStack.of(Material.COAL, 4));
         String digest = EnergyTileNativeChecks.verifyCoal(generator, id, saved, installed(saved), epoch);
         chunk.set(SAVED_FUEL, PersistentDataType.STRING, id + "/" + epoch + "/" + digest);
-        debitFixture(saved.getRelative(-5, 0, 0), 4, digest, false);
-        debitFixture(saved.getRelative(-2, 0, 0), 1, digest, false);
-        logger.info("SLIMEWORKS_NATIVE_ENERGY_DEBIT_STAGED");
         logger.info("SLIMEWORKS_NATIVE_ENERGY_COAL_STAGED");
         logger.info("SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_STAGED (foreign, filled, corrupt and replay refusal)");
     }
@@ -171,9 +168,6 @@ final class PoweredEmptyInstallationNativeChecks {
         require("APPLIED".equals(withdraw(generator, id)), "Fuel fixture did not retire cleanly");
         generator.setType(Material.AIR, false);
         chunk.remove(SAVED_FUEL);
-        debitFixture(saved.getRelative(-5, 0, 0), 4, digest, true);
-        debitFixture(saved.getRelative(-2, 0, 0), 1, digest, true);
-        logger.info("SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS");
         logger.info("SLIMEWORKS_NATIVE_ENERGY_COAL_RESTART_PASS");
 
         Block peer = target(world, Z_NOW);
@@ -204,27 +198,31 @@ final class PoweredEmptyInstallationNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_RESTART_PASS (saved owner, no claim, old token rejected)");
     }
 
-    // Same loaded chunk as the pristine installation. The chunk key is test evidence
-    // independent of the tile marker, not a durable owner journal.
-    private static void debitFixture(Block block, int count, String digest, boolean restart) {
+    // The world witness is stored separately from the worker file. Both chunk
+    // metadata and tile contents still share a save, so this tests clean restart only.
+    static FuelReceiptNativeChecks.Trial debitFixture(World world, int count, boolean restart) {
+        Block block = target(world, Z_RESTART).getRelative(count == 4 ? -5 : -2, 0, 0);
         var key = new NamespacedKey("slimeworksnativechecks", "saved_coal_" + count);
         var chunk = block.getChunk().getPersistentDataContainer();
+        String digest = (String) ProductionInternals.invokeStatic(ProductionInternals.type("SlimeworksEnergyFuel"),
+                "unitDigest", new Class<?>[]{byte[].class}, ItemStack.of(Material.COAL).serializeAsBytes());
         if (!restart) {
             require(block.getType().isAir() && !chunk.has(key), "Occupied debit fixture");
             block.setType(Material.DISPENSER, false);
             UUID id = newInstallation(block), epoch = UUID.randomUUID(), operation = UUID.randomUUID();
-            EnergyTileNativeChecks.verifyDebit(block, id, epoch, operation, count, digest, false);
-            require("STALE".equals(withdraw(block, id)), "Debited generator released as empty");
-            chunk.set(key, PersistentDataType.STRING, id + "/" + epoch + "/" + operation);
-            return;
+            return EnergyTileNativeChecks.prepareDebit(block, id, epoch, operation, count, digest, false, () -> {
+                require("STALE".equals(withdraw(block, id)), "Debited generator released as empty");
+                chunk.set(key, PersistentDataType.STRING, id + "/" + epoch + "/" + operation);
+            });
         }
         String[] proof = chunk.getOrDefault(key, PersistentDataType.STRING, "").split("/");
         require(proof.length == 3 && block.getType() == Material.DISPENSER &&
                 installed(block).toString().equals(proof[0]), "Saved generator identity lost");
-        EnergyTileNativeChecks.verifyDebit(block, UUID.fromString(proof[0]), UUID.fromString(proof[1]),
-                UUID.fromString(proof[2]), count, digest, true);
-        block.setType(Material.AIR, false);
-        chunk.remove(key);
+        return EnergyTileNativeChecks.prepareDebit(block, UUID.fromString(proof[0]), UUID.fromString(proof[1]),
+                UUID.fromString(proof[2]), count, digest, true, () -> {
+                    block.setType(Material.AIR, false);
+                    chunk.remove(key);
+                });
     }
 
     private static UUID newInstallation(Block block) {

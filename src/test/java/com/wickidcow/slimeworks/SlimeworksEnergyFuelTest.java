@@ -103,7 +103,7 @@ class SlimeworksEnergyFuelTest {
             during.run();
             if (!loaded && p.x() < -16) return Probe.unknown();
             if (p.equals(Position.of(generator))) return Probe.node(generator);
-            if (p.equals(Position.of(consumer))) return Probe.node(consumer);
+            if (consumer != null && p.equals(Position.of(consumer))) return Probe.node(consumer);
             return Probe.empty();
         }
 
@@ -114,6 +114,50 @@ class SlimeworksEnergyFuelTest {
 
         SlimeworksEnergyFuel.Prepared prepare(State before) {
             return SlimeworksEnergyFuel.prepare(before, OP, 8, slot, this).orElseThrow();
+        }
+    }
+
+    @Test void isolatedOwnerCanRetireAfterDebitWithoutLosingWorkerEvidenceOrFundingCredit() throws Exception {
+        for (int count : new int[]{4, 1}) {
+            var root = Files.createDirectory(dir.resolve("isolated-" + count));
+            var live = new Live();
+            live.consumer = null;
+            live.slot = input(count, 11, 10);
+            var before = live.start();
+            assertEquals(1, before.nodes().size());
+            var index = new SlimeworksEnergyIndex();
+            var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
+            var plan = prepared.plan();
+            var expected = new Debit(plan, 12, count - 1, count == 1 ? "" : DIGEST);
+            try (var worker = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                var store = worker.submit(() -> SlimeworksEnergyStore.create(root, before)).get(5, TimeUnit.SECONDS);
+                try {
+                    var hold = worker.submit(() -> store.reserveFuel(prepared)).get(5, TimeUnit.SECONDS);
+                    assertTrue(index.debitFuel(hold, live));
+                    assertFalse(index.debitFuel(hold, live));
+                    index.close();
+                    live.saved = expected;
+                    assertFalse(index.confirmFuelSave(9, hold, live));
+                    worker.submit(() -> {
+                        assertEquals(expected, store.recordFuelDebit(hold));
+                        assertThrows(IOException.class, () -> store.recordFuelDebit(hold));
+                        assertThrows(IOException.class, () -> store.recordFuelCredit(hold));
+                        return null;
+                    }).get(5, TimeUnit.SECONDS);
+                } finally {
+                    worker.submit(() -> { store.close(); return null; }).get(5, TimeUnit.SECONDS);
+                }
+                var receipt = worker.submit(() -> SlimeworksEnergyStore.inspectFuelEvidence(root, EPOCH, 0))
+                        .get(5, TimeUnit.SECONDS);
+                assertEquals(expected, receipt);
+                try (var restarted = new SlimeworksEnergyIndex()) {
+                    assertTrue(restarted.matchesSavedFuel(1, receipt, live));
+                }
+                assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(root, EPOCH, 0));
+                assertEquals(1, live.calls);
+                assertEquals(count - 1, live.slot == null ? 0 : live.slot.count());
+                assertEquals(10, live.generator.stored());
+            }
         }
     }
 

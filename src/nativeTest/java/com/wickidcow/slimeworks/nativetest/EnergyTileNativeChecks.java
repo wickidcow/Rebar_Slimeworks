@@ -280,9 +280,8 @@ final class EnergyTileNativeChecks {
     }
 
     /** Exercise the installed debit path on disposable tiles. No spendable credit is submitted. */
-    static void verifyDebit(Block block, UUID id, UUID epoch, UUID operation,
-                            int count, String digest, boolean restart) {
-        var key = new NamespacedKey("slimeworks", "powered_fuel_debit_v1");
+    static FuelReceiptNativeChecks.Trial prepareDebit(Block block, UUID id, UUID epoch, UUID operation,
+            int count, String digest, boolean restart, Runnable finish) {
         var generator = node(block, id, true);
         Object ledger = construct(STATE, new Class<?>[]{UUID.class, long.class, long.class, long.class,
                         PHASE, Map.class, type("SlimeworksEnergyTickJournal$Intent")},
@@ -305,11 +304,40 @@ final class EnergyTileNativeChecks {
         if (!restart) {
             var inventory = ((Dispenser) block.getState()).getInventory();
             inventory.setItem(4, ItemStack.of(Material.COAL, count));
-            for (String mode : List.of("revoked", "slot", "extra", "count", "apply")) {
-                exerciseDebit(block, id, operation, count, ledger, input, idle, allowed, mode);
+            for (String mode : List.of("revoked", "slot", "extra", "count")) {
+                exerciseRefusal(block, id, count, ledger, input, idle, allowed, mode);
             }
         }
+        var version = new AtomicLong(11);
+        Object index = construct(type("SlimeworksEnergyIndex"), new Class<?>[0]);
+        Object owner = invoke(idle, "coalOwner", new Class<?>[]{UUID.class, int.class, AtomicLong.class, long.class},
+                id, 4, version, 10L);
+        Object submission = restart ? null : ((Optional<?>) invoke(index, "prepareFuel",
+                new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), type("SlimeworksEnergyFuel$Reader")},
+                ledger, operation, 8L, input, owner)).orElseThrow();
+        return new FuelReceiptNativeChecks.Trial(epoch, ledger, submission, debit, evidence -> {
+            try {
+                if (Bukkit.getWorld(block.getWorld().getUID()) != block.getWorld() ||
+                        !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
+                    throw new AssertionError("Debit fixture unloaded during worker handoff");
+                if (!restart) {
+                    var signature = new Class<?>[]{evidence.getClass(), type("SlimeworksEnergyFuel$Owner")};
+                    if (!(boolean) invoke(index, "debitFuel", signature, evidence, owner) ||
+                            (boolean) invoke(index, "debitFuel", signature, evidence, owner) || version.get() != 12)
+                        throw new AssertionError("Forced reservation did not debit exactly once");
+                    checkStock(block, count - 1, 2);
+                }
+                checkDebit(block, id, count, generator, idle, allowed, plan, debit, restart ? evidence : null);
+                finish.run();
+            } finally {
+                invoke(index, "close", new Class<?>[0]);
+            }
+        });
+    }
 
+    private static void checkDebit(Block block, UUID id, int count, Object generator, Object idle,
+                                   AtomicBoolean allowed, Object plan, Object debit, Object diskDebit) {
+        var key = new NamespacedKey("slimeworks", "powered_fuel_debit_v1");
         Object seed = invokeStatic(POSITION, "of", new Class<?>[]{NODE}, generator);
         Object probe = invoke(idle, "probe", new Class<?>[]{POSITION}, seed);
         if (!"UNKNOWN".equals(invoke(probe, "presence", new Class<?>[0]).toString()))
@@ -321,13 +349,14 @@ final class EnergyTileNativeChecks {
         var signature = new Class<?>[]{UUID.class, int.class};
         BooleanSupplier matches = () -> debit.equals(invoke(saved, "savedDebit", signature, id, 4));
         if (matches.getAsBoolean()) throw new AssertionError("Tile alone proved a saved debit");
-        if (!restart) return;
+        if (diskDebit == null) return;
 
-        // Reconstructed evidence is a fixture. Disk inspection runs separately in worker tests.
+        // Compare the worker's actual receipt with the independently reconstructed chunk witness.
+        if (!debit.equals(diskDebit)) throw new AssertionError("Fuel journal and world disagree");
         Object index = construct(type("SlimeworksEnergyIndex"), new Class<?>[0]);
         var review = new Class<?>[]{long.class, type("SlimeworksEnergyFuel$Evidence"),
                 type("SlimeworksEnergyFuel$SavedOwner")};
-        BooleanSupplier agrees = () -> (boolean) invoke(index, "matchesSavedFuel", review, 1L, debit, saved);
+        BooleanSupplier agrees = () -> (boolean) invoke(index, "matchesSavedFuel", review, 1L, diskDebit, saved);
         try {
             if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a tile without save proof");
             proof.set(true);
@@ -371,7 +400,7 @@ final class EnergyTileNativeChecks {
             throw new AssertionError("Changed debit marker accepted");
     }
 
-    private static void exerciseDebit(Block block, UUID id, UUID operation, int count,
+    private static void exerciseRefusal(Block block, UUID id, int count,
                                       Object ledger, Object input, Object idle, AtomicBoolean allowed, String mode) {
         var version = new AtomicLong(11);
         Object owner = invoke(idle, "coalOwner", new Class<?>[]{UUID.class, int.class, AtomicLong.class, long.class},
@@ -379,11 +408,10 @@ final class EnergyTileNativeChecks {
         Object index = construct(type("SlimeworksEnergyIndex"), new Class<?>[0]);
         var inventory = ((Dispenser) block.getState()).getInventory();
         try {
-            boolean apply = mode.equals("apply");
             var prepared = (Optional<?>) invoke(index, "prepareFuel",
                     new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), type("SlimeworksEnergyFuel$Reader")},
-                    ledger, apply ? operation : UUID.randomUUID(), 8L, input, owner);
-            // Simulate only the worker handoff. Real forced file writes run in the store tests.
+                    ledger, UUID.randomUUID(), 8L, input, owner);
+            // Only veto cases simulate a reservation. The actual decrement requires a forced intent.
             Object submission = prepared.orElseThrow();
             if (!(boolean) invoke(submission, "claim", new Class<?>[0])) throw new AssertionError("Claim refused");
             Object hold = construct(type("SlimeworksEnergyStore$FuelReservation"),
@@ -396,16 +424,11 @@ final class EnergyTileNativeChecks {
             }
             var signature = new Class<?>[]{hold.getClass(), type("SlimeworksEnergyFuel$Owner")};
             long before = version.get();
-            if ((boolean) invoke(index, "debitFuel", signature, hold, owner) != apply ||
+            if ((boolean) invoke(index, "debitFuel", signature, hold, owner) ||
                     (boolean) invoke(index, "debitFuel", signature, hold, owner))
                 throw new AssertionError("Incorrect debit or replay: " + mode);
-            var tile = (Dispenser) block.getState();
-            int expected = count + (mode.equals("count") ? 1 : 0) - (apply ? 1 : 0);
-            var stock = tile.getInventory().getItem(4);
-            if (version.get() != before + (apply ? 1 : 0) ||
-                    (expected == 0 ? stock != null && !stock.isEmpty() : !ItemStack.of(Material.COAL, expected).equals(stock)) ||
-                    tile.getPersistentDataContainer().getKeys().size() != (apply ? 2 : 1))
-                throw new AssertionError("Incorrect generator state: " + mode);
+            if (version.get() != before) throw new AssertionError("Veto advanced revision");
+            checkStock(block, count + (mode.equals("count") ? 1 : 0), 1);
             if (mode.equals("extra")) {
                 if (!ItemStack.of(Material.DIAMOND).equals(inventory.getItem(0)))
                     throw new AssertionError("Unrelated stock changed");
@@ -416,6 +439,14 @@ final class EnergyTileNativeChecks {
             allowed.set(true);
             invoke(index, "close", new Class<?>[0]);
         }
+    }
+
+    private static void checkStock(Block block, int expected, int keys) {
+        var tile = (Dispenser) block.getState();
+        var stock = tile.getInventory().getItem(4);
+        if ((expected == 0 ? stock != null && !stock.isEmpty() : !ItemStack.of(Material.COAL, expected).equals(stock)) ||
+                tile.getPersistentDataContainer().getKeys().size() != keys)
+            throw new AssertionError("Incorrect generator stock or marker");
     }
 
     private static Object node(Block block, UUID id, boolean generator) {

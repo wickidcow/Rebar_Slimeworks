@@ -85,30 +85,36 @@ public final class NativeChecks extends JavaPlugin {
                 RemainingTalismanNativeChecks.verifyStartup(addon,false);
                 if (Files.isRegularFile(marker())) {
                     runRestartCheck();
-                    Files.delete(marker());
-                    getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases incl. restart)");
+                    FuelReceiptNativeChecks.schedule(this, true, () -> {
+                        Files.delete(marker());
+                        getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases incl. restart)");
+                    });
                 } else {
                     SlimeworksItems items = runFirstBootChecks();
-                    StormStaffImpactNativeChecks.schedule(this, items, () -> HopperTransferChecks.schedule(this, items, () ->
-                            VillagerJobSiteNativeProbe.schedule(this, () -> {
-                        try {
-                            Files.createDirectories(getDataFolder().toPath());
-                            Files.writeString(marker(), "Slimeworks native item persistence v1");
-                            getLogger().info("SLIMEWORKS_NATIVE_PHASE1_PASS (7 cases, restart + hopper passed)");
-                        } catch (Throwable failure) {
-                            getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
-                        }
-                    }, failure -> getLogger().log(Level.SEVERE,
-                            "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure)),
-                            failure -> getLogger().log(Level.SEVERE,
-                                    "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure)),
-                            failure -> getLogger().log(Level.SEVERE,
-                                    "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure));
+                    FuelReceiptNativeChecks.schedule(this, false, () -> finishFirstBoot(items));
                 }
             } catch (Throwable failure) {
                 getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
             }
         });
+    }
+
+    private void finishFirstBoot(SlimeworksItems items) {
+        StormStaffImpactNativeChecks.schedule(this, items, () -> HopperTransferChecks.schedule(this, items, () ->
+                VillagerJobSiteNativeProbe.schedule(this, () -> {
+            try {
+                Files.createDirectories(getDataFolder().toPath());
+                Files.writeString(marker(), "Slimeworks native item persistence v1");
+                getLogger().info("SLIMEWORKS_NATIVE_PHASE1_PASS (7 cases, restart + hopper passed)");
+            } catch (Throwable failure) {
+                getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+            }
+        }, failure -> getLogger().log(Level.SEVERE,
+                "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure)),
+                failure -> getLogger().log(Level.SEVERE,
+                        "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure)),
+                failure -> getLogger().log(Level.SEVERE,
+                        "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure));
     }
 
     private SlimeworksItems runFirstBootChecks() {

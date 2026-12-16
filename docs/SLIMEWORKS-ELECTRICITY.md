@@ -159,7 +159,9 @@ The inactive `savedCoal` view checks one loaded dispenser against a specific deb
 
 The reader requires the exact plain-coal remainder and eight other empty slots. A final-item debit requires a positively observed empty inventory and the original plain-coal digest. A missing chunk, extra stock, changed marker or unavailable proof leaves the source unknown. Ordinary idle discovery and empty-installation withdrawal still reject the marked dispenser.
 
-The two-JVM Paper check stages separate four-to-three and one-to-zero fixtures. The test invokes the installed coal writer through the index. It checks denied authority, changed revision, unrelated stock, changed count and duplicate calls. It simulates the storage worker handoff using a test-only reservation so the server thread never waits for disk. Separate JUnit tests exercise actual forced intents and receipt writes with synthetic owners. After a clean restart it reconstructs the expected operations from separate chunk metadata and fixed test inputs, checks both inventories and exercises refusal paths. That metadata shares the world save with the tiles. It cannot establish crash ordering, exclusive access or a production save barrier. No receipt is replayed and no energy becomes spendable.
+The two-JVM Paper check exercises four-to-three and one-to-zero coal debits on disposable installations. A worker creates each checkpoint and forces the intent before handing the reservation to the owning thread. The installed writer must remove one coal, advance the slot revision once and refuse replay. The worker then appends the debit, closes the store and inspects the receipt under a new lock. Only the worker waits for the server callback. The separate permission, revision, extra-stock and changed-count refusal cases still simulate reservations.
+
+After a clean restart the worker reads the original files again. The test compares the disk operation with a witness reconstructed from separate chunk metadata and fixed inputs. On the owner thread it checks both saved inventories and requires the exact receipt to match the topology and marked slot. The chunk metadata shares the world save with the tiles. It cannot establish crash ordering, exclusive access or a production save barrier. Both pending files remain quarantined and no energy becomes spendable.
 
 ## Fuel restart comparison
 
@@ -167,7 +169,7 @@ On a storage worker, `inspectFuelEvidence` reads one locked checkpoint and pendi
 
 On the owner thread, `matchesSavedFuel` refuses an intent without reading the world. For a debit or credit it compares the independently saved operation and current slot before and after bounded discovery of the original component. The check shares the index limit of four attempts per tick. It yields to active watches, observes unloads and inventory changes during comparison, and releases its temporary watch on return. Never use the worker result itself as the independent save proof.
 
-A match cannot prove crash ordering or freshness after the observation. Every outcome leaves the pending file in quarantine. Never resume consumption, refund fuel, publish energy or clear the file from this check. JUnit pairs real files with synthetic owners. The Paper restart fixture separately uses reconstructed evidence on saved tiles.
+A match cannot prove crash ordering or freshness after the observation. Every outcome leaves the pending file in quarantine. Never resume consumption, refund fuel, publish energy or clear the file from this check. JUnit pairs real files with synthetic owners. The Paper fixture uses real worker files and disposable saved tiles with injected authorization and revision counters.
 
 ## Fuel reservation lifecycle
 
