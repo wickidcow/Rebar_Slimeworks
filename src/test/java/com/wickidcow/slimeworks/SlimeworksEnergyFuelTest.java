@@ -272,6 +272,114 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    @Test void originalFuelReceiptsRemainReadOnlyAndKeepTheirTileMarker() throws Exception {
+        // Real SWF v1 intent, debit and credit captured from b34c5fb8 before changing the writer.
+        byte[] bytes = java.util.Base64.getDecoder().decode(
+                "U1dGAQAAAAAAAAAFAAAAAAAAAAUAAAAAAAAACAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAwAAAAAAAAADAAAAAAAA" +
+                "AAAAAAAHAAAAAQBAYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFi" +
+                "YWJhYmFiYWJhYgAUc2xpbWV3b3Jrczp0ZXN0X2Z1ZWwAAAAAAAAACgAAAAAAAAAAAAAACgAAAAAAAAAUICZ8Qf+y" +
+                "0hDjM0qZKkIuxd7Kf6913kdvLWR5iUnJtgN/i9reikI5Q2Q0m4/aBQMJTUanPbY2HjP9KkP2wTzY+lNXRAEAAAAA" +
+                "AAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOHocZAtZcllPwQgMPFdSDX4qsiBCApmgp3y" +
+                "ecsSklc2U1dDAQAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAFFaj91d/L896LO5v1GCToKiNfG2jHarCMW7Vk6BUXi5N");
+        var live = new Live();
+        var before = live.start();
+        var plan = live.prepare(before).plan();
+        var debit = new Debit(plan, 8, 0, "");
+        assertEquals("ad9147bef24505156e054cc24ad6b3acce0cdaa62a2488473fae9cfe27e19134",
+                java.util.HexFormat.of().formatHex(SlimeworksEnergyFuel.slotMarker(debit)));
+        try (var store = SlimeworksEnergyStore.create(dir, before)) {
+            assertEquals(before, store.snapshot());
+        }
+        var pending = dir.resolve(EPOCH + ".pending");
+        for (int length : new int[]{256, 336, 396}) {
+            byte[] original = Arrays.copyOf(bytes, length);
+            Files.write(pending, original);
+            var expected = switch (length) {
+                case 256 -> plan;
+                case 336 -> debit;
+                default -> SlimeworksEnergyFuel.Credit.forDebit(debit);
+            };
+            assertEquals(expected, SlimeworksEnergyStore.inspectFuelEvidence(dir, EPOCH, 0));
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir, EPOCH, 0));
+            assertEquals(0, Files.size(dir.resolve(EPOCH + ".lock")));
+            assertArrayEquals(original, Files.readAllBytes(pending));
+        }
+    }
+
+    @Test void losingTheEntirePendingFileCannotReopenOldBalances() throws Exception {
+        for (String stage : new String[]{"intent", "debit", "credit"}) {
+            var root = Files.createDirectory(dir.resolve(stage));
+            var live = new Live();
+            var before = live.start();
+            try (var index = new SlimeworksEnergyIndex();
+                 var store = SlimeworksEnergyStore.create(root, before)) {
+                var hold = store.reserveFuel(index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow());
+                if (!stage.equals("intent")) {
+                    assertTrue(index.debitFuel(8, hold, live));
+                    live.saved = store.recordFuelDebit(hold);
+                    if (stage.equals("credit")) {
+                        assertTrue(index.confirmFuelSave(9, hold, live));
+                        store.recordFuelCredit(hold);
+                    }
+                }
+            }
+            var checkpoint = root.resolve(EPOCH + ".swe");
+            var original = Files.readAllBytes(checkpoint);
+            var pending = root.resolve(EPOCH + ".pending");
+            Files.delete(pending);
+            assertThrows(IOException.class, () -> {
+                try (var ignored = SlimeworksEnergyStore.reopen(root, EPOCH, 0)) {}
+            }, stage);
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelEvidence(root, EPOCH, 0));
+            assertTrue(Files.notExists(pending));
+            assertArrayEquals(original, Files.readAllBytes(checkpoint));
+        }
+    }
+
+    @Test void completeEarlierReceiptsCannotReplaceALaterFuelStage() throws Exception {
+        var live = new Live();
+        var before = live.start();
+        var pending = dir.resolve(EPOCH + ".pending");
+        var marker = dir.resolve(EPOCH + ".lock");
+        byte[] intent, debit;
+        SlimeworksEnergyFuel.Credit credit;
+        try (var index = new SlimeworksEnergyIndex();
+             var store = SlimeworksEnergyStore.create(dir, before)) {
+            var hold = store.reserveFuel(index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow());
+            intent = Files.readAllBytes(pending);
+            assertTrue(index.debitFuel(8, hold, live));
+            live.saved = store.recordFuelDebit(hold);
+            debit = Files.readAllBytes(pending);
+            assertTrue(index.confirmFuelSave(9, hold, live));
+            credit = store.recordFuelCredit(hold);
+        }
+        var complete = Files.readAllBytes(pending);
+        var witness = Files.readAllBytes(marker);
+        for (var previous : new byte[][]{intent, debit}) {
+            Files.write(pending, previous);
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelEvidence(dir, EPOCH, 0));
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuel(dir, EPOCH, 0));
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelDebit(dir, EPOCH, 0));
+            assertArrayEquals(previous, Files.readAllBytes(pending));
+            assertArrayEquals(witness, Files.readAllBytes(marker));
+        }
+        Files.write(pending, complete);
+        var changed = witness.clone();
+        changed[changed.length - 1] ^= 1;
+        for (var bad : new byte[][]{new byte[0], intent, debit, changed,
+                Arrays.copyOf(witness, witness.length - 1), new byte[SlimeworksEnergyFuel.MAX_WITH_CREDIT + 1]}) {
+            Files.write(marker, bad);
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelCredit(dir, EPOCH, 0));
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelEvidence(dir, EPOCH, 0));
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir, EPOCH, 0));
+            assertArrayEquals(bad, Files.readAllBytes(marker));
+            assertArrayEquals(complete, Files.readAllBytes(pending));
+        }
+        Files.write(marker, witness);
+        assertEquals(credit, SlimeworksEnergyStore.inspectFuelCredit(dir, EPOCH, 0));
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir, EPOCH, 0));
+    }
+
     @Test void restartRejectsEveryTornSuffixAndCorruptionWithoutDowngradingEvidence() throws Exception {
         var live = new Live();
         var before = live.start();

@@ -226,7 +226,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             throws IOException {
         if (minimumRevision < 0) throw new IllegalArgumentException("Invalid revision floor");
         try (var store = new SlimeworksEnergyStore(directory, epoch, null, minimumRevision, true)) {
-            return SlimeworksEnergyFuel.inspectEvidence(read(store.staging, SlimeworksEnergyFuel.MAX_WITH_CREDIT),
+            return SlimeworksEnergyFuel.inspectEvidence(store.readFuel(),
                     store.state, store.image);
         }
     }
@@ -235,7 +235,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     static SlimeworksEnergyFuel.Plan inspectFuel(Path directory, UUID epoch, long minimumRevision) throws IOException {
         if (minimumRevision < 0) throw new IllegalArgumentException("Invalid revision floor");
         try (var store = new SlimeworksEnergyStore(directory, epoch, null, minimumRevision, true)) {
-            return SlimeworksEnergyFuel.inspect(read(store.staging, SlimeworksEnergyFuel.MAX_BYTES),
+            return SlimeworksEnergyFuel.inspect(store.readFuel(),
                     store.state, store.image);
         }
     }
@@ -245,7 +245,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             throws IOException {
         if (minimumRevision < 0) throw new IllegalArgumentException("Invalid revision floor");
         try (var store = new SlimeworksEnergyStore(directory, epoch, null, minimumRevision, true)) {
-            return SlimeworksEnergyFuel.inspectDebit(read(store.staging, SlimeworksEnergyFuel.MAX_WITH_DEBIT),
+            return SlimeworksEnergyFuel.inspectDebit(store.readFuel(),
                     store.state, store.image);
         }
     }
@@ -255,7 +255,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             throws IOException {
         if (minimumRevision < 0) throw new IllegalArgumentException("Invalid revision floor");
         try (var store = new SlimeworksEnergyStore(directory, epoch, null, minimumRevision, true)) {
-            return SlimeworksEnergyFuel.inspectCredit(read(store.staging, SlimeworksEnergyFuel.MAX_WITH_CREDIT),
+            return SlimeworksEnergyFuel.inspectCredit(store.readFuel(),
                     store.state, store.image);
         }
     }
@@ -273,11 +273,12 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         boolean opened = false;
         try {
             channel = initial == null
-                    ? FileChannel.open(marker, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
-                    : FileChannel.open(marker, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                    ? FileChannel.open(marker, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
+                    : FileChannel.open(marker, StandardOpenOption.CREATE_NEW,
+                            StandardOpenOption.READ, StandardOpenOption.WRITE);
             lock = channel;
             if (lock.tryLock() == null) throw new IOException("Component already open");
-            if (!inspectFuel && !Files.notExists(staging, LinkOption.NOFOLLOW_LINKS))
+            if (!inspectFuel && (lock.size() != 0 || !Files.notExists(staging, LinkOption.NOFOLLOW_LINKS)))
                 throw new IOException("Uncertain staged write requires review");
             if (initial != null) {
                 if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS))
@@ -391,7 +392,8 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         stage(bytes);
         forceDirectory();
         verifyImage();
-        if (!Arrays.equals(bytes, read(staging, SlimeworksEnergyFuel.MAX_BYTES)))
+        appendWitness(0, bytes);
+        if (!Arrays.equals(bytes, readFuel()))
             throw new IOException("Staged fuel intent changed");
         fuel = new FuelReservation(prepared);
         return fuel;
@@ -405,10 +407,10 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         if (debit == null) throw new IOException("Missing or already submitted fuel debit");
         verifyImage();
         byte[] intent = SlimeworksEnergyFuel.encode(debit.plan(), image);
-        if (!Arrays.equals(intent, read(staging, SlimeworksEnergyFuel.MAX_BYTES)))
+        if (!Arrays.equals(intent, readFuel()))
             throw new IOException("Fuel intent changed before debit receipt");
         appendFuelEvidence(intent.length, SlimeworksEnergyFuel.debitTrailer(debit, intent));
-        var stored = SlimeworksEnergyFuel.inspectDebit(read(staging, SlimeworksEnergyFuel.MAX_WITH_DEBIT),
+        var stored = SlimeworksEnergyFuel.inspectDebit(readFuel(),
                 state, image);
         if (!debit.equals(stored)) throw new IOException("Stored fuel debit changed");
         reservation.recorded = stored;
@@ -420,18 +422,48 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         if (!lock.isOpen() || reservation == null || reservation != fuel || reservation.recorded == null ||
                 !reservation.prepared.claimCredit()) throw new IOException("No confirmed fuel save");
         verifyImage();
-        byte[] prefix = read(staging, SlimeworksEnergyFuel.MAX_WITH_DEBIT);
+        byte[] prefix = readFuel();
         var debit = SlimeworksEnergyFuel.inspectDebit(prefix, state, image);
         if (!debit.equals(reservation.recorded)) throw new IOException("Stored fuel debit changed before credit");
         var credit = SlimeworksEnergyFuel.Credit.forDebit(debit);
         appendFuelEvidence(prefix.length, SlimeworksEnergyFuel.creditTrailer(credit, prefix));
-        var stored = SlimeworksEnergyFuel.inspectCredit(read(staging, SlimeworksEnergyFuel.MAX_WITH_CREDIT),
+        var stored = SlimeworksEnergyFuel.inspectCredit(readFuel(),
                 state, image);
         if (!credit.equals(stored)) throw new IOException("Stored fuel credit changed");
         return stored;
     }
 
+    // The existing marker survives a missing .pending file. Use the already locked
+    // channel throughout: closing a second descriptor can drop the process lock.
+    private void appendWitness(int offset, byte[] suffix) throws IOException {
+        if (lock.size() != offset || offset + suffix.length > SlimeworksEnergyFuel.MAX_WITH_CREDIT)
+            throw new IOException("Unexpected fuel witness length");
+        var buffer = ByteBuffer.wrap(suffix);
+        while (buffer.hasRemaining()) {
+            if (lock.write(buffer, offset + buffer.position()) <= 0) throw new IOException("Incomplete fuel witness");
+        }
+        lock.force(true);
+    }
+
+    private byte[] readFuel() throws IOException {
+        byte[] bytes = read(staging, SlimeworksEnergyFuel.MAX_WITH_CREDIT);
+        if (bytes.length > SlimeworksEnergyFuel.MAX_WITH_CREDIT) throw new IOException("Oversized fuel file");
+        if (SlimeworksEnergyFuel.legacyIntent(bytes)) {
+            if (lock.size() != 0) throw new IOException("Legacy fuel file conflicts with witness");
+            return bytes;
+        }
+        if (lock.size() != bytes.length) throw new IOException("Missing or incomplete fuel witness");
+        var witness = ByteBuffer.allocate(bytes.length);
+        while (witness.hasRemaining()) {
+            if (lock.read(witness, witness.position()) <= 0) throw new IOException("Unreadable fuel witness");
+        }
+        if (!Arrays.equals(bytes, witness.array())) throw new IOException("Fuel evidence disagrees with witness");
+        return bytes;
+    }
+
     private void appendFuelEvidence(int expectedLength, byte[] trailer) throws IOException {
+        // A crash between forces leaves disagreement, never an apparently older receipt.
+        appendWitness(expectedLength, trailer);
         var suffix = ByteBuffer.wrap(trailer);
         try (var out = FileChannel.open(staging, StandardOpenOption.APPEND, LinkOption.NOFOLLOW_LINKS)) {
             if (out.size() != expectedLength) throw new IOException("Fuel evidence size changed");

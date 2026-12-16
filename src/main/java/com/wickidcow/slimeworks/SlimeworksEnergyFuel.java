@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Inactive single-item fuel intents and owner debit evidence. No spendable energy. */
 final class SlimeworksEnergyFuel {
-    private static final int MAGIC = 0x53574601; // SWF v1, never an installable SWE checkpoint
+    private static final int V1 = 0x53574601; // Original pending file only
+    private static final int V2 = 0x53574602; // Requires an identical forced lock marker
     static final int MAX_BYTES = 512;
 
     private SlimeworksEnergyFuel() {}
@@ -193,9 +194,13 @@ final class SlimeworksEnergyFuel {
 
     // Bind the intent to the entire preceding file, including its last payment history.
     static byte[] encode(Plan plan, byte[] checkpoint) throws IOException {
+        return encode(plan, checkpoint, V2);
+    }
+
+    private static byte[] encode(Plan plan, byte[] checkpoint, int format) throws IOException {
         var bytes = new ByteArrayOutputStream();
         var out = new DataOutputStream(bytes);
-        writePlan(out, plan);
+        writePlan(out, plan, format);
         out.write(digest(checkpoint));
         out.write(digest(bytes.toByteArray()));
         if (bytes.size() > MAX_BYTES) throw new IOException("Oversized fuel intent");
@@ -211,7 +216,7 @@ final class SlimeworksEnergyFuel {
         var bytes = new ByteArrayOutputStream();
         var out = new DataOutputStream(bytes);
         out.writeInt(0x53574d01); // SWM v1
-        writePlan(out, plan);
+        writePlan(out, plan, V1); // Preserve existing world markers across file format changes.
         writeId(out, node.world());
         out.writeInt(node.x());
         out.writeInt(node.y());
@@ -222,9 +227,9 @@ final class SlimeworksEnergyFuel {
         return digest(bytes.toByteArray());
     }
 
-    private static void writePlan(DataOutputStream out, Plan plan) throws IOException {
+    private static void writePlan(DataOutputStream out, Plan plan, int format) throws IOException {
         var fuel = plan.input();
-        out.writeInt(MAGIC);
+        out.writeInt(format);
         writeId(out, plan.operation());
         out.writeLong(plan.tick());
         writeId(out, fuel.epoch());
@@ -240,18 +245,23 @@ final class SlimeworksEnergyFuel {
         out.writeLong(plan.proposedAfter());
     }
 
+    static boolean legacyIntent(byte[] bytes) {
+        return bytes.length >= Integer.BYTES && java.nio.ByteBuffer.wrap(bytes).getInt() == V1;
+    }
+
     // Decode the canonical prefix once. A torn or unknown suffix must never fall
     // back to a shorter, otherwise valid record.
     static Evidence inspectEvidence(byte[] bytes, State before, byte[] checkpoint) throws IOException {
         if (bytes.length > MAX_WITH_CREDIT) throw new IOException("Oversized fuel evidence");
         try (var in = new DataInputStream(new ByteArrayInputStream(bytes))) {
-            if (in.readInt() != MAGIC) throw new IOException("Not a fuel intent");
+            int format = in.readInt();
+            if (format != V1 && format != V2) throw new IOException("Not a fuel intent");
             UUID operation = readId(in);
             long tick = in.readLong();
             var input = new Input(readId(in), readId(in), in.readInt(), in.readLong(), in.readInt(),
                     in.readUTF(), in.readUTF(), in.readLong());
             var plan = new Plan(before, operation, tick, input);
-            byte[] intent = encode(plan, checkpoint);
+            byte[] intent = encode(plan, checkpoint, format);
             int split = intent.length;
             if (bytes.length < split || !Arrays.equals(bytes, 0, split, intent, 0, split))
                 throw new IOException("Inconsistent fuel intent");
