@@ -84,6 +84,19 @@ The image retains the most recent transfer, not a history of outstanding machine
 
 The initial six disk tests exercise consecutive settlements, replay, exclusive ownership, capacitor charging, quarantine, corrupted or missing files, staging failure and a forged allocation with a valid checksum. Local Java 21 harness checks also halted a separate process immediately after each successful write. The pending case reopened quarantined with 10 SW-EU and the settled case reopened ready with 5 SW-EU. These synthetic tests do not simulate power loss or prove Paper performance.
 
+## Generator fuel reservation
+
+The inactive fuel path records a proposal to consume **one** item and add its entire yield to the same generator. It cannot consume inventory, settle the credit, pay a machine or resume after a crash. No scheduler or plugin calls it.
+
+1. On the owning thread, `SlimeworksEnergyFuel.prepare` checks the fuel before and after bounded, loaded-only component discovery. The reader must authenticate the component epoch, installation and slot ownership, supply a monotonic slot revision, hash the exact one-item native image including metadata, and resolve a trusted server fuel rule and integer SW-EU yield. Missing authority, a busy slot or an unloaded boundary must fail closed. The test contract bounds slots to 0–8 and stack counts to 1–64. Actual inventory limits still need native validation.
+2. The component must be ready, the tick newer than the last settlement and the full yield must fit. The plan keeps the original stack count, remainder and generator balances before and after the proposed credit. Invalidate the single-use submission on unload or ownership loss. A veto before the worker claims it prevents staging.
+3. On the storage worker, `reserveFuel` compares the ready state and on-disk checkpoint under the existing writer lock. It exclusively creates and forces an SWF v1 intent of at most 512 bytes at the shared `.pending` path, syncs the directory and verifies both files. The intent binds the operation and proposal to the SHA-256 of the complete `.swe` image, including prior payment evidence. The checkpoint remains unchanged. An existing staging file always blocks replacement.
+4. The owner may revalidate once outside the disk monitor. A veto during the check, changed slot or component, or unavailable reader fails the check. Even success leaves the component blocked. This observation grants no right to perform a physical debit.
+
+After interruption, preserve the lock marker, checkpoint and pending file together. Never delete, rename over the checkpoint or replay the intent. Ordinary reopen refuses the pending file. Worker-only `inspectFuel` takes the exclusive lock, checks the expected epoch and independent revision floor, and reconstructs a read-only plan only if the checkpoint and complete intent agree. The digest detects corruption and cannot authenticate the owner. Ambiguous work stays quarantined until physical debit evidence and exactly-once credit reconciliation exist.
+
+A local Java 25 process halted immediately after reserving one of four synthetic items. A fresh JVM refused ordinary reopen and inspected a proposed 10 to 20 SW-EU change with 10 still stored. Both files retained their original hashes. This covers process interruption after a forced write. Power loss, actual inventory persistence, native lifecycle and server performance remain untested for this path.
+
 ## Revoking a reservation during settlement
 
 The owner keeps the reservation through publication. Before relinquishing an installation or changing access, it must call `invalidate()`. This atomic operation never takes the writer lock or performs disk I/O. It can cancel an observation in progress, a verified reservation, or a transfer while the worker forces the staging file. A late successful observation cannot undo cancellation.

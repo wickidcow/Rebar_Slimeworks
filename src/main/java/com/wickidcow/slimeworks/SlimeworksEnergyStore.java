@@ -32,6 +32,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     private final Path directory, file, staging, marker;
     private final FileChannel lock;
     private Reservation reserved;
+    private FuelReservation fuel;
     private StagedSettlement staged;
     private State state;
     private byte[] image;
@@ -197,12 +198,12 @@ final class SlimeworksEnergyStore implements AutoCloseable {
 
     static SlimeworksEnergyStore create(Path directory, State initial) throws IOException {
         return new SlimeworksEnergyStore(directory, initial.componentEpoch(),
-                SlimeworksEnergyCheckpoint.initial(initial), 0);
+                SlimeworksEnergyCheckpoint.initial(initial), 0, false);
     }
 
     static SlimeworksEnergyStore reopen(Path directory, UUID epoch, long minimumRevision) throws IOException {
         if (minimumRevision < 0) throw new IllegalArgumentException("Invalid revision floor");
-        return new SlimeworksEnergyStore(directory, epoch, null, minimumRevision);
+        return new SlimeworksEnergyStore(directory, epoch, null, minimumRevision, false);
     }
 
     /**
@@ -220,7 +221,17 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
     }
 
-    private SlimeworksEnergyStore(Path root, UUID epoch, byte[] initial, long floor) throws IOException {
+    /** Worker-only inspection. Never return a writable store or a reusable reservation after restart. */
+    static SlimeworksEnergyFuel.Plan inspectFuel(Path directory, UUID epoch, long minimumRevision) throws IOException {
+        if (minimumRevision < 0) throw new IllegalArgumentException("Invalid revision floor");
+        try (var store = new SlimeworksEnergyStore(directory, epoch, null, minimumRevision, true)) {
+            return SlimeworksEnergyFuel.inspect(read(store.staging, SlimeworksEnergyFuel.MAX_BYTES),
+                    store.state, store.image);
+        }
+    }
+
+    private SlimeworksEnergyStore(Path root, UUID epoch, byte[] initial, long floor, boolean inspectFuel)
+            throws IOException {
         directory = root.toRealPath();
         file = directory.resolve(epoch + ".swe");
         staging = directory.resolve(epoch + ".pending");
@@ -236,7 +247,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
                     : FileChannel.open(marker, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             lock = channel;
             if (lock.tryLock() == null) throw new IOException("Component already open");
-            if (!Files.notExists(staging, LinkOption.NOFOLLOW_LINKS))
+            if (!inspectFuel && !Files.notExists(staging, LinkOption.NOFOLLOW_LINKS))
                 throw new IOException("Uncertain staged write requires review");
             if (initial != null) {
                 if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS))
@@ -264,6 +275,47 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     synchronized State snapshot() {
         if (uncertain || !lock.isOpen()) throw new IllegalStateException("Energy store unavailable");
         return state;
+    }
+
+    /**
+     * Proof of a forced intent only. Owner checks are single-use, outside the
+     * disk monitor, and cannot award energy or authorize physical consumption.
+     */
+    static final class FuelReservation {
+        private final SlimeworksEnergyFuel.Prepared prepared;
+
+        private FuelReservation(SlimeworksEnergyFuel.Prepared prepared) { this.prepared = prepared; }
+
+        void invalidate() { prepared.invalidate(); }
+
+        boolean revalidate(SlimeworksEnergyFuel.Reader live) {
+            if (!prepared.beginCheck()) return false;
+            try {
+                return prepared.plan().current(live) && prepared.finishCheck();
+            } finally {
+                invalidate();
+            }
+        }
+    }
+
+    /**
+     * Dedicated worker. The exclusive staging path fences both normal ledger
+     * writes and older readers. Never rename a fuel intent over the SW-EU image.
+     */
+    synchronized FuelReservation reserveFuel(SlimeworksEnergyFuel.Prepared prepared) throws IOException {
+        if (!prepared.claim()) throw new IOException("Fuel submission revoked or already used");
+        var plan = prepared.plan();
+        if (!snapshot().equals(plan.before())) throw new IOException("Stale fuel plan");
+        var bytes = SlimeworksEnergyFuel.encode(plan, image);
+        uncertain = true;
+        verifyImage();
+        stage(bytes);
+        forceDirectory();
+        verifyImage();
+        if (!Arrays.equals(bytes, read(staging, SlimeworksEnergyFuel.MAX_BYTES)))
+            throw new IOException("Staged fuel intent changed");
+        fuel = new FuelReservation(prepared);
+        return fuel;
     }
 
     synchronized Reservation reserve(Ticket ticket) throws IOException {
@@ -342,10 +394,14 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     }
 
     private static byte[] read(Path path) throws IOException {
+        return read(path, SlimeworksEnergyCheckpoint.MAX_BYTES);
+    }
+
+    private static byte[] read(Path path, int limit) throws IOException {
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
             throw new IOException("Missing energy checkpoint");
         try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
-            return input.readNBytes(SlimeworksEnergyCheckpoint.MAX_BYTES + 1);
+            return input.readNBytes(limit + 1);
         }
     }
 
@@ -359,6 +415,10 @@ final class SlimeworksEnergyStore implements AutoCloseable {
 
     private void install() throws IOException {
         Files.move(staging, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        forceDirectory();
+    }
+
+    private void forceDirectory() throws IOException {
         try (var parent = FileChannel.open(directory, StandardOpenOption.READ)) {
             parent.force(true);
         }
@@ -367,6 +427,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     @Override public synchronized void close() throws IOException {
         if (lock.isOpen()) {
             if (reserved != null) reserved.invalidate();
+            if (fuel != null) fuel.invalidate();
             lock.close();
             OPEN.remove(marker);
         }
