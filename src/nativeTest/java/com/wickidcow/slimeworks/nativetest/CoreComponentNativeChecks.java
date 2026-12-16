@@ -20,6 +20,10 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Dispenser;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.entity.Player;
+import org.bukkit.event.block.BlockPlaceEvent;
+import java.lang.reflect.Proxy;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import java.util.ArrayList;
@@ -98,7 +102,6 @@ final class CoreComponentNativeChecks {
         var rsAlloy = items.redstoneAlloy();
         var duralumin = items.duralumin();
         var billon = items.billon();
-        var steel = items.steel();
         var alloy = items.reinforcedAlloy();
         var carbonado = items.carbonado();
         assertRecipe(byId, "energy_regulator", items.energyRegulator(),
@@ -143,6 +146,7 @@ final class CoreComponentNativeChecks {
         var chests = new OutputChestSupport(addon, items);
         ItemStack craftedChest = null;
         try {
+            verifyDormantPlacement(items, table, dispenser);
             for (var recipe : recipes) {
                 ItemStack expected = recipe.output();
                 inv.setContents(recipe.inputs());
@@ -300,6 +304,47 @@ final class CoreComponentNativeChecks {
             table.setType(Material.AIR, false);
         }
         logger.info("SLIMEWORKS_NATIVE_CORE_COMPONENTS_PASS (22 exact grids, passive energy hardware, textile/medical progression and routed capacity)");
+    }
+
+    // Direct synthetic callbacks exercise the production guard, not an actual
+    // connected player's placement or Paper's post-cancellation rollback.
+    private static void verifyDormantPlacement(SlimeworksItems items, Block target, Block support) {
+        var guard = new EnergyHardwarePlacementGuard();
+        var notifications = new java.util.concurrent.atomic.AtomicInteger();
+        Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
+                new Class<?>[]{Player.class}, (self, method, args) -> {
+                    if (method.getName().equals("sendMessage")) {
+                        notifications.incrementAndGet();
+                        return null;
+                    }
+                    throw new AssertionError("Unexpected hardware placement player call: " + method.getName());
+                });
+        var original = target.getState();
+        var originalData = target.getBlockData().getAsString();
+        for (var recipe : EnergyHardwareRecipes.catalog(items)) {
+            for (var hand : List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+                var stack = recipe.output();
+                var before = stack.clone();
+                int sent = notifications.get();
+                var event = new BlockPlaceEvent(target, original, support, stack, player, true, hand);
+                guard.onPlace(event);
+                check(event.isCancelled() && notifications.get() == sent + 1 &&
+                        before.equals(stack) && before.equals(event.getItemInHand()),
+                        "Dormant energy placement was not safely denied: " + recipe.id() + " " + hand);
+            }
+        }
+        var modelOnly = ItemStack.of(Material.PLAYER_HEAD);
+        modelOnly.setData(DataComponentTypes.ITEM_MODEL, Key.key("slimeworks:energy_connector"));
+        for (var ordinary : List.of(ItemStack.of(Material.STONE), ItemStack.of(Material.PLAYER_HEAD), modelOnly)) {
+            var before = ordinary.clone();
+            int sent = notifications.get();
+            var event = new BlockPlaceEvent(target, original, support, ordinary, player, true, EquipmentSlot.HAND);
+            guard.onPlace(event);
+            check(!event.isCancelled() && sent == notifications.get() && before.equals(ordinary),
+                    "Energy placement guard changed ordinary or model-only item");
+        }
+        check(originalData.equals(target.getBlockData().getAsString()),
+                "Synthetic placement guard modified the physical fixture block");
     }
 
     private static ItemStack craftOnce(TechnicalCraftingRecipes.Recipe recipe, Inventory inv, Inventory output,

@@ -47,3 +47,9 @@ References:
 - https://beyondhorizonsmc.com/wiki/items/large_capacitor
 - https://beyondhorizonsmc.com/wiki/items/carbonado_edged_capacitor
 - https://beyondhorizonsmc.com/wiki/items/energized_capacitor
+
+## Native fixture qualification — December 15, 2026
+
+Exact head `9f9afa05` failed both [standard CI](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/49698408755) and [Rainbow CI](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/49698408745) during native test compilation: the fixture declared its Steel template twice in the same method. The follow-up removes the duplicate and exercises the production placement guard directly for all eight hardware recipes, both hands, unchanged input stacks, notification counts and ordinary/model-only controls. This runs inside the existing native fixture; no new server boot or workflow. Exact-head qualification is pending. Synthetic callback cancellation is not proof of actual connected-player inventory rollback or protection-plugin ordering.
+
+These existing staged recipes are not working energy equipment or completed Core content. No further dormant items should be registered; prioritize authenticated physical installation and durable SW-EU receipts before enabling any power gameplay.

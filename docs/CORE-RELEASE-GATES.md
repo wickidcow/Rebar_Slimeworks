@@ -34,3 +34,7 @@ Build and validate **Slimeworks' OWN independent electricity infrastructure firs
 Continue coherent, reviewable Core tasks on the existing integration PR; inspect the current GitHub head before every write, use optimistic commits without force pushes, and avoid cancelling expensive ongoing CI through overlapping edits. Respect live server data and original Slimefun Legacy as separate projects. The hourly Slimeworks development schedule is Core-only. **A successful planner or test-only prototype is progress, not a production-ready Cargo, electricity, GPS or Android system.**
 
 Progress in this file should follow real GitHub evidence; it must never turn a pending, stale or synthetic test into a passed connected-player or production claim.
+
+### Current staged hardware boundary (December 15, 2026)
+
+The existing draft contains eight craftable but deliberately non-placeable energy hardware items. Their staged recipe pages do not satisfy the functional electricity or guide-completion gates. No additional inert hardware is authorized. Both CI workflows at `9f9afa05` failed native test compilation; the follow-up corrects the duplicate local variable and adds synthetic placement guard coverage. Do not treat that correction as passed before exact-head CI, or as evidence of real player placement rollback. All physical electricity, durable receipts, player/protection and performance gates remain open.
