@@ -119,12 +119,33 @@ final class PoweredTileOwnershipStore {
     /** The prototype energy reader accepts only idle, single-marker tiles.
      * Never open a live inventory, populate loot or adopt an existing claim. */
     static boolean matchesIdleInstallation(Block block, UUID expected) {
+        Dispenser state = unclaimed(block, expected);
+        return state != null && state.getSnapshotInventory().isEmpty();
+    }
+
+    private static Dispenser unclaimed(Block block, UUID expected) {
         Dispenser state = rawDispenser(block);
-        if (state == null || expected == null || state.getLootTable() != null) return false;
+        if (state == null || expected == null || state.getLootTable() != null) return null;
         var keys = state.getPersistentDataContainer();
         return keys.getKeys().size() == 1 && keys.has(INSTALLATION, PersistentDataType.STRING) &&
-                expected.toString().equals(keys.get(INSTALLATION, PersistentDataType.STRING)) &&
-                state.getSnapshotInventory().isEmpty();
+                expected.toString().equals(keys.get(INSTALLATION, PersistentDataType.STRING)) ? state : null;
+    }
+
+    /** Read one detached stack. Never treat a claimed, shared or loot-bearing carrier as a fuel source. */
+    static ItemStack isolatedFuel(Block block, UUID expected, int slot) {
+        Dispenser state = unclaimed(block, expected);
+        if (state == null || slot < 0 || slot >= 9 || state.isLocked() ||
+                !state.getInventory().getViewers().isEmpty()) return null;
+        var snapshot = state.getSnapshotInventory();
+        if (snapshot.getSize() != 9) return null;
+        for (int i = 0; i < 9; i++) {
+            if (i == slot) continue;
+            var other = snapshot.getItem(i);
+            if (other != null && !other.isEmpty()) return null;
+        }
+        var stack = snapshot.getItem(slot);
+        return stack == null || stack.isEmpty() || stack.getAmount() > snapshot.getMaxStackSize()
+                ? null : stack.clone();
     }
 
     /**

@@ -26,7 +26,9 @@ final class PoweredEmptyInstallationNativeChecks {
             new NamespacedKey("slimeworks", "powered_installation_v1");
     private static final NamespacedKey CLAIM =
             new NamespacedKey("slimeworks", "powered_intake_claim_v1");
-    private static final int X = 93, Z_NOW = 139, Z_RESTART = 140;
+    private static final NamespacedKey SAVED_FUEL =
+            new NamespacedKey("slimeworksnativechecks", "generator_fuel_v1");
+    private static final int X = 93, Z_NOW = 139, Z_RESTART = 140, Z_FUEL = 141;
 
     private PoweredEmptyInstallationNativeChecks() {}
 
@@ -99,8 +101,17 @@ final class PoweredEmptyInstallationNativeChecks {
                     "Saved installation was not a pristine and distinct tile");
         } finally {
             now.setType(Material.AIR, false);
-            // Leave ONLY the pristine second owner for clean restart.
+            // Leave the pristine second owner for clean restart.
         }
+        Block generator = target(world, Z_FUEL);
+        var chunk = saved.getChunk().getPersistentDataContainer();
+        require(generator.getType().isAir() && !chunk.has(SAVED_FUEL), "Occupied coal fixture");
+        generator.setType(Material.DISPENSER, false);
+        UUID id = newInstallation(generator), epoch = UUID.randomUUID();
+        ((Dispenser) generator.getState()).getInventory().setItem(4, ItemStack.of(Material.COAL, 4));
+        String digest = EnergyTileNativeChecks.verifyCoal(generator, id, saved, installed(saved), epoch);
+        chunk.set(SAVED_FUEL, PersistentDataType.STRING, id + "/" + epoch + "/" + digest);
+        logger.info("SLIMEWORKS_NATIVE_ENERGY_COAL_STAGED");
         logger.info("SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_STAGED (foreign, filled, corrupt and replay refusal)");
     }
 
@@ -145,6 +156,19 @@ final class PoweredEmptyInstallationNativeChecks {
                 ((Dispenser) saved.getState()).getInventory().isEmpty() &&
                 ((Dispenser) saved.getState()).getPersistentDataContainer().getKeys().size() == 1,
                 "Save/restart changed the empty machine installation");
+
+        Block generator = target(world, Z_FUEL);
+        String[] evidence = chunk.getOrDefault(SAVED_FUEL, PersistentDataType.STRING, "").split("/");
+        require(evidence.length == 3 && generator.getType() == Material.DISPENSER &&
+                installed(generator).toString().equals(evidence[0]), "Generator owner changed across restart");
+        UUID id = UUID.fromString(evidence[0]);
+        String digest = EnergyTileNativeChecks.verifyCoal(generator, id, saved, original, UUID.fromString(evidence[1]));
+        require(digest.equals(evidence[2]), "Normalized fuel changed across restart");
+        ((Dispenser) generator.getState()).getInventory().setItem(4, null);
+        require("APPLIED".equals(withdraw(generator, id)), "Fuel fixture did not retire cleanly");
+        generator.setType(Material.AIR, false);
+        chunk.remove(SAVED_FUEL);
+        logger.info("SLIMEWORKS_NATIVE_ENERGY_COAL_RESTART_PASS");
 
         Block peer = target(world, Z_NOW);
         require(peer.getType().isAir(), "Restart energy fixture must not replace a block");

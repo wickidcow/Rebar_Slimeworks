@@ -2,8 +2,10 @@ package com.wickidcow.slimeworks.nativetest;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.Dispenser;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventException;
 import org.bukkit.event.HandlerList;
@@ -15,7 +17,9 @@ import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -92,6 +96,68 @@ final class EnergyTileNativeChecks {
         if (!"UNKNOWN".equals(invoke(probe, "presence", new Class<?>[0]).toString()) ||
                 world.isChunkLoaded(x >> 4, z >> 4)) throw new AssertionError("Unloaded energy probe was unsafe");
         return unchanged;
+    }
+
+    /** Exercise the installed fuel reader on actual inventory snapshots, including after a JVM restart. */
+    static String verifyCoal(Block source, UUID sourceId, Block load, UUID loadId, UUID epoch) {
+        var nodes = Map.of(sourceId, node(source, sourceId, true), loadId, node(load, loadId, false));
+        Object state = construct(STATE, new Class<?>[]{UUID.class, long.class, long.class, long.class,
+                        PHASE, Map.class, type("SlimeworksEnergyTickJournal$Intent")},
+                epoch, 0L, -1L, 7L, constant(PHASE, "READY"), nodes, null);
+        var allowed = new AtomicBoolean(true);
+        var version = new AtomicLong(11);
+        BiPredicate<UUID, Object> permits = (id, node) ->
+                allowed.get() && epoch.equals(id) && nodes.containsValue(node);
+        Object idle = construct(type("SlimeworksEnergyTileReader"),
+                new Class<?>[]{World.class, STATE, LongSupplier.class, BiPredicate.class},
+                source.getWorld(), state, (LongSupplier) () -> 7L, permits);
+        Object seed = invokeStatic(POSITION, "of", new Class<?>[]{NODE}, nodes.get(sourceId));
+        Object probe = invoke(idle, "probe", new Class<?>[]{POSITION}, seed);
+        if (!"UNKNOWN".equals(invoke(probe, "presence", new Class<?>[0]).toString()))
+            throw new AssertionError("Fuel leaked into ordinary idle transfer discovery");
+
+        Object reader = invoke(idle, "coal", new Class<?>[]{UUID.class, int.class, LongSupplier.class, long.class},
+                sourceId, 4, (LongSupplier) version::get, 10L);
+        Object input = invoke(reader, "fuel", new Class<?>[]{UUID.class}, sourceId);
+        if (input == null || invoke(reader, "fuel", new Class<?>[]{UUID.class}, loadId) != null)
+            throw new AssertionError("Coal source did not match the selected generator");
+        var fuelReader = type("SlimeworksEnergyFuel$Reader");
+        var prepared = (Optional<?>) invokeStatic(type("SlimeworksEnergyFuel"), "prepare",
+                new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), fuelReader},
+                state, UUID.randomUUID(), 8L, input, reader);
+        Object plan = invoke(prepared.orElseThrow(), "plan", new Class<?>[0]);
+        BooleanSupplier current = () -> (boolean) invoke(plan, "current", new Class<?>[]{fuelReader}, reader);
+        if (!current.getAsBoolean() || !Integer.valueOf(3).equals(invoke(plan, "remainingItems", new Class<?>[0])) ||
+                !Long.valueOf(20).equals(invoke(plan, "proposedAfter", new Class<?>[0])))
+            throw new AssertionError("One-of-four coal projection failed");
+
+        var inventory = ((Dispenser) source.getState()).getInventory();
+        var original = ItemStack.of(Material.COAL, 4);
+        if (!original.equals(inventory.getItem(4))) throw new AssertionError("Fuel probe changed inventory");
+        allowed.set(false);
+        if (current.getAsBoolean()) throw new AssertionError("Revoked generator authorized fuel");
+        allowed.set(true);
+        inventory.setItem(4, ItemStack.of(Material.COAL, 3));
+        Object smaller = invoke(reader, "fuel", new Class<?>[]{UUID.class}, sourceId);
+        if (current.getAsBoolean() || smaller == null ||
+                !invoke(input, "unitSha256", new Class<?>[0]).equals(invoke(smaller, "unitSha256", new Class<?>[0])))
+            throw new AssertionError("Stack count must be separate from per-unit identity");
+        var custom = original.clone();
+        custom.editMeta(meta -> meta.getPersistentDataContainer().set(
+                new NamespacedKey("otheraddon", "fuel"), PersistentDataType.STRING, "foreign"));
+        inventory.setItem(4, custom);
+        if (invoke(reader, "fuel", new Class<?>[]{UUID.class}, sourceId) != null ||
+                !custom.equals(inventory.getItem(4))) throw new AssertionError("Custom fuel accepted or changed");
+        inventory.setItem(4, original.clone());
+        inventory.setItem(8, ItemStack.of(Material.COAL));
+        if (current.getAsBoolean()) throw new AssertionError("Shared inventory accepted");
+        inventory.setItem(8, null);
+        if (!current.getAsBoolean()) throw new AssertionError("Controlled fuel fixture did not reset");
+        version.incrementAndGet();
+        if (current.getAsBoolean()) throw new AssertionError("Slot reuse accepted an old fuel plan");
+        if (!Arrays.equals(original.serializeAsBytes(), inventory.getItem(4).serializeAsBytes()))
+            throw new AssertionError("Coal image changed");
+        return (String) invoke(input, "unitSha256", new Class<?>[0]);
     }
 
     private static void verifyLifecycle(Block source, Object ticket, UUID epoch, Object reader) {

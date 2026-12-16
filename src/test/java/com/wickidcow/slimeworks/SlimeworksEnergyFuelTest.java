@@ -162,6 +162,33 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    @Test void sourceMustRemainTheSameThroughoutTheOwnerRecheck() throws Exception {
+        var coal = new Input(EPOCH, GEN, 4, 11, 4, DIGEST, "slimeworks:coal", 10);
+        for (String change : new String[]{"moved", "rule", "denied", "reinserted"}) {
+            var live = new Live();
+            live.slot = coal;
+            var before = live.start();
+            var prepared = live.prepare(before);
+            var root = Files.createDirectory(dir.resolve(change));
+            try (var store = SlimeworksEnergyStore.create(root, before)) {
+                var hold = store.reserveFuel(prepared);
+                live.during = () -> live.slot = switch (change) {
+                    case "moved" -> new Input(EPOCH, GEN, 5, 11, 4, DIGEST, coal.rule(), 10);
+                    case "rule" -> new Input(EPOCH, GEN, 4, 11, 4, DIGEST, "slimeworks:other", 10);
+                    case "denied" -> null;
+                    case "reinserted" -> new Input(EPOCH, GEN, 4, 12, 4, DIGEST, coal.rule(), 10);
+                    default -> throw new AssertionError(change);
+                };
+                assertFalse(hold.revalidate(live), change);
+                live.during = () -> {};
+                live.slot = coal;
+                assertFalse(hold.revalidate(live), "Cannot retry after a slot change");
+            }
+            assertEquals(prepared.plan(), SlimeworksEnergyStore.inspectFuel(root, EPOCH, 0));
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(root, EPOCH, 0));
+        }
+    }
+
     @Test void vetoBeforeWorkerEntryLeavesNoEvidenceOrBalanceChange() throws Exception {
         var live = new Live();
         var before = live.start();

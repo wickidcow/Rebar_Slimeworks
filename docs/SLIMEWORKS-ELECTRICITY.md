@@ -117,6 +117,16 @@ The existing native restart fixture uses two adjacent provisioned dispensers and
 
 A passing observation cannot freeze the world. Before live use, the component owner must hold a reservation across the final write, invalidate it on unload or replacement and authenticate the epoch and revision independently of the stored image. The idle reader deliberately refuses claimed machines. Real fuel and machine receipts, claims integration and profiling under competing load remain open.
 
+## Paper coal observation
+
+The inactive `SlimeworksEnergyTileReader.coal` view lets one selected generator hold a single stack of plain vanilla coal in one server-selected slot. The other eight slots must be empty. Other nodes retain the idle checks above. The transfer scheduler never gets this view. A normal idle scan still refuses the occupied generator.
+
+The view checks the loaded world and owning region, installation UUID, ledger role and supplied authorization. It refuses loot tables, locks, viewers, additional tile keys and custom item data. It normalizes a detached copy to one item, compares the complete serialized image with plain coal and hashes that image. Count and slot revision remain separate so that removing one item or replacing an identical stack with a newer revision invalidates a plan. The owner must supply a trustworthy revision that advances on every mutation and a fixed integer yield. Neither is derived from player data.
+
+The disposable server fixture saves four coal alongside a second, empty installation. It checks a projected change from 10 to 20 SW-EU and a remainder of three while the actual inventory retains four. A second JVM checks the same installation, count and per-unit digest. The fixture also simulates withdrawal, foreign metadata, an extra occupied slot, permission loss and revision changes. Its yield, balances, slot revision and policy are test inputs. The fixture restores the test stack after each simulated edit and retires the carrier after verification.
+
+This check is read-only in production code. It neither locks the inventory nor feeds a real mutation counter. Native hopper and player exclusion, claim plugins, the physical debit, durable credit reconciliation, crash testing and profiling remain open. Never infer consumption from a smaller stack observed after restart.
+
 ## Reservation lifecycle events
 
 Each watch computes its boundary once from the immutable component state. The index covers up to 256 nodes and all six faces of each node, including empty positions. A new neighbor can change the component, and an unloaded neighboring chunk can hide one. Chunk coordinates use signed shifts so block -1 belongs to chunk -1. Neither event lookup nor revocation reads a tile or waits for disk.

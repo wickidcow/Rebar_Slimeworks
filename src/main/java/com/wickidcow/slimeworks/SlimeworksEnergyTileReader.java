@@ -8,7 +8,12 @@ import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Probe;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.inventory.ItemStack;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -65,6 +70,72 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
         if (expected == null || !PoweredTileOwnershipStore.matchesIdleInstallation(block, expected.installation()))
             return Probe.unknown();
         return Probe.node(expected);
+    }
+
+    /**
+     * Separate view for one server-selected generator. The ordinary reader stays idle-only.
+     * The owner supplies a monotonic, nonblocking slot revision and a fixed server rule yield.
+     * Never register this view with the transfer scheduler.
+     */
+    SlimeworksEnergyFuel.Reader coal(UUID installation, int slot, LongSupplier slotRevision, long units) {
+        Node generator = ledger.nodes().get(installation);
+        if (ledger.phase() != Phase.READY || generator == null ||
+                generator.kind() != SlimeworksEnergyNetwork.Kind.GENERATOR ||
+                slot < 0 || slot >= 9 || units <= 0 || units > SlimeworksEnergyNetwork.MAX_UNITS)
+            throw new IllegalArgumentException("Invalid coal source");
+        return new Coal(generator, slot, Objects.requireNonNull(slotRevision), units);
+    }
+
+    private final class Coal implements SlimeworksEnergyFuel.Reader {
+        private final Node generator;
+        private final Position source;
+        private final int slot;
+        private final LongSupplier slotRevision;
+        private final long units;
+
+        private Coal(Node generator, int slot, LongSupplier slotRevision, long units) {
+            this.generator = generator;
+            this.source = Position.of(generator);
+            this.slot = slot;
+            this.slotRevision = slotRevision;
+            this.units = units;
+        }
+
+        @Override public long revision() { return SlimeworksEnergyTileReader.this.revision(); }
+
+        @Override public Probe probe(Position pos) {
+            if (!source.equals(pos)) return SlimeworksEnergyTileReader.this.probe(pos);
+            return fuel(generator.installation()) == null ? Probe.unknown() : Probe.node(generator);
+        }
+
+        @Override public SlimeworksEnergyFuel.Input fuel(UUID id) {
+            try {
+                if (!generator.installation().equals(id) || revision() < 0 ||
+                        !world.getUID().equals(source.world()) || source.y() < world.getMinHeight() ||
+                        source.y() >= world.getMaxHeight()) return null;
+                int cx = source.x() >> 4, cz = source.z() >> 4;
+                if (!accessible(cx, cz)) return null;
+                long version = slotRevision.getAsLong();
+                if (version < 0 || version == Long.MAX_VALUE || !accessible(cx, cz) ||
+                        !authorized.test(ledger.componentEpoch(), generator) ||
+                        revision() < 0 || !accessible(cx, cz)) return null;
+                var block = world.getBlockAt(source.x(), source.y(), source.z());
+                var stack = PoweredTileOwnershipStore.isolatedFuel(block, id, slot);
+                if (stack == null || stack.getType() != Material.COAL || stack.hasItemMeta() ||
+                        stack.getAmount() < 1 || stack.getAmount() > stack.getMaxStackSize()) return null;
+                // Compare the complete normalized native image, including non-Bukkit components.
+                int count = stack.getAmount();
+                stack.setAmount(1);
+                byte[] image = stack.serializeAsBytes();
+                if (!Arrays.equals(image, ItemStack.of(Material.COAL).serializeAsBytes()) ||
+                        slotRevision.getAsLong() != version || revision() < 0 || !accessible(cx, cz)) return null;
+                String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(image));
+                return new SlimeworksEnergyFuel.Input(ledger.componentEpoch(), id, slot, version,
+                        count, digest, "slimeworks:coal", units);
+            } catch (RuntimeException | NoSuchAlgorithmException unavailable) {
+                return null;
+            }
+        }
     }
 
     private boolean accessible(int cx, int cz) {
