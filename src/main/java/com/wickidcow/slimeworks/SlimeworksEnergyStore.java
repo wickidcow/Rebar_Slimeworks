@@ -11,11 +11,13 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.*;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 /**
  * Inactive, blocking reference writer for one SW-EU component. Dedicated
@@ -34,9 +36,10 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     private byte[] image;
     private boolean uncertain;
 
+    record Chunk(UUID world, int x, int z) {}
+
     /** Same six-face boundary as discovery, precomputed on the storage worker. */
     private static final class Footprint {
-        private record Chunk(int x, int z) {}
         private final UUID world;
         private final HashSet<Position> blocks = new HashSet<>();
         private final HashSet<Chunk> chunks = new HashSet<>();
@@ -49,11 +52,11 @@ final class SlimeworksEnergyStore implements AutoCloseable {
                 blocks.add(position);
                 blocks.addAll(position.neighbors());
             }
-            for (var block : blocks) chunks.add(new Chunk(block.x() >> 4, block.z() >> 4));
+            for (var block : blocks) chunks.add(new Chunk(world, block.x() >> 4, block.z() >> 4));
         }
 
         boolean inWorld(UUID id) { return world.equals(id); }
-        boolean inChunk(UUID id, int x, int z) { return inWorld(id) && chunks.contains(new Chunk(x, z)); }
+        boolean inChunk(UUID id, int x, int z) { return inWorld(id) && chunks.contains(new Chunk(id, x, z)); }
         boolean contains(Position position) { return blocks.contains(position); }
     }
 
@@ -79,6 +82,10 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             footprint = new Footprint(ticket);
         }
 
+        State before() { return ticket.before(); }
+        UUID world() { return footprint.world; }
+        Set<Chunk> chunks() { return Collections.unmodifiableSet(footprint.chunks); }
+        Set<Position> blocks() { return Collections.unmodifiableSet(footprint.blocks); }
         Notice notice() { return notice; }
 
         void worldUnavailable(UUID world) {
@@ -93,14 +100,18 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             if (footprint.contains(position)) revoke();
         }
 
-        private void revoke() {
+        void revoke() {
             notice = invalidate() ? Notice.REVOKED : Notice.PUBLICATION_CLAIMED;
         }
 
         boolean revalidate(UUID liveEpoch, SlimeworksEnergyTopology.Reader live) {
+            return revalidate(liveEpoch, live, () -> true);
+        }
+
+        boolean revalidate(UUID liveEpoch, SlimeworksEnergyTopology.Reader live, BooleanSupplier attach) {
             if (!gate.compareAndSet(Gate.OPEN, Gate.CHECKING)) return false;
             try {
-                return ticket.pending().componentEpoch().equals(liveEpoch) &&
+                return ticket.pending().componentEpoch().equals(liveEpoch) && attach.getAsBoolean() &&
                         SlimeworksEnergyTickJournal.stillCurrent(ticket.pending(), ticket, live) &&
                         gate.compareAndSet(Gate.CHECKING, Gate.VERIFIED);
             } finally {
@@ -134,15 +145,16 @@ final class SlimeworksEnergyStore implements AutoCloseable {
 
     /** Facts about one forced ledger update, never permission to run a machine. */
     static final class Receipt {
-        private final Ticket ticket;
+        private final Reservation reservation;
         private final State after;
 
-        private Receipt(Ticket ticket, State after) {
-            this.ticket = ticket;
+        private Receipt(Reservation reservation, State after) {
+            this.reservation = reservation;
             this.after = after;
         }
 
-        Ticket ticket() { return ticket; }
+        Reservation reservation() { return reservation; }
+        Ticket ticket() { return reservation.ticket; }
         State after() { return after; }
     }
 
@@ -247,7 +259,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         install();
         state = transfer.after;
         image = transfer.bytes;
-        var receipt = new Receipt(reserved.ticket, state);
+        var receipt = new Receipt(reserved, state);
         reserved = null;
         uncertain = false;
         return receipt;

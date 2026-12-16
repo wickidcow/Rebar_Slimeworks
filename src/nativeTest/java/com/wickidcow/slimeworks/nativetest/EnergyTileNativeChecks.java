@@ -107,27 +107,33 @@ final class EnergyTileNativeChecks {
                 ItemStack.of(Material.OAK_DOOR), player, true, EquipmentSlot.HAND);
         var denied = new BlockPlaceEvent(above, above.getState(), source, ItemStack.of(Material.STONE),
                 player, false, EquipmentSlot.HAND);
-        for (Event event : List.of(new ChunkUnloadEvent(source.getChunk(), true),
-                new WorldUnloadEvent(source.getWorld()), new BlockBreakEvent(source, player), multi, oversized)) {
-            // No disk on the server thread. The JUnit suite exercises real writer-issued reservations.
-            var reservationType = type("SlimeworksEnergyStore$Reservation");
-            Object reservation = construct(reservationType, new Class<?>[]{TICKET}, ticket);
-            var listener = (Listener) construct(type("SlimeworksEnergyLifecycle"),
-                    new Class<?>[]{reservationType}, reservation);
-            var manager = Bukkit.getPluginManager();
-            try {
-                manager.registerEvents(listener, manager.getPlugin("SlimeworksNativeChecks"));
+        var reservationType = type("SlimeworksEnergyStore$Reservation");
+        var indexType = type("SlimeworksEnergyIndex");
+        Object index = construct(indexType, new Class<?>[0]);
+        var listener = (Listener) construct(type("SlimeworksEnergyLifecycle"), new Class<?>[]{indexType}, index);
+        var manager = Bukkit.getPluginManager();
+        try {
+            manager.registerEvents(listener, manager.getPlugin("SlimeworksNativeChecks"));
+            for (Event event : List.of(new ChunkUnloadEvent(source.getChunk(), true),
+                    new WorldUnloadEvent(source.getWorld()), new BlockBreakEvent(source, player), multi, oversized)) {
+                // No disk on the server thread. JUnit exercises real writer-issued reservations.
+                Object reservation = construct(reservationType, new Class<?>[]{TICKET}, ticket);
+                if (!(boolean) invoke(index, "admit", new Class<?>[]{reservationType, UUID.class, READER},
+                        reservation, epoch, reader)) throw new AssertionError("Idle energy admission failed");
                 deliver(listener, cancelled);
                 deliver(listener, denied);
                 deliver(listener, new BlockBreakEvent(outside, player));
-                if (!(boolean) invoke(reservation, "revalidate", new Class<?>[]{UUID.class, READER}, epoch, reader))
+                if (!"NONE".equals(invoke(reservation, "notice", new Class<?>[0]).toString()))
                     throw new AssertionError("Cancelled or unrelated event revoked reservation");
                 deliver(listener, event);
                 if (!"REVOKED".equals(invoke(reservation, "notice", new Class<?>[0]).toString()))
                     throw new AssertionError("Energy reservation survived " + event.getEventName());
-            } finally {
-                HandlerList.unregisterAll(listener);
+                if (!(boolean) invoke(index, "cancel", new Class<?>[]{reservationType}, reservation))
+                    throw new AssertionError("Revoked watch was not retired");
             }
+        } finally {
+            HandlerList.unregisterAll(listener);
+            invoke(index, "close", new Class<?>[0]);
         }
     }
 
