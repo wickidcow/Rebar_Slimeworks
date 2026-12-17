@@ -42,6 +42,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     private static final int POSTED_ROW_BYTES = SEALED_ROW_BYTES + Long.BYTES;
     private static final int RESERVED_ROW_BYTES = POSTED_ROW_BYTES + Long.BYTES + 32;
     private static final int LIMIT = SlimeworksEnergyIndex.MAX_RESERVATIONS;
+    private static final int MAX_IMAGE_BYTES = 8 + LIMIT * RESERVED_ROW_BYTES;
     private static final HexFormat HEX = HexFormat.of();
 
     record Allocation(long tick, String digest) {}
@@ -116,6 +117,20 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     // never erase an earlier receipt or derive a new balance from disk.
     static SlimeworksEnergyRoster sealFuel(Path target, List<Entry> entries, Map<UUID, String> receipts)
             throws IOException {
+        return writeSealed(target, sealedEntries(entries, receipts));
+    }
+
+    // Recovery must reproduce the same transition as the original seal, including
+    // every unrelated posting, allocation and revision floor.
+    void verifySeal(byte[] predecessor, List<Entry> candidate, Map<UUID, String> receipts) throws IOException {
+        if (predecessor == null || predecessor.length > MAX_IMAGE_BYTES)
+            throw new IOException("Missing or oversized fuel seal predecessor");
+        var original = decode(predecessor.clone());
+        if (!sealedEntries(original, receipts).equals(candidate))
+            throw new IOException("Staged roster differs from the authorized fuel seal");
+    }
+
+    private static List<Entry> sealedEntries(List<Entry> entries, Map<UUID, String> receipts) throws IOException {
         var updated = new ArrayList<Entry>(entries.size());
         boolean added = false;
         for (var entry : entries) {
@@ -128,7 +143,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
                     digest, entry.postedBalance(), entry.allocation()));
         }
         if (!added) throw new IOException("No new fuel evidence");
-        return writeSealed(target, updated);
+        return updated;
     }
 
     // The caller has compared the complete receipt set under all owner locks.
@@ -256,8 +271,12 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing energy roster");
         byte[] image;
         try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            image = input.readNBytes(8 + LIMIT * RESERVED_ROW_BYTES + 1);
+            image = input.readNBytes(MAX_IMAGE_BYTES + 1);
         }
+        return decode(image);
+    }
+
+    private List<Entry> decode(byte[] image) throws IOException {
         var buffer = ByteBuffer.wrap(image);
         if (image.length < 8 || !HEX.formatHex(hash(image)).equals(sha256))
             throw new IOException("Unrecognized or changed energy roster");

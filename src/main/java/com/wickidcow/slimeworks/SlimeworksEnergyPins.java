@@ -169,23 +169,45 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     }
 
     /**
+     * Finish an interrupted first or additional seal using a separately retained
+     * pre-seal roster image. Never derive the predecessor from the proposed files.
+     */
+    SlimeworksEnergyRoster finishInterruptedSeal(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, byte[] predecessor) throws IOException {
+        return finishInterrupted(expected, checkpoints, receipts,
+                (entries, digests, observed) -> expected.verifySeal(predecessor, entries, digests));
+    }
+
+    /**
      * Explicit offline completion with a complete staged pin, before or after the roster move.
      * Require the independently retained pre-post pin, operation and complete receipts.
      * Never replay a debit, create a balance or release any component.
      */
     SlimeworksEnergyRoster finishInterruptedPost(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation) throws IOException {
-        return finishInterrupted(expected, checkpoints, receipts, operation, OptionalLong.empty());
+        return finishCreditUpdate(expected, checkpoints, receipts, operation, OptionalLong.empty());
     }
 
     /** Finish only the recorded reservation, using the independently retained logical tick. */
     SlimeworksEnergyRoster finishInterruptedReservation(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, long transferTick) throws IOException {
-        return finishInterrupted(expected, checkpoints, receipts, operation, OptionalLong.of(transferTick));
+        return finishCreditUpdate(expected, checkpoints, receipts, operation, OptionalLong.of(transferTick));
+    }
+
+    private SlimeworksEnergyRoster finishCreditUpdate(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, OptionalLong transferTick) throws IOException {
+        return finishInterrupted(expected, checkpoints, receipts, (entries, digests, observed) ->
+                SlimeworksEnergyRoster.verifyFuelPredecessor(expected.sha256(), entries,
+                        uniqueCredit(observed, operation), transferTick));
+    }
+
+    private interface Transition {
+        void verify(List<SlimeworksEnergyRoster.Entry> entries, Map<UUID, String> digests,
+                    Map<UUID, SlimeworksEnergyFuel.Evidence> observed) throws IOException;
     }
 
     private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, Path checkpoints,
-            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, OptionalLong transferTick) throws IOException {
+            List<SlimeworksEnergyFuel.Evidence> receipts, Transition transition) throws IOException {
         return locked(true, root -> {
             if (!readPin(root).equals(expected)) throw new IOException("Stale predecessor pin");
             var pending = root.resolve("next.pin");
@@ -196,12 +218,11 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                 throw new IOException("Invalid staged energy roster");
             var candidate = needsMove ? new SlimeworksEnergyRoster(stage, proposed.sha256()) : proposed;
             var observed = observations(receipts);
-            var target = uniqueCredit(observed, operation);
             return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed,
                     (entries, digests, states, reservations) -> {
                 requireSealed(entries, digests);
                 // withFuelReceipts has already replayed every stored allocation against the sealed credit.
-                SlimeworksEnergyRoster.verifyFuelPredecessor(expected.sha256(), entries, target, transferTick);
+                transition.verify(entries, digests, observed);
                 // A complete pin may have reached the page cache before its force.
                 forceStagedFile(pending);
                 if (needsMove) forceStagedFile(stage);

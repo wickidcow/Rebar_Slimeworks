@@ -193,6 +193,16 @@ Pinned recovery refuses the whole set if a sealed receipt changes or disappears,
 
 A local Java 25 test halted after sealing a synthetic credit. A fresh process matched the receipt and retained the hold. After both fuel files were replaced by the earlier valid debit, low-level inspection decoded the debit and pinned recovery refused it. The six files kept their hashes during each recovery attempt. The disposable Paper fixture seals one credit and one debit before shutdown and requires both seals on restart.
 
+### Completing an interrupted fuel seal
+
+Before calling `sealFuel`, stop writers and back up the world, checkpoints and authority together. Keep the original `owners.swr` bytes, trusted predecessor pin and complete independent debit or credit receipt set outside the working directories. After an interruption preserve the interrupted files separately. Normal startup still refuses staged files.
+
+Only an offline storage worker may call `SlimeworksEnergyPins.finishInterruptedSeal`. The worker requires the original active pin and a complete 32-byte pending pin. Before the roster rename the installed roster must match the predecessor and `next.swr` must match the pending pin. After that rename the installed roster must match the pending pin and `next.swr` must be absent. If activation completed, use a fresh locked review instead.
+
+Under the authority and component locks the worker checks the checkpoint set, both copies of every receipt and the independent observations. It verifies the backed-up roster against the predecessor pin and repeats the original seal calculation in memory. The proposed rows must match exactly, including all earlier postings, reservations and revision floors. At least one new receipt is required. The worker forces the complete staged evidence and finishes only the remaining renames. Missing or inconsistent evidence requires offline investigation. Never reconstruct a backup from the staged files or repeat a physical debit. All holds remain in place.
+
+A local Java 25 process test with 32 synthetic owners halted an instrumented writer before pin creation, after 13 bytes, after the full write before force, after directory force and after roster rename. The first two remained blocked. The other three completed in fresh processes and rejected replay, including a second halt during recovery after roster rename. All 65 component files retained their hashes in each case. These checks cover process interruption on local storage. Power loss, physical inventory saves and live operation remain unqualified.
+
 ### Reviewing sealed generator balances
 
 With writers stopped, a storage worker can call `SlimeworksEnergyPins.reviewFuel` with the expected pin, checkpoint directory and complete set of independently retained receipts. This reuses the sealing checks under the same locks for at most 32 components of 256 nodes each. Every receipt must already match its SWR v3, v4 or v5 seal. A stale pin, missing owner, unsealed receipt or rollback of both copies fails the whole review.

@@ -643,6 +643,89 @@ class SlimeworksEnergyFuelTest {
         assertEquals(sealed, worker(pins::current));
     }
 
+    // Recreate both durable boundaries from an actual publication. Preserve the
+    // original backup separately so recovery cannot rely on the installed roster.
+    private static void interruptSeal(SlimeworksEnergyPins pins, SlimeworksEnergyRoster before,
+                                      byte[] backup, boolean moved) throws IOException {
+        var active = pins.directory().resolve("active.pin");
+        Files.move(active, pins.directory().resolve("next.pin"));
+        Files.write(active, java.util.HexFormat.of().parseHex(before.sha256()));
+        if (!moved) {
+            Files.move(before.file(), pins.directory().resolve("next.swr"));
+            Files.write(before.file(), backup);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void interruptedFirstSealHasOneWinnerAndNeverReleasesAnOwner(boolean moved) throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, moved ? "fullCredit" : "full")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var before = worker(pins::current);
+        var backup = Files.readAllBytes(before.file());
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(
+                moved ? SlimeworksEnergyFuel.Credit.forDebit(live.saved) : live.saved);
+        var sealed = worker(() -> pins.sealFuel(before, root, receipts));
+        var original = authorityImages(pins);
+        var components = directoryImages(root);
+        interruptSeal(pins, before, backup, moved);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.recover(root))).getCause());
+        assertThrows(IllegalStateException.class, () -> pins.finishInterruptedSeal(before, root, receipts, backup));
+        assertSingleWinner(() -> pins.finishInterruptedSeal(before, root, receipts, backup));
+        assertEquals(original, authorityImages(pins));
+        assertEquals(sealed, worker(pins::current));
+        assertEquals(0, worker(() -> pins.reviewFuel(sealed, root, receipts)).get(EPOCH).postedBalance());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.finishInterruptedSeal(before, root, receipts, backup))).getCause());
+        try (var held = worker(() -> pins.recover(root))) {
+            assertTrue(held.observe(live.start()).isEmpty());
+        }
+        assertEquals(components, directoryImages(root));
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"noBackup", "wrongBackup", "oversize", "shortPin", "missingMirror",
+            "wrongReceipt", "changedOriginal", "combinedPosting", "noNewSeal"})
+    void rejectedSealCompletionPreservesAllEvidence(String fault) throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, "credit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var before = worker(pins::current);
+        var backup = Files.readAllBytes(before.file());
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(SlimeworksEnergyFuel.Credit.forDebit(live.saved));
+        var sealed = worker(() -> pins.sealFuel(before, root, receipts));
+        // This successor has a valid pin, matching receipts and a legitimate posting.
+        // A seal alone cannot authorize the additional change.
+        if (fault.equals("combinedPosting")) worker(() -> pins.postCredit(sealed, root, receipts, OP));
+        boolean replay = fault.equals("noNewSeal");
+        var original = replay ? sealed : before;
+        var image = replay ? Files.readAllBytes(sealed.file()) : backup;
+        interruptSeal(pins, original, image, !fault.equals("changedOriginal"));
+        switch (fault) {
+            case "shortPin" -> Files.write(pins.directory().resolve("next.pin"), new byte[31]);
+            case "missingMirror" -> Files.delete(root.resolve(EPOCH + ".pending"));
+            case "changedOriginal" -> Files.write(before.file(), new byte[8]);
+            case "wrongBackup" -> backup[backup.length - 1] ^= 1;
+        }
+        var supplied = switch (fault) {
+            case "noBackup" -> null;
+            case "oversize" -> new byte[5385];
+            default -> image;
+        };
+        var evidence = fault.equals("wrongReceipt") ? List.<SlimeworksEnergyFuel.Evidence>of(live.saved) : receipts;
+        var authority = authorityImages(pins);
+        var components = directoryImages(root);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.finishInterruptedSeal(original, root, evidence, supplied))).getCause());
+        assertEquals(authority, authorityImages(pins));
+        assertEquals(components, directoryImages(root));
+    }
+
     @Test void addingASecondReceiptCannotRemoveOrRewriteTheFirst() throws Exception {
         var live = new Live();
         try (var ignored = recoverFuel(live, "full")) { }
@@ -837,7 +920,10 @@ class SlimeworksEnergyFuelTest {
         var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit, second);
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
                 () -> worker(() -> pins.postCredit(expectedPin, root, receipts, operation))).getCause());
+        var backup = Files.readAllBytes(expectedPin.file());
         var both = worker(() -> pins.sealFuel(expectedPin, root, receipts));
+        interruptSeal(pins, expectedPin, backup, mode.equals("reserved"));
+        assertEquals(both, worker(() -> pins.finishInterruptedSeal(expectedPin, root, receipts, backup)));
         if (duplicate) {
             assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
                     () -> worker(() -> pins.postCredit(both, root, receipts, operation))).getCause());
@@ -1286,8 +1372,12 @@ class SlimeworksEnergyFuelTest {
     }
 
     private static Map<Path, String> authorityImages(SlimeworksEnergyPins pins) throws IOException {
+        return directoryImages(pins.directory());
+    }
+
+    private static Map<Path, String> directoryImages(Path directory) throws IOException {
         var result = new java.util.HashMap<Path, String>();
-        try (var paths = Files.newDirectoryStream(pins.directory())) {
+        try (var paths = Files.newDirectoryStream(directory)) {
             for (var path : paths) result.put(path, SlimeworksEnergyFuel.unitDigest(Files.readAllBytes(path)));
         }
         return result;
