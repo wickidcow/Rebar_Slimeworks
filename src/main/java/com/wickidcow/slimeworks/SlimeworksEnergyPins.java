@@ -1,0 +1,416 @@
+package com.wickidcow.slimeworks;
+
+import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.State;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.*;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Inactive, storage-worker-only authority for one quiescent checkpoint set.
+ * Use a private trusted directory independent of the checkpoints. The digest
+ * detects mismatches, not a coordinated restore of both files.
+ */
+record SlimeworksEnergyPins(Path directory, Thread owner) {
+    private static final Set<Path> OPEN = ConcurrentHashMap.newKeySet();
+    private static final HexFormat HEX = HexFormat.of();
+
+    SlimeworksEnergyPins {
+        directory = directory.toAbsolutePath();
+        Objects.requireNonNull(owner);
+    }
+
+    // Only explicit first provisioning may create a directory or marker.
+    SlimeworksEnergyRoster provision(List<State> owners) throws IOException {
+        requireWorker();
+        var prepared = SlimeworksEnergyRoster.prepare(owners);
+        Files.createDirectory(directory);
+        forceDirectory(directory.getParent());
+        Files.createFile(directory.resolve("owners.lock"));
+        return locked(root -> publish(root, prepared.install(root.resolve("next.swr"))));
+    }
+
+    SlimeworksEnergyRoster current() throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            current.read();
+            return current;
+        });
+    }
+
+    SlimeworksEnergyIndex recover(Path checkpoints) throws IOException {
+        return locked(root -> SlimeworksEnergyIndex.recoverQuarantined(checkpoints, readPin(root), owner));
+    }
+
+    // A stale caller cannot advance even a disjoint component. Never infer
+    // authorization to add, retire or move owners from updated snapshots.
+    SlimeworksEnergyRoster advance(SlimeworksEnergyRoster expected, Path checkpoints, List<State> owners)
+            throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
+            var entries = current.read();
+            var snapshot = SlimeworksEnergyRoster.orderedOwners(owners);
+            if (snapshot.size() != entries.size()) throw new IOException("Changed energy owner count");
+            boolean advanced = false;
+            for (int i = 0; i < entries.size(); i++) {
+                var entry = entries.get(i);
+                var state = snapshot.get(i);
+                entry.verify(state);
+                advanced |= state.storeRevision() > entry.floor();
+            }
+            if (!advanced) throw new IOException("Energy revision floors did not advance");
+            return SlimeworksEnergyStore.advancePinnedOwners(checkpoints, current, snapshot,
+                    () -> install(root, snapshot));
+        });
+    }
+
+    // Explicit offline operation. Supply independent durable receipts, never
+    // the result of inspecting the same checkpoint set during recovery.
+    SlimeworksEnergyRoster sealFuel(SlimeworksEnergyRoster expected, Path checkpoints,
+                                    List<SlimeworksEnergyFuel.Evidence> receipts) throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
+            var observed = observations(receipts);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed,
+                    (entries, digests, states, reservations) ->
+                    publish(root, SlimeworksEnergyRoster.sealFuel(root.resolve("next.swr"), entries, digests)));
+        });
+    }
+
+    private static SlimeworksEnergyFuel.Debit debitOf(SlimeworksEnergyFuel.Evidence receipt) throws IOException {
+        return switch (receipt) {
+            case SlimeworksEnergyFuel.Debit d -> d;
+            case SlimeworksEnergyFuel.Credit c -> c.debit();
+            case null, default -> throw new IOException("Expected recorded fuel debit or credit");
+        };
+    }
+
+    private static Map<UUID, SlimeworksEnergyFuel.Evidence> observations(List<SlimeworksEnergyFuel.Evidence> receipts)
+            throws IOException {
+        var observed = new HashMap<UUID, SlimeworksEnergyFuel.Evidence>();
+        for (var receipt : receipts) {
+            var debit = debitOf(receipt);
+            if (observed.size() >= SlimeworksEnergyIndex.MAX_RESERVATIONS
+                    || observed.put(debit.plan().before().componentEpoch(), receipt) != null)
+                throw new IOException("Duplicate or excessive fuel owners");
+        }
+        if (observed.isEmpty() || observed.size() != receipts.size()) throw new IOException("Missing fuel receipts");
+        return observed;
+    }
+
+    private static void requireSealed(List<SlimeworksEnergyRoster.Entry> entries, Map<UUID, String> digests)
+            throws IOException {
+        for (var entry : entries) {
+            if (!Objects.equals(entry.fuelDigest(), digests.get(entry.epoch())))
+                throw new IOException("Unsealed or changed fuel receipt");
+        }
+    }
+
+    /** Offline CAS for one independently confirmed operation. The component remains quarantined. */
+    SlimeworksEnergyRoster postCredit(SlimeworksEnergyRoster expected, Path checkpoints,
+                                      List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation) throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
+            var observed = observations(receipts);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                var target = uniqueCredit(observed, operation);
+                return publish(root, SlimeworksEnergyRoster.postCredit(root.resolve("next.swr"), entries, target));
+            });
+        });
+    }
+
+    /** Offline worker only. Record a pending allocation, never an output or settlement. */
+    SlimeworksEnergyRoster reservePostedTransfer(SlimeworksEnergyIndex.PostedRequest request) throws IOException {
+        requireWorker();
+        var snapshot = request.snapshot;
+        if (!equals(snapshot.authority) || !request.begin()) throw new IOException("Invalid transfer request");
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(snapshot.pin)) throw new IOException("Stale posted energy pin");
+            return SlimeworksEnergyStore.withFuelReceipts(snapshot.checkpoints, current, snapshot.receipts,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                var credit = uniqueCredit(snapshot.receipts, request.operation);
+                var prepared = SlimeworksEnergyRoster.reservePosted(entries, credit, request.tick);
+                // A late notice cannot retract a disk write. The reservation stays frozen either way.
+                if (!request.claim()) throw new IOException("Revoked transfer request");
+                return publish(root, prepared.install(root.resolve("next.swr")));
+            });
+        });
+    }
+
+    private static SlimeworksEnergyFuel.Credit uniqueCredit(Map<UUID, SlimeworksEnergyFuel.Evidence> observed,
+                                                              UUID operation) throws IOException {
+        SlimeworksEnergyFuel.Credit target = null;
+        for (var receipt : observed.values()) {
+            if (!debitOf(receipt).plan().operation().equals(operation)) continue;
+            if (target != null || !(receipt instanceof SlimeworksEnergyFuel.Credit credit))
+                throw new IOException("Ambiguous operation or missing credit");
+            target = credit;
+        }
+        if (target == null) throw new IOException("Unknown generator credit");
+        return target;
+    }
+
+    /**
+     * Finish an interrupted first or additional seal using a separately retained
+     * pre-seal roster image. Never derive the predecessor from the proposed files.
+     */
+    SlimeworksEnergyRoster finishInterruptedSeal(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, byte[] predecessor) throws IOException {
+        return finishInterrupted(expected, checkpoints, receipts,
+                (entries, digests, observed) -> expected.verifySeal(predecessor, entries, digests));
+    }
+
+    /**
+     * Explicit offline completion with a complete staged pin, before or after the roster move.
+     * Require the independently retained pre-post pin, operation and complete receipts.
+     * Never replay a debit, create a balance or release any component.
+     */
+    SlimeworksEnergyRoster finishInterruptedPost(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation) throws IOException {
+        return finishCreditUpdate(expected, checkpoints, receipts, operation, OptionalLong.empty());
+    }
+
+    /** Finish only the recorded reservation, using the independently retained logical tick. */
+    SlimeworksEnergyRoster finishInterruptedReservation(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, long transferTick) throws IOException {
+        return finishCreditUpdate(expected, checkpoints, receipts, operation, OptionalLong.of(transferTick));
+    }
+
+    private SlimeworksEnergyRoster finishCreditUpdate(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, OptionalLong transferTick) throws IOException {
+        return finishInterrupted(expected, checkpoints, receipts, (entries, digests, observed) ->
+                SlimeworksEnergyRoster.verifyFuelPredecessor(expected.sha256(), entries,
+                        uniqueCredit(observed, operation), transferTick));
+    }
+
+    private interface Transition {
+        void verify(List<SlimeworksEnergyRoster.Entry> entries, Map<UUID, String> digests,
+                    Map<UUID, SlimeworksEnergyFuel.Evidence> observed) throws IOException;
+    }
+
+    private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, Transition transition) throws IOException {
+        return locked(true, root -> {
+            if (!readPin(root).equals(expected)) throw new IOException("Stale predecessor pin");
+            var pending = root.resolve("next.pin");
+            var proposed = readPin(root, pending);
+            var stage = root.resolve("next.swr");
+            boolean needsMove = Files.isRegularFile(stage, LinkOption.NOFOLLOW_LINKS);
+            if (!needsMove && !Files.notExists(stage, LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Invalid staged energy roster");
+            var candidate = needsMove ? new SlimeworksEnergyRoster(stage, proposed.sha256()) : proposed;
+            var observed = observations(receipts);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                // withFuelReceipts has already replayed every stored allocation against the sealed credit.
+                transition.verify(entries, digests, observed);
+                // A complete pin may have reached the page cache before its force.
+                forceStagedFile(pending);
+                if (needsMove) forceStagedFile(stage);
+                forceDirectory(root);
+                if (!readPin(root).equals(expected) || !readPin(root, pending).equals(proposed))
+                    throw new IOException("Interrupted roster changed during review");
+                candidate.read();
+                if (needsMove) {
+                    // Never overwrite an absent or conflicting predecessor, even
+                    // when the staged bytes describe the correct transition.
+                    expected.read();
+                    return replaceRoster(root, pending, candidate);
+                }
+                if (!Files.notExists(stage, LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("Unexpected staged energy roster");
+                return activate(root, pending, candidate);
+            });
+        });
+    }
+
+    // Diagnostic only. No writable State, new revision, permit or change to consumer rotation.
+    record FuelReview(String rosterSha256, UUID operation, UUID generator, long tick, long completedTransfers,
+                      long storedBefore, long isolatedUnits, long postedBalance, Map<UUID, Long> projectedBalances,
+                      SlimeworksEnergyTickJournal.Intent reservation) {
+        FuelReview {
+            projectedBalances = Map.copyOf(projectedBalances);
+        }
+    }
+
+    /** Compare a complete independent receipt set with the sealed roster, under all owner locks. */
+    Map<UUID, FuelReview> reviewFuel(SlimeworksEnergyRoster expected, Path checkpoints,
+                                     List<SlimeworksEnergyFuel.Evidence> receipts) throws IOException {
+        return reviewSnapshot(expected, checkpoints, receipts).reviews;
+    }
+
+    // A posting changes the pin without changing the receipt. Never join a review
+    // to a second recovery by receipt equality alone.
+    SlimeworksEnergyIndex recoverReviewedFuel(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts) throws IOException {
+        return SlimeworksEnergyIndex.recoverReviewed(reviewSnapshot(expected, checkpoints, receipts));
+    }
+
+    static final class FuelSnapshot {
+        final SlimeworksEnergyPins authority;
+        final SlimeworksEnergyRoster pin;
+        final Path checkpoints;
+        final List<State> states;
+        final Map<UUID, SlimeworksEnergyFuel.Evidence> receipts;
+        final Map<UUID, FuelReview> reviews;
+
+        private FuelSnapshot(SlimeworksEnergyPins authority, SlimeworksEnergyRoster pin, Path checkpoints,
+                             List<State> states, Map<UUID, SlimeworksEnergyFuel.Evidence> receipts,
+                             Map<UUID, FuelReview> reviews) {
+            this.authority = authority;
+            this.pin = pin;
+            this.checkpoints = checkpoints;
+            this.states = List.copyOf(states);
+            this.receipts = Map.copyOf(receipts);
+            this.reviews = Map.copyOf(reviews);
+        }
+    }
+
+    private FuelSnapshot reviewSnapshot(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts) throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
+            var observed = observations(receipts);
+            var directory = checkpoints.toRealPath();
+            return SlimeworksEnergyStore.withFuelReceipts(directory, current, observed,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                var result = new HashMap<UUID, FuelReview>();
+                for (var entry : entries) {
+                    if (entry.fuelDigest() == null) continue;
+
+                    var receipt = observed.get(entry.epoch());
+                    var plan = debitOf(receipt).plan();
+                    long isolated = receipt instanceof SlimeworksEnergyFuel.Credit c ? c.units() : 0;
+                    var generator = plan.input().generator();
+                    var balances = new HashMap<UUID, Long>();
+                    plan.before().nodes().forEach((id, node) -> balances.put(id, node.stored()));
+                    // A debit alone contributes zero. Always start from the bound checkpoint.
+                    balances.put(generator, Math.addExact(plan.storedBefore(), isolated));
+                    result.put(entry.epoch(), new FuelReview(current.sha256(), plan.operation(), generator,
+                            plan.tick(), plan.before().completedTransfers(), plan.storedBefore(),
+                            isolated, entry.postedBalance(), balances, reservations.get(entry.epoch())));
+                }
+                return new FuelSnapshot(this, current, directory, states, observed, result);
+            });
+        });
+    }
+
+    private static SlimeworksEnergyRoster readPin(Path root) throws IOException {
+        return readPin(root, root.resolve("active.pin"));
+    }
+
+    private static SlimeworksEnergyRoster readPin(Path root, Path pin) throws IOException {
+        if (!Files.isRegularFile(pin, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing energy pin");
+        try (var input = Files.newInputStream(pin, LinkOption.NOFOLLOW_LINKS)) {
+            var bytes = input.readNBytes(33);
+            if (bytes.length != 32) throw new IOException("Invalid energy pin length");
+            return new SlimeworksEnergyRoster(root.resolve("owners.swr"), HEX.formatHex(bytes));
+        }
+    }
+
+    // Preserve staging evidence on failure. Publish the pin last, after the
+    // roster replacement is durable. No copy/delete fallback or implicit retry.
+    private static SlimeworksEnergyRoster install(Path root, List<State> snapshot) throws IOException {
+        return publish(root, SlimeworksEnergyRoster.create(root.resolve("next.swr"), snapshot));
+    }
+
+    private static SlimeworksEnergyRoster publish(Path root, SlimeworksEnergyRoster staged) throws IOException {
+        var pending = root.resolve("next.pin");
+        var bytes = ByteBuffer.wrap(HEX.parseHex(staged.sha256()));
+        try (var out = FileChannel.open(pending, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            while (bytes.hasRemaining()) {
+                if (out.write(bytes) <= 0) throw new IOException("Incomplete energy pin write");
+            }
+            out.force(true);
+        }
+        forceDirectory(root);
+        return replaceRoster(root, pending, staged);
+    }
+
+    private static void forceStagedFile(Path path) throws IOException {
+        try (var file = FileChannel.open(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            file.force(true);
+        }
+    }
+
+    private static SlimeworksEnergyRoster replaceRoster(Path root, Path pending, SlimeworksEnergyRoster staged)
+            throws IOException {
+        Files.move(staged.file(), root.resolve("owners.swr"), StandardCopyOption.ATOMIC_MOVE);
+        forceDirectory(root);
+        return activate(root, pending, staged);
+    }
+
+    private static SlimeworksEnergyRoster activate(Path root, Path pending, SlimeworksEnergyRoster staged)
+            throws IOException {
+        Files.move(pending, root.resolve("active.pin"), StandardCopyOption.ATOMIC_MOVE);
+        forceDirectory(root);
+        var installed = readPin(root);
+        if (!installed.sha256().equals(staged.sha256())) throw new IOException("Energy pin readback failed");
+        installed.read();
+        return installed;
+    }
+
+    private static void forceDirectory(Path path) throws IOException {
+        try (var dir = FileChannel.open(path, StandardOpenOption.READ)) {
+            dir.force(true);
+        }
+    }
+
+    private void requireWorker() {
+        if (Thread.currentThread() == owner) throw new IllegalStateException("Energy pins require a storage worker");
+    }
+
+    private interface Operation<T> {
+        T run(Path root) throws IOException;
+    }
+
+    private <T> T locked(Operation<T> operation) throws IOException {
+        return locked(false, operation);
+    }
+
+    private <T> T locked(boolean completingUpdate, Operation<T> operation) throws IOException {
+        requireWorker();
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing pin directory");
+        var root = directory.toRealPath();
+        var marker = root.resolve("owners.lock");
+        // Closing a second descriptor can release this process's existing lock.
+        if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) || !OPEN.add(marker))
+            throw new IOException("Energy pin marker missing or busy");
+        try (var channel = FileChannel.open(marker, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+             var lock = channel.tryLock()) {
+            var pending = root.resolve("next.pin");
+            boolean validPinState = completingUpdate
+                    ? Files.isRegularFile(pending, LinkOption.NOFOLLOW_LINKS)
+                    : Files.notExists(pending, LinkOption.NOFOLLOW_LINKS);
+            if (lock == null || channel.size() != 0 || !validPinState ||
+                    (!completingUpdate && !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS)))
+                throw new IOException("Busy or interrupted energy pin update");
+            return operation.run(root);
+        } catch (OverlappingFileLockException busy) {
+            throw new IOException("Energy pin already open", busy);
+        } finally {
+            OPEN.remove(marker);
+        }
+    }
+}

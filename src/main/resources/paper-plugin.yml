@@ -1,0 +1,185 @@
+name: Slimeworks
+main: com.wickidcow.slimeworks.SlimeworksPlugin
+version: '0.0.1'
+description: Independently developed Slimeworks addon for Rebar
+api-version: '26.3'
+authors:
+  - wickidcow
+website: https://github.com/wickidcow/Rebar_Slimeworks
+dependencies:
+  server:
+    Rebar:
+      required: true
+      load: BEFORE
+      join-classpath: true
+permissions:
+  slimeworks.machine.place:
+    default: false
+    description: Future powered machine placement; requires one live protection provider (currently inactive)
+  slimeworks.guide.open:
+    default: true
+    description: Open the Slimeworks Core / Addons page using /slimeworks or /sw
+  slimeworks.craft.use:
+    default: true
+    description: Use the Slimeworks Enhanced Crafting Table
+  slimeworks.tools.goldpan:
+    default: true
+    description: Use Slimeworks Gold Pan and Nether Gold Pan
+  slimeworks.washer.use:
+    default: true
+    description: Use the Slimeworks Ore Washer
+  slimeworks.smeltery.use:
+    default: true
+    description: Use the Slimeworks Smeltery
+
+  slimeworks.juicer.use:
+    default: true
+    description: Use the Slimeworks Juicer
+
+  slimeworks.compressor.use:
+    default: true
+    description: Use the Slimeworks Compressor
+
+  slimeworks.pressure.use:
+    default: true
+    description: Use the Slimeworks Pressure Chamber
+
+  slimeworks.crusher.use:
+    default: true
+    description: Use the Slimeworks Ore Crusher
+
+  slimeworks.grindstone.use:
+    default: true
+    description: Use the Slimeworks Grind Stone
+
+  slimeworks.tablesaw.use:
+    default: true
+    description: Use the Slimeworks Table Saw
+
+  slimeworks.panning.use:
+    default: true
+    description: Use the Slimeworks Automated Panning Machine
+
+  slimeworks.armorforge.use:
+    default: true
+    description: Use the Slimeworks Armor Forge
+
+  slimeworks.magicworkbench.use:
+    default: true
+    description: Use the Slimeworks Magic Workbench
+
+  slimeworks.knowledgeflask.use:
+    default: true
+    description: Fill and redeem Slimeworks Flasks of Knowledge
+
+  slimeworks.ancientaltar.use:
+    default: true
+    description: Perform Slimeworks Ancient Altar rituals
+
+  slimeworks.runes.use:
+    default: true
+    description: Apply Slimeworks Soulbound and Enchantment Runes
+
+  slimeworks.enderbackpack.use:
+    default: true
+    description: Access your own Ender Chest through the Slimeworks Ender Backpack
+
+  slimeworks.infernalbonemeal.use:
+    default: true
+    description: Grow Nether Wart using Slimeworks Infernal Bonemeal
+
+  slimeworks.rainbow.merge:
+    default: false
+    description: Permit rainbow slab merging only when a registered protection bridge also approves
+
+  slimeworks.portablecrafter.use:
+    default: true
+    description: Open a native crafting table using an authentic Portable Crafter
+
+  slimeworks.medical.use:
+    default: true
+    description: Use authentic Slimeworks medical supplies
+
+  slimeworks.staff.water.use:
+    default: true
+    description: Extinguish yourself using an authentic Slimeworks Water Staff
+
+  slimeworks.staff.wind.use:
+    default: true
+    description: Launch yourself using an authentic Slimeworks Wind Staff
+
+  slimeworks.weapons.vampire.use:
+    default: true
+    description: Use Life Steal on an authentic native Blade of Vampires
+
+  slimeworks.staff.storm.use:
+    default: false
+    description: Cast an authentic Storm Staff only with approving area and victim protection
+
+  slimeworks.runes.villagers.use:
+    default: false
+    description: Reset an eligible villager using one authentic Rune and an approving protection provider
+
+  slimeworks.talismans.angel.use:
+    default: true
+    description: Receive fall protection from an authentic Angel Talisman
+
+  slimeworks.talismans.firefighter.use:
+    default: true
+    description: Receive fire protection from an authentic Firefighter Talisman
+
+  slimeworks.talismans.waterbreather.use:
+    default: true
+    description: Receive water breathing from an authentic Water Breather Talisman
+
+  slimeworks.talismans.lavawalker.use:
+    default: true
+    description: Receive lava protection from an authentic Lava Walker Talisman
+
+  slimeworks.talismans.warrior.use:
+    default: true
+    description: Receive strength from an authentic Warrior Talisman
+
+  slimeworks.talismans.knight.use:
+    default: true
+    description: Receive regeneration from an authentic Knight Talisman
+
+  slimeworks.talismans.traveller.use:
+    default: true
+    description: Receive speed from an authentic Traveller Talisman
+
+  slimeworks.talismans.anvil.use:
+    default: false
+    description: Permit experimental pre-break repair with an authentic Anvil Talisman
+
+  slimeworks.talismans.magician.use:
+    default: false
+    description: Permit experimental extra compatible enchanting-table enchantment
+
+  slimeworks.talismans.wise.use:
+    default: false
+    description: Permit experimental doubling of eligible attributed experience
+
+  slimeworks.talismans.miner.use:
+    default: false
+    description: Permit experimental doubling of eligible native ore resource drops
+
+  slimeworks.talismans.hunter.use:
+    default: false
+    description: Permit experimental Hunter Talisman activation
+
+  slimeworks.talismans.farmer.use:
+    default: false
+    description: Permit experimental Farmer Talisman activation
+
+  slimeworks.talismans.caveman.use:
+    default: false
+    description: Permit experimental Caveman Talisman activation
+
+  slimeworks.talismans.whirlwind.use:
+    default: false
+    description: Permit experimental Whirlwind Talisman activation
+
+  slimeworks.talismans.wizard.use:
+    default: false
+    description: Permit experimental Wizard Talisman activation

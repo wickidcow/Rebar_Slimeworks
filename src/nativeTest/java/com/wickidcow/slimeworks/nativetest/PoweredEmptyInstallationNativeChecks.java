@@ -1,0 +1,298 @@
+package com.wickidcow.slimeworks.nativetest;
+
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.Dispenser;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.util.Arrays;
+import java.util.UUID;
+import java.util.logging.Logger;
+
+/**
+ * Disposable real Paper tile test of the installed, inactive empty-install
+ * rollback. Never delivers an item, authorizes a break, or retries a claim.
+ * Shares the two-JVM world restart with the asynchronous fuel receipt test.
+ */
+final class PoweredEmptyInstallationNativeChecks {
+    private static final Class<?> STORE = ProductionInternals.type("PoweredTileOwnershipStore");
+    private static final Class<?> PROVISION = ProductionInternals.type("PoweredTileOwnershipStore$Provision");
+    private static final NamespacedKey SAVED_OWNER =
+            new NamespacedKey("slimeworksnativechecks", "powered_empty_owner_v1");
+    private static final NamespacedKey INSTALLATION =
+            new NamespacedKey("slimeworks", "powered_installation_v1");
+    private static final NamespacedKey CLAIM =
+            new NamespacedKey("slimeworks", "powered_intake_claim_v1");
+    private static final NamespacedKey SAVED_FUEL =
+            new NamespacedKey("slimeworksnativechecks", "generator_fuel_v1");
+    private static final int X = 93, Z_NOW = 139, Z_RESTART = 140, Z_FUEL = 141;
+
+    private PoweredEmptyInstallationNativeChecks() {}
+
+    static void stage(World world, Logger logger) {
+        Block now = target(world, Z_NOW), saved = target(world, Z_RESTART);
+        require(now.getType().isAir() && saved.getType().isAir(),
+                "Empty installation test must not replace an existing block");
+        require(!saved.getChunk().getPersistentDataContainer().has(SAVED_OWNER),
+                "Previous empty-install evidence still exists");
+        now.setType(Material.DISPENSER, false);
+        saved.setType(Material.DISPENSER, false);
+        try {
+            UUID first = newInstallation(now);
+            UUID persisted = newInstallation(saved);
+            var energy = EnergyTileNativeChecks.verify(now, first, saved, persisted);
+            require("STALE".equals(withdraw(now, UUID.randomUUID())) &&
+                    first.equals(installed(now)),
+                    "Foreign UUID removed a different installation");
+
+            var inv = ((Dispenser) now.getState()).getInventory();
+            inv.setItem(0, ItemStack.of(Material.DIAMOND));
+            require(!energy.getAsBoolean(), "Occupied generator accepted by idle reader");
+            require("STALE".equals(withdraw(now, first)) &&
+                    inv.getItem(0).getType() == Material.DIAMOND,
+                    "Occupied installation cleared its marker or deleted items");
+            inv.clear();
+
+            var foreign = new NamespacedKey("otheraddon", "storage_owner");
+            var tile = (Dispenser) now.getState();
+            tile.getPersistentDataContainer().set(foreign,
+                    PersistentDataType.STRING, "must-survive");
+            require(tile.update(false, false), "Could not stage foreign owner metadata");
+            require(!energy.getAsBoolean(), "Foreign-owned generator accepted by idle reader");
+            require("STALE".equals(withdraw(now, first)) &&
+                    "must-survive".equals(((Dispenser) now.getState())
+                            .getPersistentDataContainer().get(foreign, PersistentDataType.STRING)),
+                    "Foreign tile metadata was removed during rollback");
+            tile = (Dispenser) now.getState();
+            tile.getPersistentDataContainer().remove(foreign);
+            require(tile.update(false, false), "Could not restore clean unclaimed tile");
+
+            require("APPLIED".equals(withdraw(now, first)) &&
+                    ((Dispenser) now.getState()).getPersistentDataContainer().getKeys().isEmpty() &&
+                    ((Dispenser) now.getState()).getInventory().isEmpty(),
+                    "Pristine owner rollback did not remove exactly the installation marker");
+            require("STALE".equals(withdraw(now, first)),
+                    "Repeated empty-install withdrawal was allowed");
+            UUID second = newInstallation(now);
+            require(!energy.getAsBoolean(), "Replacement generator inherited old energy");
+            require(!second.equals(first) &&
+                    "STALE".equals(withdraw(now, first)) &&
+                    second.equals(installed(now)) &&
+                    "APPLIED".equals(withdraw(now, second)),
+                    "Old token withdrew a later installation at the same position");
+
+            // Wrong primitive type must never be decoded as an empty marker.
+            tile = (Dispenser) now.getState();
+            tile.getPersistentDataContainer().set(
+                    INSTALLATION, PersistentDataType.INTEGER, 99);
+            require(tile.update(false, false), "Could not stage wrong-typed owner marker");
+            require("STALE".equals(withdraw(now, second)) &&
+                    Integer.valueOf(99).equals(((Dispenser) now.getState())
+                            .getPersistentDataContainer().get(INSTALLATION,
+                                    PersistentDataType.INTEGER)),
+                    "Corrupt installation marker was silently erased");
+            saved.getChunk().getPersistentDataContainer().set(
+                    SAVED_OWNER, PersistentDataType.STRING, persisted.toString());
+            require(persisted.equals(installed(saved)) &&
+                    ((Dispenser) saved.getState()).getInventory().isEmpty(),
+                    "Saved installation was not a pristine and distinct tile");
+        } finally {
+            now.setType(Material.AIR, false);
+            // Leave the pristine second owner for clean restart.
+        }
+        Block generator = target(world, Z_FUEL);
+        var chunk = saved.getChunk().getPersistentDataContainer();
+        require(generator.getType().isAir() && !chunk.has(SAVED_FUEL), "Occupied coal fixture");
+        generator.setType(Material.DISPENSER, false);
+        UUID id = newInstallation(generator), epoch = UUID.randomUUID();
+        ((Dispenser) generator.getState()).getInventory().setItem(4, ItemStack.of(Material.COAL, 4));
+        String digest = EnergyTileNativeChecks.verifyCoal(generator, id, saved, installed(saved), epoch);
+        chunk.set(SAVED_FUEL, PersistentDataType.STRING, id + "/" + epoch + "/" + digest);
+        logger.info("SLIMEWORKS_NATIVE_ENERGY_COAL_STAGED");
+        logger.info("SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_STAGED (foreign, filled, corrupt and replay refusal)");
+    }
+
+    static void verifyClaimProtected(Block claimed, UUID owner) {
+        var tile = (Dispenser) claimed.getState();
+        var beforePdc = tile.getPersistentDataContainer()
+                .get(CLAIM, PersistentDataType.BYTE_ARRAY);
+        require(beforePdc != null && beforePdc.length > 0,
+                "Expected a real claim in the protected rollback test");
+        var inv = tile.getInventory();
+        ItemStack[] before = copy(inv.getContents());
+        require("STALE".equals(withdraw(claimed, owner)) &&
+                Arrays.equals(beforePdc, ((Dispenser) claimed.getState())
+                        .getPersistentDataContainer().get(CLAIM, PersistentDataType.BYTE_ARRAY)),
+                "Claimed tile lost ownership despite reserved ingredients");
+        // Even if some other plugin has emptied the real inventory, the
+        // immutable claim marker takes priority over any empty-slot guess.
+        try {
+            inv.clear();
+            require("STALE".equals(withdraw(claimed, owner)) &&
+                    Arrays.equals(beforePdc, ((Dispenser) claimed.getState())
+                            .getPersistentDataContainer().get(CLAIM,
+                                    PersistentDataType.BYTE_ARRAY)),
+                    "Claimed but now-empty tile was incorrectly released");
+        } finally {
+            inv.setContents(before);
+        }
+        require(Arrays.equals(before, inv.getContents()) &&
+                owner.equals(installed(claimed)),
+                "Rollback test changed an existing machine's owner or source");
+    }
+
+    static void verifyRestart(World world, Logger logger) {
+        Block saved = target(world, Z_RESTART);
+        require(saved.getType() == Material.DISPENSER,
+                "Pristine unclaimed installation did not survive saved-world restart");
+        var chunk = saved.getChunk().getPersistentDataContainer();
+        String expected = chunk.get(SAVED_OWNER, PersistentDataType.STRING);
+        require(expected != null, "Missing prior-JVM owner evidence");
+        UUID original = UUID.fromString(expected);
+        require(original.equals(installed(saved)) &&
+                ((Dispenser) saved.getState()).getInventory().isEmpty() &&
+                ((Dispenser) saved.getState()).getPersistentDataContainer().getKeys().size() == 1,
+                "Save/restart changed the empty machine installation");
+
+        Block generator = target(world, Z_FUEL);
+        String[] evidence = chunk.getOrDefault(SAVED_FUEL, PersistentDataType.STRING, "").split("/");
+        require(evidence.length == 3 && generator.getType() == Material.DISPENSER &&
+                installed(generator).toString().equals(evidence[0]), "Generator owner changed across restart");
+        UUID id = UUID.fromString(evidence[0]);
+        String digest = EnergyTileNativeChecks.verifyCoal(generator, id, saved, original, UUID.fromString(evidence[1]));
+        require(digest.equals(evidence[2]), "Normalized fuel changed across restart");
+        ((Dispenser) generator.getState()).getInventory().setItem(4, null);
+        require("APPLIED".equals(withdraw(generator, id)), "Fuel fixture did not retire cleanly");
+        generator.setType(Material.AIR, false);
+        chunk.remove(SAVED_FUEL);
+        logger.info("SLIMEWORKS_NATIVE_ENERGY_COAL_RESTART_PASS");
+
+        Block peer = target(world, Z_NOW);
+        require(peer.getType().isAir(), "Restart energy fixture must not replace a block");
+        peer.setType(Material.DISPENSER, false);
+        try {
+            UUID peerId = newInstallation(peer);
+            var energy = EnergyTileNativeChecks.verify(peer, peerId, saved, original);
+            require("APPLIED".equals(withdraw(peer, peerId)) && !energy.getAsBoolean(),
+                    "Withdrawn generator retained its energy ownership");
+        } finally {
+            peer.setType(Material.AIR, false);
+        }
+        logger.info("SLIMEWORKS_NATIVE_ENERGY_TILE_RESTART_PASS");
+
+        require("APPLIED".equals(withdraw(saved, original)) &&
+                ((Dispenser) saved.getState()).getPersistentDataContainer().getKeys().isEmpty(),
+                "Loaded but unclaimed installation could not be withdrawn after restart");
+        UUID replacement = newInstallation(saved);
+        require(!replacement.equals(original) &&
+                "STALE".equals(withdraw(saved, original)) &&
+                replacement.equals(installed(saved)),
+                "Previous JVM's owner token was accepted after reprovisioning");
+        require("APPLIED".equals(withdraw(saved, replacement)),
+                "New installation could not be cleanly released");
+        chunk.remove(SAVED_OWNER);
+        saved.setType(Material.AIR, false);
+        logger.info("SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_RESTART_PASS (saved owner, no claim, old token rejected)");
+    }
+
+    // Both debit tiles, the consumer and all their faces lie inside this one fixture chunk.
+    // Do not acquire a ticket for a missing chunk or remove another test's ticket.
+    static Runnable retainDebitChunk(World world, org.bukkit.plugin.java.JavaPlugin plugin) {
+        int x = X >> 4, z = Z_RESTART >> 4;
+        if (!world.isChunkLoaded(x, z) || !world.addPluginChunkTicket(x, z, plugin))
+            throw new AssertionError("Cannot retain the loaded debit fixture");
+        return () -> require(world.removePluginChunkTicket(x, z, plugin), "Lost debit fixture ticket");
+    }
+
+    static void reservationWitness(World world, String digest, boolean restart) {
+        require(world.isChunkLoaded(X >> 4, Z_RESTART >> 4), "Missing reservation witness chunk");
+        var chunk = world.getChunkAt(X >> 4, Z_RESTART >> 4).getPersistentDataContainer();
+        var key = new NamespacedKey("slimeworksnativechecks", "reserved_roster_v5");
+        if (restart) {
+            require(digest.equals(chunk.get(key, PersistentDataType.STRING)), "World and reservation pin disagree");
+            chunk.remove(key);
+        } else {
+            require(!chunk.has(key), "Existing reservation witness");
+            chunk.set(key, PersistentDataType.STRING, digest);
+        }
+    }
+
+    // The world witness is stored separately from the worker file. Both chunk
+    // metadata and tile contents still share a save, so this tests clean restart only.
+    static FuelReceiptNativeChecks.Trial debitFixture(World world, int count, boolean restart) {
+        Block block = target(world, Z_RESTART).getRelative(count == 4 ? -5 : -2, 0, 0);
+        Block load = count == 4 ? block.getRelative(-1, 0, 0) : null;
+        var key = new NamespacedKey("slimeworksnativechecks", "saved_coal_" + count);
+        var chunk = block.getChunk().getPersistentDataContainer();
+        String digest = (String) ProductionInternals.invokeStatic(ProductionInternals.type("SlimeworksEnergyFuel"),
+                "unitDigest", new Class<?>[]{byte[].class}, ItemStack.of(Material.COAL).serializeAsBytes());
+        if (!restart) {
+            require(block.getType().isAir() && !chunk.has(key), "Occupied debit fixture");
+            block.setType(Material.DISPENSER, false);
+            UUID id = newInstallation(block), epoch = UUID.randomUUID(), operation = UUID.randomUUID();
+            if (load != null) {
+                require(load.getType().isAir(), "Occupied reservation consumer");
+                load.setType(Material.DISPENSER, false);
+            }
+            UUID consumer = load == null ? null : newInstallation(load);
+            return EnergyTileNativeChecks.prepareDebit(block, id, epoch, operation, load, consumer, count, digest, false, () -> {
+                require("STALE".equals(withdraw(block, id)), "Debited generator released as empty");
+                chunk.set(key, PersistentDataType.STRING, id + "/" + epoch + "/" + operation +
+                        (consumer == null ? "" : "/" + consumer));
+            });
+        }
+        String[] proof = chunk.getOrDefault(key, PersistentDataType.STRING, "").split("/");
+        require(proof.length == (load == null ? 3 : 4) && block.getType() == Material.DISPENSER &&
+                installed(block).toString().equals(proof[0]), "Saved generator identity lost");
+        UUID consumer = load == null ? null : UUID.fromString(proof[3]);
+        if (load != null) require(load.getType() == Material.DISPENSER && consumer.equals(installed(load)),
+                "Saved consumer identity lost");
+        return EnergyTileNativeChecks.prepareDebit(block, UUID.fromString(proof[0]), UUID.fromString(proof[1]),
+                UUID.fromString(proof[2]), load, consumer, count, digest, true, () -> {
+                    if (load != null) {
+                        require(consumer.equals(installed(load)) && ((Dispenser) load.getState()).getInventory().isEmpty(),
+                                "Reservation changed the consumer");
+                        load.setType(Material.AIR, false);
+                    }
+                    block.setType(Material.AIR, false);
+                    chunk.remove(key);
+                });
+    }
+
+    private static UUID newInstallation(Block block) {
+        Object provision = ProductionInternals.invokeStatic(
+                STORE, "provisionFresh", new Class<?>[]{Block.class}, block);
+        require(PROVISION == provision.getClass(), "Wrong production provisioning class");
+        require("APPLIED".equals(ProductionInternals.invoke(
+                        provision, "outcome", new Class<?>[0]).toString()),
+                "Could not provision a fresh empty test tile");
+        return (UUID) ProductionInternals.invoke(provision,
+                "installation", new Class<?>[0]);
+    }
+
+    private static String withdraw(Block block, UUID uuid) {
+        return ProductionInternals.invokeStatic(STORE, "withdrawEmptyInstallation",
+                new Class<?>[]{Block.class, UUID.class}, block, uuid).toString();
+    }
+
+    private static UUID installed(Block block) {
+        return (UUID) ProductionInternals.invokeStatic(STORE, "readInstallation",
+                new Class<?>[]{Block.class}, block);
+    }
+
+    private static ItemStack[] copy(ItemStack[] source) {
+        return Arrays.stream(source).map(x -> x == null ? null : x.clone())
+                .toArray(ItemStack[]::new);
+    }
+
+    private static Block target(World world, int z) {
+        return world.getBlockAt(X, world.getMaxHeight() - 25, z);
+    }
+
+    private static void require(boolean allowed, String message) {
+        if (!allowed) throw new AssertionError(message);
+    }
+}
