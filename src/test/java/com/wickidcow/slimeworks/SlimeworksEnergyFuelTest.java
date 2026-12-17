@@ -529,7 +529,7 @@ class SlimeworksEnergyFuelTest {
         var review = worker(() -> pins.reviewFuel(sealed, root, expected));
         long isolated = stage.equals("credit") ? 10 : 0;
         assertEquals(Map.of(EPOCH, new SlimeworksEnergyPins.FuelReview(sealed.sha256(), OP, GEN, 9, 1,
-                5, isolated, 0, Map.of(GEN, 5 + isolated, LOAD, 0L))), review);
+                5, isolated, 0, Map.of(GEN, 5 + isolated, LOAD, 0L), null)), review);
         assertThrows(UnsupportedOperationException.class, review::clear);
         assertThrows(UnsupportedOperationException.class, () -> review.get(EPOCH).projectedBalances().clear());
         assertEquals(review, worker(() -> pins.reviewFuel(sealed, root, expected)));
@@ -541,6 +541,16 @@ class SlimeworksEnergyFuelTest {
             assertEquals(15, frozen.postedBalance());
             assertEquals(1, frozen.completedTransfers());
             assertEquals(review.get(EPOCH).projectedBalances(), frozen.projectedBalances());
+            try (var index = worker(() -> pins.recoverReviewedFuel(posted, root, expected))) {
+                var request = index.preparePostedTransfer(1, 10, (SlimeworksEnergyFuel.Credit) receipt, live)
+                        .orElseThrow();
+                var reserved = worker(() -> pins.reservePostedTransfer(request));
+                var pending = worker(() -> pins.reviewFuel(reserved, root, expected)).get(EPOCH);
+                assertEquals(1, pending.completedTransfers());
+                assertEquals(2, pending.reservation().storeRevision());
+                assertEquals(frozen.projectedBalances(), pending.reservation().before());
+                assertEquals(10, pending.reservation().after().get(GEN));
+            }
         }
         assertEquals(1, live.calls);
     }
@@ -786,8 +796,9 @@ class SlimeworksEnergyFuelTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void laterSealsPreserveTheFirstPostingAndRejectReusedOperations(boolean duplicate) throws Exception {
+    @ValueSource(strings = {"posted", "reserved", "duplicate"})
+    void laterSealsPreserveTheFirstPostingAndRejectReusedOperations(String mode) throws Exception {
+        boolean duplicate = mode.equals("duplicate");
         var live = new Live();
         try (var ignored = recoverFuel(live, "fullCredit")) { }
         var root = dir.resolve("components");
@@ -796,7 +807,16 @@ class SlimeworksEnergyFuelTest {
         var sealed = worker(() -> pins.sealFuel(pins.current(), root, List.of(credit)));
         var posted = worker(() -> pins.postCredit(sealed, root, List.of(credit), OP));
         assertEquals(4104, Files.size(posted.file()));
-        var previous = posted.read();
+        SlimeworksEnergyRoster expectedPin;
+        if (mode.equals("reserved")) {
+            try (var index = worker(() -> pins.recoverReviewedFuel(posted, root, List.of(credit)))) {
+                var request = index.preparePostedTransfer(1, 9, credit, live).orElseThrow();
+                expectedPin = worker(() -> pins.reservePostedTransfer(request));
+            }
+        } else {
+            expectedPin = posted;
+        }
+        var previous = expectedPin.read();
 
         var epoch = new UUID(7, 1);
         var image = Files.readAllBytes(root.resolve(epoch + ".swe"));
@@ -816,8 +836,8 @@ class SlimeworksEnergyFuelTest {
 
         var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit, second);
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
-                () -> worker(() -> pins.postCredit(posted, root, receipts, operation))).getCause());
-        var both = worker(() -> pins.sealFuel(posted, root, receipts));
+                () -> worker(() -> pins.postCredit(expectedPin, root, receipts, operation))).getCause());
+        var both = worker(() -> pins.sealFuel(expectedPin, root, receipts));
         if (duplicate) {
             assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
                     () -> worker(() -> pins.postCredit(both, root, receipts, operation))).getCause());
@@ -828,7 +848,7 @@ class SlimeworksEnergyFuelTest {
             return;
         }
         var updated = worker(() -> pins.postCredit(both, root, receipts, operation));
-        // Reconstruct the later v4 -> v4 interruption with a prior posting to preserve.
+        // An interruption during the second posting must preserve the prior row exactly.
         var active = pins.directory().resolve("active.pin");
         var pending = pins.directory().resolve("next.pin");
         Files.move(active, pending);
@@ -844,6 +864,7 @@ class SlimeworksEnergyFuelTest {
         var reviews = worker(() -> pins.reviewFuel(updated, root, receipts));
         assertEquals(20, reviews.get(EPOCH).postedBalance());
         assertEquals(10, reviews.get(epoch).postedBalance());
+        assertEquals(mode.equals("reserved"), reviews.get(EPOCH).reservation() != null);
         try (var index = worker(() -> pins.recover(root))) {
             assertTrue(index.observe(state).isEmpty());
             assertTrue(index.observe(live.start()).isEmpty());
@@ -1078,6 +1099,135 @@ class SlimeworksEnergyFuelTest {
             assertEquals(10, live.generator.stored());
         }
         assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir.resolve("components"), EPOCH, 0));
+    }
+
+    private record Posted(Path root, SlimeworksEnergyPins pins, SlimeworksEnergyRoster pin,
+                          SlimeworksEnergyFuel.Credit credit) {
+        SlimeworksEnergyIndex recover() throws Exception {
+            return worker(() -> pins.recoverReviewedFuel(pin, root, List.of(credit)));
+        }
+    }
+
+    private Posted post(Live live, String mode) throws Exception {
+        try (var ignored = recoverFuel(live, mode)) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var credit = SlimeworksEnergyFuel.Credit.forDebit(live.saved);
+        var sealed = worker(() -> pins.sealFuel(pins.current(), root, List.of(credit)));
+        try (var index = worker(() -> pins.recoverReviewedFuel(sealed, root, List.of(credit)))) {
+            assertTrue(index.preparePostedTransfer(1, 9, credit, live).isEmpty());
+        }
+        var posted = worker(() -> pins.postCredit(sealed, root, List.of(credit), OP));
+        return new Posted(root, pins, posted, credit);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void postedEnergyCanBackOneFrozenTransferWithoutAdvancingRotation(boolean capacitor) throws Exception {
+        var live = new Live();
+        live.generator = generator(0);
+        live.slot = input(4, 7, 10);
+        if (capacitor) live.consumer = new Node(LOAD, WORLD, -15, 64, 0, Kind.CAPACITOR, 2, 8, 4, 3, 0, 0);
+        var f = post(live, "fullCredit");
+        var files = List.of(f.root.resolve(EPOCH + ".swe"), f.root.resolve(EPOCH + ".pending"),
+                f.root.resolve(EPOCH + ".lock"));
+        var originals = new ArrayList<byte[]>();
+        for (var file : files) originals.add(Files.readAllBytes(file));
+        try (var index = f.recover(); var stale = f.recover()) {
+            assertTrue(index.preparePostedTransfer(1, 8, f.credit, live).isEmpty());
+            var request = index.preparePostedTransfer(1, 9, f.credit, live).orElseThrow();
+            var rival = stale.preparePostedTransfer(2, 10, f.credit, live).orElseThrow();
+            assertTrue(index.preparePostedTransfer(2, 10, f.credit, live).isEmpty());
+            assertThrows(IllegalStateException.class, () -> f.pins.reservePostedTransfer(request));
+            assertSingleWinner(() -> f.pins.reservePostedTransfer(request));
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> f.pins.reservePostedTransfer(rival))).getCause());
+            index.chunkUnavailable(WORLD, -1, 0);
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+        var restarted = new SlimeworksEnergyPins(f.pins.directory(), Thread.currentThread());
+        var pin = worker(restarted::current);
+        assertNotEquals(f.pin, pin);
+        assertEquals(8 + 32 * 168, Files.size(pin.file()));
+        try (var index = worker(() -> restarted.recoverReviewedFuel(pin, f.root, List.of(f.credit)))) {
+            var row = index.reviewSavedFuel(1, f.credit, live).orElseThrow();
+            var intent = row.reservation();
+            assertEquals(9, intent.tick());
+            assertEquals(0, row.completedTransfers());
+            assertEquals(10, row.postedBalance());
+            assertEquals(Map.of(GEN, 10L, LOAD, capacitor ? 2L : 0L), intent.before());
+            assertEquals(Map.of(GEN, capacitor ? 6L : 5L, LOAD, capacitor ? 6L : 0L), intent.after());
+            assertEquals(List.of(new SlimeworksEnergyNetwork.Flow(GEN, LOAD, capacitor ? 4 : 5)), intent.movements());
+            assertEquals(capacitor ? List.of() : List.of(new SlimeworksEnergyNetwork.Admission(LOAD, 5)),
+                    intent.consumers());
+            assertEquals(capacitor ? 0 : 5, intent.consumedUnits());
+            assertTrue(index.preparePostedTransfer(2, 10, f.credit, live).isEmpty());
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+        assertEquals(pin, worker(restarted::current));
+        for (int i = 0; i < files.size(); i++) assertArrayEquals(originals.get(i), Files.readAllBytes(files.get(i)));
+        assertEquals(0, live.generator.stored());
+        assertEquals(3, live.slot.count());
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fuel", "block", "chunk", "world", "shutdown", "conflict", "torn", "insufficient"})
+    void invalidatedOrUnfundableRequestLeavesPostingUntouched(String fault) throws Exception {
+        var live = new Live();
+        if (fault.equals("insufficient"))
+            live.consumer = new Node(LOAD, WORLD, -15, 64, 0, Kind.CONSUMER, 0, 0, 0, 0, 6, 0);
+        var f = post(live, "credit");
+        try (var index = f.recover()) {
+            var request = index.preparePostedTransfer(1, 9, f.credit, live).orElseThrow();
+            assertTrue(index.watchingFuel());
+            switch (fault) {
+                case "fuel" -> index.fuelChanged(Position.of(live.generator));
+                case "block" -> index.blockChanged(Position.of(live.consumer));
+                case "chunk" -> index.chunkUnavailable(WORLD, -2, 0);
+                case "world" -> index.worldUnavailable(WORLD);
+                case "shutdown" -> index.close();
+                case "conflict" -> assertTrue(index.observe(live.start()).isEmpty());
+                case "torn" -> Files.write(f.root.resolve(EPOCH + ".pending"), new byte[]{1});
+            }
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> f.pins.reservePostedTransfer(request))).getCause());
+            assertEquals(f.pin, worker(f.pins::current));
+            assertNull(f.pin.read().getFirst().allocation());
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"tick", "digest", "interrupted"})
+    void changedOrInterruptedAllocationCannotPassAsAnOrdinaryPosting(String fault) throws Exception {
+        var live = new Live();
+        var f = post(live, "credit");
+        SlimeworksEnergyRoster reserved;
+        try (var index = f.recover()) {
+            var request = index.preparePostedTransfer(1, 9, f.credit, live).orElseThrow();
+            reserved = worker(() -> f.pins.reservePostedTransfer(request));
+        }
+        var active = f.pins.directory().resolve("active.pin");
+        if (fault.equals("interrupted")) {
+            Files.move(active, f.pins.directory().resolve("next.pin"));
+            Files.write(active, java.util.HexFormat.of().parseHex(f.pin.sha256()));
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> f.pins.finishInterruptedPost(f.pin, f.root, List.of(f.credit), OP))).getCause());
+        } else {
+            var bytes = Files.readAllBytes(reserved.file());
+            if (fault.equals("tick")) java.nio.ByteBuffer.wrap(bytes).putLong(bytes.length - 40, 10);
+            else bytes[bytes.length - 1] ^= 1;
+            Files.write(reserved.file(), bytes);
+            Files.write(active, java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        }
+        var preserved = Files.readAllBytes(reserved.file());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> f.pins.recover(f.root))).getCause());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> f.pins.recoverReviewedFuel(f.pins.current(), f.root, List.of(f.credit)))).getCause());
+        assertArrayEquals(preserved, Files.readAllBytes(reserved.file()));
+        assertEquals(1, live.calls);
     }
 
     @Test void reviewedRecoveryBindsIdenticalCreditBytesToTheCapturedPosting() throws Exception {

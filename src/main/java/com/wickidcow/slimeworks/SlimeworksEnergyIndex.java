@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Inactive, owner-thread-only routing for pending SW-EU observations.
@@ -42,11 +43,13 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private final Map<Chunk, Set<Watch>> chunks = new HashMap<>();
     private final Map<Position, Set<Watch>> blocks = new HashMap<>();
     private final Map<Position, Watch> generators = new HashMap<>();
+    private final SlimeworksEnergyPins.FuelSnapshot snapshot;
     private boolean closed;
 
-    SlimeworksEnergyIndex() { this(Thread.currentThread(), false); }
+    SlimeworksEnergyIndex() { this(Thread.currentThread(), false, null); }
 
-    private SlimeworksEnergyIndex(Thread owner, boolean recovered) {
+    private SlimeworksEnergyIndex(Thread owner, boolean recovered, SlimeworksEnergyPins.FuelSnapshot snapshot) {
+        this.snapshot = snapshot;
         this.recovered = recovered;
         this.owner = Objects.requireNonNull(owner);
     }
@@ -59,16 +62,16 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     static SlimeworksEnergyIndex recoverQuarantined(Path directory, SlimeworksEnergyRoster roster,
                                                     Thread owner) throws IOException {
         if (Thread.currentThread() == owner) throw new IllegalStateException("Recovery requires a storage worker");
-        var index = new SlimeworksEnergyIndex(owner, true);
+        var index = new SlimeworksEnergyIndex(owner, true, null);
         for (var component : SlimeworksEnergyStore.quarantineComponents(directory, roster)) {
             index.attachRecovered(component.footprint(), component.fuel(), null);
         }
         return index;
     }
 
-    static SlimeworksEnergyIndex recoverReviewed(Thread owner, SlimeworksEnergyPins.FuelSnapshot snapshot)
+    static SlimeworksEnergyIndex recoverReviewed(SlimeworksEnergyPins.FuelSnapshot snapshot)
             throws IOException {
-        var index = new SlimeworksEnergyIndex(owner, true);
+        var index = new SlimeworksEnergyIndex(snapshot.authority.owner(), true, snapshot);
         // Keep every fence, including owners without a fuel operation.
         for (var state : snapshot.states) {
             var epoch = state.componentEpoch();
@@ -107,6 +110,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private SlimeworksEnergyFuel.Evidence recoveredFuel;
         private SlimeworksEnergyPins.FuelReview recoveredReview;
         private Watch comparison;
+        private PostedRequest request;
         private boolean revoked;
         private boolean fenced;
 
@@ -140,6 +144,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private void revoke() {
             revoked = true;
             if (comparison != null) comparison.revoke();
+            if (request != null) request.cancel();
             if (reservation != null) reservation.revoke();
             if (fuel != null) fuel.invalidate();
         }
@@ -212,6 +217,42 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         return hold == null ? Optional.empty() : Optional.of(hold.recoveredReview);
     }
 
+    // Immutable worker inputs plus a single atomic gate. No live readers cross the handoff.
+    static final class PostedRequest {
+        private enum Gate { OPEN, CHECKING, CLAIMED, CANCELLED }
+        private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.OPEN);
+        final SlimeworksEnergyPins.FuelSnapshot snapshot;
+        final UUID operation;
+        final long tick;
+
+        private PostedRequest(SlimeworksEnergyPins.FuelSnapshot snapshot, UUID operation, long tick) {
+            this.snapshot = snapshot;
+            this.operation = operation;
+            this.tick = tick;
+        }
+
+        boolean begin() { return gate.compareAndSet(Gate.OPEN, Gate.CHECKING); }
+        boolean claim() { return gate.compareAndSet(Gate.CHECKING, Gate.CLAIMED); }
+        private void cancel() { gate.getAndUpdate(g -> g == Gate.CLAIMED ? g : Gate.CANCELLED); }
+    }
+
+    /** Charge the owner tick separately from the durable component tick, which spans restarts. */
+    Optional<PostedRequest> preparePostedTransfer(long ownerTick, long transferTick,
+            SlimeworksEnergyFuel.Credit credit, SlimeworksEnergyFuel.SavedOwner owner) {
+        var hold = compareSavedFuel(ownerTick, credit, owner, true);
+        if (hold == null || hold.recoveredReview.postedBalance() != credit.after() ||
+                hold.recoveredReview.reservation() != null || transferTick <= credit.debit().plan().tick())
+            return Optional.empty();
+
+        // Keep the generator and all footprint notifications routed until close.
+        // Any refusal or lost acknowledgement requires a fresh locked recovery.
+        var plan = credit.debit().plan();
+        hold.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
+        hold.request = new PostedRequest(snapshot, plan.operation(), transferTick);
+        generators.put(hold.generator, hold);
+        return Optional.of(hold.request);
+    }
+
     private Watch compareSavedFuel(long tick, SlimeworksEnergyFuel.Evidence evidence,
                                    SlimeworksEnergyFuel.SavedOwner owner, boolean requireReview) {
         requireOwner();
@@ -229,7 +270,8 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         if (requireReview && (hold == null || hold.recoveredReview == null)) return null;
         Watch watch;
         if (recovered) {
-            if (hold == null || hold.comparison != null || !evidence.equals(hold.recoveredFuel)) return null;
+            if (hold == null || hold.comparison != null || hold.request != null ||
+                    !evidence.equals(hold.recoveredFuel)) return null;
             watch = new Watch(hold.footprint, null);
             hold.comparison = watch;
         } else {

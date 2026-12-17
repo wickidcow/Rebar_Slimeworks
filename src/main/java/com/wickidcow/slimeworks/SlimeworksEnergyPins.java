@@ -83,7 +83,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             var current = readPin(root);
             if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
             var observed = observations(receipts);
-            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed, (entries, digests, states) ->
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed,
+                    (entries, digests, states, reservations) ->
                     publish(root, SlimeworksEnergyRoster.sealFuel(root.resolve("next.swr"), entries, digests)));
         });
     }
@@ -124,10 +125,31 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             var current = readPin(root);
             if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
             var observed = observations(receipts);
-            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed, (entries, digests, states) -> {
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed,
+                    (entries, digests, states, reservations) -> {
                 requireSealed(entries, digests);
                 var target = uniqueCredit(observed, operation);
                 return publish(root, SlimeworksEnergyRoster.postCredit(root.resolve("next.swr"), entries, target));
+            });
+        });
+    }
+
+    /** Offline worker only. Record a pending allocation, never an output or settlement. */
+    SlimeworksEnergyRoster reservePostedTransfer(SlimeworksEnergyIndex.PostedRequest request) throws IOException {
+        requireWorker();
+        var snapshot = request.snapshot;
+        if (!equals(snapshot.authority) || !request.begin()) throw new IOException("Invalid transfer request");
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(snapshot.pin)) throw new IOException("Stale posted energy pin");
+            return SlimeworksEnergyStore.withFuelReceipts(snapshot.checkpoints, current, snapshot.receipts,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                var credit = uniqueCredit(snapshot.receipts, request.operation);
+                var prepared = SlimeworksEnergyRoster.reservePosted(entries, credit, request.tick);
+                // A late notice cannot retract a disk write. The reservation stays frozen either way.
+                if (!request.claim()) throw new IOException("Revoked transfer request");
+                return publish(root, prepared.install(root.resolve("next.swr")));
             });
         });
     }
@@ -163,7 +185,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             var candidate = needsMove ? new SlimeworksEnergyRoster(stage, proposed.sha256()) : proposed;
             var observed = observations(receipts);
             var target = uniqueCredit(observed, operation);
-            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed, (entries, digests, states) -> {
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed,
+                    (entries, digests, states, reservations) -> {
                 requireSealed(entries, digests);
                 SlimeworksEnergyRoster.verifyPostingPredecessor(expected.sha256(), entries, target);
                 // A complete pin may have reached the page cache before its force.
@@ -188,7 +211,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
     // Diagnostic only. No writable State, new revision, permit or change to consumer rotation.
     record FuelReview(String rosterSha256, UUID operation, UUID generator, long tick, long completedTransfers,
-                      long storedBefore, long isolatedUnits, long postedBalance, Map<UUID, Long> projectedBalances) {
+                      long storedBefore, long isolatedUnits, long postedBalance, Map<UUID, Long> projectedBalances,
+                      SlimeworksEnergyTickJournal.Intent reservation) {
         FuelReview {
             projectedBalances = Map.copyOf(projectedBalances);
         }
@@ -204,16 +228,23 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     // to a second recovery by receipt equality alone.
     SlimeworksEnergyIndex recoverReviewedFuel(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts) throws IOException {
-        return SlimeworksEnergyIndex.recoverReviewed(owner, reviewSnapshot(expected, checkpoints, receipts));
+        return SlimeworksEnergyIndex.recoverReviewed(reviewSnapshot(expected, checkpoints, receipts));
     }
 
     static final class FuelSnapshot {
+        final SlimeworksEnergyPins authority;
+        final SlimeworksEnergyRoster pin;
+        final Path checkpoints;
         final List<State> states;
         final Map<UUID, SlimeworksEnergyFuel.Evidence> receipts;
         final Map<UUID, FuelReview> reviews;
 
-        private FuelSnapshot(List<State> states, Map<UUID, SlimeworksEnergyFuel.Evidence> receipts,
+        private FuelSnapshot(SlimeworksEnergyPins authority, SlimeworksEnergyRoster pin, Path checkpoints,
+                             List<State> states, Map<UUID, SlimeworksEnergyFuel.Evidence> receipts,
                              Map<UUID, FuelReview> reviews) {
+            this.authority = authority;
+            this.pin = pin;
+            this.checkpoints = checkpoints;
             this.states = List.copyOf(states);
             this.receipts = Map.copyOf(receipts);
             this.reviews = Map.copyOf(reviews);
@@ -226,7 +257,9 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             var current = readPin(root);
             if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
             var observed = observations(receipts);
-            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed, (entries, digests, states) -> {
+            var directory = checkpoints.toRealPath();
+            return SlimeworksEnergyStore.withFuelReceipts(directory, current, observed,
+                    (entries, digests, states, reservations) -> {
                 requireSealed(entries, digests);
                 var result = new HashMap<UUID, FuelReview>();
                 for (var entry : entries) {
@@ -242,9 +275,9 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     balances.put(generator, Math.addExact(plan.storedBefore(), isolated));
                     result.put(entry.epoch(), new FuelReview(current.sha256(), plan.operation(), generator,
                             plan.tick(), plan.before().completedTransfers(), plan.storedBefore(),
-                            isolated, entry.postedBalance(), balances));
+                            isolated, entry.postedBalance(), balances, reservations.get(entry.epoch())));
                 }
-                return new FuelSnapshot(states, observed, result);
+                return new FuelSnapshot(this, current, directory, states, observed, result);
             });
         });
     }

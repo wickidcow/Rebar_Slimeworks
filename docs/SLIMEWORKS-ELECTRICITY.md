@@ -195,7 +195,7 @@ A local Java 25 test halted after sealing a synthetic credit. A fresh process ma
 
 ### Reviewing sealed generator balances
 
-With writers stopped, a storage worker can call `SlimeworksEnergyPins.reviewFuel` with the expected pin, checkpoint directory and complete set of independently retained receipts. This reuses the sealing checks under the same locks for at most 32 components of 256 nodes each. Every receipt must already match its SWR v3 or v4 seal. A stale pin, missing owner, unsealed receipt or rollback of both copies fails the whole review.
+With writers stopped, a storage worker can call `SlimeworksEnergyPins.reviewFuel` with the expected pin, checkpoint directory and complete set of independently retained receipts. This reuses the sealing checks under the same locks for at most 32 components of 256 nodes each. Every receipt must already match its SWR v3, v4 or v5 seal. A stale pin, missing owner, unsealed receipt or rollback of both copies fails the whole review.
 
 Each immutable result identifies the component epoch, roster digest, operation, generator, fuel tick and completed transfer count. The projection starts from the bound checkpoint on every call. A debit adds zero. A credit adds its exact isolated units to its generator alone. Other balances and consumer rotation stay unchanged. The result cannot authorize a payment, refund or restart. There is no file update or hold release.
 
@@ -215,6 +215,16 @@ The same forced roster and pin replacement used for sealing publishes the change
 
 This records a frozen balance only. The original checkpoint, transfer turn, mirrored fuel files and restart holds stay intact. No scheduler can draw from this balance. A local Java 25 test halted a synthetic writer after posting. A fresh JVM read 20 SW-EU, rejected a second posting and left the six file hashes unchanged. The disposable Paper restart check uses a simulated save acknowledgement for the partial stack. A production save barrier, atomic handoff to the spendable ledger and recovery from physical inventory crashes are still required.
 
+### Reserving a transfer against a posted credit
+
+This offline step records one pending transfer per posted component. Stop writers and back up the world, authority and checkpoints together. Retain the trusted pin and complete independent receipts. Start with a fresh `recoverReviewedFuel` snapshot. On the owner thread, `preparePostedTransfer(ownerTick, transferTick, credit, owner)` shares the four-attempt budget and checks the loaded footprint, saved debit and exact credit. The durable transfer tick must follow the fuel tick even after restart. Keep the index attached to lifecycle notices. Fuel changes, conflicting admission, block changes, chunk or world unload and shutdown can cancel the request until the worker claims it.
+
+The storage worker calls `reservePostedTransfer` once. Under the authority and component locks it checks the captured pin, every seal and the unique operation. It replaces the generator balance in a temporary copy with the absolute posting and runs the SWE v2 allocation policy at the existing consumer turn. The generator must contribute. The worker claims the request immediately before staging the forced roster and pin replacement. A later notice cannot undo that claim. All components remain quarantined. After any refusal or uncertain acknowledgement, recover and review again. Never retry a fuel debit.
+
+SWR v5 adds an eight-byte transfer tick and a 32-byte pending state digest to each v4 row (168 bytes per owner, 5,384 bytes total at 32 owners). Unreserved rows use tick -1 and a zero digest. Older readers reject v5. Recovery reconstructs the allocation from the sealed checkpoint and credit, then verifies the balances, movements, admissions and consumption against the digest. Preserve the v2 allocation policy for replay. `FuelReview.reservation()` exposes the immutable intent or returns null. The posted balance is the input to that reservation. Neither amount is spendable. No machine output, physical buffer update, checkpoint advance or turn change occurs.
+
+An interrupted reservation stays blocked for offline investigation. Posting completion cannot finish a reservation. A local Java 25 synthetic writer halted after publication with 32 owners. A second JVM recovered a 5 SW-EU reservation against 10 posted units, refused another reservation and left all 68 file hashes unchanged. This does not test a physical world save or power loss.
+
 ### Completing an interrupted generator posting
 
 Normal startup, review and writes still refuse a staged pin. Only an offline storage worker may call `SlimeworksEnergyPins.finishInterruptedPost`. Stop all writers and back up the authority, checkpoints and world together first. Retain the original pin independently **before** posting, along with the complete verified receipt set and target operation UUID. Never reconstruct those inputs from the interrupted files.
@@ -224,7 +234,7 @@ Completion requires a complete 32-byte `next.pin` and an `active.pin` matching t
 - **Before the roster rename**, `owners.swr` must still match the predecessor and `next.swr` must match the pending pin. The worker verifies both before atomically replacing the roster.
 - **After the roster rename**, `next.swr` must be absent and `owners.swr` must match the pending pin. Only the pin rename remains.
 
-Under the authority and component locks the worker checks every owner, checkpoint, seal and mirrored receipt. Clearing just the target balance in memory and hashing the resulting v3 or v4 encoding must reproduce the exact predecessor digest, including every other posting. A rehashed but incorrect balance fails the independent credit check.
+Under the authority and component locks the worker checks every owner, checkpoint, seal and mirrored receipt. Clearing just the target balance in memory and hashing the resulting v3, v4 or v5 encoding must reproduce the exact predecessor digest, including every other posting and reservation. A rehashed but incorrect balance fails the independent credit check.
 
 The worker forces the staged files and directory, rechecks the evidence, forces the directory after each remaining rename and reads back the installed pair. Missing or partial pins, conflicting rosters and unexpected staging files block completion. Preserve the files for offline review. Never retry the physical debit. No checkpoint, fuel file, physical slot or scheduling permission changes.
 
