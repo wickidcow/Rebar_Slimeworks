@@ -35,6 +35,18 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     private static final HexFormat HEX = HexFormat.of();
 
     record Entry(UUID epoch, long floor, String installations, String floorState) {
+        void verifyCheckpoint(SlimeworksEnergyCheckpoint.Decoded checkpoint) throws IOException {
+            var current = checkpoint.current();
+            verify(current);
+            var transfer = checkpoint.transfer();
+            if (floorState == null || current.storeRevision() == floor || transfer == null) return;
+
+            // Only the latest transfer survives. Compare its retained predecessor
+            // at the floor, never a plan recomputed with a newer rotation policy.
+            if (transfer.before().storeRevision() == floor) verify(transfer.before());
+            else if (transfer.pending().storeRevision() == floor) verify(transfer.pending());
+        }
+
         void verify(State current) throws IOException {
             if (!epoch.equals(current.componentEpoch()) || current.storeRevision() < floor
                     || !installations.equals(HEX.formatHex(identity(current))))

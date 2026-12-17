@@ -121,11 +121,15 @@ class SlimeworksEnergyTickJournalTest {
         }
     }
 
-    @Test void previousPendingImageKeepsItsOriginalPayeeInQuarantine(@TempDir Path dir, @TempDir Path owners) throws Exception {
-        var bytes = historical(
+    private static byte[] historicalPending() throws IOException {
+        return historical(
                 "eJwLDndlZIAALigtAqUZ/kMBlMsOpTmRxJnR5FKgNEw8GUp7QHS6u/q5BjmG+AfhshIK2BgwAcyKVCxWMMKt4H"
                 + "D29wsO9XUNYiAOsGKxIQ2LDUxUsYEVjxpYNKAHJbqrsKmFy2msSDD9/f5P9KfdN9S25rpPk90zbavAx+nh/asu"
                 + "sfb8Ly8EAHV8L2o=");
+    }
+
+    @Test void previousPendingImageKeepsItsOriginalPayeeInQuarantine(@TempDir Path dir, @TempDir Path owners) throws Exception {
+        var bytes = historicalPending();
         var file = Files.write(dir.resolve(EPOCH + ".swe"), bytes);
         Files.createFile(dir.resolve(EPOCH + ".lock"));
         try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 1)) {
@@ -148,11 +152,33 @@ class SlimeworksEnergyTickJournalTest {
         assertArrayEquals(bytes, Files.readAllBytes(file));
     }
 
-    @Test void previousSettlementAdvancesOnlyOnFreshReservation(@TempDir Path dir) throws Exception {
-        var bytes = historical(
+    private static byte[] historicalSettlement() throws IOException {
+        return historical(
                 "eJwLDndlZIAALigtAqUZ/kMBlMsOpTmhNAcQM6PJpUBpmHgylPaA6HR39XMNcgzxD8JlJRSwMWACmBWpWKxghF"
                 + "vB4ezvFxzq6xrEQBxgxWJDGhYbmKhiAyseNbBoQA9KdFdhUwuXu37q6YsT4v8rfoX8a9/KnnrXdipbbufJ5KVH"
                 + "eCVtWCIKfwAA6fomsw==");
+    }
+
+    @Test void settledImageMustHonorThePinnedHistoricalPayee(@TempDir Path dir, @TempDir Path owners) throws Exception {
+        var pending = SlimeworksEnergyCheckpoint.restore(historicalPending(), EPOCH);
+        var pin = SlimeworksEnergyRoster.create(owners.resolve("historical.swr"), List.of(pending));
+        var file = Files.write(dir.resolve(EPOCH + ".swe"), historicalSettlement());
+        Files.createFile(dir.resolve(EPOCH + ".lock"));
+        assertEquals(1, SlimeworksEnergyStore.quarantineComponents(dir, pin).size());
+
+        // Both versions reach exactly the same state, but pay different consumers at tick 9.
+        var before = new SlimeworksEnergyTickJournal.State(EPOCH, 0, -1, pending.topologyRevision(),
+                SlimeworksEnergyTickJournal.Phase.READY, pending.nodes(), null);
+        var alternate = SlimeworksEnergyCheckpoint.transfer(SlimeworksEnergyCheckpoint.canonical(before, 9), 8);
+        assertEquals(SlimeworksEnergyCheckpoint.restore(historicalSettlement(), EPOCH),
+                SlimeworksEnergyCheckpoint.restore(alternate, EPOCH));
+        Files.write(file, alternate);
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.quarantineComponents(dir, pin));
+        assertArrayEquals(alternate, Files.readAllBytes(file));
+    }
+
+    @Test void previousSettlementAdvancesOnlyOnFreshReservation(@TempDir Path dir) throws Exception {
+        var bytes = historicalSettlement();
         var file = Files.write(dir.resolve(EPOCH + ".swe"), bytes);
         Files.createFile(dir.resolve(EPOCH + ".lock"));
         SlimeworksEnergyStore.Receipt receipt;

@@ -261,8 +261,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
                                       Set<String> allowed, List<Recovered> components) throws IOException {
         if (epochs.hasNext()) {
             var next = epochs.next();
-            try (var store = new SlimeworksEnergyStore(directory, next.epoch(), null, next.floor(), true)) {
-                next.verify(store.state);
+            try (var store = new SlimeworksEnergyStore(directory, next.epoch(), null, next.floor(), true, next)) {
                 components.add(new Recovered(new Footprint(store.state), store.recoveredFuel()));
                 collectLocked(directory, epochs, allowed, components);
                 store.verifyImage();
@@ -324,6 +323,11 @@ final class SlimeworksEnergyStore implements AutoCloseable {
 
     private SlimeworksEnergyStore(Path root, UUID epoch, byte[] initial, long floor, boolean inspectOnly)
             throws IOException {
+        this(root, epoch, initial, floor, inspectOnly, null);
+    }
+
+    private SlimeworksEnergyStore(Path root, UUID epoch, byte[] initial, long floor, boolean inspectOnly,
+                                  SlimeworksEnergyRoster.Entry owner) throws IOException {
         directory = root.toRealPath();
         file = directory.resolve(epoch + ".swe");
         staging = directory.resolve(epoch + ".pending");
@@ -349,7 +353,9 @@ final class SlimeworksEnergyStore implements AutoCloseable {
                 install();
             }
             image = read(file);
-            state = SlimeworksEnergyCheckpoint.restore(image, epoch);
+            var checkpoint = SlimeworksEnergyCheckpoint.decode(image, epoch);
+            if (owner != null) owner.verifyCheckpoint(checkpoint);
+            state = checkpoint.current();
             if (state.storeRevision() < floor) throw new IOException("Energy checkpoint rolled back");
             opened = true;
         } catch (OverlappingFileLockException busy) {

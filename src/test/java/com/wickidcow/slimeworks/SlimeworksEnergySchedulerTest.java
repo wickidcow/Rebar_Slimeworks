@@ -464,6 +464,40 @@ class SlimeworksEnergySchedulerTest {
         assertArrayEquals(substitute, Files.readAllBytes(path));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"reservation", "settlement", "differentTick"})
+    void aNewerTransferMustMatchItsPinnedPredecessor(String scenario) throws Exception {
+        var pair = new Pair(1, 0);
+        var original = request(pair);
+        original.store().close();
+        var before = original.before();
+        var ticket = SlimeworksEnergyCheckpoint.canonical(before, 1);
+        boolean pinnedPending = scenario.equals("differentTick");
+        var pin = roster(pinnedPending ? ticket.pending() : before);
+        var g = pair.generator;
+        var inflated = new Node(g.installation(), g.world(), g.x(), g.y(), g.z(), g.kind(),
+                20, g.capacity(), g.maxInput(), g.maxOutput(), 0, 0);
+        var fork = new State(pair.epoch, 0, -1, before.topologyRevision(), Phase.READY,
+                Map.of(g.installation(), inflated, pair.consumer.installation(), pair.consumer), null);
+        var alternate = pinnedPending ? SlimeworksEnergyCheckpoint.canonical(before, 2)
+                : SlimeworksEnergyCheckpoint.canonical(fork, 1);
+        long revision = scenario.equals("reservation") ? -1 : 8;
+        var bytes = SlimeworksEnergyCheckpoint.transfer(alternate, revision);
+        var file = Files.write(directory.resolve(pair.epoch + ".swe"), bytes);
+        // Valid in isolation, with the same installation identities and a higher revision.
+        var entry = pin.read().getFirst();
+        var current = SlimeworksEnergyCheckpoint.restore(bytes, pair.epoch);
+        assertTrue(current.storeRevision() > entry.floor());
+        entry.verify(current);
+        assertThrows(IOException.class, () -> recover(pin));
+        assertArrayEquals(bytes, Files.readAllBytes(file));
+
+        Files.write(file, SlimeworksEnergyCheckpoint.transfer(ticket, revision));
+        try (var restored = recover(pin)) {
+            assertTrue(restored.observe(before).isEmpty());
+        }
+    }
+
     @Test void advancingAnotherOwnerCannotReplaceAnUnchangedPendingTransfer() throws Exception {
         var a = request(new Pair(1, 0)).before();
         var b = request(new Pair(2, 16)).before();

@@ -121,6 +121,14 @@ final class SlimeworksEnergyCheckpoint {
     }
 
     static State restore(byte[] image, UUID epoch) throws IOException {
+        return decode(image, epoch).current();
+    }
+
+    // Initial images have no transfer. Retain the version-specific ticket only
+    // through inspection so recovery can check the recorded payees.
+    record Decoded(State current, Ticket transfer) {}
+
+    static Decoded decode(byte[] image, UUID epoch) throws IOException {
         if (image.length > MAX_BYTES) throw new IOException("Oversized checkpoint");
         try (var in = new DataInputStream(new ByteArrayInputStream(image))) {
             int format = in.readInt();
@@ -142,11 +150,12 @@ final class SlimeworksEnergyCheckpoint {
             var before = new State(epoch, store, last, topology, Phase.READY, nodes, null);
             byte[] expected;
             State result;
+            Ticket ticket = null;
             if (tick == -1) {
                 expected = initial(before, format);
                 result = before;
             } else {
-                var ticket = canonical(before, tick, format);
+                ticket = canonical(before, tick, format);
                 expected = encode(format, before, ticket.pending().pending(), revision);
                 result = revision == -1 ? SlimeworksEnergyTickJournal.onRestart(ticket.pending())
                         : settled(ticket, revision);
@@ -154,7 +163,7 @@ final class SlimeworksEnergyCheckpoint {
             // Never allocate from untrusted flow counts. Compare every byte of
             // the canonical plan, balances and digest before returning a state.
             if (!Arrays.equals(image, expected)) throw new IOException("Inconsistent energy checkpoint");
-            return result;
+            return new Decoded(result, ticket);
         } catch (IllegalArgumentException invalid) {
             throw new IOException("Invalid energy checkpoint", invalid);
         }
