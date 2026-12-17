@@ -315,24 +315,34 @@ final class EnergyTileNativeChecks {
         Object submission = restart ? null : ((Optional<?>) invoke(index, "prepareFuel",
                 new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), type("SlimeworksEnergyFuel$Reader")},
                 ledger, operation, 8L, input, owner)).orElseThrow();
-        return new FuelReceiptNativeChecks.Trial(epoch, ledger, submission, debit, evidence -> {
-            try {
-                if (Bukkit.getWorld(block.getWorld().getUID()) != block.getWorld() ||
-                        !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
-                    throw new AssertionError("Debit fixture unloaded during worker handoff");
-                if (!restart) {
-                    var signature = new Class<?>[]{long.class, evidence.getClass(), type("SlimeworksEnergyFuel$Owner")};
-                    if (!(boolean) invoke(index, "debitFuel", signature, 9L, evidence, owner) ||
-                            (boolean) invoke(index, "debitFuel", signature, 9L, evidence, owner) || version.get() != 12)
-                        throw new AssertionError("Forced reservation did not debit exactly once");
-                    checkStock(block, count - 1, 2);
-                }
-                checkDebit(block, id, count, generator, idle, allowed, plan, debit,
-                        restart ? (FuelReceiptNativeChecks.Review) evidence : null);
-                finish.run();
-            } finally {
-                if (index != null) invoke(index, "close", new Class<?>[0]);
+        // Inject a test-only save acknowledgement for the partial stack. The empty
+        // stack remains debit-only. Neither test supplies a production save barrier.
+        Object expected = count == 4 ? construct(type("SlimeworksEnergyFuel$Credit"),
+                new Class<?>[]{debit.getClass(), long.class, long.class, long.class}, debit, 10L, 10L, 20L) : debit;
+        return new FuelReceiptNativeChecks.Trial(epoch, id, ledger, submission, debit, expected, evidence -> {
+            if (Bukkit.getWorld(block.getWorld().getUID()) != block.getWorld() ||
+                    !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
+                throw new AssertionError("Debit fixture unloaded during worker handoff");
+            if (!restart) {
+                var signature = new Class<?>[]{long.class, evidence.getClass(), type("SlimeworksEnergyFuel$Owner")};
+                if (!(boolean) invoke(index, "debitFuel", signature, 9L, evidence, owner) ||
+                        (boolean) invoke(index, "debitFuel", signature, 9L, evidence, owner) || version.get() != 12)
+                    throw new AssertionError("Forced reservation did not debit exactly once");
+                checkStock(block, count - 1, 2);
             }
+            checkDebit(block, id, count, generator, idle, allowed, plan, debit,
+                    restart ? (FuelReceiptNativeChecks.Review) evidence : null);
+            finish.run();
+        }, restart || count != 4 ? null : hold -> {
+            Object saved = invoke(idle, "savedCoal", new Class<?>[]{debit.getClass(), LongSupplier.class, Supplier.class},
+                    debit, (LongSupplier) version::get, (Supplier<Object>) () -> debit);
+            var signature = new Class<?>[]{long.class, hold.getClass(), type("SlimeworksEnergyFuel$SavedOwner")};
+            if (!(boolean) invoke(index, "confirmFuelSave", signature, 10L, hold, saved) ||
+                    (boolean) invoke(index, "confirmFuelSave", signature, 10L, hold, saved))
+                throw new AssertionError("Expected one confirmation for the marked partial stack");
+            checkStock(block, count - 1, 2);
+        }, () -> {
+            if (index != null) invoke(index, "close", new Class<?>[0]);
         });
     }
 
@@ -352,7 +362,8 @@ final class EnergyTileNativeChecks {
         BooleanSupplier matches = () -> debit.equals(invoke(saved, "savedDebit", signature, id, 4));
         if (matches.getAsBoolean()) throw new AssertionError("Tile alone proved a saved debit");
         if (recovered == null) return;
-        Object diskDebit = recovered.evidence();
+        Object receipt = recovered.evidence();
+        Object diskDebit = count == 4 ? invoke(receipt, "debit", new Class<?>[0]) : receipt;
 
         // Compare the worker's actual receipt with the independently reconstructed chunk witness.
         if (!debit.equals(diskDebit)) throw new AssertionError("Fuel journal and world disagree");
@@ -360,15 +371,15 @@ final class EnergyTileNativeChecks {
         long tick = Bukkit.getCurrentTick();
         var review = new Class<?>[]{long.class, type("SlimeworksEnergyFuel$Evidence"),
                 type("SlimeworksEnergyFuel$SavedOwner")};
-        BooleanSupplier agrees = () -> (boolean) invoke(index, "matchesSavedFuel", review, tick, diskDebit, saved);
+        BooleanSupplier agrees = () -> (boolean) invoke(index, "matchesSavedFuel", review, tick, receipt, saved);
         if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a tile without save proof");
         proof.set(true);
         if (!agrees.getAsBoolean()) throw new AssertionError("Restart rejected a matching saved debit");
         revision.incrementAndGet();
         if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a newer slot revision");
         revision.set(12);
-        if ((boolean) invoke(index, "matchesSavedFuel", review, tick, plan, saved))
-            throw new AssertionError("Intent alone established a debit");
+        if ((boolean) invoke(index, "matchesSavedFuel", review, tick, count == 4 ? debit : plan, saved))
+            throw new AssertionError("Earlier receipt stage accepted");
         if ((boolean) invoke(index, "watchingFuel", new Class<?>[0]))
             throw new AssertionError("Restart left a fuel watch attached");
         Object component = invokeStatic(type("SlimeworksEnergyTopology"), "discover",

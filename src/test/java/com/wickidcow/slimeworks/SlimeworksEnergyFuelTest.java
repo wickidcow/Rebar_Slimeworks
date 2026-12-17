@@ -446,6 +446,9 @@ class SlimeworksEnergyFuelTest {
                 Files.write(marker, debit);
                 Files.write(pending, debit);
                 assertEquals(live.saved, SlimeworksEnergyStore.inspectFuelEvidence(root, EPOCH, 0));
+                // Even an independent observation matching the older bytes cannot downgrade the pin.
+                assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                        () -> worker(() -> pins.reviewFuel(sealed, root, List.of(live.saved)))).getCause());
             }
             case "replace" -> {
                 var other = new Plan(live.start(), UUID.randomUUID(), 8, live.saved.plan().input());
@@ -464,6 +467,8 @@ class SlimeworksEnergyFuelTest {
         }
         var reopened = new SlimeworksEnergyPins(pins.directory(), Thread.currentThread());
         if (!mode.equals("intact")) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> reopened.reviewFuel(sealed, root, List.of(credit)))).getCause());
             var failure = assertThrows(ExecutionException.class, () -> worker(() -> reopened.recover(root)));
             assertInstanceOf(IOException.class, failure.getCause());
         } else {
@@ -476,6 +481,61 @@ class SlimeworksEnergyFuelTest {
         assertArrayEquals(bytes, Files.readAllBytes(image));
         assertEquals(1, live.calls);
         assertEquals(10, live.generator.stored());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"debit", "credit"})
+    void sealedReviewPreservesTransferTurnAndNeverPaysOrReleases(String stage) throws Exception {
+        var root = Files.createDirectory(dir.resolve("components"));
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var live = new Live();
+        var initial = live.start();
+        var first = worker(() -> pins.provision(List.of(initial)));
+        var ticket = SlimeworksEnergyCheckpoint.canonical(initial, 8);
+        SlimeworksEnergyFuel.Evidence receipt;
+        try (var store = SlimeworksEnergyStore.create(root, initial);
+             var index = new SlimeworksEnergyIndex()) {
+            assertTrue(store.reserve(ticket).revalidate(EPOCH, live));
+            var before = store.settle(ticket, 18).after();
+            live.generator = before.nodes().get(GEN);
+            live.revision = 18;
+            var hold = store.reserveFuel(index.prepareFuel(before, OP, 9, live.slot, live).orElseThrow());
+            assertTrue(index.debitFuel(9, hold, live));
+            live.saved = store.recordFuelDebit(hold);
+            if (stage.equals("credit")) {
+                assertTrue(index.confirmFuelSave(10, hold, live));
+                receipt = store.recordFuelCredit(hold);
+            } else {
+                receipt = live.saved;
+            }
+        }
+
+        var expected = List.of(receipt);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.reviewFuel(first, root, expected))).getCause());
+        var sealed = worker(() -> pins.sealFuel(first, root, expected));
+        assertThrows(IllegalStateException.class, () -> pins.reviewFuel(sealed, root, expected));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.reviewFuel(first, root, expected))).getCause());
+        SlimeworksEnergyFuel.Evidence wrong = stage.equals("credit")
+                ? live.saved : SlimeworksEnergyFuel.Credit.forDebit(live.saved);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.reviewFuel(sealed, root, List.of(wrong)))).getCause());
+
+        var files = List.of(root.resolve(EPOCH + ".swe"), root.resolve(EPOCH + ".pending"),
+                root.resolve(EPOCH + ".lock"), sealed.file(), pins.directory().resolve("active.pin"));
+        var original = new ArrayList<byte[]>();
+        for (var file : files) original.add(Files.readAllBytes(file));
+        var review = worker(() -> pins.reviewFuel(sealed, root, expected));
+        long isolated = stage.equals("credit") ? 10 : 0;
+        assertEquals(Map.of(EPOCH, new SlimeworksEnergyPins.FuelReview(sealed.sha256(), OP, GEN, 9, 1,
+                5, isolated, Map.of(GEN, 5 + isolated, LOAD, 0L))), review);
+        assertThrows(UnsupportedOperationException.class, review::clear);
+        assertThrows(UnsupportedOperationException.class, () -> review.get(EPOCH).projectedBalances().clear());
+        assertEquals(review, worker(() -> pins.reviewFuel(sealed, root, expected)));
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(root, EPOCH, 2));
+        for (int i = 0; i < files.size(); i++) assertArrayEquals(original.get(i), Files.readAllBytes(files.get(i)));
+        assertEquals(1, live.calls);
     }
 
     @Test void fullRosterBindsOnlyTheObservedDebitWithoutChangingOwnerFloors() throws Exception {
@@ -585,6 +645,8 @@ class SlimeworksEnergyFuelTest {
         receipt.write(SlimeworksEnergyFuel.debitTrailer(second, intent));
         Files.write(root.resolve(epoch + ".lock"), receipt.toByteArray());
         Files.write(root.resolve(epoch + ".pending"), receipt.toByteArray());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.reviewFuel(first, root, List.of(live.saved, second)))).getCause());
         var missing = assertThrows(ExecutionException.class,
                 () -> worker(() -> pins.sealFuel(first, root, List.of(second))));
         assertInstanceOf(IOException.class, missing.getCause());
@@ -602,6 +664,9 @@ class SlimeworksEnergyFuelTest {
         Files.write(marker, saved);
         var both = worker(() -> pins.sealFuel(first, root, List.of(second, live.saved)));
         assertEquals(2, both.read().stream().filter(row -> row.fuelDigest() != null).count());
+        assertEquals(2, worker(() -> pins.reviewFuel(both, root, List.of(live.saved, second))).size());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.reviewFuel(both, root, List.of(live.saved)))).getCause());
         try (var index = worker(() -> pins.recover(root))) {
             assertTrue(index.matchesSavedFuel(1, live.saved, live));
             assertTrue(index.observe(state).isEmpty());

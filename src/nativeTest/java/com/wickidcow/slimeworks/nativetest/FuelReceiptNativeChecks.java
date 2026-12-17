@@ -6,6 +6,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -30,7 +31,8 @@ final class FuelReceiptNativeChecks {
 
     record Review(Object index, Object evidence) {}
 
-    record Trial(UUID epoch, Object ledger, Object submission, Object expected, Consumer<Object> owner) {}
+    record Trial(UUID epoch, UUID generator, Object ledger, Object submission, Object debit, Object expected,
+                 Consumer<Object> owner, Consumer<Object> confirm, Runnable close) {}
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
         Path root = plugin.getDataFolder().toPath().resolve("fuel-receipts");
@@ -51,6 +53,12 @@ final class FuelReceiptNativeChecks {
                         if (entries.size() != 2 || entries.stream().anyMatch(entry ->
                                 invoke(entry, "fuelDigest", new Class<?>[0]) == null))
                             throw new AssertionError("Missing trusted generator receipts after restart");
+                        var balances = (Map<?, ?>) invoke(pins, "reviewFuel",
+                                new Class<?>[]{pinned.getClass(), Path.class, List.class},
+                                pinned, root, List.of(partial.expected(), empty.expected()));
+                        if (balances.size() != 2) throw new AssertionError("Incomplete generator balance review");
+                        checkBalance(balances, partial, 10L);
+                        checkBalance(balances, empty, 0L);
                         Object index = invoke(pins, "recover", new Class<?>[]{Path.class}, root);
                         try {
                             for (var trial : List.of(partial, empty)) {
@@ -84,6 +92,7 @@ final class FuelReceiptNativeChecks {
                     try {
                         release.run();
                         if (result != null) throw result;
+                        if (restart) plugin.getLogger().info("SLIMEWORKS_NATIVE_ENERGY_ISOLATED_CREDIT_RESTART_PASS");
                         plugin.getLogger().info(restart ? "SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS"
                                 : "SLIMEWORKS_NATIVE_ENERGY_DEBIT_STAGED");
                         done.run();
@@ -98,13 +107,30 @@ final class FuelReceiptNativeChecks {
         }
     }
 
+    private static void checkBalance(Map<?, ?> balances, Trial trial, long isolated) {
+        Object row = balances.get(trial.epoch());
+        if (row == null || !trial.generator().equals(invoke(row, "generator", new Class<?>[0])) ||
+                (long) invoke(row, "storedBefore", new Class<?>[0]) != 10L ||
+                (long) invoke(row, "isolatedUnits", new Class<?>[0]) != isolated ||
+                (long) invoke(row, "completedTransfers", new Class<?>[0]) != 0L ||
+                !Map.of(trial.generator(), 10L + isolated).equals(invoke(row, "projectedBalances", new Class<?>[0])))
+            throw new AssertionError("Wrong isolated generator balance");
+    }
+
     private static void stage(JavaPlugin plugin, Path root, Trial trial) throws Exception {
         try (var store = (AutoCloseable) invokeStatic(STORE, "create",
                 new Class<?>[]{Path.class, STATE}, root, trial.ledger())) {
             Object hold = invoke(store, "reserveFuel", new Class<?>[]{PREPARED}, trial.submission());
             onOwner(plugin, () -> trial.owner().accept(hold));
             Object recorded = invoke(store, "recordFuelDebit", new Class<?>[]{HOLD}, hold);
-            if (!trial.expected().equals(recorded)) throw new AssertionError("Unexpected forced debit");
+            if (!trial.debit().equals(recorded)) throw new AssertionError("Unexpected forced debit");
+            if (trial.confirm() != null) {
+                onOwner(plugin, () -> trial.confirm().accept(hold));
+                Object credit = invoke(store, "recordFuelCredit", new Class<?>[]{HOLD}, hold);
+                if (!trial.expected().equals(credit)) throw new AssertionError("Unexpected isolated credit");
+            }
+        } finally {
+            onOwner(plugin, trial.close()::run);
         }
         inspect(root, trial);
     }
@@ -112,7 +138,7 @@ final class FuelReceiptNativeChecks {
     private static Object inspect(Path root, Trial trial) {
         Object evidence = invokeStatic(STORE, "inspectFuelEvidence",
                 new Class<?>[]{Path.class, UUID.class, long.class}, root, trial.epoch(), 0L);
-        if (!trial.expected().equals(evidence)) throw new AssertionError("Missing or changed debit on disk");
+        if (!trial.expected().equals(evidence)) throw new AssertionError("Missing or changed fuel receipt on disk");
         return evidence;
     }
 

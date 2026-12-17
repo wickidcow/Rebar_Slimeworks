@@ -10,6 +10,7 @@ import java.nio.file.*;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -81,20 +82,69 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         return locked(root -> {
             var current = readPin(root);
             if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
-            var observed = new HashMap<UUID, SlimeworksEnergyFuel.Evidence>();
-            for (var receipt : receipts) {
-                var debit = switch (receipt) {
-                    case SlimeworksEnergyFuel.Debit d -> d;
-                    case SlimeworksEnergyFuel.Credit c -> c.debit();
-                    case null, default -> throw new IOException("Expected recorded fuel debit or credit");
-                };
-                if (observed.size() >= SlimeworksEnergyIndex.MAX_RESERVATIONS
-                        || observed.put(debit.plan().before().componentEpoch(), receipt) != null)
-                    throw new IOException("Duplicate or excessive fuel owners");
-            }
-            if (observed.isEmpty() || observed.size() != receipts.size()) throw new IOException("Missing fuel receipts");
-            return SlimeworksEnergyStore.sealFuel(checkpoints, current, observed, (entries, digests) ->
+            var observed = observations(receipts);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed, (entries, digests) ->
                     publish(root, SlimeworksEnergyRoster.sealFuel(root.resolve("next.swr"), entries, digests)));
+        });
+    }
+
+    private static SlimeworksEnergyFuel.Debit debitOf(SlimeworksEnergyFuel.Evidence receipt) throws IOException {
+        return switch (receipt) {
+            case SlimeworksEnergyFuel.Debit d -> d;
+            case SlimeworksEnergyFuel.Credit c -> c.debit();
+            case null, default -> throw new IOException("Expected recorded fuel debit or credit");
+        };
+    }
+
+    private static Map<UUID, SlimeworksEnergyFuel.Evidence> observations(List<SlimeworksEnergyFuel.Evidence> receipts)
+            throws IOException {
+        var observed = new HashMap<UUID, SlimeworksEnergyFuel.Evidence>();
+        for (var receipt : receipts) {
+            var debit = debitOf(receipt);
+            if (observed.size() >= SlimeworksEnergyIndex.MAX_RESERVATIONS
+                    || observed.put(debit.plan().before().componentEpoch(), receipt) != null)
+                throw new IOException("Duplicate or excessive fuel owners");
+        }
+        if (observed.isEmpty() || observed.size() != receipts.size()) throw new IOException("Missing fuel receipts");
+        return observed;
+    }
+
+    // Diagnostic only. No writable State, new revision, permit or change to consumer rotation.
+    record FuelReview(String rosterSha256, UUID operation, UUID generator, long tick, long completedTransfers,
+                      long storedBefore, long isolatedUnits, Map<UUID, Long> projectedBalances) {
+        FuelReview {
+            projectedBalances = Map.copyOf(projectedBalances);
+        }
+    }
+
+    /** Compare a complete independent receipt set with the sealed roster, under all owner locks. */
+    Map<UUID, FuelReview> reviewFuel(SlimeworksEnergyRoster expected, Path checkpoints,
+                                     List<SlimeworksEnergyFuel.Evidence> receipts) throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
+            var observed = observations(receipts);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed, (entries, digests) -> {
+                var result = new HashMap<UUID, FuelReview>();
+                for (var entry : entries) {
+                    if (!Objects.equals(entry.fuelDigest(), digests.get(entry.epoch())))
+                        throw new IOException("Unsealed or changed fuel receipt");
+                    if (entry.fuelDigest() == null) continue;
+
+                    var receipt = observed.get(entry.epoch());
+                    var plan = debitOf(receipt).plan();
+                    long isolated = receipt instanceof SlimeworksEnergyFuel.Credit c ? c.units() : 0;
+                    var generator = plan.input().generator();
+                    var balances = new HashMap<UUID, Long>();
+                    plan.before().nodes().forEach((id, node) -> balances.put(id, node.stored()));
+                    // A debit alone contributes zero. Always start from the bound checkpoint.
+                    balances.put(generator, Math.addExact(plan.storedBefore(), isolated));
+                    result.put(entry.epoch(), new FuelReview(current.sha256(), plan.operation(), generator,
+                            plan.tick(), plan.before().completedTransfers(), plan.storedBefore(),
+                            isolated, balances));
+                }
+                return Map.copyOf(result);
+            });
         });
     }
 
