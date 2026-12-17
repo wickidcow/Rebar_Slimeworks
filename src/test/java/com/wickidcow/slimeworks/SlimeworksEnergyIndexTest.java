@@ -298,6 +298,52 @@ class SlimeworksEnergyIndexTest {
         }
     }
 
+    @Test void lastBlastTargetAtLimitVetoesStagedSettlementAndKeepsRestartFenced() throws IOException {
+        var ticket = proposal(WORLD, 0, 1, 1, 1);
+        var epoch = ticket.before().componentEpoch();
+        var distant = transfer(WORLD, 12, 2, 2);
+        assertTrue(distant.admit(index));
+        var directory = Files.createDirectory(root.resolve("blast"));
+        var ledger = directory.resolve(epoch + ".swe");
+        byte[] pending;
+        try (var store = SlimeworksEnergyStore.create(directory, ticket.before())) {
+            var watch = store.reserve(ticket);
+            assertTrue(index.admit(watch, epoch, pairFor(ticket)));
+            pending = Files.readAllBytes(ledger);
+            var staged = store.stageSettlement(ticket, 8);
+            var targets = new ArrayList<Position>();
+            for (int i = 1; i < SlimeworksEnergyIndex.MAX_EXPLOSION_BLOCKS; i++)
+                targets.add(new Position(WORLD, i, 90, 0));
+            targets.add(new Position(WORLD, -1, 64, 0)); // Empty face across the chunk boundary.
+            index.explosion(WORLD, List.copyOf(targets), p -> p);
+            assertEquals(Notice.REVOKED, watch.notice());
+            assertThrows(IOException.class, () -> store.commitSettlement(staged));
+            assertTrue(index.complete(distant.settle()));
+        }
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(directory, epoch, 1));
+        assertTrue(Files.exists(directory.resolve(epoch + ".pending")));
+        assertArrayEquals(pending, Files.readAllBytes(ledger));
+    }
+
+    @Test void oversizedBlastSkipsTraversalAndRevokesOnlyItsWorld() {
+        var queued = index.observe(proposal(WORLD, 0, 1, 1, 1).before()).orElseThrow();
+        var waiting = index.schedule(1, proposal(WORLD, 100, 2, 2, 1)).orElseThrow();
+        var other = index.observe(proposal(OTHER, 0, 3, 3, 1).before()).orElseThrow();
+        var huge = java.util.Collections.nCopies(Integer.MAX_VALUE, 1);
+        index.explosion(WORLD, huge, ignored -> fail("Oversized list was traversed"));
+        assertTrue(queued.revoked());
+        assertEquals(Notice.REVOKED, waiting.notice());
+        assertFalse(other.revoked());
+    }
+
+    @Test void malformedBlastCannotLeaveTheOriginWorldApproved() {
+        var local = index.observe(proposal(WORLD, 0, 1, 1, 1).before()).orElseThrow();
+        var other = index.observe(proposal(OTHER, 0, 2, 2, 1).before()).orElseThrow();
+        index.explosion(WORLD, List.of(new Position(OTHER, 0, 64, 0)), p -> p);
+        assertTrue(local.revoked());
+        assertFalse(other.revoked());
+    }
+
     @Test void sharedEmptyFaceRevokesBothNeighborsWithoutAffectingOtherComponents() throws Exception {
         var left = transfer(WORLD, 0, 1, 1);
         var right = transfer(WORLD, 3, 2, 2);

@@ -7,8 +7,10 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
@@ -66,6 +68,19 @@ final class SlimeworksEnergyLifecycle implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBlockExplosion(BlockExplodeEvent event) {
+        // The source may already be air and absent from the affected list.
+        Position source = position(event.getBlock());
+        index.blockChanged(source);
+        index.explosion(source.world(), event.blockList(), SlimeworksEnergyLifecycle::position);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEntityExplosion(EntityExplodeEvent event) {
+        index.explosion(event.getLocation().getWorld().getUID(), event.blockList(), SlimeworksEnergyLifecycle::position);
+    }
+
     // These notifications veto a proposal even if the same stack reappears.
     // They neither cancel vanilla actions nor infer how many items moved.
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -83,8 +98,7 @@ final class SlimeworksEnergyLifecycle implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDispense(BlockDispenseEvent event) {
         if (!index.watchingInventories()) return;
-        var block = event.getBlock();
-        index.inventoryChanged(new Position(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ()));
+        index.inventoryChanged(position(event.getBlock()));
     }
 
     private void touched(Inventory inventory) {
@@ -96,6 +110,10 @@ final class SlimeworksEnergyLifecycle implements Listener {
     }
 
     private void changed(Block block) {
-        index.blockChanged(new Position(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ()));
+        index.blockChanged(position(block));
+    }
+
+    private static Position position(Block block) {
+        return new Position(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
     }
 }

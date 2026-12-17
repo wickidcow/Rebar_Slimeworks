@@ -17,12 +17,14 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 /**
  * Inactive, owner-thread-only routing for pending SW-EU observations.
@@ -32,6 +34,7 @@ import java.util.concurrent.atomic.AtomicReference;
 final class SlimeworksEnergyIndex implements AutoCloseable {
     static final int MAX_RESERVATIONS = 32;
     static final int MAX_ATTEMPTS_PER_TICK = 4;
+    static final int MAX_EXPLOSION_BLOCKS = 64;
     private final Object ownerKey = new Object();
     private long lastTick = -1;
     private int attempts;
@@ -444,6 +447,24 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     void blockChanged(Position position) {
         requireOwner();
         for (var r : blocks.getOrDefault(position, Set.of())) r.revoke();
+    }
+
+    /** Never truncate a blast at the budget or materialize an unbounded list of positions. */
+    <T> void explosion(UUID world, List<T> affected, Function<T, Position> position) {
+        requireOwner();
+        if (!worlds.containsKey(world)) return;
+        if (affected.size() > MAX_EXPLOSION_BLOCKS) {
+            worldUnavailable(world);
+            return;
+        }
+        for (T block : affected) {
+            Position target = block == null ? null : position.apply(block);
+            if (target == null || !world.equals(target.world())) {
+                worldUnavailable(world);
+                return;
+            }
+            blockChanged(target);
+        }
     }
 
     void chunkUnavailable(UUID world, int x, int z) {

@@ -1,6 +1,7 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import org.bukkit.Bukkit;
+import org.bukkit.ExplosionResult;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
@@ -12,8 +13,10 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
@@ -179,6 +182,7 @@ final class EnergyTileNativeChecks {
             for (Event event : List.of(new InventoryMoveItemEvent(fuel, ItemStack.of(Material.COAL), other, false),
                     new InventoryMoveItemEvent(other, ItemStack.of(Material.COAL), fuel, true),
                     new BlockDispenseEvent(source, ItemStack.of(Material.COAL), new Vector()),
+                    new BlockExplodeEvent(source, source.getState(), List.of(), 1, ExplosionResult.DESTROY),
                     new ChunkUnloadEvent(source.getChunk(), true))) {
                 var result = (Optional<?>) invoke(index, "prepareFuel",
                         new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), type("SlimeworksEnergyFuel$Reader")},
@@ -209,6 +213,11 @@ final class EnergyTileNativeChecks {
         cancelled.setCancelled(true);
         var above = source.getRelative(0, 1, 0);
         var outside = source.getRelative(0, 2, 0);
+        var cancelledBlast = new EntityExplodeEvent(player, outside.getLocation(), List.of(load),
+                1, ExplosionResult.DESTROY);
+        cancelledBlast.setCancelled(true);
+        var unrelatedBlast = new BlockExplodeEvent(outside, outside.getState(), List.of(outside),
+                1, ExplosionResult.DESTROY);
         // Only the second replacement intersects the observed six-face boundary.
         var multi = new BlockMultiPlaceEvent(List.of(outside.getState(), above.getState()), source,
                 ItemStack.of(Material.OAK_DOOR), player, true, EquipmentSlot.HAND);
@@ -250,6 +259,12 @@ final class EnergyTileNativeChecks {
             for (Event event : List.of(new InventoryMoveItemEvent(external, ItemStack.of(Material.COAL), receiver, true),
                     new InventoryMoveItemEvent(receiver, ItemStack.of(Material.COAL), external, false),
                     new BlockDispenseEvent(load, ItemStack.of(Material.COAL), new Vector()),
+                    new BlockExplodeEvent(outside, outside.getState(), List.of(outside, above),
+                            1, ExplosionResult.DESTROY),
+                    new EntityExplodeEvent(player, outside.getLocation(), List.of(outside, load),
+                            1, ExplosionResult.DESTROY),
+                    new EntityExplodeEvent(player, outside.getLocation(), Collections.nCopies(65, outside),
+                            1, ExplosionResult.DESTROY),
                     new ChunkUnloadEvent(source.getChunk(), true),
                     new WorldUnloadEvent(source.getWorld()), new BlockBreakEvent(source, player), multi, oversized)) {
                 // No disk on the server thread. JUnit exercises real writer-issued reservations.
@@ -258,6 +273,8 @@ final class EnergyTileNativeChecks {
                         reservation, epoch, reader)) throw new AssertionError("Idle energy admission failed");
                 deliver(listener, cancelled);
                 deliver(listener, cancelledMove);
+                deliver(listener, cancelledBlast);
+                deliver(listener, unrelatedBlast);
                 deliver(listener, denied);
                 deliver(listener, new BlockBreakEvent(outside, player));
                 if (!"NONE".equals(invoke(reservation, "notice", new Class<?>[0]).toString()))

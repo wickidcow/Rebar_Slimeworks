@@ -276,6 +276,9 @@ Each watch computes its boundary once from the immutable component state. The in
 
 The inactive `SlimeworksEnergyLifecycle` adapter observes world and chunk unloads, block breaks and placements. It skips cancelled events and denied placements. It checks at most 16 replacement states per multi-placement. Larger lists conservatively invalidate every indexed reservation in that world. A matching notification records `REVOKED` if it stops publication or `PUBLICATION_CLAIMED` if the worker already won. In both cases keep the component unavailable for reconciliation. `NONE` only means no matching notification was recorded.
 
+For an uncancelled block explosion, the listener checks the source even when it is missing from the damage list. For both block and entity explosions, it checks up to 64 listed positions against the indexed nodes and their six faces. A longer list revokes the whole event world's watches without walking the list. A null or foreign-world entry also revokes that world's watches. This can interrupt an unrelated transfer in the same world. The listener does not edit drops, cancel damage or make a destroyed tile recoverable.
+
+- The blast regression hits an empty face at position 64 in the list after settlement staging. The ledger retains the pending reservation byte for byte, the staging file remains for review and normal reopen is refused. The Paper fixture delivers synthetic block and entity events, including a fuel source absent from the list. Real destruction, drop accounting and protection plugin ordering remain unverified.
 - JUnit uses real checkpoint files to check negative chunk boundaries, world unload after staging, changes on all six faces, unrelated events, late notifications and balances after reopen.
 - The two-boot Paper fixture temporarily registers one shared listener and cycles synthetic reservations through the same index on real idle tiles. It delivers synthetic events directly to that listener, including a secondary placement before worker dispatch and an oversized list. It never broadcasts a fake unload. These checks do not unload a chunk during disk work or involve a connected player.
 
@@ -301,7 +304,7 @@ The disposable Paper fixture sends synthetic move events in both directions betw
 
 The lower-level `reserve` and `admit` fixtures still exercise observation after persistence. Rejection there can leave a pending checkpoint. The index alone bounds admission. The test scheduler below also limits discovery and completion work.
 
-Production registration remains disabled. Continuous revision tracking from discovery through publication, explicit invalidation for non-event changes, and coverage for piston, explosion, inventory, protection and shutdown paths remain open. Validate real unload and reload during competing transfers and profile index churn before enabling machinery.
+Production registration remains disabled. Continuous revision tracking from discovery through publication, explicit invalidation for non-event changes, and live coverage for piston, explosion, inventory, protection and shutdown paths remain open. Validate real unload and reload during competing transfers and profile index churn before enabling machinery.
 
 ## Bounded component scheduling
 
