@@ -498,18 +498,123 @@ class SlimeworksEnergySchedulerTest {
         }
     }
 
+    private byte[] twoTurns(State before, long firstTick) throws IOException {
+        var first = SlimeworksEnergyCheckpoint.canonical(before, firstTick);
+        var second = SlimeworksEnergyCheckpoint.canonical(SlimeworksEnergyCheckpoint.settled(first, 8), 3);
+        return SlimeworksEnergyCheckpoint.transfer(second, 9,
+                SlimeworksEnergyCheckpoint.extend(List.of(), first, 8));
+    }
+
+    @Test void pinAdvanceCannotBlessAConflictingHistoryWithTheSameFinalState() throws Exception {
+        var original = request(new Pair(1, 0));
+        original.store().close();
+        var before = original.before();
+        var pending = SlimeworksEnergyCheckpoint.canonical(before, 1).pending();
+        var pins = new SlimeworksEnergyPins(inventories.resolve("authority"), Thread.currentThread());
+        var first = onWorker(() -> pins.provision(List.of(pending)));
+        var good = twoTurns(before, 1);
+        var fork = twoTurns(before, 2);
+        var latest = SlimeworksEnergyCheckpoint.restore(good, original.epoch());
+        assertEquals(latest, SlimeworksEnergyCheckpoint.restore(fork, original.epoch()));
+        var file = Files.write(directory.resolve(original.epoch() + ".swe"), fork);
+        assertThrows(IOException.class, () -> onWorker(() -> pins.recover(directory)));
+        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, directory, List.of(latest))));
+        assertEquals(first, onWorker(pins::current));
+        assertArrayEquals(fork, Files.readAllBytes(file));
+
+        // The final transfer alone reaches the same balance but drops the pinned tick.
+        var initial = SlimeworksEnergyCheckpoint.canonical(before, 1);
+        var last = SlimeworksEnergyCheckpoint.canonical(SlimeworksEnergyCheckpoint.settled(initial, 8), 3);
+        Files.write(file, SlimeworksEnergyCheckpoint.transfer(last, 9));
+        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, directory, List.of(latest))));
+        assertEquals(first, onWorker(pins::current));
+
+        Files.write(file, good);
+        var advanced = onWorker(() -> pins.advance(first, directory, List.of(latest)));
+        assertEquals(4, advanced.read().getFirst().floor());
+        try (var restored = onWorker(() -> pins.recover(directory))) {
+            assertTrue(restored.observe(latest).isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"busy", "pending", "witness", "unknown", "mismatch", "missing"})
+    void oneUnverifiedOwnerBlocksTheWholePinAdvance(String fault) throws Exception {
+        var a = request(new Pair(1, 0));
+        var b = request(new Pair(2, 16));
+        var pins = new SlimeworksEnergyPins(inventories.resolve("authority"), Thread.currentThread());
+        var first = onWorker(() -> pins.provision(List.of(a.before(), b.before())));
+        var next = SlimeworksEnergyCheckpoint.canonical(a.before(), 1);
+        a.store().reserve(next);
+        a.store().close();
+        if (!fault.equals("busy")) b.store().close();
+        var file = directory.resolve(b.epoch() + ".swe");
+        switch (fault) {
+            case "busy" -> { }
+            case "pending" -> Files.createFile(directory.resolve(b.epoch() + ".pending"));
+            case "witness" -> Files.write(directory.resolve(b.epoch() + ".lock"), new byte[]{1});
+            case "unknown" -> Files.createFile(directory.resolve("unexpected"));
+            case "mismatch" -> Files.write(file, twoTurns(b.before(), 1));
+            case "missing" -> Files.delete(file);
+            default -> fail(fault);
+        }
+        var proposal = List.of(b.before(), next.pending());
+        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, directory, proposal)));
+        assertEquals(first, onWorker(pins::current));
+        assertFalse(Files.exists(pins.directory().resolve("next.pin")));
+        assertFalse(Files.exists(pins.directory().resolve("next.swr")));
+        // A refusal on the second epoch must leave the first lock reusable.
+        try (var reopened = SlimeworksEnergyStore.reopen(directory, a.epoch(), 1)) {
+            assertEquals(Phase.QUARANTINED, reopened.snapshot().phase());
+        }
+    }
+
+    @Test void publicationHoldsEveryCheckpointLockAndReleasesThemOnFailure() throws Exception {
+        var a = closedOwner(1, 0);
+        var b = closedOwner(2, 16);
+        var pin = roster(a, b);
+        writeReservation(a);
+        var next = SlimeworksEnergyCheckpoint.canonical(a, 1).pending();
+        var failure = new IOException("publication interrupted");
+        assertSame(failure, assertThrows(IOException.class, () -> onWorker(() ->
+                SlimeworksEnergyStore.advancePinnedOwners(directory, pin, List.of(next, b), () -> {
+                    for (var state : List.of(a, b))
+                        assertThrows(IOException.class, () ->
+                                SlimeworksEnergyStore.reopen(directory, state.componentEpoch(), 0));
+                    throw failure;
+                }))));
+        try (var restored = recover(pin)) {
+            assertTrue(restored.observe(a).isEmpty());
+            assertTrue(restored.observe(b).isEmpty());
+        }
+    }
+
+    private State closedOwner(int id, int x) throws IOException {
+        var original = request(new Pair(id, x));
+        original.store().close();
+        return original.before();
+    }
+
+    private void writeReservation(State before) throws IOException {
+        var ticket = SlimeworksEnergyCheckpoint.canonical(before, 1);
+        Files.write(directory.resolve(before.componentEpoch() + ".swe"),
+                SlimeworksEnergyCheckpoint.transfer(ticket, -1));
+    }
+
     @Test void advancingAnotherOwnerCannotReplaceAnUnchangedPendingTransfer() throws Exception {
-        var a = request(new Pair(1, 0)).before();
-        var b = request(new Pair(2, 16)).before();
+        var a = closedOwner(1, 0);
+        var b = closedOwner(2, 16);
         var pending = SlimeworksEnergyCheckpoint.canonical(a, 1).pending();
         var alternate = SlimeworksEnergyCheckpoint.canonical(a, 2).pending();
         var next = SlimeworksEnergyCheckpoint.canonical(b, 1).pending();
         var pins = new SlimeworksEnergyPins(inventories.resolve("authority"), Thread.currentThread());
+        writeReservation(a);
+        writeReservation(b);
         var first = onWorker(() -> pins.provision(List.of(pending, b)));
-        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, List.of(alternate, next))));
+        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, directory, List.of(alternate, next))));
         assertEquals(first, onWorker(pins::current));
         var restarted = SlimeworksEnergyTickJournal.onRestart(pending);
-        assertNotEquals(first, onWorker(() -> pins.advance(first, List.of(restarted, next))));
+        assertNotEquals(first, onWorker(() -> pins.advance(first, directory, List.of(restarted, next))));
     }
 
     @Test void inconsistentIntentCannotBePinnedAsAnExactBalance() throws Exception {
@@ -546,7 +651,7 @@ class SlimeworksEnergySchedulerTest {
         assertArrayEquals(digest, Files.readAllBytes(pin));
         var ticket = SlimeworksEnergyCheckpoint.canonical(original.before(), 1);
         Files.write(directory.resolve(original.epoch() + ".swe"), SlimeworksEnergyCheckpoint.transfer(ticket, -1));
-        var advanced = onWorker(() -> pins.advance(legacy, List.of(ticket.pending())));
+        var advanced = onWorker(() -> pins.advance(legacy, directory, List.of(ticket.pending())));
         assertEquals(0x53575202, ByteBuffer.wrap(Files.readAllBytes(file)).getInt());
         assertEquals(advanced, onWorker(pins::current));
         try (var restored = onWorker(() -> pins.recover(directory))) {
@@ -569,7 +674,7 @@ class SlimeworksEnergySchedulerTest {
         assertTrue(original.store().reserve(ticket).revalidate(original.epoch(), pair));
         var settled = original.store().settle(ticket, 8).after();
         original.store().close();
-        var latest = onWorker(() -> pins.advance(first, List.of(settled)));
+        var latest = onWorker(() -> pins.advance(first, directory, List.of(settled)));
         assertNotEquals(first, latest);
         var restarted = new SlimeworksEnergyPins(root, Thread.currentThread());
         assertEquals(latest, onWorker(restarted::current));
@@ -583,8 +688,8 @@ class SlimeworksEnergySchedulerTest {
     }
 
     @Test void activePinRequiresEveryOwnerAndMonotoneFloorsBeforeStaging() throws Exception {
-        var a = request(new Pair(1, 0)).before();
-        var b = request(new Pair(2, 16)).before();
+        var a = closedOwner(1, 0);
+        var b = closedOwner(2, 16);
         var nextA = SlimeworksEnergyCheckpoint.canonical(a, 1).pending();
         var nextB = SlimeworksEnergyCheckpoint.canonical(b, 1).pending();
         var moved = new Pair(2, 32);
@@ -592,26 +697,29 @@ class SlimeworksEnergySchedulerTest {
                 SlimeworksEnergyTopology.discover(Position.of(moved.generator), moved));
         var pins = new SlimeworksEnergyPins(inventories.resolve("authority"), Thread.currentThread());
         var first = onWorker(() -> pins.provision(List.of(b, a)));
-        var active = onWorker(() -> pins.advance(first, List.of(b, nextA)));
-        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, List.of(nextA, nextB))));
+        writeReservation(a);
+        var active = onWorker(() -> pins.advance(first, directory, List.of(b, nextA)));
+        writeReservation(b);
+        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, directory, List.of(nextA, nextB))));
         for (var rejected : List.of(List.of(nextB), List.of(nextA, b), List.of(a, nextB),
                 List.of(nextA, nextA), List.of(nextA, SlimeworksEnergyCheckpoint.canonical(replacement, 1).pending()))) {
-            assertThrows(IOException.class, () -> onWorker(() -> pins.advance(active, rejected)));
+            assertThrows(IOException.class, () -> onWorker(() -> pins.advance(active, directory, rejected)));
             assertEquals(active, onWorker(pins::current));
         }
-        assertNotEquals(active, onWorker(() -> pins.advance(active, List.of(nextA, nextB))));
+        assertNotEquals(active, onWorker(() -> pins.advance(active, directory, List.of(nextA, nextB))));
     }
 
     @Test void onlyOneCompetingPinWriterCanCommit() throws Exception {
-        var before = request(new Pair(1, 0)).before();
+        var before = closedOwner(1, 0);
         var next = SlimeworksEnergyCheckpoint.canonical(before, 1).pending();
         var pins = new SlimeworksEnergyPins(inventories.resolve("authority"), Thread.currentThread());
         var first = onWorker(() -> pins.provision(List.of(before)));
+        writeReservation(before);
         var start = new CyclicBarrier(2);
         Callable<Boolean> writer = () -> {
             start.await(5, TimeUnit.SECONDS);
             try {
-                pins.advance(first, List.of(next));
+                pins.advance(first, directory, List.of(next));
                 return true;
             } catch (IOException refused) {
                 return false;
@@ -652,14 +760,15 @@ class SlimeworksEnergySchedulerTest {
             case "noLock" -> Files.delete(root.resolve("owners.lock"));
             case "damaged" -> Files.write(active, new byte[32]);
             case "oldPin" -> {
-                onWorker(() -> pins.advance(first, List.of(next)));
+                writeReservation(before);
+                onWorker(() -> pins.advance(first, directory, List.of(next)));
                 Files.write(active, bytes);
             }
             default -> fail(fault);
         }
         assertThrows(IOException.class, () -> onWorker(pins::current));
         assertThrows(IOException.class, () -> onWorker(() -> pins.recover(directory)));
-        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, List.of(next))));
+        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, directory, List.of(next))));
         assertThrows(IOException.class, () -> onWorker(() -> pins.provision(List.of(before))));
         if (fault.startsWith("next.")) assertEquals(0, Files.size(root.resolve(fault)));
     }

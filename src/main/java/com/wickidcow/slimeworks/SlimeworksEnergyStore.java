@@ -246,30 +246,61 @@ final class SlimeworksEnergyStore implements AutoCloseable {
      * physical write. Never interpret a sidecar as permission to resume work.
      */
     static List<Recovered> quarantineComponents(Path root, SlimeworksEnergyRoster roster) throws IOException {
+        return withCheckpoints(root, roster, true, stores -> {
+            var components = new ArrayList<Recovered>(stores.size());
+            for (var store : stores)
+                components.add(new Recovered(new Footprint(store.state), store.recoveredFuel()));
+            for (var store : stores) store.verifyImage();
+            return List.copyOf(components);
+        });
+    }
+
+    interface PinUpdate {
+        SlimeworksEnergyRoster install() throws IOException;
+    }
+
+    // A new floor would discard the old pin's evidence. Prove the old floor
+    // AND the independently supplied target under the same locks before staging.
+    static SlimeworksEnergyRoster advancePinnedOwners(Path root, SlimeworksEnergyRoster roster,
+            List<State> proposed, PinUpdate update) throws IOException {
+        return withCheckpoints(root, roster, false, stores -> {
+            if (stores.size() != proposed.size()) throw new IOException("Changed energy owner count");
+            for (int i = 0; i < stores.size(); i++) {
+                if (!stores.get(i).state.equals(SlimeworksEnergyTickJournal.onRestart(proposed.get(i))))
+                    throw new IOException("Proposed energy floor does not match the stored checkpoint");
+            }
+            for (var store : stores) store.verifyImage();
+            return update.install();
+        });
+    }
+
+    private interface LockedCheck<T> {
+        T run(List<SlimeworksEnergyStore> stores) throws IOException;
+    }
+
+    private static <T> T withCheckpoints(Path root, SlimeworksEnergyRoster roster, boolean inspectOnly,
+                                         LockedCheck<T> check) throws IOException {
         var expected = roster.read();
         var allowed = new HashSet<String>();
         for (var entry : expected) {
             allowed.add(entry.epoch() + ".lock");
             allowed.add(entry.epoch() + ".swe");
-            allowed.add(entry.epoch() + ".pending");
+            if (inspectOnly) allowed.add(entry.epoch() + ".pending");
         }
-        var components = new ArrayList<Recovered>(expected.size());
-        collectLocked(root.toRealPath(), expected.iterator(), allowed, components);
-        return List.copyOf(components);
+        return collectLocked(root.toRealPath(), expected.iterator(), allowed, new ArrayList<>(expected.size()),
+                inspectOnly, check);
     }
 
-    // At most 32 frames. Keep every writer lock through the inventory check,
-    // and release all of them on any failure before handing off the result.
-    private static void collectLocked(Path directory, Iterator<SlimeworksEnergyRoster.Entry> epochs,
-                                      Set<String> allowed, List<Recovered> components) throws IOException {
+    // At most 32 frames. Retain all locks through verification and pin publication.
+    private static <T> T collectLocked(Path directory, Iterator<SlimeworksEnergyRoster.Entry> epochs,
+            Set<String> allowed, List<SlimeworksEnergyStore> stores, boolean inspectOnly,
+            LockedCheck<T> check) throws IOException {
         if (epochs.hasNext()) {
             var next = epochs.next();
-            try (var store = new SlimeworksEnergyStore(directory, next.epoch(), null, next.floor(), true, next)) {
-                components.add(new Recovered(new Footprint(store.state), store.recoveredFuel()));
-                collectLocked(directory, epochs, allowed, components);
-                store.verifyImage();
+            try (var store = new SlimeworksEnergyStore(directory, next.epoch(), null, next.floor(), inspectOnly, next)) {
+                stores.add(store);
+                return collectLocked(directory, epochs, allowed, stores, inspectOnly, check);
             }
-            return;
         }
         // Each accepted name consumes one of at most 96 entries. Unknown files
         // abort immediately. A missing optional staging file never clears a hold.
@@ -283,6 +314,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
         if (allowed.stream().anyMatch(name -> !name.endsWith(".pending")))
             throw new IOException("Incomplete energy recovery inventory");
+        return check.run(stores);
     }
 
     /** One locked worker snapshot for restart diagnostics, with no writable handle. */

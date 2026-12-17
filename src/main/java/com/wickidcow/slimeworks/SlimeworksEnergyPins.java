@@ -51,7 +51,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
     // A stale caller cannot advance even a disjoint component. Never infer
     // authorization to add, retire or move owners from updated snapshots.
-    SlimeworksEnergyRoster advance(SlimeworksEnergyRoster expected, List<State> owners) throws IOException {
+    SlimeworksEnergyRoster advance(SlimeworksEnergyRoster expected, Path checkpoints, List<State> owners)
+            throws IOException {
         return locked(root -> {
             var current = readPin(root);
             if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
@@ -66,7 +67,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                 advanced |= state.storeRevision() > entry.floor();
             }
             if (!advanced) throw new IOException("Energy revision floors did not advance");
-            return install(root, snapshot);
+            return SlimeworksEnergyStore.advancePinnedOwners(checkpoints, current, snapshot,
+                    () -> install(root, snapshot));
         });
     }
 
