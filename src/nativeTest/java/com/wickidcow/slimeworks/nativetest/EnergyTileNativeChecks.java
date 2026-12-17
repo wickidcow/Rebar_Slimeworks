@@ -362,23 +362,20 @@ final class EnergyTileNativeChecks {
         BooleanSupplier matches = () -> debit.equals(invoke(saved, "savedDebit", signature, id, 4));
         if (matches.getAsBoolean()) throw new AssertionError("Tile alone proved a saved debit");
         if (recovered == null) return;
-        Object receipt = recovered.evidence();
-        Object diskDebit = count == 4 ? invoke(receipt, "debit", new Class<?>[0]) : receipt;
-
-        // Compare the worker's actual receipt with the independently reconstructed chunk witness.
-        if (!debit.equals(diskDebit)) throw new AssertionError("Fuel journal and world disagree");
+        Object receipt = recovered.trial().expected();
         Object index = recovered.index();
         long tick = Bukkit.getCurrentTick();
         var review = new Class<?>[]{long.class, type("SlimeworksEnergyFuel$Evidence"),
                 type("SlimeworksEnergyFuel$SavedOwner")};
-        BooleanSupplier agrees = () -> (boolean) invoke(index, "matchesSavedFuel", review, tick, receipt, saved);
-        if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a tile without save proof");
+        Supplier<Optional<?>> balance = () -> (Optional<?>) invoke(index, "reviewSavedFuel", review, tick, receipt, saved);
+        if (balance.get().isPresent()) throw new AssertionError("Restart accepted a tile without save proof");
         proof.set(true);
-        if (!agrees.getAsBoolean()) throw new AssertionError("Restart rejected a matching saved debit");
+        Object row = balance.get().orElseThrow(() -> new AssertionError("Missing saved generator review"));
+        recovered.checkBalance(row, count == 4 ? 10L : 0L);
         revision.incrementAndGet();
-        if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a newer slot revision");
+        if (balance.get().isPresent()) throw new AssertionError("Restart accepted a newer slot revision");
         revision.set(12);
-        if ((boolean) invoke(index, "matchesSavedFuel", review, tick, count == 4 ? debit : plan, saved))
+        if (((Optional<?>) invoke(index, "reviewSavedFuel", review, tick, count == 4 ? debit : plan, saved)).isPresent())
             throw new AssertionError("Earlier receipt stage accepted");
         if ((boolean) invoke(index, "watchingFuel", new Class<?>[0]))
             throw new AssertionError("Restart left a fuel watch attached");

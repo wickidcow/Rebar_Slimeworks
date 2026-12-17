@@ -1080,6 +1080,103 @@ class SlimeworksEnergyFuelTest {
         assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir.resolve("components"), EPOCH, 0));
     }
 
+    @Test void reviewedRecoveryBindsIdenticalCreditBytesToTheCapturedPosting() throws Exception {
+        var live = new Live();
+        live.slot = input(4, 7, 10);
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        try (var ordinary = recoverFuel(live, "fullCredit"); var fresh = new SlimeworksEnergyIndex()) {
+            var credit = SlimeworksEnergyFuel.Credit.forDebit(live.saved);
+            assertTrue(ordinary.reviewSavedFuel(1, credit, live).isEmpty());
+            assertTrue(fresh.reviewSavedFuel(1, credit, live).isEmpty());
+            assertEquals(0, live.savedReads + live.probes);
+        }
+        var credit = SlimeworksEnergyFuel.Credit.forDebit(live.saved);
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit);
+        var sealed = worker(() -> pins.sealFuel(pins.current(), root, receipts));
+        var pending = root.resolve(EPOCH + ".pending");
+        var original = Files.readAllBytes(pending);
+        try (var first = worker(() -> pins.recoverReviewedFuel(sealed, root, receipts))) {
+            var posted = worker(() -> pins.postCredit(sealed, root, receipts, OP));
+            assertArrayEquals(original, Files.readAllBytes(pending));
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> pins.recoverReviewedFuel(sealed, root, receipts))).getCause());
+            var old = first.reviewSavedFuel(1, credit, live).orElseThrow();
+            assertEquals(sealed.sha256(), old.rosterSha256());
+            assertEquals(0, old.postedBalance());
+            assertEquals(Map.of(GEN, 20L, LOAD, 0L), old.projectedBalances());
+            try (var second = worker(() -> pins.recoverReviewedFuel(posted, root, receipts))) {
+                var row = second.reviewSavedFuel(2, credit, live).orElseThrow();
+                assertEquals(posted.sha256(), row.rosterSha256());
+                assertEquals(20, row.postedBalance());
+                assertEquals(old.projectedBalances(), row.projectedBalances());
+                assertEquals(old, first.reviewSavedFuel(2, credit, live).orElseThrow());
+                var before = live.saved.plan().before();
+                var spare = new Node(new UUID(6, 100), WORLD, 400, 64, 0, Kind.GENERATOR, 0, 20, 0, 5, 0, 0);
+                var extra = new State(new UUID(7, 100), 0, -1, 17, before.phase(),
+                        Map.of(spare.installation(), spare), null);
+                assertTrue(second.observe(extra).isEmpty(), "All 32 owners must remain fenced");
+                assertTrue(second.observe(before).isEmpty());
+                assertFalse(second.watchingFuel());
+            }
+            assertEquals(posted, worker(pins::current));
+            assertArrayEquals(original, Files.readAllBytes(pending));
+            assertEquals(10, live.generator.stored());
+            assertEquals(3, live.slot.count());
+            assertEquals(1, live.calls);
+        }
+    }
+
+    @Test void reviewedDebitSharesTheComparisonBudgetAndCanBeRevokedOnTheLastRead() throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, "debit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(live.saved);
+        var sealed = worker(() -> pins.sealFuel(pins.current(), root, receipts));
+        try (var index = worker(() -> pins.recoverReviewedFuel(sealed, root, receipts))) {
+            var debit = live.saved;
+            assertTrue(index.reviewSavedFuel(1, debit.plan(), live).isEmpty());
+            assertTrue(index.reviewSavedFuel(1, SlimeworksEnergyFuel.Credit.forDebit(debit), live).isEmpty());
+            assertEquals(0, live.savedReads + live.probes);
+            live.onSavedRead = () -> {
+                if (live.savedReads == 2) index.chunkUnavailable(WORLD, -2, 0);
+            };
+            assertTrue(index.reviewSavedFuel(1, debit, live).isEmpty());
+            assertEquals(2, live.savedReads);
+            assertTrue(index.matchesSavedFuel(1, debit, live));
+            assertTrue(index.reviewSavedFuel(1, debit, live).isEmpty());
+            assertEquals(4, live.savedReads);
+            var row = index.reviewSavedFuel(2, debit, live).orElseThrow();
+            assertEquals(0, row.isolatedUnits());
+            assertEquals(0, row.postedBalance());
+            assertEquals(Map.of(GEN, 10L, LOAD, 0L), row.projectedBalances());
+            assertFalse(index.watchingFuel());
+            assertTrue(index.observe(debit.plan().before()).isEmpty());
+        }
+    }
+
+    @Test void reviewedRecoveryRejectsUnsealedMismatchedOrDamagedEvidenceBeforeWorldAccess() throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, "credit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(SlimeworksEnergyFuel.Credit.forDebit(live.saved));
+        var first = worker(pins::current);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.recoverReviewedFuel(first, root, receipts))).getCause());
+        var sealed = worker(() -> pins.sealFuel(first, root, receipts));
+        assertThrows(IllegalStateException.class, () -> pins.recoverReviewedFuel(sealed, root, receipts));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.recoverReviewedFuel(sealed, root, List.of(live.saved)))).getCause());
+        var pending = root.resolve(EPOCH + ".pending");
+        Files.write(pending, new byte[]{1});
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.recoverReviewedFuel(sealed, root, receipts))).getCause());
+        assertArrayEquals(new byte[]{1}, Files.readAllBytes(pending));
+        assertEquals(0, live.savedReads + live.probes);
+    }
+
     @Test void fullQuarantineCanCheckFuelWithoutBorrowingOrEvictingASlot() throws Exception {
         var live = new Live();
         try (var index = recoverFuel(live, "full")) {

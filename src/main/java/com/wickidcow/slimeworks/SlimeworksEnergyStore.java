@@ -255,7 +255,8 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     }
 
     interface FuelCheck<T> {
-        T run(List<SlimeworksEnergyRoster.Entry> entries, Map<UUID, String> digests) throws IOException;
+        T run(List<SlimeworksEnergyRoster.Entry> entries, Map<UUID, String> digests,
+              List<State> states) throws IOException;
     }
 
     static <T> T withFuelReceipts(Path root, SlimeworksEnergyRoster roster,
@@ -263,7 +264,8 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             throws IOException {
         return withCheckpoints(root, roster, true, (stores, entries) -> {
             // An earlier roster may predate cross-component admission checks.
-            SlimeworksEnergyIndex.verifyIndependentOwners(stores.stream().map(store -> store.state).toList());
+            var states = stores.stream().map(store -> store.state).toList();
+            SlimeworksEnergyIndex.verifyIndependentOwners(states);
             var digests = new HashMap<UUID, String>();
             for (var store : stores) {
                 var epoch = store.state.componentEpoch();
@@ -280,7 +282,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             if (digests.size() != observed.size()) throw new IOException("Unexpected fuel owner");
             for (var entry : entries) entry.verifyPosting(observed.get(entry.epoch()));
             for (var store : stores) store.verifyImage();
-            return check.run(entries, digests);
+            return check.run(entries, digests, states);
         });
     }
 

@@ -29,7 +29,20 @@ final class FuelReceiptNativeChecks {
         void run() throws Exception;
     }
 
-    record Review(Object index, Object evidence) {}
+    record Review(Object index, Trial trial, String rosterSha256) {
+        void checkBalance(Object row, long isolated) {
+            var plan = invoke(trial.debit(), "plan", new Class<?>[0]);
+            if (!rosterSha256.equals(invoke(row, "rosterSha256", new Class<?>[0])) ||
+                    !invoke(plan, "operation", new Class<?>[0]).equals(invoke(row, "operation", new Class<?>[0])) ||
+                    !trial.generator().equals(invoke(row, "generator", new Class<?>[0])) ||
+                    (long) invoke(row, "storedBefore", new Class<?>[0]) != 10L ||
+                    (long) invoke(row, "isolatedUnits", new Class<?>[0]) != isolated ||
+                    (long) invoke(row, "postedBalance", new Class<?>[0]) != (isolated == 0 ? 0L : 10L + isolated) ||
+                    (long) invoke(row, "completedTransfers", new Class<?>[0]) != 0L ||
+                    !Map.of(trial.generator(), 10L + isolated).equals(invoke(row, "projectedBalances", new Class<?>[0])))
+                throw new AssertionError("Wrong pinned generator balance");
+        }
+    }
 
     record Trial(UUID epoch, UUID generator, Object ledger, Object submission, Object debit, Object expected,
                  Consumer<Object> owner, Consumer<Object> confirm, Runnable close) {}
@@ -53,16 +66,14 @@ final class FuelReceiptNativeChecks {
                         if (entries.size() != 2 || entries.stream().anyMatch(entry ->
                                 invoke(entry, "fuelDigest", new Class<?>[0]) == null))
                             throw new AssertionError("Missing trusted generator receipts after restart");
-                        var balances = (Map<?, ?>) invoke(pins, "reviewFuel",
+                        String digest = (String) invoke(pinned, "sha256", new Class<?>[0]);
+                        // Validate both independent expectations and capture every hold in one locked read.
+                        Object index = invoke(pins, "recoverReviewedFuel",
                                 new Class<?>[]{pinned.getClass(), Path.class, List.class},
                                 pinned, root, List.of(partial.expected(), empty.expected()));
-                        if (balances.size() != 2) throw new AssertionError("Incomplete generator balance review");
-                        checkBalance(balances, partial, 10L);
-                        checkBalance(balances, empty, 0L);
-                        Object index = invoke(pins, "recover", new Class<?>[]{Path.class}, root);
                         try {
                             for (var trial : List.of(partial, empty)) {
-                                var review = new Review(index, inspect(root, trial));
+                                var review = new Review(index, trial, digest);
                                 onOwner(plugin, () -> {
                                     trial.owner().accept(review);
                                     var admitted = (java.util.Optional<?>) invoke(index, "observe",
@@ -111,17 +122,6 @@ final class FuelReceiptNativeChecks {
         }
     }
 
-    private static void checkBalance(Map<?, ?> balances, Trial trial, long isolated) {
-        Object row = balances.get(trial.epoch());
-        if (row == null || !trial.generator().equals(invoke(row, "generator", new Class<?>[0])) ||
-                (long) invoke(row, "storedBefore", new Class<?>[0]) != 10L ||
-                (long) invoke(row, "isolatedUnits", new Class<?>[0]) != isolated ||
-                (long) invoke(row, "postedBalance", new Class<?>[0]) != (isolated == 0 ? 0L : 10L + isolated) ||
-                (long) invoke(row, "completedTransfers", new Class<?>[0]) != 0L ||
-                !Map.of(trial.generator(), 10L + isolated).equals(invoke(row, "projectedBalances", new Class<?>[0])))
-            throw new AssertionError("Wrong isolated generator balance");
-    }
-
     private static void stage(JavaPlugin plugin, Path root, Trial trial) throws Exception {
         try (var store = (AutoCloseable) invokeStatic(STORE, "create",
                 new Class<?>[]{Path.class, STATE}, root, trial.ledger())) {
@@ -140,11 +140,10 @@ final class FuelReceiptNativeChecks {
         inspect(root, trial);
     }
 
-    private static Object inspect(Path root, Trial trial) {
+    private static void inspect(Path root, Trial trial) {
         Object evidence = invokeStatic(STORE, "inspectFuelEvidence",
                 new Class<?>[]{Path.class, UUID.class, long.class}, root, trial.epoch(), 0L);
         if (!trial.expected().equals(evidence)) throw new AssertionError("Missing or changed fuel receipt on disk");
-        return evidence;
     }
 
     // Only the disposable fixture worker waits. No disk monitor spans a server callback.

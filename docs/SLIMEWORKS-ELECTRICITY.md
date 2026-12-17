@@ -199,6 +199,10 @@ With writers stopped, a storage worker can call `SlimeworksEnergyPins.reviewFuel
 
 Each immutable result identifies the component epoch, roster digest, operation, generator, fuel tick and completed transfer count. The projection starts from the bound checkpoint on every call. A debit adds zero. A credit adds its exact isolated units to its generator alone. Other balances and consumer rotation stay unchanged. The result cannot authorize a payment, refund or restart. There is no file update or hold release.
 
+For a saved-slot comparison, call `recoverReviewedFuel` on the storage worker with the same three inputs. It captures the checkpoint states, validated receipts and balance rows under one set of authority and component locks. It then builds a quarantined index for every owner, including those without receipts. A posting can change the roster digest and frozen balance while leaving the credit bytes identical. Never join a separate balance review to a recovered index by receipt equality.
+
+After handoff, `reviewSavedFuel` returns the captured row only for the exact receipt stage and a matching saved slot and topology. It shares the four attempts per tick with other index work. A missing proof, changed revision or unload during comparison gives no row. Fresh indexes and ordinary recovery cannot supply rows. No owner callback runs under the storage locks. Keep writers stopped through review. The digest identifies the snapshot at capture time and cannot prove later disk freshness.
+
 The restart fixture requires both checkpoints to retain 10 SW-EU. The partial stack projects 20 with a frozen balance of 20. The empty stack projects 10 with no posting. The fixture must still reject an earlier receipt stage and keep both owners quarantined. The simulated acknowledgement does not demonstrate an independent world save.
 
 ### Posting a sealed credit while quarantined

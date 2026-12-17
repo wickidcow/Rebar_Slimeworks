@@ -61,13 +61,30 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         if (Thread.currentThread() == owner) throw new IllegalStateException("Recovery requires a storage worker");
         var index = new SlimeworksEnergyIndex(owner, true);
         for (var component : SlimeworksEnergyStore.quarantineComponents(directory, roster)) {
-            var watch = new Watch(component.footprint(), null);
-            watch.recoveredFuel = component.fuel();
-            watch.fenced = true;
-            watch.revoke();
-            if (!index.attach(watch, false)) throw new IOException("Conflicting energy recovery owners");
+            index.attachRecovered(component.footprint(), component.fuel(), null);
         }
         return index;
+    }
+
+    static SlimeworksEnergyIndex recoverReviewed(Thread owner, SlimeworksEnergyPins.FuelSnapshot snapshot)
+            throws IOException {
+        var index = new SlimeworksEnergyIndex(owner, true);
+        // Keep every fence, including owners without a fuel operation.
+        for (var state : snapshot.states) {
+            var epoch = state.componentEpoch();
+            index.attachRecovered(new Footprint(state), snapshot.receipts.get(epoch), snapshot.reviews.get(epoch));
+        }
+        return index;
+    }
+
+    private void attachRecovered(Footprint footprint, SlimeworksEnergyFuel.Evidence fuel,
+                                 SlimeworksEnergyPins.FuelReview review) throws IOException {
+        var watch = new Watch(footprint, null);
+        watch.recoveredFuel = fuel;
+        watch.recoveredReview = review;
+        watch.fenced = true;
+        watch.revoke();
+        if (!attach(watch, false)) throw new IOException("Conflicting energy recovery owners");
     }
 
     // Storage worker only. Use the same admission rules as restart without attaching
@@ -88,6 +105,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private Position generator;
         private Prepared fuel;
         private SlimeworksEnergyFuel.Evidence recoveredFuel;
+        private SlimeworksEnergyPins.FuelReview recoveredReview;
         private Watch comparison;
         private boolean revoked;
         private boolean fenced;
@@ -184,32 +202,46 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
      */
     boolean matchesSavedFuel(long tick, SlimeworksEnergyFuel.Evidence evidence,
                              SlimeworksEnergyFuel.SavedOwner owner) {
+        return compareSavedFuel(tick, evidence, owner, false) != null;
+    }
+
+    /** Historical balance only, after a charged comparison against the same sealed recovery. */
+    Optional<SlimeworksEnergyPins.FuelReview> reviewSavedFuel(long tick, SlimeworksEnergyFuel.Evidence evidence,
+                                                             SlimeworksEnergyFuel.SavedOwner owner) {
+        var hold = compareSavedFuel(tick, evidence, owner, true);
+        return hold == null ? Optional.empty() : Optional.of(hold.recoveredReview);
+    }
+
+    private Watch compareSavedFuel(long tick, SlimeworksEnergyFuel.Evidence evidence,
+                                   SlimeworksEnergyFuel.SavedOwner owner, boolean requireReview) {
         requireOwner();
-        if (evidence == null || owner == null || !charge(tick, tick)) return false;
+        if (evidence == null || owner == null || !charge(tick, tick)) return null;
         var debit = switch (evidence) {
             case SlimeworksEnergyFuel.Plan ignored -> null;
             case SlimeworksEnergyFuel.Debit recorded -> recorded;
             case SlimeworksEnergyFuel.Credit credit -> credit.debit();
         };
-        if (debit == null) return false;
+        if (debit == null) return null;
         var plan = debit.plan();
         // A recovered index accepts only the exact stage captured under the
         // checkpoint lock. The original hold stays revoked and occupies its slot.
         Watch hold = recovered ? epochs.get(plan.before().componentEpoch()) : null;
+        if (requireReview && (hold == null || hold.recoveredReview == null)) return null;
         Watch watch;
         if (recovered) {
-            if (hold == null || hold.comparison != null || !evidence.equals(hold.recoveredFuel)) return false;
+            if (hold == null || hold.comparison != null || !evidence.equals(hold.recoveredFuel)) return null;
             watch = new Watch(hold.footprint, null);
             hold.comparison = watch;
         } else {
-            if (epochs.size() >= MAX_RESERVATIONS) return false;
+            if (epochs.size() >= MAX_RESERVATIONS) return null;
             watch = new Watch(new Footprint(plan.before()), null);
-            if (!attach(watch, false)) return false;
+            if (!attach(watch, false)) return null;
         }
         try {
             watch.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
             generators.put(watch.generator, watch);
-            return plan.matchesSaved(debit, watch.guard(owner), owner, () -> !watch.revoked);
+            if (!plan.matchesSaved(debit, watch.guard(owner), owner, () -> !watch.revoked)) return null;
+            return hold == null ? watch : hold;
         } finally {
             if (hold == null) {
                 discard(watch);
