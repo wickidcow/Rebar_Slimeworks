@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -429,6 +430,96 @@ class SlimeworksEnergySchedulerTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"balance", "topology", "pendingTick", "settledTick"})
+    void aValidCheckpointCannotSubstituteAnotherStateAtThePinnedRevision(String difference) throws Exception {
+        var pair = new Pair(1, 0);
+        var original = request(pair);
+        var before = original.before();
+        original.store().close();
+        var expected = before;
+        byte[] substitute;
+        if (difference.equals("balance") || difference.equals("topology")) {
+            var g = pair.generator;
+            var changed = new Node(g.installation(), g.world(), g.x(), g.y(), g.z(), g.kind(),
+                    difference.equals("balance") ? 20 : g.stored(), g.capacity(), g.maxInput(), g.maxOutput(), 0, 0);
+            var nodes = Map.of(g.installation(), changed, pair.consumer.installation(), pair.consumer);
+            substitute = SlimeworksEnergyCheckpoint.initial(new State(pair.epoch, 0, -1,
+                    difference.equals("topology") ? 8 : 7, Phase.READY, nodes, null));
+        } else {
+            var ticket = SlimeworksEnergyCheckpoint.canonical(before, 1);
+            boolean pending = difference.equals("pendingTick");
+            expected = pending ? ticket.pending() : SlimeworksEnergyCheckpoint.settled(ticket, 8);
+            substitute = SlimeworksEnergyCheckpoint.transfer(
+                    SlimeworksEnergyCheckpoint.canonical(before, 2), pending ? -1 : 8);
+        }
+        var pin = roster(expected);
+        var path = directory.resolve(pair.epoch + ".swe");
+        Files.write(path, substitute);
+        try (var reopened = SlimeworksEnergyStore.reopen(directory, pair.epoch, expected.storeRevision())) {
+            assertEquals(expected.storeRevision(), reopened.snapshot().storeRevision());
+            assertNotEquals(SlimeworksEnergyTickJournal.onRestart(expected), reopened.snapshot());
+        }
+        assertThrows(IOException.class, () -> recover(pin));
+        assertArrayEquals(substitute, Files.readAllBytes(path));
+    }
+
+    @Test void advancingAnotherOwnerCannotReplaceAnUnchangedPendingTransfer() throws Exception {
+        var a = request(new Pair(1, 0)).before();
+        var b = request(new Pair(2, 16)).before();
+        var pending = SlimeworksEnergyCheckpoint.canonical(a, 1).pending();
+        var alternate = SlimeworksEnergyCheckpoint.canonical(a, 2).pending();
+        var next = SlimeworksEnergyCheckpoint.canonical(b, 1).pending();
+        var pins = new SlimeworksEnergyPins(inventories.resolve("authority"), Thread.currentThread());
+        var first = onWorker(() -> pins.provision(List.of(pending, b)));
+        assertThrows(IOException.class, () -> onWorker(() -> pins.advance(first, List.of(alternate, next))));
+        assertEquals(first, onWorker(pins::current));
+        var restarted = SlimeworksEnergyTickJournal.onRestart(pending);
+        assertNotEquals(first, onWorker(() -> pins.advance(first, List.of(restarted, next))));
+    }
+
+    @Test void inconsistentIntentCannotBePinnedAsAnExactBalance() throws Exception {
+        var pending = SlimeworksEnergyCheckpoint.canonical(request(new Pair(1, 0)).before(), 1).pending();
+        var intent = pending.pending();
+        var wrong = new SlimeworksEnergyTickJournal.Intent(intent.tick(), intent.storeRevision(),
+                intent.topologyRevision(), intent.after(), intent.after(), intent.movements(),
+                intent.consumers(), intent.consumedUnits());
+        var invalid = new State(pending.componentEpoch(), pending.storeRevision(), pending.lastSettledTick(),
+                pending.topologyRevision(), pending.phase(), pending.nodes(), wrong);
+        var path = inventories.resolve("invalid.swr");
+        assertThrows(IOException.class, () -> SlimeworksEnergyRoster.create(path, List.of(invalid)));
+        assertFalse(Files.exists(path));
+    }
+
+    @Test void versionOnePinRemainsReadableUntilAnExplicitAdvance() throws Exception {
+        var original = request(new Pair(1, 0));
+        original.store().close();
+        var root = Files.createDirectory(inventories.resolve("authority"));
+        Files.createFile(root.resolve("owners.lock"));
+        // One-owner roster produced by 84aea4ca for the original Pair(1, 0).
+        var image = HexFormat.of().parseHex(
+                "5357520100000001000000000000000200000000000000010000000000000000" +
+                "947391b946079e503189008fc2d9f6f47bb7e40373b3049eaebd37614ec328cb");
+        var digest = HexFormat.of().parseHex("23a59bc66d3f138662e655bef38eddb4e4d4b303e0283d04cedb583827f99d3e");
+        var file = Files.write(root.resolve("owners.swr"), image);
+        var pin = Files.write(root.resolve("active.pin"), digest);
+        var pins = new SlimeworksEnergyPins(root, Thread.currentThread());
+        var legacy = onWorker(pins::current);
+        try (var restored = onWorker(() -> pins.recover(directory))) {
+            assertTrue(restored.observe(original.before()).isEmpty());
+        }
+        assertArrayEquals(image, Files.readAllBytes(file));
+        assertArrayEquals(digest, Files.readAllBytes(pin));
+        var ticket = SlimeworksEnergyCheckpoint.canonical(original.before(), 1);
+        Files.write(directory.resolve(original.epoch() + ".swe"), SlimeworksEnergyCheckpoint.transfer(ticket, -1));
+        var advanced = onWorker(() -> pins.advance(legacy, List.of(ticket.pending())));
+        assertEquals(0x53575202, ByteBuffer.wrap(Files.readAllBytes(file)).getInt());
+        assertEquals(advanced, onWorker(pins::current));
+        try (var restored = onWorker(() -> pins.recover(directory))) {
+            assertTrue(restored.observe(original.before()).isEmpty());
+        }
+    }
+
     @Test void persistedPinSurvivesReopenAndRejectsCheckpointRollback() throws Exception {
         var pair = new Pair(1, 0);
         var original = request(pair);
@@ -595,13 +686,13 @@ class SlimeworksEnergySchedulerTest {
         two.store().close();
         var pin = roster(one.before(), two.before());
         byte[] image = Files.readAllBytes(pin.file());
-        for (int field : List.of(0, 4, 24, 64)) {
+        for (int field : List.of(0, 4, 24, 96)) {
             var broken = ByteBuffer.wrap(image.clone());
             switch (field) {
                 case 0 -> broken.putInt(0, 0); // Version
                 case 4 -> broken.putInt(4, Integer.MAX_VALUE);
                 case 24 -> broken.putLong(24, -1); // First revision floor
-                case 64 -> System.arraycopy(image, 8, broken.array(), 64, 16); // Duplicate epoch
+                case 96 -> System.arraycopy(image, 8, broken.array(), 96, 16); // Duplicate epoch
             }
             Files.write(pin.file(), broken.array());
             var digest = MessageDigest.getInstance("SHA-256").digest(broken.array());

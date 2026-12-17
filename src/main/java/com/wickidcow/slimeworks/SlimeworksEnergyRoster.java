@@ -5,12 +5,14 @@ import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.State;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -25,16 +27,21 @@ import java.util.UUID;
  * storage outside the checkpoint directory. Never derive it during recovery.
  */
 record SlimeworksEnergyRoster(Path file, String sha256) {
-    private static final int VERSION = 0x53575201; // SWR v1
-    private static final int ROW_BYTES = 16 + 8 + 32;
+    private static final int V1 = 0x53575201; // Identity and revision only, read-only
+    private static final int V2 = 0x53575202;
+    private static final int V1_ROW_BYTES = 16 + 8 + 32;
+    private static final int ROW_BYTES = V1_ROW_BYTES + 32;
     private static final int LIMIT = SlimeworksEnergyIndex.MAX_RESERVATIONS;
     private static final HexFormat HEX = HexFormat.of();
 
-    record Entry(UUID epoch, long floor, String installations) {
+    record Entry(UUID epoch, long floor, String installations, String floorState) {
         void verify(State current) throws IOException {
             if (!epoch.equals(current.componentEpoch()) || current.storeRevision() < floor
                     || !installations.equals(HEX.formatHex(identity(current))))
                 throw new IOException("Energy checkpoint does not match the recorded owners");
+            if (floorState != null && current.storeRevision() == floor
+                    && !floorState.equals(HEX.formatHex(stateDigest(current))))
+                throw new IOException("Conflicting energy state at pinned revision");
         }
     }
 
@@ -53,11 +60,11 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     static SlimeworksEnergyRoster create(Path target, List<State> owners) throws IOException {
         var sorted = orderedOwners(owners);
         var buffer = ByteBuffer.allocate(8 + ROW_BYTES * sorted.size());
-        buffer.putInt(VERSION).putInt(sorted.size());
+        buffer.putInt(V2).putInt(sorted.size());
         for (var state : sorted) {
             var epoch = state.componentEpoch();
             buffer.putLong(epoch.getMostSignificantBits()).putLong(epoch.getLeastSignificantBits());
-            buffer.putLong(state.storeRevision()).put(identity(state));
+            buffer.putLong(state.storeRevision()).put(identity(state)).put(stateDigest(state));
         }
         var file = target.toAbsolutePath();
         var pin = new SlimeworksEnergyRoster(file, HEX.formatHex(hash(buffer.array())));
@@ -82,10 +89,16 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             image = input.readNBytes(8 + LIMIT * ROW_BYTES + 1);
         }
         var buffer = ByteBuffer.wrap(image);
-        if (image.length < 8 || !HEX.formatHex(hash(image)).equals(sha256) || buffer.getInt() != VERSION)
+        if (image.length < 8 || !HEX.formatHex(hash(image)).equals(sha256))
             throw new IOException("Unrecognized or changed energy roster");
+        int version = buffer.getInt();
+        int rowBytes = switch (version) {
+            case V1 -> V1_ROW_BYTES;
+            case V2 -> ROW_BYTES;
+            default -> throw new IOException("Unknown energy roster version");
+        };
         int count = buffer.getInt();
-        if (count < 1 || count > LIMIT || buffer.remaining() != count * ROW_BYTES)
+        if (count < 1 || count > LIMIT || buffer.remaining() != count * rowBytes)
             throw new IOException("Invalid energy roster length");
         var entries = new ArrayList<Entry>(count);
         for (int i = 0; i < count; i++) {
@@ -93,11 +106,34 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             long floor = buffer.getLong();
             if (floor < 0 || (i > 0 && entries.getLast().epoch().compareTo(epoch) >= 0))
                 throw new IOException("Invalid energy roster entry");
-            byte[] fingerprint = new byte[32];
-            buffer.get(fingerprint);
-            entries.add(new Entry(epoch, floor, HEX.formatHex(fingerprint)));
+            entries.add(new Entry(epoch, floor, readDigest(buffer), version == V2 ? readDigest(buffer) : null));
         }
         return List.copyOf(entries);
+    }
+
+    private static String readDigest(ByteBuffer buffer) {
+        byte[] bytes = new byte[32];
+        buffer.get(bytes);
+        return HEX.formatHex(bytes);
+    }
+
+    // The row already binds epoch, revision and static installation fields.
+    // PENDING becomes QUARANTINED on restart with exactly the same intent.
+    // Stream the bounded allocation into the digest without retaining a second image.
+    private static byte[] stateDigest(State state) throws IOException {
+        var digest = sha256Digest();
+        var out = new DataOutputStream(new DigestOutputStream(OutputStream.nullOutputStream(), digest));
+        out.writeLong(state.lastSettledTick());
+        out.writeLong(state.topologyRevision());
+        var intent = state.pending();
+        out.writeLong(intent == null ? -1 : intent.tick());
+        for (var node : new TreeMap<>(state.nodes()).values()) {
+            out.writeLong(node.stored());
+            if (intent != null && intent.before().get(node.installation()) != node.stored())
+                throw new IOException("Inconsistent pending energy balance");
+        }
+        if (intent != null) SlimeworksEnergyCheckpoint.writeAllocation(out, intent);
+        return digest.digest();
     }
 
     // A settlement may change stored units and revisions. Replacements,
@@ -120,8 +156,12 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     }
 
     private static byte[] hash(byte[] image) {
+        return sha256Digest().digest(image);
+    }
+
+    private static MessageDigest sha256Digest() {
         try {
-            return MessageDigest.getInstance("SHA-256").digest(image);
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException missing) {
             throw new IllegalStateException(missing);
         }

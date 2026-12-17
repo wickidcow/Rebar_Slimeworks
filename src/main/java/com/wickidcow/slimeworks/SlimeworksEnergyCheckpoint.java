@@ -93,21 +93,7 @@ final class SlimeworksEnergyCheckpoint {
             out.writeLong(node.maxInput()); out.writeLong(node.maxOutput());
             out.writeLong(node.demand()); out.writeInt(node.priority());
         }
-        if (intent != null) {
-            for (long balance : new TreeMap<>(intent.after()).values()) out.writeLong(balance);
-            out.writeLong(intent.consumedUnits());
-            out.writeInt(intent.movements().size());
-            for (var move : intent.movements()) {
-                uuid(out, move.fromInstallation());
-                uuid(out, move.toInstallation());
-                out.writeLong(move.energyUnits());
-            }
-            out.writeInt(intent.consumers().size());
-            for (var payment : intent.consumers()) {
-                uuid(out, payment.consumerInstallation());
-                out.writeLong(payment.cost());
-            }
-        }
+        if (intent != null) writeAllocation(out, intent);
         try {
             out.write(MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()));
         } catch (NoSuchAlgorithmException missing) {
@@ -115,6 +101,23 @@ final class SlimeworksEnergyCheckpoint {
         }
         if (bytes.size() > MAX_BYTES) throw new IOException("Oversized component");
         return bytes.toByteArray();
+    }
+
+    // Shared by SWE v1/v2 and SWR v2. Balances follow installation UUID order.
+    static void writeAllocation(DataOutputStream out, Intent intent) throws IOException {
+        for (long balance : new TreeMap<>(intent.after()).values()) out.writeLong(balance);
+        out.writeLong(intent.consumedUnits());
+        out.writeInt(intent.movements().size());
+        for (var move : intent.movements()) {
+            uuid(out, move.fromInstallation());
+            uuid(out, move.toInstallation());
+            out.writeLong(move.energyUnits());
+        }
+        out.writeInt(intent.consumers().size());
+        for (var payment : intent.consumers()) {
+            uuid(out, payment.consumerInstallation());
+            out.writeLong(payment.cost());
+        }
     }
 
     static State restore(byte[] image, UUID epoch) throws IOException {

@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -120,7 +121,7 @@ class SlimeworksEnergyTickJournalTest {
         }
     }
 
-    @Test void previousPendingImageKeepsItsOriginalPayeeInQuarantine(@TempDir Path dir) throws Exception {
+    @Test void previousPendingImageKeepsItsOriginalPayeeInQuarantine(@TempDir Path dir, @TempDir Path owners) throws Exception {
         var bytes = historical(
                 "eJwLDndlZIAALigtAqUZ/kMBlMsOpTmRxJnR5FKgNEw8GUp7QHS6u/q5BjmG+AfhshIK2BgwAcyKVCxWMMKt4H"
                 + "D29wsO9XUNYiAOsGKxIQ2LDUxUsYEVjxpYNKAHJbqrsKmFy2msSDD9/f5P9KfdN9S25rpPk90zbavAx+nh/asu"
@@ -134,6 +135,15 @@ class SlimeworksEnergyTickJournalTest {
             assertEquals(10, state.nodes().get(id(0)).stored());
             assertEquals(9, state.pending().tick());
             assertEquals(id(2), state.pending().consumers().getFirst().consumerInstallation());
+
+            // Same tick, balance, epoch, topology and revision, different paid consumer.
+            var before = new SlimeworksEnergyTickJournal.State(EPOCH, 0, -1, state.topologyRevision(),
+                    SlimeworksEnergyTickJournal.Phase.READY, state.nodes(), null);
+            var alternate = SlimeworksEnergyCheckpoint.canonical(before, 9).pending();
+            assertEquals(id(1), alternate.pending().consumers().getFirst().consumerInstallation());
+            var entry = SlimeworksEnergyRoster.create(owners.resolve("historical.swr"), List.of(state)).read().getFirst();
+            entry.verify(state);
+            assertThrows(IOException.class, () -> entry.verify(alternate));
         }
         assertArrayEquals(bytes, Files.readAllBytes(file));
     }
