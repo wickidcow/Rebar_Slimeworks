@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -187,21 +188,28 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
         return write(target, encodeSealed(entries));
     }
 
-    // Prove that the only difference from the independently pinned generation
-    // is this single posting. Re-encoding also handles the first v3 -> v4 move.
-    static void verifyPostingPredecessor(String expected, List<Entry> entries, SlimeworksEnergyFuel.Credit credit)
-            throws IOException {
+    // After verifying every seal and allocation, undo exactly one transition in memory.
+    // Deriving the format from the remaining rows handles both the first and later reservations.
+    static void verifyFuelPredecessor(String expected, List<Entry> entries, SlimeworksEnergyFuel.Credit credit,
+                                      OptionalLong transferTick) throws IOException {
         var epoch = credit.debit().plan().before().componentEpoch();
         var previous = new ArrayList<>(entries);
         for (int i = 0; i < entries.size(); i++) {
             var entry = entries.get(i);
             if (!entry.epoch().equals(epoch)) continue;
-            if (entry.allocation() != null || entry.fuelDigest() == null || entry.postedBalance() != credit.after())
+            if (entry.fuelDigest() == null || entry.postedBalance() != credit.after())
                 throw new IOException("Incomplete generator posting");
+            if (transferTick.isPresent()) {
+                if (entry.allocation() == null || entry.allocation().tick() != transferTick.getAsLong())
+                    throw new IOException("Missing or unexpected transfer reservation");
+            } else if (entry.allocation() != null) {
+                throw new IOException("Cannot complete a posting over a reservation");
+            }
+            long previousBalance = transferTick.isPresent() ? entry.postedBalance() : 0;
             previous.set(i, new Entry(epoch, entry.floor(), entry.installations(), entry.floorState(),
-                    entry.fuelDigest(), 0, null));
+                    entry.fuelDigest(), previousBalance, null));
             if (!expected.equals(HEX.formatHex(hash(encodeSealed(previous).array()))))
-                throw new IOException("Unrecognized posting predecessor");
+                throw new IOException("Unrecognized fuel predecessor");
             return;
         }
         throw new IOException("Missing posted generator");

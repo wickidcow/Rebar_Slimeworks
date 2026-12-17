@@ -12,6 +12,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -174,8 +175,19 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
      */
     SlimeworksEnergyRoster finishInterruptedPost(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation) throws IOException {
+        return finishInterrupted(expected, checkpoints, receipts, operation, OptionalLong.empty());
+    }
+
+    /** Finish only the recorded reservation, using the independently retained logical tick. */
+    SlimeworksEnergyRoster finishInterruptedReservation(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, long transferTick) throws IOException {
+        return finishInterrupted(expected, checkpoints, receipts, operation, OptionalLong.of(transferTick));
+    }
+
+    private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, OptionalLong transferTick) throws IOException {
         return locked(true, root -> {
-            if (!readPin(root).equals(expected)) throw new IOException("Stale pre-post pin");
+            if (!readPin(root).equals(expected)) throw new IOException("Stale predecessor pin");
             var pending = root.resolve("next.pin");
             var proposed = readPin(root, pending);
             var stage = root.resolve("next.swr");
@@ -188,13 +200,14 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed,
                     (entries, digests, states, reservations) -> {
                 requireSealed(entries, digests);
-                SlimeworksEnergyRoster.verifyPostingPredecessor(expected.sha256(), entries, target);
+                // withFuelReceipts has already replayed every stored allocation against the sealed credit.
+                SlimeworksEnergyRoster.verifyFuelPredecessor(expected.sha256(), entries, target, transferTick);
                 // A complete pin may have reached the page cache before its force.
                 forceStagedFile(pending);
                 if (needsMove) forceStagedFile(stage);
                 forceDirectory(root);
                 if (!readPin(root).equals(expected) || !readPin(root, pending).equals(proposed))
-                    throw new IOException("Interrupted posting changed during review");
+                    throw new IOException("Interrupted roster changed during review");
                 candidate.read();
                 if (needsMove) {
                     // Never overwrite an absent or conflicting predecessor, even
@@ -355,7 +368,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         return locked(false, operation);
     }
 
-    private <T> T locked(boolean completingPost, Operation<T> operation) throws IOException {
+    private <T> T locked(boolean completingUpdate, Operation<T> operation) throws IOException {
         requireWorker();
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing pin directory");
         var root = directory.toRealPath();
@@ -366,11 +379,11 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         try (var channel = FileChannel.open(marker, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
              var lock = channel.tryLock()) {
             var pending = root.resolve("next.pin");
-            boolean validPinState = completingPost
+            boolean validPinState = completingUpdate
                     ? Files.isRegularFile(pending, LinkOption.NOFOLLOW_LINKS)
                     : Files.notExists(pending, LinkOption.NOFOLLOW_LINKS);
             if (lock == null || channel.size() != 0 || !validPinState ||
-                    (!completingPost && !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS)))
+                    (!completingUpdate && !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS)))
                 throw new IOException("Busy or interrupted energy pin update");
             return operation.run(root);
         } catch (OverlappingFileLockException busy) {

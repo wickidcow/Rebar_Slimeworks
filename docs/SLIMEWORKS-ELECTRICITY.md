@@ -223,7 +223,17 @@ The storage worker calls `reservePostedTransfer` once. Under the authority and c
 
 SWR v5 adds an eight-byte transfer tick and a 32-byte pending state digest to each v4 row (168 bytes per owner, 5,384 bytes total at 32 owners). Unreserved rows use tick -1 and a zero digest. Older readers reject v5. Recovery reconstructs the allocation from the sealed checkpoint and credit, then verifies the balances, movements, admissions and consumption against the digest. Preserve the v2 allocation policy for replay. `FuelReview.reservation()` exposes the immutable intent or returns null. The posted balance is the input to that reservation. Neither amount is spendable. No machine output, physical buffer update, checkpoint advance or turn change occurs.
 
-An interrupted reservation stays blocked for offline investigation. Posting completion cannot finish a reservation. A local Java 25 synthetic writer halted after publication with 32 owners. A second JVM recovered a 5 SW-EU reservation against 10 posted units, refused another reservation and left all 68 file hashes unchanged. This does not test a physical world save or power loss.
+Normal recovery blocks an interrupted reservation. Posting completion cannot finish a reservation. A local Java 25 synthetic writer halted after publication with 32 owners. A second JVM recovered a 5 SW-EU reservation against 10 posted units, refused another reservation and left all 68 file hashes unchanged. This does not test a physical world save or power loss.
+
+### Completing an interrupted transfer reservation
+
+Only an offline storage worker may call `SlimeworksEnergyPins.finishInterruptedReservation`. Stop all writers and back up the world, checkpoints and authority together. Before requesting the original reservation, retain its **posted** predecessor pin, complete independent receipts, fuel operation UUID and logical transfer tick outside the working directories. Never infer them from staged files. A saved world, a matching fuel tick or the current server tick cannot substitute for the transfer tick.
+
+The worker accepts only a complete `next.pin` with the original `active.pin` still in place. Before the roster rename, both the original roster and staged `next.swr` must match their pins. After that rename, the installed roster must match the pending pin and the staged roster must be absent. With every owner locked, the worker replays the sealed allocations, checks the unique operation and exact transfer tick, then removes only that reservation in memory. The resulting v4 or v5 roster must reproduce the trusted predecessor digest, including the generator posting and all other reservations.
+
+Completion forces the staged evidence and finishes only the remaining renames. A missing or partial pin, stale evidence or conflicting file leaves the update blocked. Preserve the files for offline review. If activation already succeeded, use a fresh locked review. Never repeat the physical debit or deliver an output based on a recovered intent. The reservation stays quarantined.
+
+A local Java 25 process test used 32 synthetic owners. An instrumented writer halted before pin creation, after 15 pin bytes, after all pin bytes before forcing, after directory force and after roster rename. The first two cases stayed blocked. The other three recovered the same reservation and rejected replay, including a second halt during recovery after roster rename. All 65 component files retained their hashes. This tests process interruption on local storage. It does not establish power-loss durability or physical world-save ordering.
 
 ### Completing an interrupted generator posting
 
