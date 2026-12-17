@@ -13,9 +13,10 @@ import java.nio.file.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -231,7 +232,13 @@ final class SlimeworksEnergyStore implements AutoCloseable {
 
     // Only a mirrored operation can accompany a recovered hold. Missing, legacy,
     // torn or contradictory evidence still requires the entire footprint to stay fenced.
-    private SlimeworksEnergyFuel.Evidence recoveredFuel() throws IOException {
+    private SlimeworksEnergyFuel.Evidence recoveredFuel(String pinned) throws IOException {
+        if (pinned != null) {
+            var bytes = readFuel();
+            if (lock.size() == 0 || !pinned.equals(SlimeworksEnergyFuel.unitDigest(bytes)))
+                throw new IOException("Missing or changed pinned fuel receipt");
+            return recordedFuel(bytes);
+        }
         if (lock.size() == 0) return null;
         try {
             return SlimeworksEnergyFuel.inspectEvidence(readFuel(), state, image);
@@ -240,16 +247,53 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
     }
 
+    private SlimeworksEnergyFuel.Evidence recordedFuel(byte[] bytes) throws IOException {
+        var evidence = SlimeworksEnergyFuel.inspectEvidence(bytes, state, image);
+        if (evidence instanceof SlimeworksEnergyFuel.Plan)
+            throw new IOException("An intent alone is not a fuel receipt");
+        return evidence;
+    }
+
+    interface FuelPublication {
+        SlimeworksEnergyRoster publish(List<SlimeworksEnergyRoster.Entry> entries, Map<UUID, String> digests) throws IOException;
+    }
+
+    static SlimeworksEnergyRoster sealFuel(Path root, SlimeworksEnergyRoster roster,
+            Map<UUID, SlimeworksEnergyFuel.Evidence> observed, FuelPublication publication)
+            throws IOException {
+        return withCheckpoints(root, roster, true, (stores, entries) -> {
+            var digests = new HashMap<UUID, String>();
+            for (var store : stores) {
+                var epoch = store.state.componentEpoch();
+                if (store.lock.size() == 0) {
+                    if (!Files.notExists(store.staging, LinkOption.NOFOLLOW_LINKS))
+                        throw new IOException("Unmirrored energy staging file");
+                    continue;
+                }
+                var bytes = store.readFuel();
+                if (!store.recordedFuel(bytes).equals(observed.get(epoch)))
+                    throw new IOException("Missing or inconsistent independent fuel receipt");
+                digests.put(epoch, SlimeworksEnergyFuel.unitDigest(bytes));
+            }
+            if (digests.size() != observed.size()) throw new IOException("Unexpected fuel owner");
+            for (var store : stores) store.verifyImage();
+            return publication.publish(entries, digests);
+        });
+    }
+
     /**
      * Offline worker only. The independent inventory identifies every epoch in
      * this dedicated directory. Even a ready image may have an unresolved
      * physical write. Never interpret a sidecar as permission to resume work.
      */
     static List<Recovered> quarantineComponents(Path root, SlimeworksEnergyRoster roster) throws IOException {
-        return withCheckpoints(root, roster, true, stores -> {
+        return withCheckpoints(root, roster, true, (stores, entries) -> {
             var components = new ArrayList<Recovered>(stores.size());
-            for (var store : stores)
-                components.add(new Recovered(new Footprint(store.state), store.recoveredFuel()));
+            for (int i = 0; i < stores.size(); i++) {
+                var store = stores.get(i);
+                var evidence = store.recoveredFuel(entries.get(i).fuelDigest());
+                components.add(new Recovered(new Footprint(store.state), evidence));
+            }
             for (var store : stores) store.verifyImage();
             return List.copyOf(components);
         });
@@ -263,7 +307,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     // AND the independently supplied target under the same locks before staging.
     static SlimeworksEnergyRoster advancePinnedOwners(Path root, SlimeworksEnergyRoster roster,
             List<State> proposed, PinUpdate update) throws IOException {
-        return withCheckpoints(root, roster, false, stores -> {
+        return withCheckpoints(root, roster, false, (stores, entries) -> {
             if (stores.size() != proposed.size()) throw new IOException("Changed energy owner count");
             for (int i = 0; i < stores.size(); i++) {
                 if (!stores.get(i).state.equals(SlimeworksEnergyTickJournal.onRestart(proposed.get(i))))
@@ -275,7 +319,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     }
 
     private interface LockedCheck<T> {
-        T run(List<SlimeworksEnergyStore> stores) throws IOException;
+        T run(List<SlimeworksEnergyStore> stores, List<SlimeworksEnergyRoster.Entry> entries) throws IOException;
     }
 
     private static <T> T withCheckpoints(Path root, SlimeworksEnergyRoster roster, boolean inspectOnly,
@@ -283,20 +327,21 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         var expected = roster.read();
         var allowed = new HashSet<String>();
         for (var entry : expected) {
+            if (!inspectOnly && entry.fuelDigest() != null) throw new IOException("Pinned fuel remains quarantined");
             allowed.add(entry.epoch() + ".lock");
             allowed.add(entry.epoch() + ".swe");
             if (inspectOnly) allowed.add(entry.epoch() + ".pending");
         }
-        return collectLocked(root.toRealPath(), expected.iterator(), allowed, new ArrayList<>(expected.size()),
+        return collectLocked(root.toRealPath(), expected, allowed, new ArrayList<>(expected.size()),
                 inspectOnly, check);
     }
 
     // At most 32 frames. Retain all locks through verification and pin publication.
-    private static <T> T collectLocked(Path directory, Iterator<SlimeworksEnergyRoster.Entry> epochs,
+    private static <T> T collectLocked(Path directory, List<SlimeworksEnergyRoster.Entry> epochs,
             Set<String> allowed, List<SlimeworksEnergyStore> stores, boolean inspectOnly,
             LockedCheck<T> check) throws IOException {
-        if (epochs.hasNext()) {
-            var next = epochs.next();
+        if (stores.size() < epochs.size()) {
+            var next = epochs.get(stores.size());
             try (var store = new SlimeworksEnergyStore(directory, next.epoch(), null, next.floor(), inspectOnly, next)) {
                 stores.add(store);
                 return collectLocked(directory, epochs, allowed, stores, inspectOnly, check);
@@ -314,7 +359,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
         if (allowed.stream().anyMatch(name -> !name.endsWith(".pending")))
             throw new IOException("Incomplete energy recovery inventory");
-        return check.run(stores);
+        return check.run(stores, epochs);
     }
 
     /** One locked worker snapshot for restart diagnostics, with no writable handle. */

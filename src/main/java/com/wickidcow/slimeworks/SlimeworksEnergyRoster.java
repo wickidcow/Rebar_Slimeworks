@@ -18,6 +18,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -29,12 +30,15 @@ import java.util.UUID;
 record SlimeworksEnergyRoster(Path file, String sha256) {
     private static final int V1 = 0x53575201; // Identity and revision only, read-only
     private static final int V2 = 0x53575202;
+    private static final int V3 = 0x53575203; // V2 plus exact, quarantined fuel receipt hashes
+    private static final String NO_FUEL = "00".repeat(32);
     private static final int V1_ROW_BYTES = 16 + 8 + 32;
     private static final int ROW_BYTES = V1_ROW_BYTES + 32;
+    private static final int SEALED_ROW_BYTES = ROW_BYTES + 32;
     private static final int LIMIT = SlimeworksEnergyIndex.MAX_RESERVATIONS;
     private static final HexFormat HEX = HexFormat.of();
 
-    record Entry(UUID epoch, long floor, String installations, String floorState) {
+    record Entry(UUID epoch, long floor, String installations, String floorState, String fuelDigest) {
         void verifyCheckpoint(SlimeworksEnergyCheckpoint.Decoded checkpoint) throws IOException {
             var current = checkpoint.current();
             verify(current);
@@ -74,6 +78,31 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             buffer.putLong(epoch.getMostSignificantBits()).putLong(epoch.getLeastSignificantBits());
             buffer.putLong(state.storeRevision()).put(identity(state)).put(stateDigest(state));
         }
+        return write(target, buffer);
+    }
+
+    // Preserve every previous owner and floor verbatim. Only add evidence,
+    // never erase an earlier receipt or derive a new balance from disk.
+    static SlimeworksEnergyRoster sealFuel(Path target, List<Entry> entries, Map<UUID, String> receipts)
+            throws IOException {
+        var buffer = ByteBuffer.allocate(8 + SEALED_ROW_BYTES * entries.size());
+        buffer.putInt(V3).putInt(entries.size());
+        boolean added = false;
+        for (var entry : entries) {
+            var digest = receipts.get(entry.epoch());
+            if (entry.floorState() == null || NO_FUEL.equals(digest)
+                    || (entry.fuelDigest() != null && !entry.fuelDigest().equals(digest)))
+                throw new IOException("Cannot replace fuel evidence or upgrade an identity-only roster");
+            added |= digest != null && entry.fuelDigest() == null;
+            buffer.putLong(entry.epoch().getMostSignificantBits()).putLong(entry.epoch().getLeastSignificantBits());
+            buffer.putLong(entry.floor()).put(HEX.parseHex(entry.installations())).put(HEX.parseHex(entry.floorState()));
+            buffer.put(HEX.parseHex(digest == null ? NO_FUEL : digest));
+        }
+        if (!added) throw new IOException("No new fuel evidence");
+        return write(target, buffer);
+    }
+
+    private static SlimeworksEnergyRoster write(Path target, ByteBuffer buffer) throws IOException {
         var file = target.toAbsolutePath();
         var pin = new SlimeworksEnergyRoster(file, HEX.formatHex(hash(buffer.array())));
         buffer.flip();
@@ -94,7 +123,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing energy roster");
         byte[] image;
         try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            image = input.readNBytes(8 + LIMIT * ROW_BYTES + 1);
+            image = input.readNBytes(8 + LIMIT * SEALED_ROW_BYTES + 1);
         }
         var buffer = ByteBuffer.wrap(image);
         if (image.length < 8 || !HEX.formatHex(hash(image)).equals(sha256))
@@ -103,6 +132,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
         int rowBytes = switch (version) {
             case V1 -> V1_ROW_BYTES;
             case V2 -> ROW_BYTES;
+            case V3 -> SEALED_ROW_BYTES;
             default -> throw new IOException("Unknown energy roster version");
         };
         int count = buffer.getInt();
@@ -114,8 +144,13 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             long floor = buffer.getLong();
             if (floor < 0 || (i > 0 && entries.getLast().epoch().compareTo(epoch) >= 0))
                 throw new IOException("Invalid energy roster entry");
-            entries.add(new Entry(epoch, floor, readDigest(buffer), version == V2 ? readDigest(buffer) : null));
+            var identity = readDigest(buffer);
+            var state = version == V1 ? null : readDigest(buffer);
+            var fuel = version == V3 ? readDigest(buffer) : null;
+            entries.add(new Entry(epoch, floor, identity, state, NO_FUEL.equals(fuel) ? null : fuel));
         }
+        if (version == V3 && entries.stream().noneMatch(entry -> entry.fuelDigest() != null))
+            throw new IOException("Empty fuel seal");
         return List.copyOf(entries);
     }
 

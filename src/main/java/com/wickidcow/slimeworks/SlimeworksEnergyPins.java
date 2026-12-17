@@ -7,10 +7,12 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.*;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -72,6 +74,30 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         });
     }
 
+    // Explicit offline operation. Supply independent durable receipts, never
+    // the result of inspecting the same checkpoint set during recovery.
+    SlimeworksEnergyRoster sealFuel(SlimeworksEnergyRoster expected, Path checkpoints,
+                                    List<SlimeworksEnergyFuel.Evidence> receipts) throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
+            var observed = new HashMap<UUID, SlimeworksEnergyFuel.Evidence>();
+            for (var receipt : receipts) {
+                var debit = switch (receipt) {
+                    case SlimeworksEnergyFuel.Debit d -> d;
+                    case SlimeworksEnergyFuel.Credit c -> c.debit();
+                    case null, default -> throw new IOException("Expected recorded fuel debit or credit");
+                };
+                if (observed.size() >= SlimeworksEnergyIndex.MAX_RESERVATIONS
+                        || observed.put(debit.plan().before().componentEpoch(), receipt) != null)
+                    throw new IOException("Duplicate or excessive fuel owners");
+            }
+            if (observed.isEmpty() || observed.size() != receipts.size()) throw new IOException("Missing fuel receipts");
+            return SlimeworksEnergyStore.sealFuel(checkpoints, current, observed, (entries, digests) ->
+                    publish(root, SlimeworksEnergyRoster.sealFuel(root.resolve("next.swr"), entries, digests)));
+        });
+    }
+
     private static SlimeworksEnergyRoster readPin(Path root) throws IOException {
         var pin = root.resolve("active.pin");
         if (!Files.isRegularFile(pin, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing energy pin");
@@ -85,7 +111,10 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     // Preserve staging evidence on failure. Publish the pin last, after the
     // roster replacement is durable. No copy/delete fallback or implicit retry.
     private static SlimeworksEnergyRoster install(Path root, List<State> snapshot) throws IOException {
-        var staged = SlimeworksEnergyRoster.create(root.resolve("next.swr"), snapshot);
+        return publish(root, SlimeworksEnergyRoster.create(root.resolve("next.swr"), snapshot));
+    }
+
+    private static SlimeworksEnergyRoster publish(Path root, SlimeworksEnergyRoster staged) throws IOException {
         var pending = root.resolve("next.pin");
         var bytes = ByteBuffer.wrap(HEX.parseHex(staged.sha256()));
         try (var out = FileChannel.open(pending, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {

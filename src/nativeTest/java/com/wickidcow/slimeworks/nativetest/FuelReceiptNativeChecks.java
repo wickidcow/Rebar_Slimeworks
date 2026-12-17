@@ -46,6 +46,11 @@ final class FuelReceiptNativeChecks {
                 try {
                     if (Bukkit.isPrimaryThread()) throw new AssertionError("Storage work on server thread");
                     if (restart) {
+                        var pinned = invoke(pins, "current", new Class<?>[0]);
+                        var entries = (List<?>) invoke(pinned, "read", new Class<?>[0]);
+                        if (entries.size() != 2 || entries.stream().anyMatch(entry ->
+                                invoke(entry, "fuelDigest", new Class<?>[0]) == null))
+                            throw new AssertionError("Missing trusted generator receipts after restart");
                         Object index = invoke(pins, "recover", new Class<?>[]{Path.class}, root);
                         try {
                             for (var trial : List.of(partial, empty)) {
@@ -62,9 +67,14 @@ final class FuelReceiptNativeChecks {
                         }
                     } else {
                         Files.createDirectories(root);
-                        invoke(pins, "provision", new Class<?>[]{List.class}, List.of(partial.ledger(), empty.ledger()));
+                        var initial = invoke(pins, "provision", new Class<?>[]{List.class},
+                                List.of(partial.ledger(), empty.ledger()));
                         stage(plugin, root, partial);
                         stage(plugin, root, empty);
+                        // These expectations were built on the owner before either debit.
+                        // They are fixture inputs, never copies of the worker's readback.
+                        invoke(pins, "sealFuel", new Class<?>[]{initial.getClass(), Path.class, List.class},
+                                initial, root, List.of(partial.expected(), empty.expected()));
                     }
                 } catch (Throwable failure) {
                     problem = failure;
