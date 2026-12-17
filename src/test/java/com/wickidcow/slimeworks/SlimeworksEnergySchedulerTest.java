@@ -6,6 +6,7 @@ import com.wickidcow.slimeworks.SlimeworksEnergyScheduler.Request;
 import com.wickidcow.slimeworks.SlimeworksEnergyScheduler.Result;
 import com.wickidcow.slimeworks.SlimeworksEnergyScheduler.Status;
 import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.Phase;
+import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.State;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Probe;
 import org.junit.jupiter.api.AfterEach;
@@ -15,13 +16,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -37,6 +40,7 @@ class SlimeworksEnergySchedulerTest {
     private final SlimeworksEnergyScheduler scheduler = new SlimeworksEnergyScheduler(index, writes::add);
     private final List<SlimeworksEnergyStore> stores = new ArrayList<>();
     @TempDir Path directory;
+    @TempDir Path inventories;
 
     @AfterEach void close() throws IOException {
         scheduler.close();
@@ -399,10 +403,14 @@ class SlimeworksEnergySchedulerTest {
         assertTrue(index.observe(request.before()).isEmpty());
     }
 
-    private SlimeworksEnergyIndex recover(Map<UUID, Long> floors) throws Exception {
+    private SlimeworksEnergyRoster roster(State... owners) throws IOException {
+        return SlimeworksEnergyRoster.create(inventories.resolve(UUID.randomUUID() + ".swr"), List.of(owners));
+    }
+
+    private SlimeworksEnergyIndex recover(SlimeworksEnergyRoster pin) throws Exception {
         var owner = Thread.currentThread();
         var job = new FutureTask<>(() -> {
-            var restored = SlimeworksEnergyIndex.recoverQuarantined(directory, floors, owner);
+            var restored = SlimeworksEnergyIndex.recoverQuarantined(directory, pin, owner);
             assertThrows(IllegalStateException.class, restored::requireOwner);
             return restored;
         });
@@ -415,6 +423,101 @@ class SlimeworksEnergySchedulerTest {
         }
     }
 
+    @Test void provisionedOwnersSurviveSettlementButRejectAnOlderGeneration() throws Exception {
+        var pair = new Pair(1, 0);
+        var original = request(pair);
+        var before = original.before();
+        var pin = roster(before);
+        byte[] first = Files.readAllBytes(pin.file());
+        assertThrows(IOException.class, () -> SlimeworksEnergyRoster.create(pin.file(), List.of(before)));
+        assertArrayEquals(first, Files.readAllBytes(pin.file()));
+        var ticket = SlimeworksEnergyCheckpoint.canonical(before, 1);
+        assertTrue(original.store().reserve(ticket).revalidate(original.epoch(), pair));
+        var settled = original.store().settle(ticket, 8).after();
+        original.store().close();
+        assertNotEquals(before.nodes(), settled.nodes());
+        var latest = roster(settled);
+        assertNotEquals(pin.sha256(), latest.sha256());
+        try (var restored = recover(new SlimeworksEnergyRoster(pin.file(), pin.sha256()))) {
+            assertTrue(restored.observe(settled).isEmpty());
+        }
+        // A complete older roster must not substitute for the externally pinned generation.
+        Files.write(latest.file(), first);
+        assertThrows(IOException.class, () -> recover(latest));
+        Files.write(directory.resolve(original.epoch() + ".swe"), SlimeworksEnergyCheckpoint.initial(before));
+        assertThrows(IOException.class, () -> recover(roster(settled)));
+    }
+
+    @Test void missingOrDamagedRosterCannotSilentlyDropAnOwner() throws Exception {
+        var first = request(new Pair(1, 0));
+        var second = request(new Pair(2, 16));
+        first.store().close();
+        second.store().close();
+        var pin = roster(second.before(), first.before());
+        assertEquals(pin.sha256(), roster(first.before(), second.before()).sha256());
+        var path = pin.file();
+        var image = Files.readAllBytes(path);
+        for (var damaged : List.of(new byte[0], Arrays.copyOf(image, image.length - 1),
+                Arrays.copyOf(image, image.length + 1), new byte[8192])) {
+            Files.write(path, damaged);
+            assertThrows(IOException.class, () -> recover(pin));
+            assertArrayEquals(damaged, Files.readAllBytes(path));
+        }
+        Files.delete(path);
+        assertThrows(IOException.class, () -> recover(pin));
+        assertTrue(Files.notExists(path));
+        Files.write(path, image);
+        Files.delete(directory.resolve(second.epoch() + ".swe"));
+        Files.delete(directory.resolve(second.epoch() + ".lock"));
+        assertThrows(IOException.class, () -> recover(pin));
+    }
+
+    @Test void matchingDigestCannotExcuseMalformedRosterRows() throws Exception {
+        var one = request(new Pair(1, 0));
+        var two = request(new Pair(2, 4));
+        one.store().close();
+        two.store().close();
+        var pin = roster(one.before(), two.before());
+        byte[] image = Files.readAllBytes(pin.file());
+        for (int field : List.of(0, 4, 24, 64)) {
+            var broken = ByteBuffer.wrap(image.clone());
+            switch (field) {
+                case 0 -> broken.putInt(0, 0); // Version
+                case 4 -> broken.putInt(4, Integer.MAX_VALUE);
+                case 24 -> broken.putLong(24, -1); // First revision floor
+                case 64 -> System.arraycopy(image, 8, broken.array(), 64, 16); // Duplicate epoch
+            }
+            Files.write(pin.file(), broken.array());
+            var digest = MessageDigest.getInstance("SHA-256").digest(broken.array());
+            var invalid = new SlimeworksEnergyRoster(pin.file(), HexFormat.of().formatHex(digest));
+            assertThrows(IOException.class, () -> recover(invalid));
+        }
+        try (var reopened = SlimeworksEnergyStore.reopen(directory, one.epoch(), 0)) {
+            assertEquals(one.before(), reopened.snapshot());
+        }
+    }
+
+    @Test void validCheckpointWithReusedEpochCannotRedirectQuarantine() throws Exception {
+        var original = request(new Pair(1, 0));
+        original.store().close();
+        var image = directory.resolve(original.epoch() + ".swe");
+        var saved = Files.readAllBytes(image);
+        var pin = roster(original.before());
+        for (var substitute : List.of(new Pair(1, 48), new Pair(2, 0))) {
+            var replacement = SlimeworksEnergyTickJournal.initialize(original.epoch(),
+                    SlimeworksEnergyTopology.discover(Position.of(substitute.generator), substitute));
+            Files.write(image, SlimeworksEnergyCheckpoint.initial(replacement));
+            try (var reopened = SlimeworksEnergyStore.reopen(directory, original.epoch(), 0)) {
+                assertEquals(replacement, reopened.snapshot());
+            }
+            assertThrows(IOException.class, () -> recover(pin));
+        }
+        Files.write(image, saved);
+        try (var restored = recover(pin)) {
+            assertTrue(restored.observe(original.before()).isEmpty());
+        }
+    }
+
     @Test void restartBlocksRebuiltOwnersButAllowsASeparatedNeighbor() throws Exception {
         var original = request(new Pair(1, -16));
         assertTrue(scheduler.offer(original));
@@ -424,10 +527,10 @@ class SlimeworksEnergySchedulerTest {
         original.store().close();
         var image = directory.resolve(original.epoch() + ".swe");
         var pending = Files.readAllBytes(image);
-        var floors = Map.of(original.epoch(), 1L);
+        var pin = roster(SlimeworksEnergyCheckpoint.canonical(original.before(), 1).pending());
         assertThrows(IllegalStateException.class, () ->
-                SlimeworksEnergyIndex.recoverQuarantined(directory, floors, Thread.currentThread()));
-        var restored = recover(floors);
+                SlimeworksEnergyIndex.recoverQuarantined(directory, pin, Thread.currentThread()));
+        var restored = recover(pin);
         try (var next = new SlimeworksEnergyScheduler(restored, writes::add)) {
             restored.worldUnavailable(WORLD);
             assertFalse(next.offer(original));
@@ -469,10 +572,11 @@ class SlimeworksEnergySchedulerTest {
         var bytes = Files.readAllBytes(marker);
         assertTrue(bytes.length > 0);
         assertArrayEquals(bytes, Files.readAllBytes(staging));
+        var pin = roster(original.before());
         for (boolean lost : List.of(false, true)) {
             if (lost) Files.delete(staging);
             pair.fuelReads = 0;
-            try (var restored = recover(Map.of(original.epoch(), 0L))) {
+            try (var restored = recover(pin)) {
                 assertTrue(restored.prepareFuel(original.before(), UUID.randomUUID(), 2, pair.input(), pair).isEmpty());
                 assertEquals(0, pair.fuelReads);
                 assertTrue(restored.observe(original.before()).isEmpty());
@@ -487,26 +591,27 @@ class SlimeworksEnergySchedulerTest {
         var one = request(new Pair(1, 0));
         var two = request(new Pair(2, 4));
         one.store().close();
-        var floors = Map.of(one.epoch(), 0L, two.epoch(), 0L);
-        assertThrows(IOException.class, () -> recover(floors));
+        var pin = roster(one.before(), two.before());
+        assertThrows(IOException.class, () -> recover(pin));
         two.store().close();
-        assertThrows(IOException.class, () -> recover(Map.of()));
-        assertThrows(IOException.class, () -> recover(Map.of(one.epoch(), -1L, two.epoch(), 0L)));
-        assertThrows(IOException.class, () -> recover(Map.of(one.epoch(), 0L)));
-        assertThrows(IOException.class, () -> recover(Map.of(one.epoch(), 0L, two.epoch(), 1L)));
+        assertThrows(IOException.class, () -> roster());
+        assertThrows(IOException.class, () -> roster(one.before(), one.before()));
+        assertThrows(IOException.class, () -> recover(roster(one.before())));
+        assertThrows(IOException.class, () -> recover(roster(one.before(),
+                SlimeworksEnergyCheckpoint.canonical(two.before(), 1).pending())));
         var path = directory.resolve(two.epoch() + ".swe");
         var bytes = Files.readAllBytes(path);
         Files.delete(path);
-        assertThrows(IOException.class, () -> recover(floors));
+        assertThrows(IOException.class, () -> recover(pin));
         assertTrue(Files.notExists(path));
         Files.write(path, new byte[]{1, 2});
-        assertThrows(IOException.class, () -> recover(floors));
+        assertThrows(IOException.class, () -> recover(pin));
         Files.write(path, bytes);
         var unexpected = directory.resolve("unexpected");
         Files.createDirectory(unexpected);
-        assertThrows(IOException.class, () -> recover(floors));
+        assertThrows(IOException.class, () -> recover(pin));
         Files.delete(unexpected);
-        try (var restored = recover(floors)) {
+        try (var restored = recover(pin)) {
             // Even READY can represent a completed write whose owner acknowledgement was lost.
             assertTrue(restored.observe(one.before()).isEmpty());
             assertTrue(restored.observe(two.before()).isEmpty());
@@ -523,25 +628,25 @@ class SlimeworksEnergySchedulerTest {
         moved.epoch = new UUID(2, 2);
         var second = request(moved);
         second.store().close();
-        assertThrows(IOException.class, () -> recover(Map.of(first.epoch(), 0L, second.epoch(), 0L)));
+        assertThrows(IOException.class, () -> recover(roster(first.before(), second.before())));
     }
 
     @Test void recoveredHoldsShareTheNormalWatchCapWithoutEviction() throws Exception {
-        var floors = new HashMap<UUID, Long>();
+        var owners = new ArrayList<State>();
         for (int i = 0; i < SlimeworksEnergyIndex.MAX_RESERVATIONS; i++) {
             var entry = request(new Pair(i, 4 * i));
             entry.store().close();
-            floors.put(entry.epoch(), 0L);
+            owners.add(entry.before());
         }
         var extra = new Pair(90, 400);
         var state = SlimeworksEnergyTickJournal.initialize(extra.epoch,
                 SlimeworksEnergyTopology.discover(Position.of(extra.generator), extra));
-        try (var full = recover(floors)) {
+        try (var full = recover(roster(owners.toArray(State[]::new)))) {
             assertTrue(full.observe(state).isEmpty());
         }
         request(extra).store().close();
-        floors.put(extra.epoch, 0L);
-        assertThrows(IOException.class, () -> recover(floors));
+        owners.add(state);
+        assertThrows(IOException.class, () -> roster(owners.toArray(State[]::new)));
     }
 
     @Test void shutdownDuringFuelDiscoveryCannotDetachAClearedWatchTwice() throws Exception {

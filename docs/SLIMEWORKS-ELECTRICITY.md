@@ -248,13 +248,19 @@ The original watch continues to count toward the 32-watch limit. New fuel submis
 
 ### Rebuilding quarantine after restart
 
-The inactive `SlimeworksEnergyIndex.recoverQuarantined` factory rebuilds holds before a scheduler accepts work. A storage worker needs a dedicated, quiescent directory and an independent, complete list of unresolved component epochs with minimum store revisions. Keep other writers stopped through handoff. A directory listing alone cannot detect an epoch whose files all disappeared.
+The inactive `SlimeworksEnergyIndex.recoverQuarantined` factory rebuilds holds before a scheduler accepts work. A storage worker needs a dedicated, quiescent checkpoint directory and a separately pinned ownership roster. Keep other writers stopped through handoff. A directory listing alone cannot detect an epoch whose files all disappeared.
+
+Before work, `SlimeworksEnergyRoster.create` takes independent owner snapshots and creates a new file outside the checkpoint directory. The caller chooses a fresh path for each generation. The writer forces the file and parent directory and checks the bytes again before returning a SHA-256 digest. Preserve any interrupted file for review. The previous generation stays untouched.
+
+SWR v1 has an eight-byte header and up to 32 sorted, 56-byte records (1,800 bytes total at capacity). Each records the epoch, minimum store revision and a fingerprint of installation UUIDs, worlds, positions, roles, limits, demand and priority. Moving a generator or substituting a different installation with the same epoch and revision invalidates recovery. Settlements can advance balances and revisions without changing ownership. This check cannot establish the correct balance or detect rollback above the recorded floor.
+
+The trusted owner must retain the current path and digest independently. Never calculate the expected digest from the file being recovered or recreate a missing roster from checkpoints. A valid older roster fails against a newer pin. Rolling back both together defeats that safeguard. Live startup still needs an authenticated owner registry, durable compare-and-swap of the active pin and revision floors, and exclusive control across the handoff.
 
 The worker locks up to 32 existing markers, verifies the canonical checkpoints against their epochs and revision floors, and checks the directory while holding all locks. Each epoch requires a regular `.lock` and `.swe` file and may have a regular `.pending` file. Unknown entries, busy owners, missing or invalid checkpoints, rollback, conflicting footprints and empty or oversized inventories abort recovery. Keep scheduling disabled on failure. Never fall back to an empty index.
 
 Every listed component consumes a watch, including a ready checkpoint whose last acknowledgement may have been lost. The marker and staging contents remain untouched. Missing or damaged fuel evidence cannot authorize another debit. After safe handoff to the designated owner thread, the index refuses overlapping fuel and transfer requests by epoch, installation, occupied block and direct face connection. Independent components may share an empty boundary. Recovery issues no permits, replays no transactions and releases no holds.
 
-A local two-JVM check halted the writer after a pending transfer and a fuel intent. The next process rejected four overlapping proposals before any reader calls, admitted a separate owner and preserved the hashes of all five files. This used synthetic readers and supplied revision floors. Checkpoint integrity cannot authenticate a physical installation. Live startup still needs a durable inventory maintained independently of the checkpoints, exclusive ownership across handoff and reconciliation with saved world data before any hold can be released.
+A local Java 25 test created the roster before provisioning two components, then halted the writer after a pending transfer and a fuel intent. A separate process received the pinned digest, refused four overlapping proposals before any reader calls and admitted a separate owner. All six files retained their original hashes. The test used synthetic readers. Saved-world reconciliation and physical receipts remain required before releasing any hold.
 
 ### Equal-priority rotation
 

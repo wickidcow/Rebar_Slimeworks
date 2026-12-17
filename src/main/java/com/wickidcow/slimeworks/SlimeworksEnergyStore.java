@@ -16,7 +16,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -230,21 +229,14 @@ final class SlimeworksEnergyStore implements AutoCloseable {
      * this dedicated directory. Even a ready image may have an unresolved
      * physical write. Never interpret a sidecar as permission to resume work.
      */
-    static List<Footprint> quarantineFootprints(Path root, Map<UUID, Long> floors) throws IOException {
-        var expected = new ArrayList<Map.Entry<UUID, Long>>();
+    static List<Footprint> quarantineFootprints(Path root, SlimeworksEnergyRoster roster) throws IOException {
+        var expected = roster.read();
         var allowed = new HashSet<String>();
-        for (var entry : floors.entrySet()) {
-            var epoch = entry.getKey();
-            var floor = entry.getValue();
-            if (expected.size() >= SlimeworksEnergyIndex.MAX_RESERVATIONS || epoch == null
-                    || floor == null || floor < 0 || !allowed.add(epoch + ".lock"))
-                throw new IOException("Invalid energy recovery inventory");
-            allowed.add(epoch + ".swe");
-            allowed.add(epoch + ".pending");
-            expected.add(Map.entry(epoch, floor));
+        for (var entry : expected) {
+            allowed.add(entry.epoch() + ".lock");
+            allowed.add(entry.epoch() + ".swe");
+            allowed.add(entry.epoch() + ".pending");
         }
-        if (expected.isEmpty() || expected.size() != floors.size())
-            throw new IOException("Invalid energy recovery inventory size");
         var footprints = new ArrayList<Footprint>(expected.size());
         collectLocked(root.toRealPath(), expected.iterator(), allowed, footprints);
         return List.copyOf(footprints);
@@ -252,11 +244,12 @@ final class SlimeworksEnergyStore implements AutoCloseable {
 
     // At most 32 frames. Keep every writer lock through the inventory check,
     // and release all of them on any failure before handing off the result.
-    private static void collectLocked(Path directory, Iterator<Map.Entry<UUID, Long>> epochs,
+    private static void collectLocked(Path directory, Iterator<SlimeworksEnergyRoster.Entry> epochs,
                                       Set<String> allowed, List<Footprint> footprints) throws IOException {
         if (epochs.hasNext()) {
             var next = epochs.next();
-            try (var store = new SlimeworksEnergyStore(directory, next.getKey(), null, next.getValue(), true)) {
+            try (var store = new SlimeworksEnergyStore(directory, next.epoch(), null, next.floor(), true)) {
+                next.verify(store.state);
                 footprints.add(new Footprint(store.state));
                 collectLocked(directory, epochs, allowed, footprints);
                 store.verifyImage();

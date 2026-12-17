@@ -54,11 +54,11 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
      * to the designated owner. No live callbacks, writable stores or release tokens.
      * Do not start a scheduler with a partial or empty fallback on recovery failure.
      */
-    static SlimeworksEnergyIndex recoverQuarantined(Path directory, Map<UUID, Long> floors,
+    static SlimeworksEnergyIndex recoverQuarantined(Path directory, SlimeworksEnergyRoster roster,
                                                     Thread owner) throws IOException {
         if (Thread.currentThread() == owner) throw new IllegalStateException("Recovery requires a storage worker");
         var index = new SlimeworksEnergyIndex(owner);
-        for (var footprint : SlimeworksEnergyStore.quarantineFootprints(directory, floors)) {
+        for (var footprint : SlimeworksEnergyStore.quarantineFootprints(directory, roster)) {
             var watch = new Watch(footprint, null);
             watch.fenced = true;
             watch.revoke();
