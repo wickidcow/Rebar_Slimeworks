@@ -198,7 +198,7 @@ final class PoweredEmptyInstallationNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_RESTART_PASS (saved owner, no claim, old token rejected)");
     }
 
-    // Both debit tiles and all their faces lie inside this one fixture chunk.
+    // Both debit tiles, the consumer and all their faces lie inside this one fixture chunk.
     // Do not acquire a ticket for a missing chunk or remove another test's ticket.
     static Runnable retainDebitChunk(World world, org.bukkit.plugin.java.JavaPlugin plugin) {
         int x = X >> 4, z = Z_RESTART >> 4;
@@ -207,10 +207,24 @@ final class PoweredEmptyInstallationNativeChecks {
         return () -> require(world.removePluginChunkTicket(x, z, plugin), "Lost debit fixture ticket");
     }
 
+    static void reservationWitness(World world, String digest, boolean restart) {
+        require(world.isChunkLoaded(X >> 4, Z_RESTART >> 4), "Missing reservation witness chunk");
+        var chunk = world.getChunkAt(X >> 4, Z_RESTART >> 4).getPersistentDataContainer();
+        var key = new NamespacedKey("slimeworksnativechecks", "reserved_roster_v5");
+        if (restart) {
+            require(digest.equals(chunk.get(key, PersistentDataType.STRING)), "World and reservation pin disagree");
+            chunk.remove(key);
+        } else {
+            require(!chunk.has(key), "Existing reservation witness");
+            chunk.set(key, PersistentDataType.STRING, digest);
+        }
+    }
+
     // The world witness is stored separately from the worker file. Both chunk
     // metadata and tile contents still share a save, so this tests clean restart only.
     static FuelReceiptNativeChecks.Trial debitFixture(World world, int count, boolean restart) {
         Block block = target(world, Z_RESTART).getRelative(count == 4 ? -5 : -2, 0, 0);
+        Block load = count == 4 ? block.getRelative(-1, 0, 0) : null;
         var key = new NamespacedKey("slimeworksnativechecks", "saved_coal_" + count);
         var chunk = block.getChunk().getPersistentDataContainer();
         String digest = (String) ProductionInternals.invokeStatic(ProductionInternals.type("SlimeworksEnergyFuel"),
@@ -219,16 +233,30 @@ final class PoweredEmptyInstallationNativeChecks {
             require(block.getType().isAir() && !chunk.has(key), "Occupied debit fixture");
             block.setType(Material.DISPENSER, false);
             UUID id = newInstallation(block), epoch = UUID.randomUUID(), operation = UUID.randomUUID();
-            return EnergyTileNativeChecks.prepareDebit(block, id, epoch, operation, count, digest, false, () -> {
+            if (load != null) {
+                require(load.getType().isAir(), "Occupied reservation consumer");
+                load.setType(Material.DISPENSER, false);
+            }
+            UUID consumer = load == null ? null : newInstallation(load);
+            return EnergyTileNativeChecks.prepareDebit(block, id, epoch, operation, load, consumer, count, digest, false, () -> {
                 require("STALE".equals(withdraw(block, id)), "Debited generator released as empty");
-                chunk.set(key, PersistentDataType.STRING, id + "/" + epoch + "/" + operation);
+                chunk.set(key, PersistentDataType.STRING, id + "/" + epoch + "/" + operation +
+                        (consumer == null ? "" : "/" + consumer));
             });
         }
         String[] proof = chunk.getOrDefault(key, PersistentDataType.STRING, "").split("/");
-        require(proof.length == 3 && block.getType() == Material.DISPENSER &&
+        require(proof.length == (load == null ? 3 : 4) && block.getType() == Material.DISPENSER &&
                 installed(block).toString().equals(proof[0]), "Saved generator identity lost");
+        UUID consumer = load == null ? null : UUID.fromString(proof[3]);
+        if (load != null) require(load.getType() == Material.DISPENSER && consumer.equals(installed(load)),
+                "Saved consumer identity lost");
         return EnergyTileNativeChecks.prepareDebit(block, UUID.fromString(proof[0]), UUID.fromString(proof[1]),
-                UUID.fromString(proof[2]), count, digest, true, () -> {
+                UUID.fromString(proof[2]), load, consumer, count, digest, true, () -> {
+                    if (load != null) {
+                        require(consumer.equals(installed(load)) && ((Dispenser) load.getState()).getInventory().isEmpty(),
+                                "Reservation changed the consumer");
+                        load.setType(Material.AIR, false);
+                    }
                     block.setType(Material.AIR, false);
                     chunk.remove(key);
                 });

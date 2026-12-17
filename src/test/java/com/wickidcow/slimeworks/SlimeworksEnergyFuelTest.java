@@ -1143,6 +1143,46 @@ class SlimeworksEnergyFuelTest {
         return new Posted(root, pins, sealed, posted, credit);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "replaced", "demand"})
+    void postedReservationAndRestartReviewRequireTheOriginalConsumer(String change) throws Exception {
+        var live = new Live();
+        live.slot = input(4, 7, 10);
+        var f = post(live, "credit");
+        var original = live.consumer;
+        var other = switch (change) {
+            case "missing" -> null;
+            case "replaced" -> new Node(UUID.randomUUID(), WORLD, -15, 64, 0, Kind.CONSUMER, 0, 0, 0, 0, 5, 0);
+            default -> new Node(LOAD, WORLD, -15, 64, 0, Kind.CONSUMER, 0, 0, 0, 0, 4, 0);
+        };
+        SlimeworksEnergyRoster reserved;
+        try (var index = f.recover()) {
+            live.consumer = other;
+            assertTrue(index.preparePostedTransfer(1, 11, f.credit, live).isEmpty());
+            assertEquals(f.pin, worker(f.pins::current));
+            live.consumer = original;
+            assertNull(index.reviewSavedFuel(1, f.credit, live).orElseThrow().reservation());
+            var request = index.preparePostedTransfer(1, 11, f.credit, live).orElseThrow();
+            reserved = worker(() -> f.pins.reservePostedTransfer(request));
+        }
+
+        var files = authorityImages(f.pins);
+        try (var index = worker(() -> f.pins.recoverReviewedFuel(reserved, f.root, List.of(f.credit)))) {
+            live.consumer = other;
+            assertTrue(index.reviewSavedFuel(1, f.credit, live).isEmpty());
+            live.consumer = original;
+            var row = index.reviewSavedFuel(1, f.credit, live).orElseThrow();
+            assertEquals(20, row.postedBalance());
+            assertEquals(Map.of(GEN, 15L, LOAD, 0L), row.reservation().after());
+            assertEquals(List.of(new SlimeworksEnergyNetwork.Admission(LOAD, 5)), row.reservation().consumers());
+            assertTrue(index.preparePostedTransfer(1, 12, f.credit, live).isEmpty());
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+        assertEquals(files, authorityImages(f.pins));
+        assertEquals(3, live.slot.count());
+        assertEquals(1, live.calls);
+    }
+
     private static SlimeworksEnergyRoster stageReservation(Posted f, long tick) throws IOException {
         var stage = SlimeworksEnergyRoster.reservePosted(f.pin.read(), f.credit, tick)
                 .install(f.pins.directory().resolve("next.swr"));

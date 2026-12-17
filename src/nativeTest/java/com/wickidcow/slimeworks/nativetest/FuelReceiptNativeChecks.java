@@ -7,10 +7,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Level;
 
 import static com.wickidcow.slimeworks.nativetest.ProductionInternals.*;
@@ -38,14 +41,35 @@ final class FuelReceiptNativeChecks {
                     (long) invoke(row, "storedBefore", new Class<?>[0]) != 10L ||
                     (long) invoke(row, "isolatedUnits", new Class<?>[0]) != isolated ||
                     (long) invoke(row, "postedBalance", new Class<?>[0]) != (isolated == 0 ? 0L : 10L + isolated) ||
-                    (long) invoke(row, "completedTransfers", new Class<?>[0]) != 0L ||
-                    !Map.of(trial.generator(), 10L + isolated).equals(invoke(row, "projectedBalances", new Class<?>[0])))
+                    (long) invoke(row, "completedTransfers", new Class<?>[0]) != 0L)
                 throw new AssertionError("Wrong pinned generator balance");
+            Object projected = invoke(row, "projectedBalances", new Class<?>[0]);
+            Object pending = invoke(row, "reservation", new Class<?>[0]);
+            if (trial.transfer() == null) {
+                if (pending != null || !Map.of(trial.generator(), 10L).equals(projected))
+                    throw new AssertionError("Debit-only generator gained a transfer");
+                return;
+            }
+            var consumer = trial.transfer().consumer();
+            Object flow = construct(type("SlimeworksEnergyNetwork$Flow"),
+                    new Class<?>[]{UUID.class, UUID.class, long.class}, trial.generator(), consumer, 5L);
+            Object admission = construct(type("SlimeworksEnergyNetwork$Admission"),
+                    new Class<?>[]{UUID.class, long.class}, consumer, 5L);
+            if (pending == null || (long) invoke(pending, "tick", new Class<?>[0]) != 11L ||
+                    (long) invoke(pending, "consumedUnits", new Class<?>[0]) != 5L ||
+                    !Map.of(trial.generator(), 20L, consumer, 0L).equals(projected) ||
+                    !projected.equals(invoke(pending, "before", new Class<?>[0])) ||
+                    !Map.of(trial.generator(), 15L, consumer, 0L).equals(invoke(pending, "after", new Class<?>[0])) ||
+                    !List.of(flow).equals(invoke(pending, "movements", new Class<?>[0])) ||
+                    !List.of(admission).equals(invoke(pending, "consumers", new Class<?>[0])))
+                throw new AssertionError("Recovered transfer differs from the expected five-unit reservation");
         }
     }
 
+    record Transfer(UUID consumer, Function<Object, Optional<?>> prepare) {}
+
     record Trial(UUID epoch, UUID generator, Object ledger, Object submission, Object debit, Object expected,
-                 Consumer<Object> owner, Consumer<Object> confirm, Runnable close) {}
+                 Transfer transfer, Consumer<Object> owner, Consumer<Object> confirm, Runnable close) {}
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
         Path root = plugin.getDataFolder().toPath().resolve("fuel-receipts");
@@ -72,6 +96,11 @@ final class FuelReceiptNativeChecks {
                                 new Class<?>[]{pinned.getClass(), Path.class, List.class},
                                 pinned, root, List.of(partial.expected(), empty.expected()));
                         try {
+                            onOwner(plugin, () -> {
+                                PoweredEmptyInstallationNativeChecks.reservationWitness(world, digest, true);
+                                if (partial.transfer().prepare().apply(index).isPresent())
+                                    throw new AssertionError("Restart admitted a second transfer");
+                            });
                             for (var trial : List.of(partial, empty)) {
                                 var review = new Review(index, trial, digest);
                                 onOwner(plugin, () -> {
@@ -96,8 +125,20 @@ final class FuelReceiptNativeChecks {
                         Object sealed = invoke(pins, "sealFuel", new Class<?>[]{initial.getClass(), Path.class, List.class},
                                 initial, root, receipts);
                         Object plan = invoke(partial.debit(), "plan", new Class<?>[0]);
-                        invoke(pins, "postCredit", new Class<?>[]{initial.getClass(), Path.class, List.class, UUID.class},
+                        Object posted = invoke(pins, "postCredit", new Class<?>[]{initial.getClass(), Path.class, List.class, UUID.class},
                                 sealed, root, receipts, invoke(plan, "operation", new Class<?>[0]));
+                        Object index = invoke(pins, "recoverReviewedFuel",
+                                new Class<?>[]{initial.getClass(), Path.class, List.class}, posted, root, receipts);
+                        try {
+                            var request = new AtomicReference<Object>();
+                            onOwner(plugin, () -> request.set(partial.transfer().prepare().apply(index).orElseThrow()));
+                            Object reserved = invoke(pins, "reservePostedTransfer",
+                                    new Class<?>[]{type("SlimeworksEnergyIndex$PostedRequest")}, request.get());
+                            String digest = (String) invoke(reserved, "sha256", new Class<?>[0]);
+                            onOwner(plugin, () -> PoweredEmptyInstallationNativeChecks.reservationWitness(world, digest, false));
+                        } finally {
+                            onOwner(plugin, () -> invoke(index, "close", new Class<?>[0]));
+                        }
                     }
                 } catch (Throwable failure) {
                     problem = failure;
@@ -107,6 +148,8 @@ final class FuelReceiptNativeChecks {
                     try {
                         release.run();
                         if (result != null) throw result;
+                        plugin.getLogger().info(restart ? "SLIMEWORKS_NATIVE_ENERGY_RESERVATION_RESTART_PASS"
+                                : "SLIMEWORKS_NATIVE_ENERGY_RESERVATION_STAGED");
                         if (restart) plugin.getLogger().info("SLIMEWORKS_NATIVE_ENERGY_ISOLATED_CREDIT_RESTART_PASS");
                         plugin.getLogger().info(restart ? "SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS"
                                 : "SLIMEWORKS_NATIVE_ENERGY_DEBIT_STAGED");

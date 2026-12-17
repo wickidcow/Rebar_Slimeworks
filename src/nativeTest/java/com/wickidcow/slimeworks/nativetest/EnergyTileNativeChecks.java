@@ -281,14 +281,16 @@ final class EnergyTileNativeChecks {
 
     /** Exercise the installed debit path on disposable tiles. No spendable credit is submitted. */
     static FuelReceiptNativeChecks.Trial prepareDebit(Block block, UUID id, UUID epoch, UUID operation,
-            int count, String digest, boolean restart, Runnable finish) {
+            Block load, UUID consumer, int count, String digest, boolean restart, Runnable finish) {
         var generator = node(block, id, true);
+        var nodes = consumer == null ? Map.of(id, generator)
+                : Map.of(id, generator, consumer, node(load, consumer, false));
         Object ledger = construct(STATE, new Class<?>[]{UUID.class, long.class, long.class, long.class,
                         PHASE, Map.class, type("SlimeworksEnergyTickJournal$Intent")},
-                epoch, 0L, -1L, 7L, constant(PHASE, "READY"), Map.of(id, generator), null);
+                epoch, 0L, -1L, 7L, constant(PHASE, "READY"), nodes, null);
         var allowed = new AtomicBoolean(true);
         BiPredicate<UUID, Object> permits = (owner, node) ->
-                allowed.get() && epoch.equals(owner) && generator.equals(node);
+                allowed.get() && epoch.equals(owner) && nodes.containsValue(node);
         Object idle = construct(type("SlimeworksEnergyTileReader"),
                 new Class<?>[]{World.class, STATE, LongSupplier.class, BiPredicate.class},
                 block.getWorld(), ledger, (LongSupplier) () -> 7L, permits);
@@ -319,7 +321,38 @@ final class EnergyTileNativeChecks {
         // stack remains debit-only. Neither test supplies a production save barrier.
         Object expected = count == 4 ? construct(type("SlimeworksEnergyFuel$Credit"),
                 new Class<?>[]{debit.getClass(), long.class, long.class, long.class}, debit, 10L, 10L, 20L) : debit;
-        return new FuelReceiptNativeChecks.Trial(epoch, id, ledger, submission, debit, expected, evidence -> {
+        var transfer = consumer == null ? null : new FuelReceiptNativeChecks.Transfer(consumer, recovered -> {
+            if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
+                throw new AssertionError("Reservation chunk unloaded");
+            checkStock(block, 3, 2);
+            var inventory = ((Dispenser) load.getState()).getInventory();
+            if (!inventory.isEmpty()) throw new AssertionError("Consumer was not empty");
+            Object saved = invoke(idle, "savedCoal", new Class<?>[]{debit.getClass(), LongSupplier.class, Supplier.class},
+                    debit, (LongSupplier) () -> 12L, (Supplier<Object>) () -> debit);
+            long tick = Bukkit.getCurrentTick();
+            Supplier<Optional<?>> request = () -> (Optional<?>) invoke(recovered, "preparePostedTransfer",
+                    new Class<?>[]{long.class, long.class, expected.getClass(), type("SlimeworksEnergyFuel$SavedOwner")},
+                    tick, restart ? 12L : 11L, expected, saved);
+            if (!restart) {
+                for (int slot = 0; slot < inventory.getSize(); slot++)
+                    inventory.setItem(slot, ItemStack.of(Material.DIAMOND, 64));
+                if (request.get().isPresent()) throw new AssertionError("Full consumer accepted");
+                for (var stack : inventory.getContents())
+                    if (!ItemStack.of(Material.DIAMOND, 64).equals(stack))
+                        throw new AssertionError("Full consumer changed");
+                inventory.clear();
+            }
+            // Prove that a replay refusal cannot pass simply because the saved reader is stale.
+            var row = (Optional<?>) invoke(recovered, "reviewSavedFuel",
+                    new Class<?>[]{long.class, type("SlimeworksEnergyFuel$Evidence"), type("SlimeworksEnergyFuel$SavedOwner")},
+                    tick, expected, saved);
+            if (row.isEmpty()) throw new AssertionError("Saved credit unavailable before reservation check");
+            var result = request.get();
+            checkStock(block, 3, 2);
+            if (!inventory.isEmpty()) throw new AssertionError("Transfer produced physical output");
+            return result;
+        });
+        return new FuelReceiptNativeChecks.Trial(epoch, id, ledger, submission, debit, expected, transfer, evidence -> {
             if (Bukkit.getWorld(block.getWorld().getUID()) != block.getWorld() ||
                     !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
                 throw new AssertionError("Debit fixture unloaded during worker handoff");
