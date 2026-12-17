@@ -971,14 +971,91 @@ class SlimeworksEnergySchedulerTest {
         }
     }
 
-    @Test void recoveryRejectsTwoCheckpointsClaimingOneInstallation() throws Exception {
-        var first = request(new Pair(1, 0));
-        first.store().close();
+    @ParameterizedTest
+    @ValueSource(strings = {"installation", "position", "face"})
+    void conflictingOwnersCannotCreateAnAuthority(String conflict) throws Exception {
+        var first = closedOwner(1, 0);
+        var pair = switch (conflict) {
+            case "installation" -> new Pair(1, 48);
+            case "position" -> new Pair(2, 1);
+            case "face" -> new Pair(2, 2);
+            default -> throw new AssertionError(conflict);
+        };
+        pair.epoch = new UUID(2, 2);
+        var other = request(pair);
+        other.store().close();
+        var second = other.before();
+        var owners = List.of(second, first);
+        var root = inventories.resolve("authority");
+        var pins = new SlimeworksEnergyPins(root, Thread.currentThread());
+        assertThrows(IOException.class, () -> onWorker(() -> pins.provision(owners)));
+        assertTrue(Files.notExists(root));
+        var path = inventories.resolve("conflict.swr");
+        assertThrows(IOException.class, () -> SlimeworksEnergyRoster.create(path, owners));
+        assertTrue(Files.notExists(path));
+    }
+
+    // Assemble valid individual v2 rows as an older writer could, bypassing current admission.
+    private SlimeworksEnergyRoster historicalPair(State first, State second) throws Exception {
+        byte[] a = Files.readAllBytes(roster(first).file());
+        byte[] b = Files.readAllBytes(roster(second).file());
+        byte[] bytes = ByteBuffer.allocate(a.length + b.length - 8)
+                .put(a).putInt(4, 2).put(b, 8, b.length - 8).array();
+        var root = Files.createDirectory(inventories.resolve("authority"));
+        Files.createFile(root.resolve("owners.lock"));
+        var file = Files.write(root.resolve("owners.swr"), bytes);
+        var hash = MessageDigest.getInstance("SHA-256").digest(bytes);
+        Files.write(root.resolve("active.pin"), hash);
+        return new SlimeworksEnergyRoster(file, HexFormat.of().formatHex(hash));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"advance", "seal"})
+    void oldConflictingRosterCannotAdvanceOrSealFuel(String operation) throws Exception {
+        var first = closedOwner(1, 0);
         var moved = new Pair(1, 48);
         moved.epoch = new UUID(2, 2);
-        var second = request(moved);
-        second.store().close();
-        assertThrows(IOException.class, () -> recover(roster(first.before(), second.before())));
+        var other = request(moved);
+        var second = other.before();
+        var pin = historicalPair(first, second);
+        var pins = new SlimeworksEnergyPins(pin.file().getParent(), Thread.currentThread());
+        other.store().close();
+        assertThrows(IOException.class, () -> recover(pin));
+        writeReservation(first);
+        var pending = SlimeworksEnergyCheckpoint.canonical(first, 1).pending();
+        if (operation.equals("advance")) {
+            assertThrows(IOException.class, () -> onWorker(() ->
+                    pins.advance(pin, directory, List.of(pending, second))));
+            assertEquals(pin, onWorker(pins::current));
+            return;
+        }
+
+        var plan = new SlimeworksEnergyFuel.Plan(second, new UUID(8, 1), 8, moved.input());
+        var debit = new SlimeworksEnergyFuel.Debit(plan, 2, 1, moved.input().unitSha256());
+        var intent = SlimeworksEnergyFuel.encode(plan, Files.readAllBytes(directory.resolve(moved.epoch + ".swe")));
+        var trailer = SlimeworksEnergyFuel.debitTrailer(debit, intent);
+        var receipt = ByteBuffer.allocate(intent.length + trailer.length).put(intent).put(trailer).array();
+        Files.write(directory.resolve(moved.epoch + ".lock"), receipt);
+        Files.write(directory.resolve(moved.epoch + ".pending"), receipt);
+        assertEquals(debit, SlimeworksEnergyStore.inspectFuelDebit(directory, moved.epoch, 0));
+        assertThrows(IOException.class, () -> onWorker(() -> pins.sealFuel(pin, directory, List.of(debit))));
+        assertEquals(pin, onWorker(pins::current));
+        assertEquals(debit, SlimeworksEnergyStore.inspectFuelDebit(directory, moved.epoch, 0));
+    }
+
+    @Test void ownersMayShareAnEmptyBoundaryAcrossProvisionAndRestart() throws Exception {
+        var a = closedOwner(1, 0);
+        var b = closedOwner(2, 3);
+        var pins = new SlimeworksEnergyPins(inventories.resolve("authority"), Thread.currentThread());
+        var original = onWorker(() -> pins.provision(List.of(b, a)));
+        writeReservation(a);
+        var pending = SlimeworksEnergyCheckpoint.canonical(a, 1).pending();
+        var advanced = onWorker(() -> pins.advance(original, directory, List.of(b, pending)));
+        assertEquals(advanced, onWorker(pins::current));
+        try (var held = onWorker(() -> pins.recover(directory))) {
+            assertTrue(held.observe(a).isEmpty());
+            assertTrue(held.observe(b).isEmpty());
+        }
     }
 
     @Test void recoveredHoldsShareTheNormalWatchCapWithoutEviction() throws Exception {

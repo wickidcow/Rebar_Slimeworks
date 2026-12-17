@@ -70,7 +70,17 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     // Each generation gets a new path. A failed force leaves evidence for
     // inspection, never a receipt or permission to replace an older generation.
     static SlimeworksEnergyRoster create(Path target, List<State> owners) throws IOException {
+        return prepare(owners).install(target);
+    }
+
+    interface Prepared {
+        SlimeworksEnergyRoster install(Path target) throws IOException;
+    }
+
+    // Validate and encode before creating even the first authority directory.
+    static Prepared prepare(List<State> owners) throws IOException {
         var sorted = orderedOwners(owners);
+        SlimeworksEnergyIndex.verifyIndependentOwners(sorted);
         var buffer = ByteBuffer.allocate(8 + ROW_BYTES * sorted.size());
         buffer.putInt(V2).putInt(sorted.size());
         for (var state : sorted) {
@@ -78,7 +88,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             buffer.putLong(epoch.getMostSignificantBits()).putLong(epoch.getLeastSignificantBits());
             buffer.putLong(state.storeRevision()).put(identity(state)).put(stateDigest(state));
         }
-        return write(target, buffer);
+        return target -> write(target, buffer.duplicate());
     }
 
     // Preserve every previous owner and floor verbatim. Only add evidence,

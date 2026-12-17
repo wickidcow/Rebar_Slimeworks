@@ -262,6 +262,14 @@ A transfer can leave a durable pending checkpoint when a boundary chunk unloads 
 
 The original watch continues to count toward the 32-watch limit. New fuel submissions that match the epoch, reuse an installation, occupy a node or connect directly to its face are refused before any live slot or topology read. A separate component can still share an empty boundary. Late cancellation cannot release a fenced watch. If a fuel probe triggers shutdown, cleanup skips watches already removed by the index.
 
+### Checking component ownership before publication
+
+Before creating a roster or advancing its revision floors, the storage worker checks the proposed components in a temporary index using the same rules as restart. Two components cannot share an installation UUID, occupy the same block or connect directly across a block face. They may border the same empty block. The check uses only the supplied snapshots, up to 32 components of 256 nodes each. It runs before initial directory creation and does not read chunks or change live watches.
+
+Earlier writers could publish a roster that passed individual checkpoint checks but failed when recovery tried to hold both components. Sealing fuel receipts now also checks the complete set of locked checkpoints, including owners without a receipt. If the set conflicts, keep the existing pin, roster, receipts and checkpoints together for offline review. Do not drop an owner or retry against an empty index.
+
+Java 25 disk tests cover all three conflicts, a conflicting older SWR v2 roster during both floor advancement and fuel sealing, and two valid components sharing an empty boundary through restart. They do not establish that the snapshots match a live world.
+
 ### Rebuilding quarantine after restart
 
 The inactive `SlimeworksEnergyIndex.recoverQuarantined` factory rebuilds holds before a scheduler accepts work. A storage worker needs a dedicated, quiescent checkpoint directory and a separately pinned ownership roster. Keep other writers stopped through handoff. A directory listing alone cannot detect an epoch whose files all disappeared.

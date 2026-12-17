@@ -262,6 +262,8 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             Map<UUID, SlimeworksEnergyFuel.Evidence> observed, FuelPublication publication)
             throws IOException {
         return withCheckpoints(root, roster, true, (stores, entries) -> {
+            // An earlier roster may predate cross-component admission checks.
+            SlimeworksEnergyIndex.verifyIndependentOwners(stores.stream().map(store -> store.state).toList());
             var digests = new HashMap<UUID, String>();
             for (var store : stores) {
                 var epoch = store.state.componentEpoch();

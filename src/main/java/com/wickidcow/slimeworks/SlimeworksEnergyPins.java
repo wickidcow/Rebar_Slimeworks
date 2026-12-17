@@ -32,11 +32,11 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     // Only explicit first provisioning may create a directory or marker.
     SlimeworksEnergyRoster provision(List<State> owners) throws IOException {
         requireWorker();
-        var snapshot = SlimeworksEnergyRoster.orderedOwners(owners);
+        var prepared = SlimeworksEnergyRoster.prepare(owners);
         Files.createDirectory(directory);
         forceDirectory(directory.getParent());
         Files.createFile(directory.resolve("owners.lock"));
-        return locked(root -> install(root, snapshot));
+        return locked(root -> publish(root, prepared.install(root.resolve("next.swr"))));
     }
 
     SlimeworksEnergyRoster current() throws IOException {

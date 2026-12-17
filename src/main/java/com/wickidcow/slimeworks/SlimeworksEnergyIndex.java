@@ -70,6 +70,17 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         return index;
     }
 
+    // Storage worker only. Use the same admission rules as restart without attaching
+    // to a live scheduler, reading the world or revoking any existing watch.
+    static void verifyIndependentOwners(Iterable<State> owners) throws IOException {
+        try (var trial = new SlimeworksEnergyIndex()) {
+            for (var state : owners) {
+                if (!trial.attach(new Watch(new Footprint(state), null), false))
+                    throw new IOException("Conflicting energy roster owners");
+            }
+        }
+    }
+
     /** One owner-side routing entry from FIFO admission through worker acknowledgement. */
     static final class Watch {
         private final Footprint footprint;
