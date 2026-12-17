@@ -298,6 +298,75 @@ class SlimeworksEnergyIndexTest {
         }
     }
 
+    @Test void pistonDestinationAcrossChunkBoundaryVetoesPublicationAfterPendingWrite() throws IOException {
+        var ticket = proposal(WORLD, 17, 1, 1, 1);
+        var epoch = ticket.before().componentEpoch();
+        try (var store = SlimeworksEnergyStore.create(root, ticket.before())) {
+            var waiting = index.schedule(1, ticket).orElseThrow();
+            assertTrue(store.reserveScheduled(waiting));
+            assertTrue(index.recheck(waiting, epoch, pairFor(ticket)));
+            // The piston and stone are in chunk zero. Only the destination at 16 touches the component.
+            index.piston(new Position(WORLD, 14, 64, 0), false, 1, 0, 0,
+                    List.of(new Position(WORLD, 15, 64, 0)), p -> p);
+            assertEquals(Notice.REVOKED, waiting.notice());
+            assertThrows(IOException.class, () -> store.settle(ticket, 8));
+            assertTrue(index.cancel(waiting));
+        }
+        try (var store = SlimeworksEnergyStore.reopen(root, epoch, 1)) {
+            assertEquals(SlimeworksEnergyTickJournal.onRestart(ticket.pending()), store.snapshot());
+        }
+    }
+
+    @Test void stickyPullChecksOffAxisOriginsAndDestinationsWithoutRevokingDistantWork() {
+        var first = index.observe(proposal(WORLD, 0, 1, 1, 1).before()).orElseThrow();
+        var second = index.observe(proposal(WORLD, 4, 2, 2, 1).before()).orElseThrow();
+        var distant = index.observe(proposal(WORLD, 10, 3, 3, 1).before()).orElseThrow();
+        var other = index.observe(proposal(OTHER, 0, 4, 4, 1).before()).orElseThrow();
+        var base = new Position(WORLD, 1, 65, 1);
+        // The last attachment moves from x=3 to x=2 between separate networks.
+        index.piston(base, true, -1, 0, 0, List.of(new Position(WORLD, 3, 65, 1),
+                new Position(WORLD, 3, 64, 1), new Position(WORLD, 3, 64, 0)), p -> p);
+        assertTrue(first.revoked());
+        assertTrue(second.revoked());
+        assertFalse(distant.revoked());
+        assertFalse(other.revoked());
+    }
+
+    @Test void emptyPistonHeadMotionRevokesQueuedWorkButUnrelatedMotionDoesNot() {
+        var ticket = proposal(WORLD, 0, 1, 1, 1);
+        for (boolean retract : List.of(false, true)) {
+            var queued = index.observe(ticket.before()).orElseThrow();
+            var base = new Position(WORLD, 0, 66, 0);
+            index.piston(base, retract, 0, 0, 1, List.<Position>of(), p -> p);
+            assertFalse(queued.revoked());
+            index.piston(base, retract, 0, -1, 0, List.<Position>of(), p -> p);
+            assertTrue(queued.revoked());
+            assertTrue(index.schedule(1, ticket, queued).isEmpty());
+            index.discard(queued);
+        }
+    }
+
+    @Test void oversizedOrMalformedPistonsFailClosedOnlyInTheirWorld() {
+        var ticket = proposal(WORLD, 0, 1, 1, 1);
+        var remote = index.observe(proposal(OTHER, 0, 2, 2, 1).before()).orElseThrow();
+        var base = new Position(WORLD, 100, 64, 0);
+        var watch = index.observe(ticket.before()).orElseThrow();
+        index.piston(base, false, 1, 0, 0, java.util.Collections.nCopies(16, base), p -> p);
+        assertFalse(watch.revoked());
+        index.piston(base, true, 1, 0, 0, java.util.Collections.nCopies(17, base),
+                ignored -> fail("Oversized list was traversed"));
+        assertTrue(watch.revoked());
+        index.discard(watch);
+        watch = index.observe(ticket.before()).orElseThrow();
+        index.piston(base, false, 1, 1, 0, List.of(base), p -> p);
+        assertTrue(watch.revoked());
+        index.discard(watch);
+        watch = index.observe(ticket.before()).orElseThrow();
+        index.piston(base, false, 1, 0, 0, List.of(new Position(OTHER, 0, 64, 0)), p -> p);
+        assertTrue(watch.revoked());
+        assertFalse(remote.revoked());
+    }
+
     @Test void lastBlastTargetAtLimitVetoesStagedSettlementAndKeepsRestartFenced() throws IOException {
         var ticket = proposal(WORLD, 0, 1, 1, 1);
         var epoch = ticket.before().componentEpoch();

@@ -6,6 +6,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.Dispenser;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventException;
@@ -15,6 +16,8 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockMultiPlaceEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
@@ -183,6 +186,7 @@ final class EnergyTileNativeChecks {
                     new InventoryMoveItemEvent(other, ItemStack.of(Material.COAL), fuel, true),
                     new BlockDispenseEvent(source, ItemStack.of(Material.COAL), new Vector()),
                     new BlockExplodeEvent(source, source.getState(), List.of(), 1, ExplosionResult.DESTROY),
+                    new BlockPistonExtendEvent(source.getRelative(0, 2, 0), List.of(), BlockFace.DOWN),
                     new ChunkUnloadEvent(source.getChunk(), true))) {
                 var result = (Optional<?>) invoke(index, "prepareFuel",
                         new Class<?>[]{STATE, UUID.class, long.class, input.getClass(), type("SlimeworksEnergyFuel$Reader")},
@@ -213,6 +217,12 @@ final class EnergyTileNativeChecks {
         cancelled.setCancelled(true);
         var above = source.getRelative(0, 1, 0);
         var outside = source.getRelative(0, 2, 0);
+        var beyond = source.getRelative(0, 3, 0);
+        var cancelledPush = new BlockPistonExtendEvent(beyond, List.of(outside), BlockFace.DOWN);
+        cancelledPush.setCancelled(true);
+        var cancelledPull = new BlockPistonRetractEvent(outside, List.of(), BlockFace.DOWN);
+        cancelledPull.setCancelled(true);
+        var unrelatedPush = new BlockPistonExtendEvent(outside, List.of(beyond), BlockFace.UP);
         var cancelledBlast = new EntityExplodeEvent(player, outside.getLocation(), List.of(load),
                 1, ExplosionResult.DESTROY);
         cancelledBlast.setCancelled(true);
@@ -259,6 +269,10 @@ final class EnergyTileNativeChecks {
             for (Event event : List.of(new InventoryMoveItemEvent(external, ItemStack.of(Material.COAL), receiver, true),
                     new InventoryMoveItemEvent(receiver, ItemStack.of(Material.COAL), external, false),
                     new BlockDispenseEvent(load, ItemStack.of(Material.COAL), new Vector()),
+                    new BlockPistonExtendEvent(beyond, List.of(outside), BlockFace.DOWN),
+                    new BlockPistonRetractEvent(outside, List.of(), BlockFace.DOWN),
+                    new BlockPistonRetractEvent(beyond, List.of(above), BlockFace.UP),
+                    new BlockPistonExtendEvent(outside, Collections.nCopies(17, beyond), BlockFace.UP),
                     new BlockExplodeEvent(outside, outside.getState(), List.of(outside, above),
                             1, ExplosionResult.DESTROY),
                     new EntityExplodeEvent(player, outside.getLocation(), List.of(outside, load),
@@ -274,6 +288,9 @@ final class EnergyTileNativeChecks {
                 deliver(listener, cancelled);
                 deliver(listener, cancelledMove);
                 deliver(listener, cancelledBlast);
+                deliver(listener, cancelledPush);
+                deliver(listener, cancelledPull);
+                deliver(listener, unrelatedPush);
                 deliver(listener, unrelatedBlast);
                 deliver(listener, denied);
                 deliver(listener, new BlockBreakEvent(outside, player));

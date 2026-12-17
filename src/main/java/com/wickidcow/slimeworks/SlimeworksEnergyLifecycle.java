@@ -9,6 +9,8 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockMultiPlaceEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
@@ -79,6 +81,28 @@ final class SlimeworksEnergyLifecycle implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplosion(EntityExplodeEvent event) {
         index.explosion(event.getLocation().getWorld().getUID(), event.blockList(), SlimeworksEnergyLifecycle::position);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @SuppressWarnings("deprecation")
+    public void onExtend(BlockPistonExtendEvent event) {
+        Position base = position(event.getBlock());
+        // Length-only events can build the entire list in getBlocks(). Bound that path first.
+        int length = event.getLength();
+        if (length < 0 || length > SlimeworksEnergyIndex.MAX_PISTON_BLOCKS) {
+            index.worldUnavailable(base.world());
+            return;
+        }
+        var step = event.getDirection();
+        index.piston(base, false, step.getModX(), step.getModY(), step.getModZ(),
+                event.getBlocks(), SlimeworksEnergyLifecycle::position);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onRetract(BlockPistonRetractEvent event) {
+        var step = event.getDirection();
+        index.piston(position(event.getBlock()), true, step.getModX(), step.getModY(), step.getModZ(),
+                event.getBlocks(), SlimeworksEnergyLifecycle::position);
     }
 
     // These notifications veto a proposal even if the same stack reappears.

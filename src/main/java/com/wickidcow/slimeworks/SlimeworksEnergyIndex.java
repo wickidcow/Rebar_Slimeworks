@@ -35,6 +35,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     static final int MAX_RESERVATIONS = 32;
     static final int MAX_ATTEMPTS_PER_TICK = 4;
     static final int MAX_EXPLOSION_BLOCKS = 64;
+    static final int MAX_PISTON_BLOCKS = 16;
     private final Object ownerKey = new Object();
     private long lastTick = -1;
     private int attempts;
@@ -465,6 +466,38 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
             }
             blockChanged(target);
         }
+    }
+
+    /** Paper reports motion for moved blocks, but empty retracts can report the piston facing. */
+    <T> void piston(Position base, boolean retract, int dx, int dy, int dz,
+                    List<T> affected, Function<T, Position> position) {
+        requireOwner();
+        UUID world = base.world();
+        if (!worlds.containsKey(world)) return;
+        if (Math.abs((long) dx) + Math.abs((long) dy) + Math.abs((long) dz) != 1 ||
+                affected.size() > MAX_PISTON_BLOCKS) {
+            worldUnavailable(world);
+            return;
+        }
+
+        blockChanged(base);
+        // Empty retractions have no moved block to disambiguate the two possible head positions.
+        if (!retract || affected.isEmpty()) blockChanged(offset(base, dx, dy, dz));
+        if (retract) blockChanged(offset(base, -dx, -dy, -dz));
+        for (T block : affected) {
+            Position from = block == null ? null : position.apply(block);
+            if (from == null || !world.equals(from.world())) {
+                worldUnavailable(world);
+                return;
+            }
+            blockChanged(from);
+            // The event list can include broken blocks and off-axis slime attachments.
+            blockChanged(offset(from, dx, dy, dz));
+        }
+    }
+
+    private static Position offset(Position p, int dx, int dy, int dz) {
+        return new Position(p.world(), p.x() + dx, p.y() + dy, p.z() + dz);
     }
 
     void chunkUnavailable(UUID world, int x, int z) {
