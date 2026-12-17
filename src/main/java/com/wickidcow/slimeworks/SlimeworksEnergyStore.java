@@ -39,6 +39,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     private StagedSettlement staged;
     private State state;
     private byte[] image;
+    private List<SlimeworksEnergyCheckpoint.Step> history;
     private boolean uncertain;
 
     record Chunk(UUID world, int x, int z) {}
@@ -188,10 +189,12 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     static final class Receipt {
         private final Reservation reservation;
         private final State after;
+        private final byte[] checkpointDigest;
 
-        private Receipt(Reservation reservation, State after) {
+        private Receipt(Reservation reservation, State after, byte[] image) {
             this.reservation = reservation;
             this.after = after;
+            checkpointDigest = SlimeworksEnergyCheckpoint.digestOfValidatedImage(image);
         }
 
         Reservation reservation() { return reservation; }
@@ -218,8 +221,8 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         if (!receipt.after().componentEpoch().equals(epoch)) throw new IOException("Wrong settlement owner");
         try (var reopened = reopen(directory, epoch, minimumRevision)) {
             if (!reopened.snapshot().equals(receipt.after()) ||
-                    !Arrays.equals(reopened.image, SlimeworksEnergyCheckpoint.transfer(
-                            receipt.ticket(), receipt.after().topologyRevision())))
+                    !Arrays.equals(receipt.checkpointDigest,
+                            SlimeworksEnergyCheckpoint.digestOfValidatedImage(reopened.image)))
                 throw new IOException("Settlement does not match the current checkpoint");
         }
     }
@@ -356,6 +359,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             var checkpoint = SlimeworksEnergyCheckpoint.decode(image, epoch);
             if (owner != null) owner.verifyCheckpoint(checkpoint);
             state = checkpoint.current();
+            history = inspectOnly ? List.of() : checkpoint.completed();
             if (state.storeRevision() < floor) throw new IOException("Energy checkpoint rolled back");
             opened = true;
         } catch (OverlappingFileLockException busy) {
@@ -569,7 +573,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         if (snapshot().phase() != Phase.READY || !state.equals(ticket.before()) ||
                 !ticket.equals(SlimeworksEnergyCheckpoint.canonical(state, ticket.pending().pending().tick())))
             throw new IOException("Stale or inconsistent energy proposal");
-        byte[] pending = SlimeworksEnergyCheckpoint.transfer(ticket, -1);
+        byte[] pending = SlimeworksEnergyCheckpoint.transfer(ticket, -1, history);
         uncertain = true;
         verifyImage();
         stage(pending);
@@ -589,7 +593,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
                 reserved.ticket != ticket || !reserved.verified())
             throw new IOException("No matching active reservation");
         State next = SlimeworksEnergyCheckpoint.settled(ticket, newTopologyRevision);
-        byte[] bytes = SlimeworksEnergyCheckpoint.transfer(ticket, newTopologyRevision);
+        byte[] bytes = SlimeworksEnergyCheckpoint.transfer(ticket, newTopologyRevision, history);
         uncertain = true;
         verifyImage();
         stage(bytes);
@@ -609,7 +613,8 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         install();
         state = transfer.after;
         image = transfer.bytes;
-        var receipt = new Receipt(reserved, state);
+        history = SlimeworksEnergyCheckpoint.extend(history, reserved.ticket, state.topologyRevision());
+        var receipt = new Receipt(reserved, state, image);
         reserved = null;
         uncertain = false;
         return receipt;

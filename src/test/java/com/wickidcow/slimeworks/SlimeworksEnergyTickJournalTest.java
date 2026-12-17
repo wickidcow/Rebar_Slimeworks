@@ -113,6 +113,133 @@ class SlimeworksEnergyTickJournalTest {
         }
     }
 
+    private static SlimeworksEnergyStore.Receipt settleTurn(SlimeworksEnergyStore store, long tick)
+            throws IOException {
+        var state = store.snapshot();
+        var world = new Fixture();
+        world.version = state.topologyRevision();
+        state.nodes().values().forEach(world::put);
+        var ticket = SlimeworksEnergyCheckpoint.canonical(state, tick);
+        assertTrue(store.reserve(ticket).revalidate(EPOCH, world));
+        return store.settle(ticket, world.version + 1);
+    }
+
+    @Test void laterTransfersCannotHideAnEarlierConflictingReservation(@TempDir Path root) throws Exception {
+        var f = new Fixture();
+        f.put(generator(0, 20));
+        f.put(load(1, 1));
+        var start = f.start();
+        var pin = SlimeworksEnergyRoster.create(root.resolve("owners.swr"),
+                List.of(SlimeworksEnergyCheckpoint.canonical(start, 1).pending()));
+        for (long first : List.of(1L, 2L)) {
+            var dir = Files.createDirectory(root.resolve("branch-" + first));
+            try (var store = SlimeworksEnergyStore.create(dir, start)) {
+                settleTurn(store, first);
+                settleTurn(store, 3);
+            }
+            try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 4)) {
+                settleTurn(store, 4);
+            }
+            var file = dir.resolve(EPOCH + ".swe");
+            var image = Files.readAllBytes(file);
+            if (first == 1) assertEquals(1, SlimeworksEnergyStore.quarantineComponents(dir, pin).size());
+            else assertThrows(IOException.class, () -> SlimeworksEnergyStore.quarantineComponents(dir, pin));
+            assertArrayEquals(image, Files.readAllBytes(file));
+        }
+    }
+
+    @Test void readbackDistinguishesHistoriesWithIdenticalLastTickets(@TempDir Path root) throws Exception {
+        var f = new Fixture();
+        f.put(generator(0, 20));
+        f.put(load(1, 1));
+        var a = Files.createDirectory(root.resolve("a"));
+        var b = Files.createDirectory(root.resolve("b"));
+        SlimeworksEnergyStore.Receipt receipt;
+        try (var left = SlimeworksEnergyStore.create(a, f.start());
+             var right = SlimeworksEnergyStore.create(b, f.start())) {
+            settleTurn(left, 1);
+            settleTurn(right, 2);
+            settleTurn(left, 3);
+            settleTurn(right, 3);
+            receipt = settleTurn(left, 4);
+            var other = settleTurn(right, 4);
+            assertEquals(receipt.ticket(), other.ticket());
+            assertEquals(receipt.after(), other.after());
+        }
+        SlimeworksEnergyStore.verifySettlement(a, EPOCH, 6, receipt);
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.verifySettlement(b, EPOCH, 6, receipt));
+    }
+
+    @Test void historySlidesAcrossReopensAndRejectsMissingProof(@TempDir Path root) throws Exception {
+        var f = new Fixture();
+        f.put(generator(0, 20));
+        f.put(load(1, 1));
+        var start = f.start();
+        var dir = Files.createDirectory(root.resolve("data"));
+        var file = dir.resolve(EPOCH + ".swe");
+        var first = SlimeworksEnergyRoster.create(root.resolve("start.swr"), List.of(start));
+        SlimeworksEnergyStore.Receipt one;
+        try (var store = SlimeworksEnergyStore.create(dir, start)) {
+            one = settleTurn(store, 1);
+            assertArrayEquals(SlimeworksEnergyCheckpoint.transfer(one.ticket(), 8), Files.readAllBytes(file));
+        }
+        var next = SlimeworksEnergyRoster.create(root.resolve("next.swr"), List.of(one.after()));
+        int limit = SlimeworksEnergyCheckpoint.MAX_TRANSFERS;
+        for (int turn = 2; turn <= limit; turn++) {
+            try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 2L * (turn - 1))) {
+                settleTurn(store, turn);
+            }
+            assertEquals(1, SlimeworksEnergyStore.quarantineComponents(dir, first).size());
+        }
+        byte[] full = Files.readAllBytes(file);
+        SlimeworksEnergyStore.Receipt latest;
+        try (var store = SlimeworksEnergyStore.reopen(dir, EPOCH, 2L * limit)) {
+            latest = settleTurn(store, limit + 1);
+        }
+        assertEquals(20 - limit - 1, latest.after().nodes().get(id(0)).stored());
+        assertEquals(full.length, Files.size(file));
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.quarantineComponents(dir, first));
+        assertEquals(1, SlimeworksEnergyStore.quarantineComponents(dir, next).size());
+        SlimeworksEnergyStore.verifySettlement(dir, EPOCH, 2L * (limit + 1), latest);
+
+        // A standalone v2 image is valid but cannot bridge the pinned gap.
+        var shortImage = SlimeworksEnergyCheckpoint.transfer(latest.ticket(), latest.after().topologyRevision());
+        assertEquals(latest.after(), SlimeworksEnergyCheckpoint.restore(shortImage, EPOCH));
+        Files.write(file, shortImage);
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.quarantineComponents(dir, next));
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.verifySettlement(dir, EPOCH, 0, latest));
+        assertArrayEquals(shortImage, Files.readAllBytes(file));
+    }
+
+    @Test void malformedHistoryRejectedEvenWithRecomputedDigest(@TempDir Path dir) throws Exception {
+        var f = new Fixture();
+        f.put(generator(0, 20));
+        f.put(load(1, 1));
+        try (var store = SlimeworksEnergyStore.create(dir, f.start())) {
+            for (int tick = 1; tick <= 3; tick++) settleTurn(store, tick);
+        }
+        var original = Files.readAllBytes(dir.resolve(EPOCH + ".swe"));
+        // The v3 header has a count at 64, then 20 bytes per completed turn.
+        assertEquals(2, original[64]);
+        for (int offset : List.of(64, 65, 69, 77, 85, 89, 97)) {
+            var broken = original.clone();
+            var data = java.nio.ByteBuffer.wrap(broken);
+            switch (offset) {
+                case 64 -> data.put(offset, (byte) 255);
+                case 65 -> data.putInt(offset, 0);
+                case 85 -> data.putInt(offset, 0x53574501); // Historical policy in the middle
+                case 69, 89 -> data.putLong(offset, offset == 69 ? 2 : 1); // Repeated tick
+                default -> data.putLong(offset, 7); // Non-advancing topology
+            }
+            int payload = broken.length - 32;
+            var hash = java.security.MessageDigest.getInstance("SHA-256");
+            hash.update(broken, 0, payload);
+            data.put(payload, hash.digest());
+            assertThrows(IOException.class, () -> SlimeworksEnergyCheckpoint.restore(broken, EPOCH),
+                    "accepted invalid history at " + offset);
+        }
+    }
+
     // Zlib-compressed checkpoint images written by 87e9ce6d. At tick 9, V1
     // selects the second peer, whereas the first V2 turn selects the first.
     private static byte[] historical(String encoded) throws IOException {
@@ -177,7 +304,7 @@ class SlimeworksEnergyTickJournalTest {
         assertArrayEquals(alternate, Files.readAllBytes(file));
     }
 
-    @Test void previousSettlementAdvancesOnlyOnFreshReservation(@TempDir Path dir) throws Exception {
+    @Test void previousSettlementAdvancesOnlyOnFreshReservation(@TempDir Path dir, @TempDir Path owners) throws Exception {
         var bytes = historicalSettlement();
         var file = Files.write(dir.resolve(EPOCH + ".swe"), bytes);
         Files.createFile(dir.resolve(EPOCH + ".lock"));
@@ -195,13 +322,19 @@ class SlimeworksEnergyTickJournalTest {
             assertEquals(id(2), next.pending().pending().consumers().getFirst().consumerInstallation());
             assertTrue(store.reserve(next).revalidate(EPOCH, f));
             var pending = Files.readAllBytes(file);
-            assertEquals(2, pending[3]);
+            assertEquals(3, pending[3]);
+            var old = SlimeworksEnergyCheckpoint.restore(historicalPending(), EPOCH);
+            assertEquals(old, SlimeworksEnergyTickJournal.onRestart(
+                    SlimeworksEnergyCheckpoint.decode(pending, EPOCH).atRevision(1)));
             assertEquals(SlimeworksEnergyTickJournal.onRestart(next.pending()),
                     SlimeworksEnergyCheckpoint.restore(pending, EPOCH));
             receipt = store.settle(next, 9);
             assertEquals(0, receipt.after().nodes().get(id(0)).stored());
         }
-        assertEquals(2, Files.readAllBytes(file)[3]);
+        assertEquals(3, Files.readAllBytes(file)[3]);
+        var pin = SlimeworksEnergyRoster.create(owners.resolve("v1.swr"),
+                List.of(SlimeworksEnergyCheckpoint.restore(historicalPending(), EPOCH)));
+        assertEquals(1, SlimeworksEnergyStore.quarantineComponents(dir, pin).size());
         SlimeworksEnergyStore.verifySettlement(dir, EPOCH, 4, receipt);
     }
 

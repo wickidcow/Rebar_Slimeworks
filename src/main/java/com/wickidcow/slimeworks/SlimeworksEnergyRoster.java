@@ -38,13 +38,9 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
         void verifyCheckpoint(SlimeworksEnergyCheckpoint.Decoded checkpoint) throws IOException {
             var current = checkpoint.current();
             verify(current);
-            var transfer = checkpoint.transfer();
-            if (floorState == null || current.storeRevision() == floor || transfer == null) return;
-
-            // Only the latest transfer survives. Compare its retained predecessor
-            // at the floor, never a plan recomputed with a newer rotation policy.
-            if (transfer.before().storeRevision() == floor) verify(transfer.before());
-            else if (transfer.pending().storeRevision() == floor) verify(transfer.pending());
+            // Never let a truncated or older-format image bypass a v2 pin.
+            if (floorState != null && current.storeRevision() > floor)
+                verify(checkpoint.atRevision(floor));
         }
 
         void verify(State current) throws IOException {

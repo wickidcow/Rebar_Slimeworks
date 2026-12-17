@@ -13,14 +13,16 @@ import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 /**
- * Versioned single-component SW-EU image. Keep the complete before-state and
- * most recent transfer, including paid consumers, even after settlement.
+ * Versioned single-component SW-EU image. Reconstruct the retained transfers
+ * from one starting state and preserve the most recent allocation in full.
  * A change to allocation policy or the binary layout requires a new version.
  */
 final class SlimeworksEnergyCheckpoint {
     private static final int V1 = 0x53574501; // Rotation by admission tick, read only
     private static final int V2 = 0x53574502; // Rotation by completed transfers
-    // 256 nodes, 8192 flows (40 bytes each), 256 admissions and fixed header.
+    private static final int V3 = 0x53574503; // V2 rotation with a bounded replay window
+    static final int MAX_TRANSFERS = 8;
+    // 256 nodes, 8192 flows (40 bytes each), 256 admissions, header and 7 prior turns.
     static final int MAX_BYTES = 384 * 1024;
 
     private SlimeworksEnergyCheckpoint() {}
@@ -35,7 +37,7 @@ final class SlimeworksEnergyCheckpoint {
         var plan = SlimeworksEnergyNetwork.propose(List.copyOf(state.nodes().values()), 0, true);
         if (!SlimeworksEnergyAudit.accepts(List.copyOf(state.nodes().values()), plan))
             throw new IOException("Unusable initial topology");
-        return encode(format, state, null, -1);
+        return encode(format, state, null, -1, List.of());
     }
 
     // A constructed ticket is not authority. Recompute the exact deterministic
@@ -70,10 +72,32 @@ final class SlimeworksEnergyCheckpoint {
     }
 
     static byte[] transfer(Ticket ticket, long revision) throws IOException {
-        return encode(V2, ticket.before(), ticket.pending().pending(), revision);
+        return transfer(ticket, revision, List.of());
     }
 
-    private static byte[] encode(int format, State before, Intent intent, long revision) throws IOException {
+    // Only the oldest starting state is serialized. Keeping the bounded starting
+    // snapshots here lets the writer slide the window without running old plans.
+    record Step(State before, int policy, long tick, long topologyAfter) {}
+
+    static List<Step> extend(List<Step> prior, Ticket ticket, long topologyAfter) {
+        return extend(prior, ticket, topologyAfter, V2);
+    }
+
+    private static List<Step> extend(List<Step> prior, Ticket ticket, long topologyAfter, int policy) {
+        var steps = new ArrayList<>(prior);
+        if (steps.size() == MAX_TRANSFERS - 1) steps.removeFirst();
+        steps.add(new Step(ticket.before(), policy, ticket.pending().pending().tick(), topologyAfter));
+        return List.copyOf(steps);
+    }
+
+    static byte[] transfer(Ticket ticket, long revision, List<Step> prior) throws IOException {
+        return encode(prior.isEmpty() ? V2 : V3, ticket.before(), ticket.pending().pending(), revision, prior);
+    }
+
+    private static byte[] encode(int format, State latest, Intent intent, long revision, List<Step> prior)
+            throws IOException {
+        if (prior.size() >= MAX_TRANSFERS) throw new IOException("Oversized transfer history");
+        State before = prior.isEmpty() ? latest : prior.getFirst().before();
         var bytes = new ByteArrayOutputStream();
         var out = new DataOutputStream(bytes);
         out.writeInt(format);
@@ -84,6 +108,14 @@ final class SlimeworksEnergyCheckpoint {
         out.writeLong(intent == null ? -1 : intent.tick());
         out.writeLong(revision); // -1 until settled
         out.writeInt(before.nodes().size());
+        if (format == V3) {
+            out.writeByte(prior.size());
+            for (var step : prior) {
+                out.writeInt(step.policy());
+                out.writeLong(step.tick());
+                out.writeLong(step.topologyAfter());
+            }
+        }
         for (var node : new TreeMap<>(before.nodes()).values()) {
             uuid(out, node.installation());
             uuid(out, node.world());
@@ -103,7 +135,7 @@ final class SlimeworksEnergyCheckpoint {
         return bytes.toByteArray();
     }
 
-    // Shared by SWE v1/v2 and SWR v2. Balances follow installation UUID order.
+    // Shared by SWE v1/v2/v3 and SWR v2. Balances follow installation UUID order.
     static void writeAllocation(DataOutputStream out, Intent intent) throws IOException {
         for (long balance : new TreeMap<>(intent.after()).values()) out.writeLong(balance);
         out.writeLong(intent.consumedUnits());
@@ -120,25 +152,66 @@ final class SlimeworksEnergyCheckpoint {
         }
     }
 
+    // Only for images just encoded or fully validated by decode. A copied
+    // trailer alone cannot establish that the payload is authentic.
+    static byte[] digestOfValidatedImage(byte[] image) {
+        return Arrays.copyOfRange(image, image.length - 32, image.length);
+    }
+
     static State restore(byte[] image, UUID epoch) throws IOException {
         return decode(image, epoch).current();
     }
 
-    // Initial images have no transfer. Retain the version-specific ticket only
-    // through inspection so recovery can check the recorded payees.
-    record Decoded(State current, Ticket transfer) {}
+    // Initial and quarantined images cannot contribute a new completed turn.
+    record Decoded(State current, Ticket transfer, int policy, List<Step> prior) {
+        List<Step> completed() {
+            if (transfer == null || current.phase() != Phase.READY) return prior;
+            return extend(prior, transfer, current.topologyRevision(), policy);
+        }
+
+        State atRevision(long floor) throws IOException {
+            if (current.storeRevision() == floor) return current;
+            if (transfer != null) {
+                if (transfer.before().storeRevision() == floor) return transfer.before();
+                if (transfer.pending().storeRevision() == floor) return transfer.pending();
+            }
+            for (var step : prior) {
+                if (step.before().storeRevision() == floor) return step.before();
+                if (step.before().storeRevision() + 1 == floor)
+                    return canonical(step.before(), step.tick(), step.policy()).pending();
+            }
+            throw new IOException("Pinned revision predates retained transfer history");
+        }
+    }
+
+    private record Turn(int policy, long tick, long topologyAfter) {}
+
+    private static List<Turn> readTurns(DataInputStream in) throws IOException {
+        int count = in.readUnsignedByte();
+        if (count == 0 || count >= MAX_TRANSFERS) throw new IOException("Invalid transfer history length");
+        var turns = new ArrayList<Turn>(count);
+        for (int i = 0; i < count; i++) {
+            int policy = in.readInt();
+            // Only the first retained turn can come from a v1 file.
+            if (policy != V2 && !(i == 0 && policy == V1)) throw new IOException("Unknown allocation policy");
+            turns.add(new Turn(policy, in.readLong(), in.readLong()));
+        }
+        return turns;
+    }
 
     static Decoded decode(byte[] image, UUID epoch) throws IOException {
         if (image.length > MAX_BYTES) throw new IOException("Oversized checkpoint");
         try (var in = new DataInputStream(new ByteArrayInputStream(image))) {
             int format = in.readInt();
-            if ((format != V1 && format != V2) || !epoch.equals(uuid(in)))
+            if ((format != V1 && format != V2 && format != V3) || !epoch.equals(uuid(in)))
                 throw new IOException("Wrong format or epoch");
             long store = in.readLong(), last = in.readLong(), topology = in.readLong();
             long tick = in.readLong(), revision = in.readLong();
             int count = in.readInt();
             if (count < 1 || count > SlimeworksEnergyNetwork.MAX_COMPONENT_NODES)
                 throw new IOException("Invalid component size");
+            if (format == V3 && tick == -1) throw new IOException("Missing current transfer");
+            List<Turn> turns = format == V3 ? readTurns(in) : List.of();
             var nodes = new HashMap<UUID, Node>();
             for (int i = 0; i < count; i++) {
                 UUID id = uuid(in);
@@ -148,6 +221,15 @@ final class SlimeworksEnergyCheckpoint {
                 if (nodes.put(id, node) != null) throw new IOException("Duplicate installation");
             }
             var before = new State(epoch, store, last, topology, Phase.READY, nodes, null);
+            // Replay in memory only. Each next balance, revision and rotation
+            // follows from the previous canonical settlement, never a supplied delta.
+            var prior = new ArrayList<Step>(turns.size());
+            for (var turn : turns) {
+                var past = canonical(before, turn.tick(), turn.policy());
+                prior.add(new Step(before, turn.policy(), turn.tick(), turn.topologyAfter()));
+                before = settled(past, turn.topologyAfter());
+            }
+            int policy = format == V1 ? V1 : V2;
             byte[] expected;
             State result;
             Ticket ticket = null;
@@ -155,15 +237,15 @@ final class SlimeworksEnergyCheckpoint {
                 expected = initial(before, format);
                 result = before;
             } else {
-                ticket = canonical(before, tick, format);
-                expected = encode(format, before, ticket.pending().pending(), revision);
+                ticket = canonical(before, tick, policy);
+                expected = encode(format, before, ticket.pending().pending(), revision, prior);
                 result = revision == -1 ? SlimeworksEnergyTickJournal.onRestart(ticket.pending())
                         : settled(ticket, revision);
             }
             // Never allocate from untrusted flow counts. Compare every byte of
             // the canonical plan, balances and digest before returning a state.
             if (!Arrays.equals(image, expected)) throw new IOException("Inconsistent energy checkpoint");
-            return new Decoded(result, ticket);
+            return new Decoded(result, ticket, policy, List.copyOf(prior));
         } catch (IllegalArgumentException invalid) {
             throw new IOException("Invalid energy checkpoint", invalid);
         }
