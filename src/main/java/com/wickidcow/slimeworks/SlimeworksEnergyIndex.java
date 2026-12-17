@@ -35,6 +35,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private final Object ownerKey = new Object();
     private long lastTick = -1;
     private int attempts;
+    private int recoveryHolds; // Installed only at startup and never detached before close.
     private final Thread owner;
     private final boolean recovered;
     private final Map<UUID, Watch> epochs = new HashMap<>();
@@ -42,6 +43,8 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private final Map<UUID, Set<Watch>> worlds = new HashMap<>();
     private final Map<Chunk, Set<Watch>> chunks = new HashMap<>();
     private final Map<Position, Set<Watch>> blocks = new HashMap<>();
+    // Unlike the six-face block buckets, actual carrier positions never overlap.
+    private final Map<Position, Watch> members = new HashMap<>();
     private final Map<Position, Watch> generators = new HashMap<>();
     private final SlimeworksEnergyPins.FuelSnapshot snapshot;
     private boolean closed;
@@ -88,6 +91,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         watch.fenced = true;
         watch.revoke();
         if (!attach(watch, false)) throw new IOException("Conflicting energy recovery owners");
+        recoveryHolds++;
     }
 
     // Storage worker only. Use the same admission rules as restart without attaching
@@ -106,6 +110,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private final Footprint footprint;
         private Reservation reservation;
         private Position generator;
+        private boolean fuelOnly;
         private Prepared fuel;
         private SlimeworksEnergyFuel.Evidence recoveredFuel;
         private SlimeworksEnergyPins.FuelReview recoveredReview;
@@ -160,6 +165,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         if (node == null || node.kind() != SlimeworksEnergyNetwork.Kind.GENERATOR) return Optional.empty();
         var watch = observe(before).orElse(null);
         if (watch == null) return Optional.empty();
+        watch.fuelOnly = true;
         watch.generator = Position.of(node);
         generators.put(watch.generator, watch);
         try {
@@ -310,6 +316,22 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         return !generators.isEmpty();
     }
 
+    boolean watchingInventories() {
+        requireOwner();
+        // Dormant recovery holds only need inventory events during a comparison or posted request.
+        return epochs.size() > recoveryHolds || !generators.isEmpty();
+    }
+
+    void inventoryChanged(Position position) {
+        requireOwner();
+        var watch = members.get(position);
+        if (watch == null) return;
+        // A fuel-only proposal owns just its input. Transfer discovery, saved comparisons
+        // and posted requests depend on the other carriers remaining idle as well.
+        if (watch.fuelOnly && !watch.generator.equals(position)) return;
+        watch.revoke();
+    }
+
     void fuelChanged(Position source) {
         requireOwner();
         var watch = generators.get(source);
@@ -403,7 +425,10 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         if (conflict || epochs.size() >= MAX_RESERVATIONS) return false;
 
         epochs.put(state.componentEpoch(), watch);
-        for (var id : state.nodes().keySet()) installations.put(id, watch);
+        for (var node : state.nodes().values()) {
+            installations.put(node.installation(), watch);
+            members.put(Position.of(node), watch);
+        }
         add(worlds, watch.footprint.world(), watch);
         for (var chunk : watch.footprint.chunks()) add(chunks, chunk, watch);
         for (var block : watch.footprint.blocks()) add(blocks, block, watch);
@@ -467,7 +492,10 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private void detach(Watch r) {
         if (r.generator != null) generators.remove(r.generator, r);
         epochs.remove(r.footprint.before().componentEpoch(), r);
-        for (var id : r.footprint.before().nodes().keySet()) installations.remove(id, r);
+        for (var node : r.footprint.before().nodes().values()) {
+            installations.remove(node.installation(), r);
+            members.remove(Position.of(node), r);
+        }
         remove(worlds, r.footprint.world(), r);
         for (var chunk : r.footprint.chunks()) remove(chunks, chunk, r);
         for (var block : r.footprint.blocks()) remove(blocks, block, r);
@@ -493,7 +521,9 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         for (var r : epochs.values()) r.revoke();
         generators.clear();
         epochs.clear();
+        recoveryHolds = 0;
         installations.clear();
+        members.clear();
         worlds.clear();
         chunks.clear();
         blocks.clear();

@@ -1344,6 +1344,36 @@ class SlimeworksEnergyFuelTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unchangedReceiverInventoryNoticeVetoesSavedComparisonAndPostedClaim(boolean capacitor) throws Exception {
+        var live = new Live();
+        live.slot = input(4, 7, 10);
+        if (capacitor) live.consumer = new Node(LOAD, WORLD, -15, 64, 0, Kind.CAPACITOR, 2, 8, 4, 3, 0, 0);
+        var f = post(live, "credit");
+        var files = authorityImages(f.pins);
+        var receiver = Position.of(live.consumer);
+        try (var index = f.recover()) {
+            live.savedReads = 0;
+            live.onSavedRead = () -> {
+                if (live.savedReads == 2) index.inventoryChanged(receiver);
+            };
+            assertTrue(index.preparePostedTransfer(1, 9, f.credit, live).isEmpty());
+            assertEquals(2, live.savedReads);
+            live.onSavedRead = () -> {};
+            var request = index.preparePostedTransfer(2, 9, f.credit, live).orElseThrow();
+            index.inventoryChanged(receiver);
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> f.pins.reservePostedTransfer(request))).getCause());
+            assertTrue(index.preparePostedTransfer(3, 9, f.credit, live).isEmpty());
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+        assertEquals(files, authorityImages(f.pins));
+        assertEquals(f.pin, worker(f.pins::current));
+        assertEquals(3, live.slot.count());
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"fuel", "block", "chunk", "world", "shutdown", "conflict", "torn", "insufficient"})
     void invalidatedOrUnfundableRequestLeavesPostingUntouched(String fault) throws Exception {
         var live = new Live();
@@ -1497,6 +1527,25 @@ class SlimeworksEnergyFuelTest {
                 () -> worker(() -> pins.recoverReviewedFuel(sealed, root, receipts))).getCause());
         assertArrayEquals(new byte[]{1}, Files.readAllBytes(pending));
         assertEquals(0, live.savedReads + live.probes);
+    }
+
+    @Test void dormantRecoveryDoesNotMaskAnIndependentTransferWatch() throws Exception {
+        var live = new Live();
+        try (var index = recoverFuel(live, "debit")) {
+            assertFalse(index.watchingInventories());
+            var spare = new Node(new UUID(6, 100), WORLD, 400, 64, 0, Kind.GENERATOR, 0, 20, 0, 5, 0, 0);
+            var extra = new State(new UUID(7, 100), 0, -1, 17, live.saved.plan().before().phase(),
+                    Map.of(spare.installation(), spare), null);
+            var watch = index.observe(extra).orElseThrow();
+            assertTrue(index.watchingInventories());
+            index.inventoryChanged(Position.of(spare));
+            assertTrue(watch.revoked());
+            index.discard(watch);
+            assertFalse(index.watchingInventories());
+            live.onSavedRead = () -> assertTrue(index.watchingInventories());
+            assertTrue(index.matchesSavedFuel(1, live.saved, live));
+            assertFalse(index.watchingInventories());
+        }
     }
 
     @Test void fullQuarantineCanCheckFuelWithoutBorrowingOrEvictingASlot() throws Exception {
@@ -2072,6 +2121,7 @@ class SlimeworksEnergyFuelTest {
         live.during = () -> {};
         var prepared = index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow();
         index.fuelChanged(Position.of(live.consumer));
+        index.inventoryChanged(Position.of(live.consumer));
         assertFalse(prepared.cancelledBeforeWrite());
         index.chunkUnavailable(WORLD, -2, 0); // empty face at x = -17
         assertTrue(prepared.cancelledBeforeWrite());

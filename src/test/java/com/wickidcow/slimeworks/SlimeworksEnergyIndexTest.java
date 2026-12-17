@@ -75,6 +75,36 @@ class SlimeworksEnergyIndexTest {
         return SlimeworksEnergyTickJournal.prepare(state, plan, pair).orElseThrow();
     }
 
+    @Test void inventoryNoticesFollowExactMembersFromQueueThroughReservation() {
+        var ticket = proposal(WORLD, 0, 1, 1, 10);
+        var nearby = proposal(WORLD, 3, 2, 2, 10);
+        var pair = pairFor(ticket);
+        assertFalse(index.watchingInventories());
+        var first = index.observe(ticket.before()).orElseThrow();
+        var neighbor = index.observe(nearby.before()).orElseThrow();
+        assertFalse(index.watchingFuel());
+        assertTrue(index.watchingInventories());
+        index.inventoryChanged(new Position(WORLD, 2, 64, 0)); // shared empty face
+        index.inventoryChanged(new Position(OTHER, 1, 64, 0));
+        assertFalse(first.revoked());
+        index.inventoryChanged(Position.of(pair.load));
+        assertTrue(first.revoked());
+        assertTrue(index.schedule(10, ticket, first).isEmpty());
+        index.discard(first);
+
+        var next = index.schedule(10, ticket).orElseThrow();
+        index.discard(first);
+        index.inventoryChanged(Position.of(pair.generator));
+        assertEquals(Notice.REVOKED, next.notice());
+        assertTrue(index.cancel(next));
+        assertFalse(neighbor.revoked());
+        index.discard(neighbor);
+        assertFalse(index.watchingInventories());
+        assertTrue(index.observe(ticket.before()).isPresent());
+        index.close();
+        assertFalse(index.watchingInventories());
+    }
+
     @Test void onlyOriginalLiveWatchCanPromoteAndDiscardCannotDetachItsSuccessor() {
         var ticket = proposal(WORLD, 0, 1, 1, 10);
         var equivalent = proposal(WORLD, 0, 1, 1, 10);

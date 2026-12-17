@@ -75,7 +75,7 @@ final class EnergyTileNativeChecks {
         BooleanSupplier current = () -> (boolean) invokeStatic(JOURNAL, "stillCurrent",
                 new Class<?>[]{STATE, TICKET, READER}, pending, ticket, reader);
         if (!current.getAsBoolean()) throw new AssertionError("Idle energy pair changed");
-        verifyLifecycle(source, ticket, epoch, reader);
+        verifyLifecycle(source, load, ticket, epoch, reader);
         allowed.set(false);
         if (current.getAsBoolean()) throw new AssertionError("Revoked owner accepted");
         allowed.set(true);
@@ -199,8 +199,12 @@ final class EnergyTileNativeChecks {
         }
     }
 
-    private static void verifyLifecycle(Block source, Object ticket, UUID epoch, Object reader) {
+    private static void verifyLifecycle(Block source, Block load, Object ticket, UUID epoch, Object reader) {
         var player = PoweredMachineLifecycleNativeChecks.player();
+        var receiver = ((Dispenser) load.getState()).getInventory();
+        var external = Bukkit.createInventory(null, 9);
+        var cancelledMove = new InventoryMoveItemEvent(external, ItemStack.of(Material.COAL), receiver, true);
+        cancelledMove.setCancelled(true);
         var cancelled = new WorldUnloadEvent(source.getWorld());
         cancelled.setCancelled(true);
         var above = source.getRelative(0, 1, 0);
@@ -242,13 +246,18 @@ final class EnergyTileNativeChecks {
                     !(boolean) invoke(index, "cancel", new Class<?>[]{reservationType}, waiting))
                 throw new AssertionError("Queued energy watch missed a placement");
 
-            for (Event event : List.of(new ChunkUnloadEvent(source.getChunk(), true),
+            // The other endpoint has no world location. Only the consumer can revoke these moves.
+            for (Event event : List.of(new InventoryMoveItemEvent(external, ItemStack.of(Material.COAL), receiver, true),
+                    new InventoryMoveItemEvent(receiver, ItemStack.of(Material.COAL), external, false),
+                    new BlockDispenseEvent(load, ItemStack.of(Material.COAL), new Vector()),
+                    new ChunkUnloadEvent(source.getChunk(), true),
                     new WorldUnloadEvent(source.getWorld()), new BlockBreakEvent(source, player), multi, oversized)) {
                 // No disk on the server thread. JUnit exercises real writer-issued reservations.
                 Object reservation = construct(reservationType, new Class<?>[]{TICKET}, ticket);
                 if (!(boolean) invoke(index, "admit", new Class<?>[]{reservationType, UUID.class, READER},
                         reservation, epoch, reader)) throw new AssertionError("Idle energy admission failed");
                 deliver(listener, cancelled);
+                deliver(listener, cancelledMove);
                 deliver(listener, denied);
                 deliver(listener, new BlockBreakEvent(outside, player));
                 if (!"NONE".equals(invoke(reservation, "notice", new Class<?>[0]).toString()))

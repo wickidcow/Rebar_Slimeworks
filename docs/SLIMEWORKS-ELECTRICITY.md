@@ -264,7 +264,7 @@ When storage jobs finish together, pass the current owner tick to `recheckFuel` 
 
 The six-generator JUnit fixture stages real pending files over two logical ticks and presents all six to one index on a third tick. Four mixed checks and debits proceed. Of the two deferred generators, one debits exactly once on a later tick and the other loses its watch authority on unload. These synthetic owner checks measure admission counts only. They do not establish server tick time or live hopper safety.
 
-Unload and block notices cover the same footprint as a transfer. Inventory opens, inbound or outbound hopper events and dispensing target the selected generator. An uncancelled notification vetoes the proposal even if the slot looks identical again. The listener never moves an item or cancels the underlying event. It cannot detect silent edits by another plugin or replace an authoritative slot revision.
+Unload and block notices cover the same footprint as a transfer. For a fuel-only proposal, inventory opens, inbound or outbound hopper events and dispensing target the selected generator. An uncancelled notification vetoes the proposal even if the slot looks identical again. The listener never moves an item or cancels the underlying event. It cannot detect silent edits by another plugin or replace an authoritative slot revision.
 
 Only `cancelFuel` that wins before the storage worker claims the submission can release a prepared watch. After a claim, even an I/O failure leaves the component blocked. Only the admitting index can recheck a staged proposal, once. A successful recheck does not authorize consumption or credit. Closing the index discards in-memory watches and leaves all disk evidence in place. Preserve any `.pending` file for reconciliation.
 
@@ -282,6 +282,14 @@ The inactive `SlimeworksEnergyLifecycle` adapter observes world and chunk unload
 ## Shared reservation index
 
 `SlimeworksEnergyIndex` routes block, chunk and world events to the affected reservations on its creating thread. The test limit is 32 watches shared by queued observations and active reservations, each with at most 256 nodes. Event handlers look up only the matching bucket. A face shared by two otherwise separate networks belongs to both watches. A changed block in that gap revokes both transfers. No handler loads chunks, reads inventory contents or waits for the worker.
+
+### Inventory events during a transfer
+
+The inactive Paper listener checks both dispenser endpoints of an uncancelled inventory move, the opened dispenser and the source of a dispense event. Each lookup uses the world UUID and exact block coordinates of an indexed member. At most 32 × 256 positions are indexed. Empty neighboring faces remain relevant for block changes only. A move between two components can revoke both. No handler scans the network or inspects item contents.
+
+An inventory notice revokes queued discovery, an active transfer or a saved-slot comparison even if the original stack reappears. For a posted request, the notice can cancel the worker before its atomic claim. After claim the allocation stays quarantined. A notice never refunds energy, releases a hold or cancels the underlying event. Dormant recovery holds alone require no inventory lookups. A separate active component on the same index still receives notices.
+
+The disposable Paper fixture sends synthetic move events in both directions between a consumer and an external inventory, plus a consumer dispense event. Cancelled moves must leave the reservation intact. These checks cannot prove real hopper ordering, player exclusion, silent plugin edits or durable inventory ownership. Live machinery remains disabled.
 
 ### Reserve capacity before a pending write
 
