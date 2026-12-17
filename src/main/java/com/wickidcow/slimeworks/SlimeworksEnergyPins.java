@@ -126,15 +126,48 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             var observed = observations(receipts);
             return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed, (entries, digests) -> {
                 requireSealed(entries, digests);
-                SlimeworksEnergyFuel.Credit target = null;
-                for (var receipt : observed.values()) {
-                    if (!debitOf(receipt).plan().operation().equals(operation)) continue;
-                    if (target != null || !(receipt instanceof SlimeworksEnergyFuel.Credit credit))
-                        throw new IOException("Ambiguous operation or missing credit");
-                    target = credit;
-                }
-                if (target == null) throw new IOException("Unknown generator credit");
+                var target = uniqueCredit(observed, operation);
                 return publish(root, SlimeworksEnergyRoster.postCredit(root.resolve("next.swr"), entries, target));
+            });
+        });
+    }
+
+    private static SlimeworksEnergyFuel.Credit uniqueCredit(Map<UUID, SlimeworksEnergyFuel.Evidence> observed,
+                                                              UUID operation) throws IOException {
+        SlimeworksEnergyFuel.Credit target = null;
+        for (var receipt : observed.values()) {
+            if (!debitOf(receipt).plan().operation().equals(operation)) continue;
+            if (target != null || !(receipt instanceof SlimeworksEnergyFuel.Credit credit))
+                throw new IOException("Ambiguous operation or missing credit");
+            target = credit;
+        }
+        if (target == null) throw new IOException("Unknown generator credit");
+        return target;
+    }
+
+    /**
+     * Explicit offline completion only after the roster move and before the pin move.
+     * Require the independently retained pre-post pin, operation and complete receipts.
+     * Never replay a debit, create a balance or release any component.
+     */
+    SlimeworksEnergyRoster finishInterruptedPost(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation) throws IOException {
+        return locked(true, root -> {
+            if (!readPin(root).equals(expected)) throw new IOException("Stale pre-post pin");
+            var pending = root.resolve("next.pin");
+            var installed = readPin(root, pending);
+            var observed = observations(receipts);
+            var target = uniqueCredit(observed, operation);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, installed, observed, (entries, digests) -> {
+                requireSealed(entries, digests);
+                SlimeworksEnergyRoster.verifyPostingPredecessor(expected.sha256(), entries, target);
+                // The original writer may have stopped before forcing the roster rename.
+                forceDirectory(root);
+                if (!readPin(root).equals(expected) || !readPin(root, pending).equals(installed)
+                        || !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("Interrupted posting changed during review");
+                installed.read();
+                return activate(root, pending, installed);
             });
         });
     }
@@ -178,7 +211,10 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     }
 
     private static SlimeworksEnergyRoster readPin(Path root) throws IOException {
-        var pin = root.resolve("active.pin");
+        return readPin(root, root.resolve("active.pin"));
+    }
+
+    private static SlimeworksEnergyRoster readPin(Path root, Path pin) throws IOException {
         if (!Files.isRegularFile(pin, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing energy pin");
         try (var input = Files.newInputStream(pin, LinkOption.NOFOLLOW_LINKS)) {
             var bytes = input.readNBytes(33);
@@ -205,6 +241,11 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         forceDirectory(root);
         Files.move(staged.file(), root.resolve("owners.swr"), StandardCopyOption.ATOMIC_MOVE);
         forceDirectory(root);
+        return activate(root, pending, staged);
+    }
+
+    private static SlimeworksEnergyRoster activate(Path root, Path pending, SlimeworksEnergyRoster staged)
+            throws IOException {
         Files.move(pending, root.resolve("active.pin"), StandardCopyOption.ATOMIC_MOVE);
         forceDirectory(root);
         var installed = readPin(root);
@@ -228,6 +269,10 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     }
 
     private <T> T locked(Operation<T> operation) throws IOException {
+        return locked(false, operation);
+    }
+
+    private <T> T locked(boolean completingPost, Operation<T> operation) throws IOException {
         requireWorker();
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing pin directory");
         var root = directory.toRealPath();
@@ -237,9 +282,12 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             throw new IOException("Energy pin marker missing or busy");
         try (var channel = FileChannel.open(marker, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
              var lock = channel.tryLock()) {
-            if (lock == null || channel.size() != 0 ||
-                    !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS) ||
-                    !Files.notExists(root.resolve("next.pin"), LinkOption.NOFOLLOW_LINKS))
+            var pending = root.resolve("next.pin");
+            boolean validPinState = completingPost
+                    ? Files.isRegularFile(pending, LinkOption.NOFOLLOW_LINKS)
+                    : Files.notExists(pending, LinkOption.NOFOLLOW_LINKS);
+            if (lock == null || channel.size() != 0 || !validPinState ||
+                    !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS))
                 throw new IOException("Busy or interrupted energy pin update");
             return operation.run(root);
         } catch (OverlappingFileLockException busy) {

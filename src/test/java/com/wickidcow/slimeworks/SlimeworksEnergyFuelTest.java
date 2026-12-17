@@ -680,6 +680,25 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    private static void assertSingleWinner(Callable<SlimeworksEnergyRoster> action) throws Exception {
+        var start = new CountDownLatch(1);
+        Callable<Boolean> attempt = () -> {
+            start.await();
+            try {
+                action.call();
+                return true;
+            } catch (IOException refused) {
+                return false;
+            }
+        };
+        var left = new FutureTask<>(attempt);
+        var right = new FutureTask<>(attempt);
+        Thread.startVirtualThread(left);
+        Thread.startVirtualThread(right);
+        start.countDown();
+        assertNotEquals(left.get(5, TimeUnit.SECONDS), right.get(5, TimeUnit.SECONDS));
+    }
+
     @Test void competingPostersCannotDoubleCreditOrAdvanceTheTransferTurn() throws Exception {
         var live = new Live();
         try (var ignored = recoverFuel(live, "credit")) { }
@@ -693,22 +712,7 @@ class SlimeworksEnergyFuelTest {
         for (var file : files) original.add(Files.readAllBytes(file));
         assertThrows(IllegalStateException.class, () -> pins.postCredit(sealed, root, receipts, OP));
 
-        var start = new CountDownLatch(1);
-        Callable<Boolean> attempt = () -> {
-            start.await();
-            try {
-                pins.postCredit(sealed, root, receipts, OP);
-                return true;
-            } catch (IOException refused) {
-                return false;
-            }
-        };
-        var left = new FutureTask<>(attempt);
-        var right = new FutureTask<>(attempt);
-        Thread.startVirtualThread(left);
-        Thread.startVirtualThread(right);
-        start.countDown();
-        assertNotEquals(left.get(5, TimeUnit.SECONDS), right.get(5, TimeUnit.SECONDS));
+        assertSingleWinner(() -> pins.postCredit(sealed, root, receipts, OP));
 
         // The successful writer lost its acknowledgement. Neither pin can authorize another posting.
         var restarted = new SlimeworksEnergyPins(pins.directory(), Thread.currentThread());
@@ -824,6 +828,14 @@ class SlimeworksEnergyFuelTest {
             return;
         }
         var updated = worker(() -> pins.postCredit(both, root, receipts, operation));
+        // Reconstruct the later v4 -> v4 interruption with a prior posting to preserve.
+        var active = pins.directory().resolve("active.pin");
+        var pending = pins.directory().resolve("next.pin");
+        Files.move(active, pending);
+        Files.write(active, java.util.HexFormat.of().parseHex(both.sha256()));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.finishInterruptedPost(both, root, receipts, OP))).getCause());
+        assertEquals(updated, worker(() -> pins.finishInterruptedPost(both, root, receipts, operation)));
         var rows = updated.read();
         for (int i = 0; i < rows.size(); i++) {
             if (rows.get(i).epoch().equals(epoch)) assertEquals(10, rows.get(i).postedBalance());
@@ -836,6 +848,100 @@ class SlimeworksEnergyFuelTest {
             assertTrue(index.observe(state).isEmpty());
             assertTrue(index.observe(live.start()).isEmpty());
         }
+    }
+
+    // Reproduce the state after the roster rename but before the active pin rename.
+    private static void interruptPost(SlimeworksEnergyPins pins, SlimeworksEnergyRoster previous,
+                                      SlimeworksEnergyFuel.Credit credit) throws IOException {
+        var staged = SlimeworksEnergyRoster.postCredit(pins.directory().resolve("next.swr"), previous.read(), credit);
+        Files.write(pins.directory().resolve("next.pin"), java.util.HexFormat.of().parseHex(staged.sha256()));
+        Files.move(staged.file(), previous.file(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    @Test void onlyOneWorkerCanFinishAnInterruptedPostingAndNeitherCanReleaseEnergy() throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, "credit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var credit = SlimeworksEnergyFuel.Credit.forDebit(live.saved);
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit);
+        var sealed = worker(() -> pins.sealFuel(pins.current(), root, receipts));
+        interruptPost(pins, sealed, credit);
+        var frozen = Files.readAllBytes(sealed.file());
+        var pending = pins.directory().resolve("next.pin");
+        var digest = Files.readAllBytes(pending);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.recover(root))).getCause());
+        assertThrows(IllegalStateException.class, () -> pins.finishInterruptedPost(sealed, root, receipts, OP));
+
+        assertSingleWinner(() -> pins.finishInterruptedPost(sealed, root, receipts, OP));
+        assertTrue(Files.notExists(pending));
+        assertArrayEquals(digest, Files.readAllBytes(pins.directory().resolve("active.pin")));
+        assertArrayEquals(frozen, Files.readAllBytes(sealed.file()));
+
+        var restarted = new SlimeworksEnergyPins(pins.directory(), Thread.currentThread());
+        var current = worker(restarted::current);
+        assertEquals(20, worker(() -> restarted.reviewFuel(current, root, receipts)).get(EPOCH).postedBalance());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> restarted.finishInterruptedPost(sealed, root, receipts, OP))).getCause());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> restarted.postCredit(current, root, receipts, OP))).getCause());
+        try (var index = worker(() -> restarted.recover(root))) {
+            assertTrue(index.observe(live.start()).isEmpty());
+            assertTrue(index.matchesSavedFuel(1, credit, live));
+        }
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"stale", "wrongPredecessor", "unknown", "missingMirror", "debit", "shortPin",
+            "changedRoster", "forgedBalance", "extraStage", "noPost", "busy", "duplicateReceipt"})
+    void uncertainPostingCannotReplaceTheActivePin(String fault) throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, "credit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var credit = SlimeworksEnergyFuel.Credit.forDebit(live.saved);
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit);
+        var initial = worker(pins::current);
+        var sealed = worker(() -> pins.sealFuel(initial, root, receipts));
+        var active = pins.directory().resolve("active.pin");
+        var pending = pins.directory().resolve("next.pin");
+        if ("noPost".equals(fault)) Files.copy(active, pending);
+        else interruptPost(pins, sealed, credit);
+        // A valid v4 image must not allow one call to skip the v3 seal.
+        if ("wrongPredecessor".equals(fault))
+            Files.write(active, java.util.HexFormat.of().parseHex(initial.sha256()));
+        if ("missingMirror".equals(fault)) Files.delete(root.resolve(EPOCH + ".pending"));
+        if ("shortPin".equals(fault)) Files.write(pending, new byte[31]);
+        if ("changedRoster".equals(fault)) Files.write(sealed.file(), new byte[24]);
+        if ("forgedBalance".equals(fault)) {
+            var bytes = Files.readAllBytes(sealed.file());
+            java.nio.ByteBuffer.wrap(bytes).putLong(bytes.length - Long.BYTES, credit.after() - 1);
+            Files.write(sealed.file(), bytes);
+            Files.write(pending, java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        }
+        if ("extraStage".equals(fault)) Files.copy(sealed.file(), pins.directory().resolve("next.swr"));
+        var expected = "stale".equals(fault) || "wrongPredecessor".equals(fault) ? initial : sealed;
+        var operation = "unknown".equals(fault) ? UUID.randomUUID() : OP;
+        List<SlimeworksEnergyFuel.Evidence> observed = switch (fault) {
+            case "debit" -> List.of(live.saved);
+            case "duplicateReceipt" -> List.of(credit, credit);
+            default -> receipts;
+        };
+        var original = Files.readAllBytes(active);
+        var staged = Files.readAllBytes(pending);
+        var roster = Files.readAllBytes(sealed.file());
+        try (var channel = java.nio.channels.FileChannel.open(pins.directory().resolve("owners.lock"),
+                java.nio.file.StandardOpenOption.WRITE);
+             var lock = "busy".equals(fault) ? channel.lock() : null) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> pins.finishInterruptedPost(expected, root, observed, operation))).getCause());
+        }
+        assertArrayEquals(original, Files.readAllBytes(active));
+        assertArrayEquals(staged, Files.readAllBytes(pending));
+        assertArrayEquals(roster, Files.readAllBytes(sealed.file()));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(pins::current)).getCause());
     }
 
     private SlimeworksEnergyIndex recoverFuel(Live live, String mode) throws Exception {

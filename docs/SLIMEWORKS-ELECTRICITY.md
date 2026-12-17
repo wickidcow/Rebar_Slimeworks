@@ -211,6 +211,16 @@ The same forced roster and pin replacement used for sealing publishes the change
 
 This records a frozen balance only. The original checkpoint, transfer turn, mirrored fuel files and restart holds stay intact. No scheduler can draw from this balance. A local Java 25 test halted a synthetic writer after posting. A fresh JVM read 20 SW-EU, rejected a second posting and left the six file hashes unchanged. The disposable Paper restart check uses a simulated save acknowledgement for the partial stack. A production save barrier, atomic handoff to the spendable ledger and recovery from physical inventory crashes are still required.
 
+### Completing an interrupted generator posting
+
+Normal startup, review and writes still refuse a staged pin. Only an offline storage worker may call `SlimeworksEnergyPins.finishInterruptedPost`. Stop all writers and back up the authority, checkpoints and world together first. Retain the original pin independently **before** posting, along with the complete verified receipt set and target operation UUID. Never reconstruct those inputs from the interrupted files.
+
+The only supported interruption is after the new `owners.swr` replaced its predecessor and before `next.pin` replaced `active.pin`. The active pin must match the trusted predecessor and the pending pin must match the installed roster. A remaining `next.swr` blocks completion. Under the authority and component locks the worker verifies every owner, checkpoint, seal and mirrored receipt. It clears just the target balance in memory and hashes the resulting v3 or v4 encoding. This must reproduce the exact predecessor digest, including every other posting. A rehashed but incorrect balance also fails the independent credit check.
+
+Only the pin rename remains. The worker forces the directory before and after it and checks the installed pair. No checkpoint, roster, fuel file, physical slot or scheduling permission changes. If the outcome is uncertain, preserve the files and use a fresh locked review. Never retry the physical debit. No ordinary startup path invokes this operation.
+
+A Java 25 process test halted an instrumented writer immediately after the roster rename. A second JVM completed the posting and halted. A third found 20 SW-EU frozen, refused replay and retained quarantine. The roster, checkpoint and both fuel copies kept their hashes. This used a synthetic owner and local storage. Power loss and physical world-save ordering remain unverified.
+
 ## Fuel reservation lifecycle
 
 The inactive owner index now admits a fuel proposal through `prepareFuel`. Fuel and transfer requests share the limit of four scheduling attempts per tick and 32 outstanding watches per index. Before reading the live slot or probing neighbors, the index watches the component, its installations and face boundaries. A competing reservation for the same component revokes the earlier proposal and refuses the new one.

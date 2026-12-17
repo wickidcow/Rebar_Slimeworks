@@ -138,6 +138,30 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     }
 
     private static SlimeworksEnergyRoster writeSealed(Path target, List<Entry> entries) throws IOException {
+        return write(target, encodeSealed(entries));
+    }
+
+    // Prove that the only difference from the independently pinned generation
+    // is this single posting. Re-encoding also handles the first v3 -> v4 move.
+    static void verifyPostingPredecessor(String expected, List<Entry> entries, SlimeworksEnergyFuel.Credit credit)
+            throws IOException {
+        var epoch = credit.debit().plan().before().componentEpoch();
+        var previous = new ArrayList<>(entries);
+        for (int i = 0; i < entries.size(); i++) {
+            var entry = entries.get(i);
+            if (!entry.epoch().equals(epoch)) continue;
+            if (entry.fuelDigest() == null || entry.postedBalance() != credit.after())
+                throw new IOException("Incomplete generator posting");
+            previous.set(i, new Entry(epoch, entry.floor(), entry.installations(), entry.floorState(),
+                    entry.fuelDigest(), 0));
+            if (!expected.equals(HEX.formatHex(hash(encodeSealed(previous).array()))))
+                throw new IOException("Unrecognized posting predecessor");
+            return;
+        }
+        throw new IOException("Missing posted generator");
+    }
+
+    private static ByteBuffer encodeSealed(List<Entry> entries) {
         boolean posted = entries.stream().anyMatch(entry -> entry.postedBalance() != 0);
         var buffer = ByteBuffer.allocate(8 + (posted ? POSTED_ROW_BYTES : SEALED_ROW_BYTES) * entries.size());
         buffer.putInt(posted ? V4 : V3).putInt(entries.size());
@@ -147,7 +171,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             buffer.put(HEX.parseHex(entry.fuelDigest() == null ? NO_FUEL : entry.fuelDigest()));
             if (posted) buffer.putLong(entry.postedBalance());
         }
-        return write(target, buffer);
+        return buffer;
     }
 
     private static SlimeworksEnergyRoster write(Path target, ByteBuffer buffer) throws IOException {
