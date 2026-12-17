@@ -48,6 +48,9 @@ class SlimeworksEnergyIndexTest {
     private record Transfer(SlimeworksEnergyStore store, Ticket ticket, Pair pair, Reservation watch) {
         UUID epoch() { return ticket.before().componentEpoch(); }
         boolean admit(SlimeworksEnergyIndex index) { return index.admit(watch, epoch(), pair); }
+        boolean settleAndComplete(SlimeworksEnergyIndex index) throws IOException {
+            return index.complete(settle(), this::epoch, pair);
+        }
         SlimeworksEnergyStore.Receipt settle() throws IOException { return store.settle(ticket, 8); }
     }
 
@@ -261,8 +264,8 @@ class SlimeworksEnergyIndexTest {
             assertFalse(index.recheck(watch, epoch, pair));
             var receipt = store.settle(ticket, 8);
             assertSame(watch, receipt.reservation());
-            assertTrue(index.complete(receipt));
-            assertFalse(index.complete(receipt));
+            assertTrue(index.complete(receipt, () -> epoch, pair));
+            assertFalse(index.complete(receipt, () -> epoch, pair));
             assertEquals(5, receipt.after().nodes().get(pair.generator.installation()).stored());
         }
     }
@@ -387,7 +390,7 @@ class SlimeworksEnergyIndexTest {
             index.explosion(WORLD, List.copyOf(targets), p -> p);
             assertEquals(Notice.REVOKED, watch.notice());
             assertThrows(IOException.class, () -> store.commitSettlement(staged));
-            assertTrue(index.complete(distant.settle()));
+            assertTrue(distant.settleAndComplete(index));
         }
         assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(directory, epoch, 1));
         assertTrue(Files.exists(directory.resolve(epoch + ".pending")));
@@ -425,8 +428,8 @@ class SlimeworksEnergyIndexTest {
         assertEquals(Notice.REVOKED, right.watch.notice());
         assertThrows(IOException.class, () -> left.store.commitSettlement(staged));
         assertThrows(IOException.class, right::settle);
-        assertTrue(index.complete(distant.settle()));
-        assertTrue(index.complete(other.settle()));
+        assertTrue(distant.settleAndComplete(index));
+        assertTrue(other.settleAndComplete(index));
     }
 
     @Test void unloadingNegativeBoundaryChunkSelectsOnlyDependentWatches() throws Exception {
@@ -440,7 +443,7 @@ class SlimeworksEnergyIndexTest {
         assertTrue(index.cancel(first.watch));
         index.worldUnavailable(WORLD);
         assertEquals(Notice.REVOKED, second.watch.notice());
-        assertTrue(index.complete(other.settle()));
+        assertTrue(other.settleAndComplete(index));
     }
 
     @Test void conflictingEpochInstallationPositionOrAdjacentNodeFencesBothSides() throws Exception {
@@ -478,14 +481,53 @@ class SlimeworksEnergyIndexTest {
         assertFalse(first.admit(index));
         var paid = first.settle();
         assertFalse(index.cancel(first.watch));
-        assertTrue(index.complete(paid));
+        assertTrue(index.complete(paid, first::epoch, first.pair));
         var next = transfer(WORLD, 0, 1, 1);
         assertEquals(paid.ticket(), next.ticket);
         assertTrue(next.admit(index));
-        assertFalse(index.complete(paid));
+        assertFalse(index.complete(paid, first::epoch, first.pair));
         assertFalse(index.cancel(first.watch));
         index.blockChanged(new Position(WORLD, 1, 64, 0));
         assertThrows(IOException.class, next::settle);
+    }
+
+    @Test void failedFinalObservationCannotBeRetriedWithRestoredTiles() throws Exception {
+        var first = transfer(WORLD, 0, 1, 1);
+        assertTrue(first.admit(index));
+        var paid = first.settle();
+        var changed = transfer(OTHER, 4, 2, 2);
+        assertFalse(index.complete(paid, first::epoch, changed.pair));
+        assertEquals(Notice.PUBLICATION_CLAIMED, first.watch.notice());
+        assertFalse(index.complete(paid, first::epoch, first.pair));
+        assertFalse(transfer(WORLD, 0, 1, 1).admit(index));
+        assertTrue(changed.admit(index));
+        assertTrue(changed.settleAndComplete(index));
+    }
+
+    @Test void failingEpochLookupCannotReleaseOrRetryAPublishedReceipt() throws Exception {
+        var first = transfer(WORLD, 0, 1, 1);
+        assertTrue(first.admit(index));
+        var paid = first.settle();
+        assertThrows(IllegalStateException.class, () -> index.complete(paid, () -> {
+            throw new IllegalStateException("owner unavailable");
+        }, first.pair));
+        assertEquals(Notice.PUBLICATION_CLAIMED, first.watch.notice());
+        assertFalse(index.complete(paid, first::epoch, first.pair));
+    }
+
+    @Test void recursiveReleaseAndLastEpochNoticeCannotBypassTheWatch() throws Exception {
+        var first = transfer(WORLD, 0, 1, 1);
+        assertTrue(first.admit(index));
+        var paid = first.settle();
+        int[] calls = {0};
+        assertFalse(index.complete(paid, () -> {
+            assertFalse(index.complete(paid, first::epoch, first.pair));
+            if (++calls[0] == 2) index.inventoryChanged(Position.of(first.pair.load));
+            return first.epoch();
+        }, first.pair));
+        assertEquals(2, calls[0]);
+        assertEquals(Notice.PUBLICATION_CLAIMED, first.watch.notice());
+        assertFalse(index.complete(paid, first::epoch, first.pair));
     }
 
     @Test void lateUnloadCannotBeClearedByAReceiptOrReissueEnergy() throws Exception {
@@ -495,7 +537,7 @@ class SlimeworksEnergyIndexTest {
         index.chunkUnavailable(WORLD, 0, 0);
         assertEquals(Notice.PUBLICATION_CLAIMED, first.watch.notice());
         assertFalse(index.cancel(first.watch));
-        assertFalse(index.complete(paid));
+        assertFalse(index.complete(paid, first::epoch, first.pair));
         assertFalse(transfer(WORLD, 0, 1, 1).admit(index));
         assertEquals(5, first.store.snapshot().nodes().get(first.pair.generator.installation()).stored());
         assertThrows(IOException.class, first::settle);
@@ -511,7 +553,7 @@ class SlimeworksEnergyIndexTest {
         var excess = transfer(WORLD, 200, 100, 100);
         assertFalse(excess.admit(index));
         assertFalse(excess.watch.revalidate(excess.epoch(), excess.pair));
-        assertTrue(index.complete(active.removeFirst().settle()));
+        assertTrue(active.removeFirst().settleAndComplete(index));
         assertFalse(excess.admit(index));
         assertTrue(transfer(WORLD, 200, 100, 100).admit(index));
         index.close();
@@ -529,6 +571,6 @@ class SlimeworksEnergyIndexTest {
         Thread.startVirtualThread(task);
         var failure = assertThrows(ExecutionException.class, () -> task.get(5, TimeUnit.SECONDS));
         assertInstanceOf(IllegalStateException.class, failure.getCause());
-        assertTrue(index.complete(first.settle()));
+        assertTrue(first.settleAndComplete(index));
     }
 }

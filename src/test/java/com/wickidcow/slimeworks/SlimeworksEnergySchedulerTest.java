@@ -56,6 +56,8 @@ class SlimeworksEnergySchedulerTest {
         final Node consumer;
         UUID epoch;
         boolean loaded = true;
+        long generation = 7;
+        Node observedConsumer;
         int probes;
         int fuelReads;
         Runnable duringProbe = () -> {};
@@ -64,6 +66,7 @@ class SlimeworksEnergySchedulerTest {
             epoch = new UUID(2, id);
             generator = new Node(new UUID(3, id), WORLD, x, 64, 0, Kind.GENERATOR, 10, 20, 0, 6, 0, 0);
             consumer = new Node(new UUID(4, id), WORLD, x + 1, 64, 0, Kind.CONSUMER, 0, 0, 0, 0, 5, 0);
+            observedConsumer = consumer;
         }
 
         SlimeworksEnergyFuel.Input input() {
@@ -78,7 +81,7 @@ class SlimeworksEnergySchedulerTest {
             return input();
         }
 
-        @Override public long revision() { return 7; }
+        @Override public long revision() { return generation; }
 
         @Override public Probe probe(Position position) {
             assertSame(owner, Thread.currentThread());
@@ -86,7 +89,7 @@ class SlimeworksEnergySchedulerTest {
             duringProbe.run();
             if (!loaded) return Probe.unknown();
             if (Position.of(generator).equals(position)) return Probe.node(generator);
-            if (Position.of(consumer).equals(position)) return Probe.node(consumer);
+            if (Position.of(consumer).equals(position)) return Probe.node(observedConsumer);
             return Probe.empty();
         }
     }
@@ -162,8 +165,16 @@ class SlimeworksEnergySchedulerTest {
         assertEquals(8, writes.size());
         while (!writes.isEmpty()) runWorker(writes.removeFirst());
         var receipts = new ArrayList<Result>();
+        for (var request : requests) ((Pair) request.reader()).probes = 0;
         for (int tick : List.of(23, 24)) {
             var batch = scheduler.tick(tick);
+            // A two-node pair has ten distinct empty faces. Only this wave may read them.
+            for (var request : requests) {
+                var pair = (Pair) request.reader();
+                boolean returned = batch.stream().anyMatch(r -> r.epoch().equals(pair.epoch));
+                assertEquals(returned ? 12 : 0, pair.probes);
+                pair.probes = 0;
+            }
             assertEquals(SlimeworksEnergyScheduler.MAX_COMPLETIONS, batch.size());
             receipts.addAll(batch);
         }
@@ -328,6 +339,72 @@ class SlimeworksEnergySchedulerTest {
         assertFalse(scheduler.offer(request));
         assertTrue(scheduler.tick(4).isEmpty());
         assertTrue(writes.isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unavailable", "new generation", "replacement", "changed during read",
+            "retired during read", "notice during read", "reader failure"})
+    void lateOwnerChangeKeepsPublishedReceiptAndFencesTheFootprint(String change) throws Exception {
+        var pair = new Pair(1, 0);
+        var request = request(pair);
+        assertTrue(scheduler.offer(request));
+        scheduler.tick(1);
+        runWorker(writes.removeFirst());
+        scheduler.tick(2);
+        runWorker(writes.removeFirst());
+        var published = request.store().snapshot();
+        int before = pair.probes;
+        switch (change) {
+            case "unavailable" -> pair.loaded = false;
+            case "new generation" -> pair.generation++;
+            case "replacement" -> pair.observedConsumer = new Pair(2, 0).consumer;
+            case "changed during read" -> pair.duringProbe = () -> pair.generation++;
+            case "retired during read" -> pair.duringProbe = () -> pair.epoch = new UUID(5, 1);
+            case "notice during read" -> pair.duringProbe = () -> index.chunkUnavailable(WORLD, -1, 0);
+            case "reader failure" -> pair.duringProbe = () -> { throw new IllegalStateException("denied"); };
+            default -> fail(change);
+        }
+        var result = scheduler.tick(3).getFirst();
+        assertEquals(Status.FENCED, result.status());
+        assertEquals(published, result.receipt().after());
+        assertEquals(5, published.nodes().get(pair.generator.installation()).stored());
+        assertTrue(pair.probes - before <= SlimeworksEnergyTopology.MAX_PROBES);
+        if (change.equals("notice during read")) assertEquals(before + 1, pair.probes);
+        assertFalse(scheduler.offer(request));
+        var neighbor = new Pair(3, 2);
+        var adjacent = request(neighbor);
+        assertTrue(index.prepareFuel(adjacent.before(), UUID.randomUUID(), 4, neighbor.input(), neighbor).isEmpty());
+        assertEquals(0, neighbor.probes);
+        assertTrue(writes.isEmpty());
+        assertTrue(scheduler.tick(4).isEmpty());
+        request.store().close();
+        SlimeworksEnergyStore.verifySettlement(directory, result.epoch(), 2, result.receipt());
+    }
+
+    @Test void closeInsideReceiptReadRetainsBothPublishedResultsExactlyOnce() throws Exception {
+        var pair = new Pair(1, 0);
+        var first = request(pair);
+        var second = request(new Pair(2, 4));
+        assertTrue(scheduler.offer(first));
+        assertTrue(scheduler.offer(second));
+        scheduler.tick(1);
+        while (!writes.isEmpty()) runWorker(writes.removeFirst());
+        scheduler.tick(2);
+        while (!writes.isEmpty()) runWorker(writes.removeFirst());
+        int before = pair.probes;
+        pair.duringProbe = scheduler::close;
+        var results = new ArrayList<>(scheduler.tick(3));
+        assertEquals(before + 1, pair.probes);
+        assertEquals(1, results.size());
+        var drain = scheduler.drain();
+        assertEquals(0, drain.remaining());
+        results.addAll(drain.results());
+        assertEquals(List.of(first.epoch(), second.epoch()), results.stream().map(Result::epoch).toList());
+        for (var result : results) {
+            assertEquals(Status.FENCED, result.status());
+            assertEquals(result.epoch(), result.receipt().after().componentEpoch());
+        }
+        assertTrue(scheduler.drain().results().isEmpty());
     }
 
     @Test void inlineAndRejectedWorkersNeverWriteOrReplay() throws Exception {

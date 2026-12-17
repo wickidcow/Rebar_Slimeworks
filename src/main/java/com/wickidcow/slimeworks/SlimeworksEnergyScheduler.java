@@ -178,13 +178,12 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
         }
         if (write.attempted && failure == null && watch.notice() == Reservation.Notice.NONE) {
             try {
-                var epoch = request.liveEpoch().get();
                 if (write.settlement) {
-                    if (request.epoch().equals(epoch) && !closed && index.complete(write.receipt)) {
+                    if (!closed && index.complete(write.receipt, request.liveEpoch(), request.reader())) {
                         release(request, results, write.receipt, null);
                         return;
                     }
-                } else if (index.recheck(watch, epoch, request.reader())
+                } else if (index.recheck(watch, request.liveEpoch().get(), request.reader())
                         && request.epoch().equals(request.liveEpoch().get()) && !closed
                         && watch.notice() == Reservation.Notice.NONE) {
                     dispatch(request, watch, write.ticket, true);

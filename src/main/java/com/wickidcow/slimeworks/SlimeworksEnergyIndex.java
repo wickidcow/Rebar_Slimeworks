@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Inactive, owner-thread-only routing for pending SW-EU observations.
@@ -528,14 +529,36 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         return true;
     }
 
-    /** Late revocation or uncertain publication requires separate reconciliation. */
-    boolean complete(Receipt receipt) {
+    /**
+     * The ledger has already advanced. The owner still exposes the original generation
+     * until acknowledgement, so compare its live carriers against the reserved inputs.
+     * A mismatch can only veto release. Never undo or replay the durable transfer.
+     */
+    boolean complete(Receipt receipt, Supplier<UUID> liveEpoch, Reader reader) {
         requireOwner();
         var reservation = receipt.reservation();
         var watch = tracking(reservation);
-        if (watch == null || reservation.notice() != Reservation.Notice.NONE) return false;
-        detach(watch);
-        return true;
+        if (watch == null || watch.fenced || watch.revoked || reservation.notice() != Reservation.Notice.NONE)
+            return false;
+
+        // Claim the only release attempt before calling out. Even a recursive completion
+        // with a different reader must not detach the watch during this observation.
+        watch.fenced = true;
+        var ticket = receipt.ticket();
+        var epoch = ticket.before().componentEpoch();
+        boolean released = false;
+        try {
+            if (!epoch.equals(liveEpoch.get()) || watch.revoked) return false;
+            if (!SlimeworksEnergyTickJournal.stillCurrent(ticket.pending(), ticket, watch.guard(reader))
+                    || watch.revoked) return false;
+            if (!epoch.equals(liveEpoch.get()) || watch.revoked
+                    || reservation.notice() != Reservation.Notice.NONE) return false;
+            detach(watch);
+            released = true;
+            return true;
+        } finally {
+            if (!released) watch.revoke();
+        }
     }
 
     private Watch tracking(Reservation r) {
