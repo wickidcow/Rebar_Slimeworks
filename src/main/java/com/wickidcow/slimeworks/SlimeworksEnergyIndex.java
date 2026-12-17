@@ -13,16 +13,19 @@ import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Probe;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Reader;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /**
  * Inactive, owner-thread-only routing for pending SW-EU observations.
- * The storage worker sees only the atomic reservation gate. Removing an event
+ * After startup handoff the worker sees only the atomic reservation gate. Removing an event
  * watch never clears a durable pending image or authorizes a replacement owner.
  */
 final class SlimeworksEnergyIndex implements AutoCloseable {
@@ -31,7 +34,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private final Object ownerKey = new Object();
     private long lastTick = -1;
     private int attempts;
-    private final Thread owner = Thread.currentThread();
+    private final Thread owner;
     private final Map<UUID, Watch> epochs = new HashMap<>();
     private final Map<UUID, Watch> installations = new HashMap<>();
     private final Map<UUID, Set<Watch>> worlds = new HashMap<>();
@@ -39,6 +42,30 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private final Map<Position, Set<Watch>> blocks = new HashMap<>();
     private final Map<Position, Watch> generators = new HashMap<>();
     private boolean closed;
+
+    SlimeworksEnergyIndex() { this(Thread.currentThread()); }
+
+    private SlimeworksEnergyIndex(Thread owner) {
+        this.owner = Objects.requireNonNull(owner);
+    }
+
+    /**
+     * Build privately on the storage worker, then publish through a safe handoff
+     * to the designated owner. No live callbacks, writable stores or release tokens.
+     * Do not start a scheduler with a partial or empty fallback on recovery failure.
+     */
+    static SlimeworksEnergyIndex recoverQuarantined(Path directory, Map<UUID, Long> floors,
+                                                    Thread owner) throws IOException {
+        if (Thread.currentThread() == owner) throw new IllegalStateException("Recovery requires a storage worker");
+        var index = new SlimeworksEnergyIndex(owner);
+        for (var footprint : SlimeworksEnergyStore.quarantineFootprints(directory, floors)) {
+            var watch = new Watch(footprint, null);
+            watch.fenced = true;
+            watch.revoke();
+            if (!index.attach(watch, false)) throw new IOException("Conflicting energy recovery owners");
+        }
+        return index;
+    }
 
     /** One owner-side routing entry from FIFO admission through worker acknowledgement. */
     static final class Watch {
@@ -192,7 +219,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
 
     void discard(Watch watch) {
         requireOwner();
-        if (watch.reservation == null && epochs.get(watch.footprint.before().componentEpoch()) == watch)
+        if (!watch.fenced && watch.reservation == null && epochs.get(watch.footprint.before().componentEpoch()) == watch)
             detach(watch);
     }
 

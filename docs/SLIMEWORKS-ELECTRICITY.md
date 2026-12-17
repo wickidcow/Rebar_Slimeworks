@@ -246,7 +246,15 @@ A transfer can leave a durable pending checkpoint when a boundary chunk unloads 
 
 The original watch continues to count toward the 32-watch limit. New fuel submissions that match the epoch, reuse an installation, occupy a node or connect directly to its face are refused before any live slot or topology read. A separate component can still share an empty boundary. Late cancellation cannot release a fenced watch. If a fuel probe triggers shutdown, cleanup skips watches already removed by the index.
 
-These checks use synthetic owners and real checkpoint files. The index is in memory. On restart, reconcile the saved ledger and world ownership before admitting any overlapping component, including one rebuilt under a different epoch.
+### Rebuilding quarantine after restart
+
+The inactive `SlimeworksEnergyIndex.recoverQuarantined` factory rebuilds holds before a scheduler accepts work. A storage worker needs a dedicated, quiescent directory and an independent, complete list of unresolved component epochs with minimum store revisions. Keep other writers stopped through handoff. A directory listing alone cannot detect an epoch whose files all disappeared.
+
+The worker locks up to 32 existing markers, verifies the canonical checkpoints against their epochs and revision floors, and checks the directory while holding all locks. Each epoch requires a regular `.lock` and `.swe` file and may have a regular `.pending` file. Unknown entries, busy owners, missing or invalid checkpoints, rollback, conflicting footprints and empty or oversized inventories abort recovery. Keep scheduling disabled on failure. Never fall back to an empty index.
+
+Every listed component consumes a watch, including a ready checkpoint whose last acknowledgement may have been lost. The marker and staging contents remain untouched. Missing or damaged fuel evidence cannot authorize another debit. After safe handoff to the designated owner thread, the index refuses overlapping fuel and transfer requests by epoch, installation, occupied block and direct face connection. Independent components may share an empty boundary. Recovery issues no permits, replays no transactions and releases no holds.
+
+A local two-JVM check halted the writer after a pending transfer and a fuel intent. The next process rejected four overlapping proposals before any reader calls, admitted a separate owner and preserved the hashes of all five files. This used synthetic readers and supplied revision floors. Checkpoint integrity cannot authenticate a physical installation. Live startup still needs a durable inventory maintained independently of the checkpoints, exclusive ownership across handoff and reconciliation with saved world data before any hold can be released.
 
 ### Equal-priority rotation
 

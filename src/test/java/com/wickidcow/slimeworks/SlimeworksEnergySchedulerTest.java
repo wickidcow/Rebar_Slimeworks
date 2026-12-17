@@ -15,11 +15,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -393,6 +397,151 @@ class SlimeworksEnergySchedulerTest {
         var fuel = index.prepareFuel(independent.before(), UUID.randomUUID(), 3, neighbor.input(), neighbor);
         assertTrue(index.cancelFuel(fuel.orElseThrow()));
         assertTrue(index.observe(request.before()).isEmpty());
+    }
+
+    private SlimeworksEnergyIndex recover(Map<UUID, Long> floors) throws Exception {
+        var owner = Thread.currentThread();
+        var job = new FutureTask<>(() -> {
+            var restored = SlimeworksEnergyIndex.recoverQuarantined(directory, floors, owner);
+            assertThrows(IllegalStateException.class, restored::requireOwner);
+            return restored;
+        });
+        Thread.startVirtualThread(job);
+        try {
+            return job.get(10, TimeUnit.SECONDS);
+        } catch (ExecutionException failed) {
+            if (failed.getCause() instanceof IOException io) throw io;
+            throw failed;
+        }
+    }
+
+    @Test void restartBlocksRebuiltOwnersButAllowsASeparatedNeighbor() throws Exception {
+        var original = request(new Pair(1, -16));
+        assertTrue(scheduler.offer(original));
+        scheduler.tick(1);
+        runWorker(writes.removeFirst());
+        scheduler.close();
+        original.store().close();
+        var image = directory.resolve(original.epoch() + ".swe");
+        var pending = Files.readAllBytes(image);
+        var floors = Map.of(original.epoch(), 1L);
+        assertThrows(IllegalStateException.class, () ->
+                SlimeworksEnergyIndex.recoverQuarantined(directory, floors, Thread.currentThread()));
+        var restored = recover(floors);
+        try (var next = new SlimeworksEnergyScheduler(restored, writes::add)) {
+            restored.worldUnavailable(WORLD);
+            assertFalse(next.offer(original));
+            var moved = new Pair(1, 30);
+            moved.epoch = new UUID(2, 4);
+            var reusedEpoch = new Pair(5, 60);
+            reusedEpoch.epoch = original.epoch();
+            for (var pair : List.of(moved, reusedEpoch, new Pair(6, -16), new Pair(7, -18))) {
+                var state = SlimeworksEnergyTickJournal.initialize(pair.epoch,
+                        SlimeworksEnergyTopology.discover(Position.of(pair.generator), pair));
+                pair.probes = 0;
+                assertFalse(next.offer(new Request(state, pair, () -> pair.epoch, 8, original.store())));
+                assertTrue(restored.prepareFuel(state, UUID.randomUUID(), 2, pair.input(), pair).isEmpty());
+                assertEquals(0, pair.fuelReads);
+                assertEquals(0, pair.probes);
+            }
+            assertTrue(restored.schedule(3, SlimeworksEnergyCheckpoint.canonical(original.before(), 3)).isEmpty());
+            var neighbor = request(new Pair(8, -13)); // Shares only the empty x=-14 boundary.
+            assertTrue(next.offer(neighbor));
+            assertTrue(next.tick(4).isEmpty());
+            runWorker(writes.removeFirst());
+            assertTrue(next.tick(5).isEmpty());
+            runWorker(writes.removeFirst());
+            assertEquals(Status.SETTLED, next.tick(6).getFirst().status());
+            assertArrayEquals(pending, Files.readAllBytes(image));
+            assertTrue(writes.isEmpty());
+        }
+    }
+
+    @Test void restartPreservesFuelHoldEvenAfterPendingEvidenceIsLost() throws Exception {
+        var pair = new Pair(1, 0);
+        var original = request(pair);
+        var submission = index.prepareFuel(original.before(), UUID.randomUUID(), 1, pair.input(), pair).orElseThrow();
+        original.store().reserveFuel(submission);
+        original.store().close();
+        scheduler.close();
+        var marker = directory.resolve(original.epoch() + ".lock");
+        var staging = directory.resolve(original.epoch() + ".pending");
+        var bytes = Files.readAllBytes(marker);
+        assertTrue(bytes.length > 0);
+        assertArrayEquals(bytes, Files.readAllBytes(staging));
+        for (boolean lost : List.of(false, true)) {
+            if (lost) Files.delete(staging);
+            pair.fuelReads = 0;
+            try (var restored = recover(Map.of(original.epoch(), 0L))) {
+                assertTrue(restored.prepareFuel(original.before(), UUID.randomUUID(), 2, pair.input(), pair).isEmpty());
+                assertEquals(0, pair.fuelReads);
+                assertTrue(restored.observe(original.before()).isEmpty());
+                assertArrayEquals(bytes, Files.readAllBytes(marker));
+                assertEquals(lost, Files.notExists(staging));
+            }
+            assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(directory, original.epoch(), 0));
+        }
+    }
+
+    @Test void incompleteBusyOrDamagedInventoryCannotPublishAPartialIndex() throws Exception {
+        var one = request(new Pair(1, 0));
+        var two = request(new Pair(2, 4));
+        one.store().close();
+        var floors = Map.of(one.epoch(), 0L, two.epoch(), 0L);
+        assertThrows(IOException.class, () -> recover(floors));
+        two.store().close();
+        assertThrows(IOException.class, () -> recover(Map.of()));
+        assertThrows(IOException.class, () -> recover(Map.of(one.epoch(), -1L, two.epoch(), 0L)));
+        assertThrows(IOException.class, () -> recover(Map.of(one.epoch(), 0L)));
+        assertThrows(IOException.class, () -> recover(Map.of(one.epoch(), 0L, two.epoch(), 1L)));
+        var path = directory.resolve(two.epoch() + ".swe");
+        var bytes = Files.readAllBytes(path);
+        Files.delete(path);
+        assertThrows(IOException.class, () -> recover(floors));
+        assertTrue(Files.notExists(path));
+        Files.write(path, new byte[]{1, 2});
+        assertThrows(IOException.class, () -> recover(floors));
+        Files.write(path, bytes);
+        var unexpected = directory.resolve("unexpected");
+        Files.createDirectory(unexpected);
+        assertThrows(IOException.class, () -> recover(floors));
+        Files.delete(unexpected);
+        try (var restored = recover(floors)) {
+            // Even READY can represent a completed write whose owner acknowledgement was lost.
+            assertTrue(restored.observe(one.before()).isEmpty());
+            assertTrue(restored.observe(two.before()).isEmpty());
+        }
+        try (var reopened = SlimeworksEnergyStore.reopen(directory, two.epoch(), 0)) {
+            assertEquals(two.before(), reopened.snapshot());
+        }
+    }
+
+    @Test void recoveryRejectsTwoCheckpointsClaimingOneInstallation() throws Exception {
+        var first = request(new Pair(1, 0));
+        first.store().close();
+        var moved = new Pair(1, 48);
+        moved.epoch = new UUID(2, 2);
+        var second = request(moved);
+        second.store().close();
+        assertThrows(IOException.class, () -> recover(Map.of(first.epoch(), 0L, second.epoch(), 0L)));
+    }
+
+    @Test void recoveredHoldsShareTheNormalWatchCapWithoutEviction() throws Exception {
+        var floors = new HashMap<UUID, Long>();
+        for (int i = 0; i < SlimeworksEnergyIndex.MAX_RESERVATIONS; i++) {
+            var entry = request(new Pair(i, 4 * i));
+            entry.store().close();
+            floors.put(entry.epoch(), 0L);
+        }
+        var extra = new Pair(90, 400);
+        var state = SlimeworksEnergyTickJournal.initialize(extra.epoch,
+                SlimeworksEnergyTopology.discover(Position.of(extra.generator), extra));
+        try (var full = recover(floors)) {
+            assertTrue(full.observe(state).isEmpty());
+        }
+        request(extra).store().close();
+        floors.put(extra.epoch, 0L);
+        assertThrows(IOException.class, () -> recover(floors));
     }
 
     @Test void shutdownDuringFuelDiscoveryCannotDetachAClearedWatchTwice() throws Exception {

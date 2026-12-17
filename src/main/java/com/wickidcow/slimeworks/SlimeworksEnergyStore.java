@@ -10,9 +10,13 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.*;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -221,6 +225,58 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
     }
 
+    /**
+     * Offline worker only. The independent inventory identifies every epoch in
+     * this dedicated directory. Even a ready image may have an unresolved
+     * physical write. Never interpret a sidecar as permission to resume work.
+     */
+    static List<Footprint> quarantineFootprints(Path root, Map<UUID, Long> floors) throws IOException {
+        var expected = new ArrayList<Map.Entry<UUID, Long>>();
+        var allowed = new HashSet<String>();
+        for (var entry : floors.entrySet()) {
+            var epoch = entry.getKey();
+            var floor = entry.getValue();
+            if (expected.size() >= SlimeworksEnergyIndex.MAX_RESERVATIONS || epoch == null
+                    || floor == null || floor < 0 || !allowed.add(epoch + ".lock"))
+                throw new IOException("Invalid energy recovery inventory");
+            allowed.add(epoch + ".swe");
+            allowed.add(epoch + ".pending");
+            expected.add(Map.entry(epoch, floor));
+        }
+        if (expected.isEmpty() || expected.size() != floors.size())
+            throw new IOException("Invalid energy recovery inventory size");
+        var footprints = new ArrayList<Footprint>(expected.size());
+        collectLocked(root.toRealPath(), expected.iterator(), allowed, footprints);
+        return List.copyOf(footprints);
+    }
+
+    // At most 32 frames. Keep every writer lock through the inventory check,
+    // and release all of them on any failure before handing off the result.
+    private static void collectLocked(Path directory, Iterator<Map.Entry<UUID, Long>> epochs,
+                                      Set<String> allowed, List<Footprint> footprints) throws IOException {
+        if (epochs.hasNext()) {
+            var next = epochs.next();
+            try (var store = new SlimeworksEnergyStore(directory, next.getKey(), null, next.getValue(), true)) {
+                footprints.add(new Footprint(store.state));
+                collectLocked(directory, epochs, allowed, footprints);
+                store.verifyImage();
+            }
+            return;
+        }
+        // Each accepted name consumes one of at most 96 entries. Unknown files
+        // abort immediately. A missing optional staging file never clears a hold.
+        try (var files = Files.newDirectoryStream(directory)) {
+            for (var path : files) {
+                if (!allowed.remove(path.getFileName().toString()) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("Unexpected energy recovery entry");
+            }
+        } catch (DirectoryIteratorException failed) {
+            throw failed.getCause();
+        }
+        if (allowed.stream().anyMatch(name -> !name.endsWith(".pending")))
+            throw new IOException("Incomplete energy recovery inventory");
+    }
+
     /** One locked worker snapshot for restart diagnostics, with no writable handle. */
     static SlimeworksEnergyFuel.Evidence inspectFuelEvidence(Path directory, UUID epoch, long minimumRevision)
             throws IOException {
@@ -260,7 +316,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
     }
 
-    private SlimeworksEnergyStore(Path root, UUID epoch, byte[] initial, long floor, boolean inspectFuel)
+    private SlimeworksEnergyStore(Path root, UUID epoch, byte[] initial, long floor, boolean inspectOnly)
             throws IOException {
         directory = root.toRealPath();
         file = directory.resolve(epoch + ".swe");
@@ -278,7 +334,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
                             StandardOpenOption.READ, StandardOpenOption.WRITE);
             lock = channel;
             if (lock.tryLock() == null) throw new IOException("Component already open");
-            if (!inspectFuel && (lock.size() != 0 || !Files.notExists(staging, LinkOption.NOFOLLOW_LINKS)))
+            if (!inspectOnly && (lock.size() != 0 || !Files.notExists(staging, LinkOption.NOFOLLOW_LINKS)))
                 throw new IOException("Uncertain staged write requires review");
             if (initial != null) {
                 if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS))
