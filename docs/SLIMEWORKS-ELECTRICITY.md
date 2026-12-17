@@ -215,9 +215,16 @@ This records a frozen balance only. The original checkpoint, transfer turn, mirr
 
 Normal startup, review and writes still refuse a staged pin. Only an offline storage worker may call `SlimeworksEnergyPins.finishInterruptedPost`. Stop all writers and back up the authority, checkpoints and world together first. Retain the original pin independently **before** posting, along with the complete verified receipt set and target operation UUID. Never reconstruct those inputs from the interrupted files.
 
-The only supported interruption is after the new `owners.swr` replaced its predecessor and before `next.pin` replaced `active.pin`. The active pin must match the trusted predecessor and the pending pin must match the installed roster. A remaining `next.swr` blocks completion. Under the authority and component locks the worker verifies every owner, checkpoint, seal and mirrored receipt. It clears just the target balance in memory and hashes the resulting v3 or v4 encoding. This must reproduce the exact predecessor digest, including every other posting. A rehashed but incorrect balance also fails the independent credit check.
+Completion requires a complete 32-byte `next.pin` and an `active.pin` matching the independently retained predecessor. Two interruption points are supported.
 
-Only the pin rename remains. The worker forces the directory before and after it and checks the installed pair. No checkpoint, roster, fuel file, physical slot or scheduling permission changes. If the outcome is uncertain, preserve the files and use a fresh locked review. Never retry the physical debit. No ordinary startup path invokes this operation.
+- **Before the roster rename**, `owners.swr` must still match the predecessor and `next.swr` must match the pending pin. The worker verifies both before atomically replacing the roster.
+- **After the roster rename**, `next.swr` must be absent and `owners.swr` must match the pending pin. Only the pin rename remains.
+
+Under the authority and component locks the worker checks every owner, checkpoint, seal and mirrored receipt. Clearing just the target balance in memory and hashing the resulting v3 or v4 encoding must reproduce the exact predecessor digest, including every other posting. A rehashed but incorrect balance fails the independent credit check.
+
+The worker forces the staged files and directory, rechecks the evidence, forces the directory after each remaining rename and reads back the installed pair. Missing or partial pins, conflicting rosters and unexpected staging files block completion. Preserve the files for offline review. Never retry the physical debit. No checkpoint, fuel file, physical slot or scheduling permission changes.
+
+A local Java 25 test with 32 synthetic owners halted the writer immediately after writing the pending pin bytes and before forcing them. A fresh JVM completed both renames and halted. A third verified 20 SW-EU frozen, refused replay and retained quarantine. All 65 component files kept their hashes and both installed files matched the staged hashes.
 
 A Java 25 process test halted an instrumented writer immediately after the roster rename. A second JVM completed the posting and halted. A third found 20 SW-EU frozen, refused replay and retained quarantine. The roster, checkpoint and both fuel copies kept their hashes. This used a synthetic owner and local storage. Power loss and physical world-save ordering remain unverified.
 

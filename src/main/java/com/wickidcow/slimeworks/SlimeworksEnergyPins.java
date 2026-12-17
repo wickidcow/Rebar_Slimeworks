@@ -146,7 +146,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     }
 
     /**
-     * Explicit offline completion only after the roster move and before the pin move.
+     * Explicit offline completion with a complete staged pin, before or after the roster move.
      * Require the independently retained pre-post pin, operation and complete receipts.
      * Never replay a debit, create a balance or release any component.
      */
@@ -155,19 +155,33 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         return locked(true, root -> {
             if (!readPin(root).equals(expected)) throw new IOException("Stale pre-post pin");
             var pending = root.resolve("next.pin");
-            var installed = readPin(root, pending);
+            var proposed = readPin(root, pending);
+            var stage = root.resolve("next.swr");
+            boolean needsMove = Files.isRegularFile(stage, LinkOption.NOFOLLOW_LINKS);
+            if (!needsMove && !Files.notExists(stage, LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Invalid staged energy roster");
+            var candidate = needsMove ? new SlimeworksEnergyRoster(stage, proposed.sha256()) : proposed;
             var observed = observations(receipts);
             var target = uniqueCredit(observed, operation);
-            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, installed, observed, (entries, digests) -> {
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed, (entries, digests) -> {
                 requireSealed(entries, digests);
                 SlimeworksEnergyRoster.verifyPostingPredecessor(expected.sha256(), entries, target);
-                // The original writer may have stopped before forcing the roster rename.
+                // A complete pin may have reached the page cache before its force.
+                forceStagedFile(pending);
+                if (needsMove) forceStagedFile(stage);
                 forceDirectory(root);
-                if (!readPin(root).equals(expected) || !readPin(root, pending).equals(installed)
-                        || !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS))
+                if (!readPin(root).equals(expected) || !readPin(root, pending).equals(proposed))
                     throw new IOException("Interrupted posting changed during review");
-                installed.read();
-                return activate(root, pending, installed);
+                candidate.read();
+                if (needsMove) {
+                    // Never overwrite an absent or conflicting predecessor, even
+                    // when the staged bytes describe the correct transition.
+                    expected.read();
+                    return replaceRoster(root, pending, candidate);
+                }
+                if (!Files.notExists(stage, LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("Unexpected staged energy roster");
+                return activate(root, pending, candidate);
             });
         });
     }
@@ -239,6 +253,17 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             out.force(true);
         }
         forceDirectory(root);
+        return replaceRoster(root, pending, staged);
+    }
+
+    private static void forceStagedFile(Path path) throws IOException {
+        try (var file = FileChannel.open(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            file.force(true);
+        }
+    }
+
+    private static SlimeworksEnergyRoster replaceRoster(Path root, Path pending, SlimeworksEnergyRoster staged)
+            throws IOException {
         Files.move(staged.file(), root.resolve("owners.swr"), StandardCopyOption.ATOMIC_MOVE);
         forceDirectory(root);
         return activate(root, pending, staged);
@@ -287,7 +312,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     ? Files.isRegularFile(pending, LinkOption.NOFOLLOW_LINKS)
                     : Files.notExists(pending, LinkOption.NOFOLLOW_LINKS);
             if (lock == null || channel.size() != 0 || !validPinState ||
-                    !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS))
+                    (!completingPost && !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS)))
                 throw new IOException("Busy or interrupted energy pin update");
             return operation.run(root);
         } catch (OverlappingFileLockException busy) {

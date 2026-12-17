@@ -850,15 +850,23 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    private static SlimeworksEnergyRoster stagePost(SlimeworksEnergyPins pins, SlimeworksEnergyRoster previous,
+                                                   SlimeworksEnergyFuel.Credit credit) throws IOException {
+        var staged = SlimeworksEnergyRoster.postCredit(pins.directory().resolve("next.swr"), previous.read(), credit);
+        Files.write(pins.directory().resolve("next.pin"), java.util.HexFormat.of().parseHex(staged.sha256()));
+        return staged;
+    }
+
     // Reproduce the state after the roster rename but before the active pin rename.
     private static void interruptPost(SlimeworksEnergyPins pins, SlimeworksEnergyRoster previous,
                                       SlimeworksEnergyFuel.Credit credit) throws IOException {
-        var staged = SlimeworksEnergyRoster.postCredit(pins.directory().resolve("next.swr"), previous.read(), credit);
-        Files.write(pins.directory().resolve("next.pin"), java.util.HexFormat.of().parseHex(staged.sha256()));
+        var staged = stagePost(pins, previous, credit);
         Files.move(staged.file(), previous.file(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
 
-    @Test void onlyOneWorkerCanFinishAnInterruptedPostingAndNeitherCanReleaseEnergy() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onlyOneWorkerCanFinishAnInterruptedPostingAndNeitherCanReleaseEnergy(boolean moved) throws Exception {
         var live = new Live();
         try (var ignored = recoverFuel(live, "credit")) { }
         var root = dir.resolve("components");
@@ -866,8 +874,11 @@ class SlimeworksEnergyFuelTest {
         var credit = SlimeworksEnergyFuel.Credit.forDebit(live.saved);
         var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit);
         var sealed = worker(() -> pins.sealFuel(pins.current(), root, receipts));
-        interruptPost(pins, sealed, credit);
-        var frozen = Files.readAllBytes(sealed.file());
+        var staged = stagePost(pins, sealed, credit);
+        var frozen = Files.readAllBytes(staged.file());
+        if (moved) Files.move(staged.file(), sealed.file(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        var checkpoint = Files.readAllBytes(root.resolve(EPOCH + ".swe"));
+        var mirror = Files.readAllBytes(root.resolve(EPOCH + ".pending"));
         var pending = pins.directory().resolve("next.pin");
         var digest = Files.readAllBytes(pending);
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
@@ -878,6 +889,10 @@ class SlimeworksEnergyFuelTest {
         assertTrue(Files.notExists(pending));
         assertArrayEquals(digest, Files.readAllBytes(pins.directory().resolve("active.pin")));
         assertArrayEquals(frozen, Files.readAllBytes(sealed.file()));
+        assertTrue(Files.notExists(staged.file()));
+        assertArrayEquals(checkpoint, Files.readAllBytes(root.resolve(EPOCH + ".swe")));
+        assertArrayEquals(mirror, Files.readAllBytes(root.resolve(EPOCH + ".pending")));
+        assertArrayEquals(mirror, Files.readAllBytes(root.resolve(EPOCH + ".lock")));
 
         var restarted = new SlimeworksEnergyPins(pins.directory(), Thread.currentThread());
         var current = worker(restarted::current);
@@ -891,6 +906,53 @@ class SlimeworksEnergyFuelTest {
             assertTrue(index.matchesSavedFuel(1, credit, live));
         }
         assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"damagedOwner", "damagedStage", "missingPin", "shortPin", "wrongDigest",
+            "missingMirror", "forgedBalance", "wrongOperation", "busyComponent"})
+    void unsafeStagedPostingPreservesBothRostersAndPins(String fault) throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, "credit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var credit = SlimeworksEnergyFuel.Credit.forDebit(live.saved);
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit);
+        var sealed = worker(() -> pins.sealFuel(pins.current(), root, receipts));
+        var staged = stagePost(pins, sealed, credit);
+        var active = pins.directory().resolve("active.pin");
+        var pending = pins.directory().resolve("next.pin");
+        switch (fault) {
+            case "damagedOwner" -> Files.write(sealed.file(), new byte[24]);
+            case "damagedStage" -> Files.write(staged.file(), new byte[24]);
+            case "missingPin" -> Files.delete(pending);
+            case "shortPin" -> Files.write(pending, new byte[31]);
+            case "wrongDigest" -> Files.write(pending, Files.readAllBytes(active));
+            case "missingMirror" -> Files.delete(root.resolve(EPOCH + ".pending"));
+            case "forgedBalance" -> {
+                var bytes = Files.readAllBytes(staged.file());
+                java.nio.ByteBuffer.wrap(bytes).putLong(bytes.length - Long.BYTES, credit.after() - 1);
+                Files.write(staged.file(), bytes);
+                Files.write(pending, java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+            }
+        }
+        var operation = "wrongOperation".equals(fault) ? UUID.randomUUID() : OP;
+        var original = Files.readAllBytes(active);
+        var digest = Files.exists(pending) ? Files.readAllBytes(pending) : null;
+        var before = Files.readAllBytes(sealed.file());
+        var after = Files.readAllBytes(staged.file());
+        try (var channel = java.nio.channels.FileChannel.open(root.resolve(EPOCH + ".lock"),
+                java.nio.file.StandardOpenOption.WRITE);
+             var lock = "busyComponent".equals(fault) ? channel.lock() : null) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> pins.finishInterruptedPost(sealed, root, receipts, operation))).getCause());
+        }
+        assertArrayEquals(original, Files.readAllBytes(active));
+        if (digest == null) assertTrue(Files.notExists(pending));
+        else assertArrayEquals(digest, Files.readAllBytes(pending));
+        assertArrayEquals(before, Files.readAllBytes(sealed.file()));
+        assertArrayEquals(after, Files.readAllBytes(staged.file()));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(pins::current)).getCause());
     }
 
     @ParameterizedTest
