@@ -224,12 +224,25 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
     }
 
+    record Recovered(Footprint footprint, SlimeworksEnergyFuel.Evidence fuel) {}
+
+    // Only a mirrored operation can accompany a recovered hold. Missing, legacy,
+    // torn or contradictory evidence still requires the entire footprint to stay fenced.
+    private SlimeworksEnergyFuel.Evidence recoveredFuel() throws IOException {
+        if (lock.size() == 0) return null;
+        try {
+            return SlimeworksEnergyFuel.inspectEvidence(readFuel(), state, image);
+        } catch (IOException ambiguous) {
+            return null;
+        }
+    }
+
     /**
      * Offline worker only. The independent inventory identifies every epoch in
      * this dedicated directory. Even a ready image may have an unresolved
      * physical write. Never interpret a sidecar as permission to resume work.
      */
-    static List<Footprint> quarantineFootprints(Path root, SlimeworksEnergyRoster roster) throws IOException {
+    static List<Recovered> quarantineComponents(Path root, SlimeworksEnergyRoster roster) throws IOException {
         var expected = roster.read();
         var allowed = new HashSet<String>();
         for (var entry : expected) {
@@ -237,21 +250,21 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             allowed.add(entry.epoch() + ".swe");
             allowed.add(entry.epoch() + ".pending");
         }
-        var footprints = new ArrayList<Footprint>(expected.size());
-        collectLocked(root.toRealPath(), expected.iterator(), allowed, footprints);
-        return List.copyOf(footprints);
+        var components = new ArrayList<Recovered>(expected.size());
+        collectLocked(root.toRealPath(), expected.iterator(), allowed, components);
+        return List.copyOf(components);
     }
 
     // At most 32 frames. Keep every writer lock through the inventory check,
     // and release all of them on any failure before handing off the result.
     private static void collectLocked(Path directory, Iterator<SlimeworksEnergyRoster.Entry> epochs,
-                                      Set<String> allowed, List<Footprint> footprints) throws IOException {
+                                      Set<String> allowed, List<Recovered> components) throws IOException {
         if (epochs.hasNext()) {
             var next = epochs.next();
             try (var store = new SlimeworksEnergyStore(directory, next.epoch(), null, next.floor(), true)) {
                 next.verify(store.state);
-                footprints.add(new Footprint(store.state));
-                collectLocked(directory, epochs, allowed, footprints);
+                components.add(new Recovered(new Footprint(store.state), store.recoveredFuel()));
+                collectLocked(directory, epochs, allowed, components);
                 store.verifyImage();
             }
             return;

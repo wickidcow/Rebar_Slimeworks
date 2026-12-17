@@ -309,7 +309,7 @@ final class EnergyTileNativeChecks {
             }
         }
         var version = new AtomicLong(11);
-        Object index = construct(type("SlimeworksEnergyIndex"), new Class<?>[0]);
+        Object index = restart ? null : construct(type("SlimeworksEnergyIndex"), new Class<?>[0]);
         Object owner = invoke(idle, "coalOwner", new Class<?>[]{UUID.class, int.class, AtomicLong.class, long.class},
                 id, 4, version, 10L);
         Object submission = restart ? null : ((Optional<?>) invoke(index, "prepareFuel",
@@ -327,16 +327,18 @@ final class EnergyTileNativeChecks {
                         throw new AssertionError("Forced reservation did not debit exactly once");
                     checkStock(block, count - 1, 2);
                 }
-                checkDebit(block, id, count, generator, idle, allowed, plan, debit, restart ? evidence : null);
+                checkDebit(block, id, count, generator, idle, allowed, plan, debit,
+                        restart ? (FuelReceiptNativeChecks.Review) evidence : null);
                 finish.run();
             } finally {
-                invoke(index, "close", new Class<?>[0]);
+                if (index != null) invoke(index, "close", new Class<?>[0]);
             }
         });
     }
 
     private static void checkDebit(Block block, UUID id, int count, Object generator, Object idle,
-                                   AtomicBoolean allowed, Object plan, Object debit, Object diskDebit) {
+                                   AtomicBoolean allowed, Object plan, Object debit,
+                                   FuelReceiptNativeChecks.Review recovered) {
         var key = new NamespacedKey("slimeworks", "powered_fuel_debit_v1");
         Object seed = invokeStatic(POSITION, "of", new Class<?>[]{NODE}, generator);
         Object probe = invoke(idle, "probe", new Class<?>[]{POSITION}, seed);
@@ -349,28 +351,26 @@ final class EnergyTileNativeChecks {
         var signature = new Class<?>[]{UUID.class, int.class};
         BooleanSupplier matches = () -> debit.equals(invoke(saved, "savedDebit", signature, id, 4));
         if (matches.getAsBoolean()) throw new AssertionError("Tile alone proved a saved debit");
-        if (diskDebit == null) return;
+        if (recovered == null) return;
+        Object diskDebit = recovered.evidence();
 
         // Compare the worker's actual receipt with the independently reconstructed chunk witness.
         if (!debit.equals(diskDebit)) throw new AssertionError("Fuel journal and world disagree");
-        Object index = construct(type("SlimeworksEnergyIndex"), new Class<?>[0]);
+        Object index = recovered.index();
+        long tick = Bukkit.getCurrentTick();
         var review = new Class<?>[]{long.class, type("SlimeworksEnergyFuel$Evidence"),
                 type("SlimeworksEnergyFuel$SavedOwner")};
-        BooleanSupplier agrees = () -> (boolean) invoke(index, "matchesSavedFuel", review, 1L, diskDebit, saved);
-        try {
-            if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a tile without save proof");
-            proof.set(true);
-            if (!agrees.getAsBoolean()) throw new AssertionError("Restart rejected a matching saved debit");
-            revision.incrementAndGet();
-            if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a newer slot revision");
-            revision.set(12);
-            if ((boolean) invoke(index, "matchesSavedFuel", review, 1L, plan, saved))
-                throw new AssertionError("Intent alone established a debit");
-            if ((boolean) invoke(index, "watchingFuel", new Class<?>[0]))
-                throw new AssertionError("Restart left a fuel watch attached");
-        } finally {
-            invoke(index, "close", new Class<?>[0]);
-        }
+        BooleanSupplier agrees = () -> (boolean) invoke(index, "matchesSavedFuel", review, tick, diskDebit, saved);
+        if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a tile without save proof");
+        proof.set(true);
+        if (!agrees.getAsBoolean()) throw new AssertionError("Restart rejected a matching saved debit");
+        revision.incrementAndGet();
+        if (agrees.getAsBoolean()) throw new AssertionError("Restart accepted a newer slot revision");
+        revision.set(12);
+        if ((boolean) invoke(index, "matchesSavedFuel", review, tick, plan, saved))
+            throw new AssertionError("Intent alone established a debit");
+        if ((boolean) invoke(index, "watchingFuel", new Class<?>[0]))
+            throw new AssertionError("Restart left a fuel watch attached");
         Object component = invokeStatic(type("SlimeworksEnergyTopology"), "discover",
                 new Class<?>[]{POSITION, READER}, seed, saved);
         if (!matches.getAsBoolean() || !"COMPLETE".equals(invoke(component, "status", new Class<?>[0]).toString()))

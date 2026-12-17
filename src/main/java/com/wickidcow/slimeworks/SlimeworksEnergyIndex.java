@@ -35,6 +35,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private long lastTick = -1;
     private int attempts;
     private final Thread owner;
+    private final boolean recovered;
     private final Map<UUID, Watch> epochs = new HashMap<>();
     private final Map<UUID, Watch> installations = new HashMap<>();
     private final Map<UUID, Set<Watch>> worlds = new HashMap<>();
@@ -43,9 +44,10 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private final Map<Position, Watch> generators = new HashMap<>();
     private boolean closed;
 
-    SlimeworksEnergyIndex() { this(Thread.currentThread()); }
+    SlimeworksEnergyIndex() { this(Thread.currentThread(), false); }
 
-    private SlimeworksEnergyIndex(Thread owner) {
+    private SlimeworksEnergyIndex(Thread owner, boolean recovered) {
+        this.recovered = recovered;
         this.owner = Objects.requireNonNull(owner);
     }
 
@@ -57,9 +59,10 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     static SlimeworksEnergyIndex recoverQuarantined(Path directory, SlimeworksEnergyRoster roster,
                                                     Thread owner) throws IOException {
         if (Thread.currentThread() == owner) throw new IllegalStateException("Recovery requires a storage worker");
-        var index = new SlimeworksEnergyIndex(owner);
-        for (var footprint : SlimeworksEnergyStore.quarantineFootprints(directory, roster)) {
-            var watch = new Watch(footprint, null);
+        var index = new SlimeworksEnergyIndex(owner, true);
+        for (var component : SlimeworksEnergyStore.quarantineComponents(directory, roster)) {
+            var watch = new Watch(component.footprint(), null);
+            watch.recoveredFuel = component.fuel();
             watch.fenced = true;
             watch.revoke();
             if (!index.attach(watch, false)) throw new IOException("Conflicting energy recovery owners");
@@ -73,6 +76,8 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private Reservation reservation;
         private Position generator;
         private Prepared fuel;
+        private SlimeworksEnergyFuel.Evidence recoveredFuel;
+        private Watch comparison;
         private boolean revoked;
         private boolean fenced;
 
@@ -105,6 +110,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
 
         private void revoke() {
             revoked = true;
+            if (comparison != null) comparison.revoke();
             if (reservation != null) reservation.revoke();
             if (fuel != null) fuel.invalidate();
         }
@@ -176,15 +182,30 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         };
         if (debit == null) return false;
         var plan = debit.plan();
-        if (epochs.size() >= MAX_RESERVATIONS) return false;
-        var watch = new Watch(new Footprint(plan.before()), null);
-        if (!attach(watch, false)) return false;
+        // A recovered index accepts only the exact stage captured under the
+        // checkpoint lock. The original hold stays revoked and occupies its slot.
+        Watch hold = recovered ? epochs.get(plan.before().componentEpoch()) : null;
+        Watch watch;
+        if (recovered) {
+            if (hold == null || hold.comparison != null || !evidence.equals(hold.recoveredFuel)) return false;
+            watch = new Watch(hold.footprint, null);
+            hold.comparison = watch;
+        } else {
+            if (epochs.size() >= MAX_RESERVATIONS) return false;
+            watch = new Watch(new Footprint(plan.before()), null);
+            if (!attach(watch, false)) return false;
+        }
         try {
             watch.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
             generators.put(watch.generator, watch);
             return plan.matchesSaved(debit, watch.guard(owner), owner, () -> !watch.revoked);
         } finally {
-            discard(watch);
+            if (hold == null) {
+                discard(watch);
+            } else {
+                generators.remove(watch.generator, watch);
+                hold.comparison = null;
+            }
         }
     }
 

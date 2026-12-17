@@ -10,11 +10,15 @@ import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Probe;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -410,6 +414,139 @@ class SlimeworksEnergyFuelTest {
             Files.write(pending, Arrays.copyOf(full, length));
             assertThrows(IOException.class, () -> SlimeworksEnergyStore.inspectFuelEvidence(dir, EPOCH, 0));
             assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir, EPOCH, 0));
+        }
+    }
+
+    private static <T> T worker(Callable<T> task) throws Exception {
+        var future = new FutureTask<>(task);
+        Thread.startVirtualThread(future);
+        return future.get(5, TimeUnit.SECONDS);
+    }
+
+    private SlimeworksEnergyIndex recoverFuel(Live live, String mode) throws Exception {
+        var before = live.start();
+        var root = Files.createDirectory(dir.resolve("components"));
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var owners = new ArrayList<State>();
+        owners.add(before);
+        if (mode.equals("full")) {
+            for (int i = 1; i < SlimeworksEnergyIndex.MAX_RESERVATIONS; i++) {
+                var id = new UUID(6, i);
+                var node = new Node(id, WORLD, i * 4, 64, 0, Kind.GENERATOR, 0, 20, 0, 5, 0, 0);
+                var extra = new State(new UUID(7, i), 0, -1, 17, before.phase(), Map.of(id, node), null);
+                owners.add(extra);
+                SlimeworksEnergyStore.create(root, extra).close();
+            }
+        }
+        worker(() -> pins.provision(owners));
+        try (var index = new SlimeworksEnergyIndex();
+             var store = SlimeworksEnergyStore.create(root, before)) {
+            var hold = store.reserveFuel(index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow());
+            assertTrue(index.debitFuel(8, hold, live));
+            live.saved = store.recordFuelDebit(hold);
+            if (mode.equals("credit")) {
+                assertTrue(index.confirmFuelSave(9, hold, live));
+                store.recordFuelCredit(hold);
+            }
+        }
+        var pending = root.resolve(EPOCH + ".pending");
+        var marker = root.resolve(EPOCH + ".lock");
+        switch (mode) {
+            case "missing" -> Files.delete(pending);
+            case "torn" -> Files.write(marker, Arrays.copyOf(Files.readAllBytes(marker), 12));
+            case "corrupt" -> {
+                var bytes = Files.readAllBytes(marker);
+                bytes[bytes.length - 1] ^= 1;
+                Files.write(marker, bytes);
+                Files.write(pending, bytes);
+            }
+        }
+        live.probes = live.savedReads = 0;
+        return worker(() -> pins.recover(root));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"debit", "credit"})
+    void recoveredReceiptRequiresItsExactStageAndNeverReleasesTheHold(String mode) throws Exception {
+        var live = new Live();
+        live.slot = input(4, 7, 10);
+        try (var index = recoverFuel(live, mode)) {
+            var debit = live.saved;
+            var before = debit.plan().before();
+            var credit = SlimeworksEnergyFuel.Credit.forDebit(debit);
+            var expected = mode.equals("credit") ? credit : debit;
+            var other = mode.equals("credit") ? debit : credit;
+            var foreign = new Debit(new Plan(before, UUID.randomUUID(), 8, debit.plan().input()), 8, 3, DIGEST);
+            assertFalse(index.matchesSavedFuel(1, foreign, live));
+            assertFalse(index.matchesSavedFuel(1, other, live));
+            assertEquals(0, live.savedReads);
+            live.saved = foreign;
+            assertFalse(index.matchesSavedFuel(1, expected, live));
+            live.saved = debit;
+            assertTrue(index.matchesSavedFuel(1, expected, live));
+            assertEquals(3, live.savedReads);
+            assertFalse(index.matchesSavedFuel(1, expected, live));
+            assertEquals(3, live.savedReads);
+            assertFalse(index.watchingFuel());
+            assertTrue(index.observe(before).isEmpty());
+            assertTrue(index.prepareFuel(before, UUID.randomUUID(), 2, live.slot, live).isEmpty());
+            assertEquals(1, live.calls);
+            assertEquals(3, live.slot.count());
+            assertEquals(10, live.generator.stored());
+        }
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(dir.resolve("components"), EPOCH, 0));
+    }
+
+    @Test void fullQuarantineCanCheckFuelWithoutBorrowingOrEvictingASlot() throws Exception {
+        var live = new Live();
+        try (var index = recoverFuel(live, "full")) {
+            var before = live.saved.plan().before();
+            var spare = new Node(new UUID(6, 100), WORLD, 400, 64, 0, Kind.GENERATOR, 0, 20, 0, 5, 0, 0);
+            var extra = new State(new UUID(7, 100), 0, -1, 17, before.phase(),
+                    Map.of(spare.installation(), spare), null);
+            assertTrue(index.observe(extra).isEmpty());
+            assertTrue(index.matchesSavedFuel(1, live.saved, live));
+            assertTrue(index.observe(extra).isEmpty());
+            assertTrue(index.observe(before).isEmpty());
+            assertFalse(index.watchingFuel());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "torn", "corrupt"})
+    void damagedRecoveryRetainsHoldWithoutConsultingTheOwner(String fault) throws Exception {
+        var live = new Live();
+        try (var index = recoverFuel(live, fault)) {
+            assertFalse(index.matchesSavedFuel(1, live.saved, live));
+            assertEquals(0, live.savedReads + live.probes);
+            assertTrue(index.observe(live.saved.plan().before()).isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unload", "last-read", "conflict", "shutdown", "nested"})
+    void recoveredComparisonRemainsRevocableWithoutDetachingTheHold(String mode) throws Exception {
+        var live = new Live();
+        try (var index = recoverFuel(live, "debit")) {
+            var before = live.saved.plan().before();
+            live.onSavedRead = () -> {
+                assertTrue(index.watchingFuel());
+                if (live.savedReads != 2) return;
+                switch (mode) {
+                    case "unload" -> index.chunkUnavailable(WORLD, -2, 0);
+                    case "last-read" -> index.fuelChanged(Position.of(live.generator));
+                    case "conflict" -> assertTrue(index.observe(before).isEmpty());
+                    case "shutdown" -> index.close();
+                    case "nested" -> assertFalse(index.matchesSavedFuel(1, live.saved, live));
+                }
+            };
+            assertEquals(mode.equals("nested"), index.matchesSavedFuel(1, live.saved, live));
+            assertEquals(2, live.savedReads);
+            assertFalse(index.watchingFuel());
+            assertTrue(index.observe(before).isEmpty());
+            live.onSavedRead = () -> {};
+            assertEquals(!mode.equals("shutdown"), index.matchesSavedFuel(2, live.saved, live));
+            assertTrue(index.observe(before).isEmpty());
         }
     }
 

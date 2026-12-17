@@ -5,6 +5,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -27,10 +28,14 @@ final class FuelReceiptNativeChecks {
         void run() throws Exception;
     }
 
+    record Review(Object index, Object evidence) {}
+
     record Trial(UUID epoch, Object ledger, Object submission, Object expected, Consumer<Object> owner) {}
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
         Path root = plugin.getDataFolder().toPath().resolve("fuel-receipts");
+        var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
+                root.resolveSibling("fuel-owners"), Thread.currentThread());
         var world = Bukkit.getWorlds().getFirst();
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(world, 4, restart);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(world, 1, restart);
@@ -40,14 +45,26 @@ final class FuelReceiptNativeChecks {
                 Throwable problem = null;
                 try {
                     if (Bukkit.isPrimaryThread()) throw new AssertionError("Storage work on server thread");
-                    if (!restart) Files.createDirectories(root);
-                    for (var trial : new Trial[]{partial, empty}) {
-                        if (restart) {
-                            Object receipt = inspect(root, trial);
-                            onOwner(plugin, () -> trial.owner().accept(receipt));
-                        } else {
-                            stage(plugin, root, trial);
+                    if (restart) {
+                        Object index = invoke(pins, "recover", new Class<?>[]{Path.class}, root);
+                        try {
+                            for (var trial : List.of(partial, empty)) {
+                                var review = new Review(index, inspect(root, trial));
+                                onOwner(plugin, () -> {
+                                    trial.owner().accept(review);
+                                    var admitted = (java.util.Optional<?>) invoke(index, "observe",
+                                            new Class<?>[]{STATE}, trial.ledger());
+                                    if (admitted.isPresent()) throw new AssertionError("Recovered generator released");
+                                });
+                            }
+                        } finally {
+                            onOwner(plugin, () -> invoke(index, "close", new Class<?>[0]));
                         }
+                    } else {
+                        Files.createDirectories(root);
+                        invoke(pins, "provision", new Class<?>[]{List.class}, List.of(partial.ledger(), empty.ledger()));
+                        stage(plugin, root, partial);
+                        stage(plugin, root, empty);
                     }
                 } catch (Throwable failure) {
                     problem = failure;
@@ -97,7 +114,8 @@ final class FuelReceiptNativeChecks {
             action.run();
             return null;
         });
-        Bukkit.getScheduler().runTask(plugin, task);
+        // Each restart trial consumes the shared four-attempt budget for its tick.
+        Bukkit.getScheduler().runTaskLater(plugin, task, 1L);
         try {
             task.get(30, TimeUnit.SECONDS);
         } finally {
