@@ -194,9 +194,9 @@ final class SlimeworksEnergyScheduler implements AutoCloseable {
                 failure = unavailable;
             }
         }
-        // Even an exception can follow a successful atomic move. Keep all ownership keys
-        // fenced for reconciliation regardless of whether the event watch can be detached.
-        index.cancel(watch);
+        // An exception can follow a successful atomic move. Fuel admission bypasses
+        // the scheduler's local keys, so retain the shared index footprint as well.
+        index.fence(watch);
         results.add(new Result(request.epoch(), Status.FENCED, write.receipt, failure));
     }
 

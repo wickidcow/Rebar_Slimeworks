@@ -47,6 +47,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private Position generator;
         private Prepared fuel;
         private boolean revoked;
+        private boolean fenced;
 
         private Watch(Footprint footprint, Reservation reservation) {
             this.footprint = footprint;
@@ -100,7 +101,8 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
             watch.fuel = result.get();
             return result;
         } finally {
-            if (watch.fuel == null) detach(watch);
+            // A live probe may have closed the index and cleared every bucket.
+            if (watch.fuel == null) discard(watch);
         }
     }
 
@@ -296,11 +298,20 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         for (var r : worlds.getOrDefault(world, Set.of())) r.revoke();
     }
 
+    /** Retain the original footprint for all admissions until this index closes. */
+    void fence(Reservation reservation) {
+        requireOwner();
+        var watch = tracking(reservation);
+        if (watch == null) return; // A reentrant shutdown may already have closed the index.
+        watch.fenced = true;
+        watch.revoke();
+    }
+
     /** Keep the watch until an in-flight pending write returns. Publication still requires reconciliation. */
     boolean cancel(Reservation reservation) {
         requireOwner();
         var watch = tracking(reservation);
-        if (watch == null || !reservation.invalidate() || reservation.writingPending()) return false;
+        if (watch == null || watch.fenced || !reservation.invalidate() || reservation.writingPending()) return false;
         detach(watch);
         return true;
     }

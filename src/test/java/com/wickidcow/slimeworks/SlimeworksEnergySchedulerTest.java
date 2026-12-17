@@ -8,10 +8,11 @@ import com.wickidcow.slimeworks.SlimeworksEnergyScheduler.Status;
 import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.Phase;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Probe;
-import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Reader;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -38,19 +39,32 @@ class SlimeworksEnergySchedulerTest {
         for (var store : stores) store.close();
     }
 
-    private static final class Pair implements Reader {
+    private static final class Pair implements SlimeworksEnergyFuel.Reader {
         final Thread owner = Thread.currentThread();
         final Node generator;
         final Node consumer;
         UUID epoch;
         boolean loaded = true;
         int probes;
+        int fuelReads;
         Runnable duringProbe = () -> {};
 
         Pair(int id, int x) {
             epoch = new UUID(2, id);
             generator = new Node(new UUID(3, id), WORLD, x, 64, 0, Kind.GENERATOR, 10, 20, 0, 6, 0, 0);
             consumer = new Node(new UUID(4, id), WORLD, x + 1, 64, 0, Kind.CONSUMER, 0, 0, 0, 0, 5, 0);
+        }
+
+        SlimeworksEnergyFuel.Input input() {
+            return new SlimeworksEnergyFuel.Input(epoch, generator.installation(), 0, 1, 2,
+                    "ab".repeat(32), "slimeworks:test_fuel", 5);
+        }
+
+        @Override public SlimeworksEnergyFuel.Input fuel(UUID id) {
+            assertSame(owner, Thread.currentThread());
+            assertEquals(generator.installation(), id);
+            fuelReads++;
+            return input();
         }
 
         @Override public long revision() { return 7; }
@@ -342,9 +356,61 @@ class SlimeworksEnergySchedulerTest {
         assertTrue(writes.isEmpty());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"original", "epoch", "installation", "position", "face"})
+    void pendingTransferFencesFuelBeforeAnyLiveRead(String overlap) throws Exception {
+        var original = new Pair(1, 0);
+        var request = request(original);
+        assertTrue(scheduler.offer(request));
+        scheduler.tick(1);
+        runWorker(writes.removeFirst());
+        index.chunkUnavailable(WORLD, 0, 0);
+        assertEquals(Status.FENCED, scheduler.tick(2).getFirst().status());
+        assertEquals(Phase.PENDING, request.store().snapshot().phase());
+
+        // Simulate reload with a stale ready image or a rebuilt component.
+        var candidate = switch (overlap) {
+            case "original" -> original;
+            case "epoch" -> new Pair(2, 8);
+            case "installation" -> new Pair(1, 8);
+            case "position" -> new Pair(2, 0);
+            case "face" -> new Pair(2, 2);
+            default -> throw new AssertionError(overlap);
+        };
+        if (overlap.equals("epoch")) candidate.epoch = original.epoch;
+        if (overlap.equals("installation")) candidate.epoch = new UUID(2, 2);
+        var state = SlimeworksEnergyTickJournal.initialize(candidate.epoch,
+                SlimeworksEnergyTopology.discover(Position.of(candidate.generator), candidate));
+        candidate.probes = 0;
+        assertTrue(index.prepareFuel(state, UUID.randomUUID(), 3, candidate.input(), candidate).isEmpty());
+        assertEquals(0, candidate.fuelReads);
+        assertEquals(0, candidate.probes);
+        assertFalse(index.watchingFuel());
+
+        // Sharing only an empty boundary with the fenced component is safe.
+        var neighbor = new Pair(3, 3);
+        var independent = request(neighbor);
+        var fuel = index.prepareFuel(independent.before(), UUID.randomUUID(), 3, neighbor.input(), neighbor);
+        assertTrue(index.cancelFuel(fuel.orElseThrow()));
+        assertTrue(index.observe(request.before()).isEmpty());
+    }
+
+    @Test void shutdownDuringFuelDiscoveryCannotDetachAClearedWatchTwice() throws Exception {
+        var pair = new Pair(1, 0);
+        var before = request(pair).before();
+        pair.duringProbe = scheduler::close;
+        assertTrue(index.prepareFuel(before, UUID.randomUUID(), 1, pair.input(), pair).isEmpty());
+        assertEquals(1, pair.probes);
+        assertEquals(1, pair.fuelReads);
+        assertFalse(index.watchingFuel());
+        assertTrue(index.observe(before).isEmpty());
+        assertEquals(0, scheduler.drain().remaining());
+    }
+
     @Test void rejectedSettlementAfterReservationKeepsOwnershipAndQuarantinesOnRestart() throws Exception {
         var request = request(new Pair(1, 0));
-        try (var other = new SlimeworksEnergyScheduler(new SlimeworksEnergyIndex(), work -> {
+        var shared = new SlimeworksEnergyIndex();
+        try (var other = new SlimeworksEnergyScheduler(shared, work -> {
             writes.add(work);
             if (writes.size() == 2) throw new RejectedExecutionException();
         })) {
@@ -356,6 +422,7 @@ class SlimeworksEnergySchedulerTest {
             assertEquals(Status.FENCED, result.status());
             assertInstanceOf(RejectedExecutionException.class, result.failure());
             assertFalse(other.offer(request));
+            assertTrue(shared.observe(request.before()).isEmpty());
             runWorker(writes.getLast());
             assertEquals(Phase.PENDING, request.store().snapshot().phase());
         }
@@ -377,6 +444,7 @@ class SlimeworksEnergySchedulerTest {
         assertInstanceOf(IOException.class, result.failure());
         assertEquals(other.before(), other.store().snapshot());
         assertFalse(scheduler.offer(request));
+        assertTrue(index.observe(request.before()).isEmpty());
     }
 
     @Test void shutdownReclaimsDroppedJobsAndBoundsEveryDrainWithoutLiveReads() throws Exception {

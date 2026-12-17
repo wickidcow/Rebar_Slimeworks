@@ -210,7 +210,7 @@ The inactive `SlimeworksEnergyLifecycle` adapter observes world and chunk unload
 2. Direct scheduling installs a watch before dispatch. A duplicate component epoch, reused installation UUID, occupied position or direct face connection revokes conflicting watches and rejects the new proposal. An independent proposal at capacity is refused without eviction. Neither refusal sends a new ticket to disk.
 3. On the storage worker, call `reserveScheduled` once with that watch. Revocation before the worker claims it leaves the ready image intact. While the worker holds the claim, cancellation vetoes settlement and retains the slot until the worker finishes. A veto racing disk I/O can still leave a pending image. Preserve it for reconciliation. A failed or duplicate call gives no authority to retry or run a machine.
 4. Only after worker success, call `recheck` on the original index with the authenticated epoch and fresh world reader. Only a successful observation can proceed to settlement. Deliver the worker's durable receipt to `complete`. It must identify the exact indexed reservation. Replaying an older receipt cannot detach a successor.
-5. Use `cancel` on the owner thread to retire a failed watch once the pending write has stopped. Publication already claimed by the settlement worker blocks cancellation. A late lifecycle notice blocks ordinary completion even with a receipt. Closing the index revokes outstanding watches and refuses further work.
+5. Use `cancel` on the owner thread to release a reservation only when the worker demonstrably skipped storage. For uncertain outcomes call `fence` and keep the watch until shutdown. Publication already claimed by the settlement worker blocks cancellation. A late lifecycle notice blocks ordinary completion even with a receipt. Closing the index revokes outstanding watches and refuses further work.
 
 The lower-level `reserve` and `admit` fixtures still exercise observation after persistence. Rejection there can leave a pending checkpoint. The index alone bounds admission. The test scheduler below also limits discovery and completion work.
 
@@ -239,6 +239,14 @@ The Java tests simulate a shared face change, a negative boundary chunk unload, 
 - `FENCED` retains ownership keys after an uncertain write, failed live recheck, rejected settlement or late notice. A late durable receipt is evidence for review only. Reconcile against the checkpoint before restoring service. There is no automatic refund, retry or fence reset. Keep previously returned results separately. Closing revokes watches and preserves outstanding outcomes for collection. A new scheduler cannot prove an old owner is gone.
 
 JUnit drives real files and worker threads with synthetic readers. The bounds cover accepted component turns, not total caller submission cost or measured MSPT. Live scheduling still needs authenticated lifecycle and revision management, native shutdown wiring and durable ownership reconciliation, physical receipts, player tests and load profiling.
+
+### Fuel admission after a fenced transfer
+
+A transfer can leave a durable pending checkpoint when a boundary chunk unloads before revalidation. The scheduler keeps that component in the shared index as well as its own queue accounting. Otherwise a generator could submit a fuel plan through the index using a stale ready snapshot while the scheduler still reports `FENCED`.
+
+The original watch continues to count toward the 32-watch limit. New fuel submissions that match the epoch, reuse an installation, occupy a node or connect directly to its face are refused before any live slot or topology read. A separate component can still share an empty boundary. Late cancellation cannot release a fenced watch. If a fuel probe triggers shutdown, cleanup skips watches already removed by the index.
+
+These checks use synthetic owners and real checkpoint files. The index is in memory. On restart, reconcile the saved ledger and world ownership before admitting any overlapping component, including one rebuilt under a different epoch.
 
 ### Equal-priority rotation
 

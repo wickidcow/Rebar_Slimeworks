@@ -154,6 +154,21 @@ class SlimeworksEnergyIndexTest {
         assertTrue(index.schedule(100, later).isEmpty());
     }
 
+    @Test void fencedWatchCannotBeCancelledOrReplacedByALateCallback() {
+        var ticket = proposal(WORLD, 0, 1, 1, 1);
+        var stale = index.schedule(1, ticket).orElseThrow();
+        assertTrue(index.cancel(stale));
+        var current = index.schedule(1, ticket).orElseThrow();
+        index.fence(stale);
+        assertEquals(Notice.NONE, current.notice());
+        index.fence(current);
+        assertEquals(Notice.REVOKED, current.notice());
+        index.worldUnavailable(WORLD);
+        assertFalse(index.cancel(current));
+        assertTrue(index.schedule(1, ticket).isEmpty());
+        assertTrue(index.observe(ticket.before()).isEmpty());
+    }
+
     @Test void boundaryUnloadBeforeWorkerClaimLeavesCheckpointReady() throws Exception {
         var ticket = proposal(WORLD, 0, 1, 1, 1);
         var epoch = ticket.before().componentEpoch();
