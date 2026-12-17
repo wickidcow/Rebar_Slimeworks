@@ -1,0 +1,141 @@
+package com.wickidcow.slimeworks;
+
+import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.State;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.*;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Inactive, storage-worker-only authority for one quiescent checkpoint set.
+ * Use a private trusted directory independent of the checkpoints. The digest
+ * detects mismatches, not a coordinated restore of both files.
+ */
+record SlimeworksEnergyPins(Path directory, Thread owner) {
+    private static final Set<Path> OPEN = ConcurrentHashMap.newKeySet();
+    private static final HexFormat HEX = HexFormat.of();
+
+    SlimeworksEnergyPins {
+        directory = directory.toAbsolutePath();
+        Objects.requireNonNull(owner);
+    }
+
+    // Only explicit first provisioning may create a directory or marker.
+    SlimeworksEnergyRoster provision(List<State> owners) throws IOException {
+        requireWorker();
+        var snapshot = SlimeworksEnergyRoster.orderedOwners(owners);
+        Files.createDirectory(directory);
+        forceDirectory(directory.getParent());
+        Files.createFile(directory.resolve("owners.lock"));
+        return locked(root -> install(root, snapshot));
+    }
+
+    SlimeworksEnergyRoster current() throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            current.read();
+            return current;
+        });
+    }
+
+    SlimeworksEnergyIndex recover(Path checkpoints) throws IOException {
+        return locked(root -> SlimeworksEnergyIndex.recoverQuarantined(checkpoints, readPin(root), owner));
+    }
+
+    // A stale caller cannot advance even a disjoint component. Never infer
+    // authorization to add, retire or move owners from updated snapshots.
+    SlimeworksEnergyRoster advance(SlimeworksEnergyRoster expected, List<State> owners) throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
+            var entries = current.read();
+            var snapshot = SlimeworksEnergyRoster.orderedOwners(owners);
+            if (snapshot.size() != entries.size()) throw new IOException("Changed energy owner count");
+            boolean advanced = false;
+            for (int i = 0; i < entries.size(); i++) {
+                var entry = entries.get(i);
+                var state = snapshot.get(i);
+                entry.verify(state);
+                advanced |= state.storeRevision() > entry.floor();
+            }
+            if (!advanced) throw new IOException("Energy revision floors did not advance");
+            return install(root, snapshot);
+        });
+    }
+
+    private static SlimeworksEnergyRoster readPin(Path root) throws IOException {
+        var pin = root.resolve("active.pin");
+        if (!Files.isRegularFile(pin, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing energy pin");
+        try (var input = Files.newInputStream(pin, LinkOption.NOFOLLOW_LINKS)) {
+            var bytes = input.readNBytes(33);
+            if (bytes.length != 32) throw new IOException("Invalid energy pin length");
+            return new SlimeworksEnergyRoster(root.resolve("owners.swr"), HEX.formatHex(bytes));
+        }
+    }
+
+    // Preserve staging evidence on failure. Publish the pin last, after the
+    // roster replacement is durable. No copy/delete fallback or implicit retry.
+    private static SlimeworksEnergyRoster install(Path root, List<State> snapshot) throws IOException {
+        var staged = SlimeworksEnergyRoster.create(root.resolve("next.swr"), snapshot);
+        var pending = root.resolve("next.pin");
+        var bytes = ByteBuffer.wrap(HEX.parseHex(staged.sha256()));
+        try (var out = FileChannel.open(pending, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            while (bytes.hasRemaining()) {
+                if (out.write(bytes) <= 0) throw new IOException("Incomplete energy pin write");
+            }
+            out.force(true);
+        }
+        forceDirectory(root);
+        Files.move(staged.file(), root.resolve("owners.swr"), StandardCopyOption.ATOMIC_MOVE);
+        forceDirectory(root);
+        Files.move(pending, root.resolve("active.pin"), StandardCopyOption.ATOMIC_MOVE);
+        forceDirectory(root);
+        var installed = readPin(root);
+        if (!installed.sha256().equals(staged.sha256())) throw new IOException("Energy pin readback failed");
+        installed.read();
+        return installed;
+    }
+
+    private static void forceDirectory(Path path) throws IOException {
+        try (var dir = FileChannel.open(path, StandardOpenOption.READ)) {
+            dir.force(true);
+        }
+    }
+
+    private void requireWorker() {
+        if (Thread.currentThread() == owner) throw new IllegalStateException("Energy pins require a storage worker");
+    }
+
+    private interface Operation<T> {
+        T run(Path root) throws IOException;
+    }
+
+    private <T> T locked(Operation<T> operation) throws IOException {
+        requireWorker();
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing pin directory");
+        var root = directory.toRealPath();
+        var marker = root.resolve("owners.lock");
+        // Closing a second descriptor can release this process's existing lock.
+        if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) || !OPEN.add(marker))
+            throw new IOException("Energy pin marker missing or busy");
+        try (var channel = FileChannel.open(marker, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+             var lock = channel.tryLock()) {
+            if (lock == null || channel.size() != 0 ||
+                    !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS) ||
+                    !Files.notExists(root.resolve("next.pin"), LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Busy or interrupted energy pin update");
+            return operation.run(root);
+        } catch (OverlappingFileLockException busy) {
+            throw new IOException("Energy pin already open", busy);
+        } finally {
+            OPEN.remove(marker);
+        }
+    }
+}

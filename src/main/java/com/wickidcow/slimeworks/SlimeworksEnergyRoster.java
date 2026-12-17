@@ -38,18 +38,23 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
         }
     }
 
-    // Each generation gets a new path. A failed force leaves evidence for
-    // inspection, never a receipt or permission to replace an older generation.
-    static SlimeworksEnergyRoster create(Path target, List<State> owners) throws IOException {
+    static List<State> orderedOwners(List<State> owners) throws IOException {
         var sorted = new TreeMap<UUID, State>();
         for (var state : owners) {
             if (sorted.size() >= LIMIT || state == null || sorted.put(state.componentEpoch(), state) != null)
                 throw new IOException("Invalid or duplicate energy owner");
         }
         if (sorted.isEmpty() || sorted.size() != owners.size()) throw new IOException("Incomplete ownership list");
+        return List.copyOf(sorted.values());
+    }
+
+    // Each generation gets a new path. A failed force leaves evidence for
+    // inspection, never a receipt or permission to replace an older generation.
+    static SlimeworksEnergyRoster create(Path target, List<State> owners) throws IOException {
+        var sorted = orderedOwners(owners);
         var buffer = ByteBuffer.allocate(8 + ROW_BYTES * sorted.size());
         buffer.putInt(VERSION).putInt(sorted.size());
-        for (var state : sorted.values()) {
+        for (var state : sorted) {
             var epoch = state.componentEpoch();
             buffer.putLong(epoch.getMostSignificantBits()).putLong(epoch.getLeastSignificantBits());
             buffer.putLong(state.storeRevision()).put(identity(state));
