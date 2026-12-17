@@ -31,14 +31,24 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     private static final int V1 = 0x53575201; // Identity and revision only, read-only
     private static final int V2 = 0x53575202;
     private static final int V3 = 0x53575203; // V2 plus exact, quarantined fuel receipt hashes
+    private static final int V4 = 0x53575204; // V3 plus absolute, frozen generator balances
     private static final String NO_FUEL = "00".repeat(32);
     private static final int V1_ROW_BYTES = 16 + 8 + 32;
     private static final int ROW_BYTES = V1_ROW_BYTES + 32;
     private static final int SEALED_ROW_BYTES = ROW_BYTES + 32;
+    private static final int POSTED_ROW_BYTES = SEALED_ROW_BYTES + Long.BYTES;
     private static final int LIMIT = SlimeworksEnergyIndex.MAX_RESERVATIONS;
     private static final HexFormat HEX = HexFormat.of();
 
-    record Entry(UUID epoch, long floor, String installations, String floorState, String fuelDigest) {
+    record Entry(UUID epoch, long floor, String installations, String floorState, String fuelDigest,
+                 long postedBalance) {
+        // Zero is unambiguous because fuel yields are strictly positive.
+        void verifyPosting(SlimeworksEnergyFuel.Evidence receipt) throws IOException {
+            if (postedBalance != 0 && (!(receipt instanceof SlimeworksEnergyFuel.Credit credit)
+                    || credit.after() != postedBalance))
+                throw new IOException("Posted generator balance disagrees with sealed credit");
+        }
+
         void verifyCheckpoint(SlimeworksEnergyCheckpoint.Decoded checkpoint) throws IOException {
             var current = checkpoint.current();
             verify(current);
@@ -95,8 +105,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     // never erase an earlier receipt or derive a new balance from disk.
     static SlimeworksEnergyRoster sealFuel(Path target, List<Entry> entries, Map<UUID, String> receipts)
             throws IOException {
-        var buffer = ByteBuffer.allocate(8 + SEALED_ROW_BYTES * entries.size());
-        buffer.putInt(V3).putInt(entries.size());
+        var updated = new ArrayList<Entry>(entries.size());
         boolean added = false;
         for (var entry : entries) {
             var digest = receipts.get(entry.epoch());
@@ -104,11 +113,40 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
                     || (entry.fuelDigest() != null && !entry.fuelDigest().equals(digest)))
                 throw new IOException("Cannot replace fuel evidence or upgrade an identity-only roster");
             added |= digest != null && entry.fuelDigest() == null;
-            buffer.putLong(entry.epoch().getMostSignificantBits()).putLong(entry.epoch().getLeastSignificantBits());
-            buffer.putLong(entry.floor()).put(HEX.parseHex(entry.installations())).put(HEX.parseHex(entry.floorState()));
-            buffer.put(HEX.parseHex(digest == null ? NO_FUEL : digest));
+            updated.add(new Entry(entry.epoch(), entry.floor(), entry.installations(), entry.floorState(),
+                    digest, entry.postedBalance()));
         }
         if (!added) throw new IOException("No new fuel evidence");
+        return writeSealed(target, updated);
+    }
+
+    // The caller has compared the complete receipt set under all owner locks.
+    static SlimeworksEnergyRoster postCredit(Path target, List<Entry> entries, SlimeworksEnergyFuel.Credit credit)
+            throws IOException {
+        var epoch = credit.debit().plan().before().componentEpoch();
+        var updated = new ArrayList<>(entries);
+        for (int i = 0; i < entries.size(); i++) {
+            var entry = entries.get(i);
+            if (!entry.epoch().equals(epoch)) continue;
+            if (entry.fuelDigest() == null || entry.postedBalance() != 0)
+                throw new IOException("Unsealed or already posted generator credit");
+            updated.set(i, new Entry(epoch, entry.floor(), entry.installations(), entry.floorState(),
+                    entry.fuelDigest(), credit.after()));
+            return writeSealed(target, updated);
+        }
+        throw new IOException("Missing generator credit owner");
+    }
+
+    private static SlimeworksEnergyRoster writeSealed(Path target, List<Entry> entries) throws IOException {
+        boolean posted = entries.stream().anyMatch(entry -> entry.postedBalance() != 0);
+        var buffer = ByteBuffer.allocate(8 + (posted ? POSTED_ROW_BYTES : SEALED_ROW_BYTES) * entries.size());
+        buffer.putInt(posted ? V4 : V3).putInt(entries.size());
+        for (var entry : entries) {
+            buffer.putLong(entry.epoch().getMostSignificantBits()).putLong(entry.epoch().getLeastSignificantBits());
+            buffer.putLong(entry.floor()).put(HEX.parseHex(entry.installations())).put(HEX.parseHex(entry.floorState()));
+            buffer.put(HEX.parseHex(entry.fuelDigest() == null ? NO_FUEL : entry.fuelDigest()));
+            if (posted) buffer.putLong(entry.postedBalance());
+        }
         return write(target, buffer);
     }
 
@@ -133,7 +171,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing energy roster");
         byte[] image;
         try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            image = input.readNBytes(8 + LIMIT * SEALED_ROW_BYTES + 1);
+            image = input.readNBytes(8 + LIMIT * POSTED_ROW_BYTES + 1);
         }
         var buffer = ByteBuffer.wrap(image);
         if (image.length < 8 || !HEX.formatHex(hash(image)).equals(sha256))
@@ -143,6 +181,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             case V1 -> V1_ROW_BYTES;
             case V2 -> ROW_BYTES;
             case V3 -> SEALED_ROW_BYTES;
+            case V4 -> POSTED_ROW_BYTES;
             default -> throw new IOException("Unknown energy roster version");
         };
         int count = buffer.getInt();
@@ -156,11 +195,16 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
                 throw new IOException("Invalid energy roster entry");
             var identity = readDigest(buffer);
             var state = version == V1 ? null : readDigest(buffer);
-            var fuel = version == V3 ? readDigest(buffer) : null;
-            entries.add(new Entry(epoch, floor, identity, state, NO_FUEL.equals(fuel) ? null : fuel));
+            var fuel = version == V3 || version == V4 ? readDigest(buffer) : null;
+            long posted = version == V4 ? buffer.getLong() : 0;
+            if (posted < 0 || posted > SlimeworksEnergyNetwork.MAX_UNITS || (posted != 0 && NO_FUEL.equals(fuel)))
+                throw new IOException("Invalid posted generator balance");
+            entries.add(new Entry(epoch, floor, identity, state, NO_FUEL.equals(fuel) ? null : fuel, posted));
         }
         if (version == V3 && entries.stream().noneMatch(entry -> entry.fuelDigest() != null))
             throw new IOException("Empty fuel seal");
+        if (version == V4 && entries.stream().noneMatch(entry -> entry.postedBalance() != 0))
+            throw new IOException("Empty generator posting");
         return List.copyOf(entries);
     }
 

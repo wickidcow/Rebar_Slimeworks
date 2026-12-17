@@ -187,7 +187,7 @@ The inactive storage worker has an explicit `SlimeworksEnergyPins.sealFuel` oper
 
 Under the authority and component locks the worker checks each prior floor, matches both copies and decodes each receipt against its checkpoint. Missing, extra, duplicate or mismatched observations, an intent alone, unmirrored staging or an identity-only SWR v1 roster prevent publication. It uses the same forced roster and pin replacement as a floor advance. An interrupted replacement still requires offline review.
 
-Only explicit sealing writes SWR v3. It preserves SWR v2 ownership and floors and adds a 32-byte SHA-256 digest of the exact fuel record to each row. All zeroes mean no receipt pinned for that owner. The limit is 32 rows of 120 bytes plus an eight-byte header (3,848 bytes). Earlier readers cannot open v3. Adding another receipt requires the previous ones to match. A sealed debit cannot become a credit through this operation. No seal can be removed or ordinary floor advance performed on a sealed set.
+The first explicit seal writes SWR v3. It preserves SWR v2 ownership and floors and adds a 32-byte SHA-256 digest of the exact fuel record to each row. All zeroes mean no receipt pinned for that owner. The limit is 32 rows of 120 bytes plus an eight-byte header (3,848 bytes). Earlier readers cannot open v3. Adding another receipt requires the previous ones to match. A sealed debit cannot become a credit through this operation. No seal can be removed or ordinary floor advance performed on a sealed set.
 
 Pinned recovery refuses the whole set if a sealed receipt changes or disappears, including truncating both copies to an earlier valid stage. Preserve all files and keep scheduling disabled. Unsealed owners retain the previous quarantine behavior. Low-level inspection alone has no trusted roster. Restoring both the authority and the checkpoints together can still hide a rollback. No check releases a hold, refunds an item or makes the credit spendable.
 
@@ -195,11 +195,21 @@ A local Java 25 test halted after sealing a synthetic credit. A fresh process ma
 
 ### Reviewing sealed generator balances
 
-With writers stopped, a storage worker can call `SlimeworksEnergyPins.reviewFuel` with the expected pin, checkpoint directory and complete set of independently retained receipts. This reuses the sealing checks under the same locks for at most 32 components of 256 nodes each. Every receipt must already match its SWR v3 seal. A stale pin, missing owner, unsealed receipt or rollback of both copies fails the whole review.
+With writers stopped, a storage worker can call `SlimeworksEnergyPins.reviewFuel` with the expected pin, checkpoint directory and complete set of independently retained receipts. This reuses the sealing checks under the same locks for at most 32 components of 256 nodes each. Every receipt must already match its SWR v3 or v4 seal. A stale pin, missing owner, unsealed receipt or rollback of both copies fails the whole review.
 
 Each immutable result identifies the component epoch, roster digest, operation, generator, fuel tick and completed transfer count. The projection starts from the bound checkpoint on every call. A debit adds zero. A credit adds its exact isolated units to its generator alone. Other balances and consumer rotation stay unchanged. The result cannot authorize a payment, refund or restart. There is no file update or hold release.
 
-The restart fixture requires both checkpoints to retain 10 SW-EU. The partial stack projects 20 and the empty stack projects 10. The fixture must still reject an earlier receipt stage and keep both owners quarantined. The simulated acknowledgement does not demonstrate an independent world save.
+The restart fixture requires both checkpoints to retain 10 SW-EU. The partial stack projects 20 with a frozen balance of 20. The empty stack projects 10 with no posting. The fixture must still reject an earlier receipt stage and keep both owners quarantined. The simulated acknowledgement does not demonstrate an independent world save.
+
+### Posting a sealed credit while quarantined
+
+`SlimeworksEnergyPins.postCredit` is an explicit offline storage-worker operation. Stop all writers and back up both directories together. Supply the expected authority pin, the checkpoint directory, the complete independently confirmed receipt set and one fuel operation UUID. The worker takes the authority and component locks, checks ownership and both copies of each sealed receipt, and requires exactly one matching credit. A debit alone, a stale pin, another unsealed operation or an already posted balance stops the write.
+
+The worker records the generator’s absolute after-balance in the authority roster. The receipt digest binds that balance to the exact checkpoint, generator, operation, tick and debit. SWR v4 adds one signed eight-byte integer per v3 row, with at most 32 rows of 128 bytes plus the eight-byte header (4,104 bytes). Zero means unposted because a valid credit always increases a nonnegative balance. Adding another seal preserves all earlier postings. Older readers reject v4.
+
+The same forced roster and pin replacement used for sealing publishes the change. If an acknowledgement is lost, use a fresh locked review and compare the operation and `postedBalance` against independent evidence. Recovery and review reject any positive posting inconsistent with the sealed credit. Never add the isolated units to the posted balance again. An interrupted replacement, missing receipt or mismatched pin requires offline investigation. A coordinated rollback of both directories can still hide a posting.
+
+This records a frozen balance only. The original checkpoint, transfer turn, mirrored fuel files and restart holds stay intact. No scheduler can draw from this balance. A local Java 25 test halted a synthetic writer after posting. A fresh JVM read 20 SW-EU, rejected a second posting and left the six file hashes unchanged. The disposable Paper restart check uses a simulated save acknowledgement for the partial stack. A production save barrier, atomic handoff to the spendable ledger and recovery from physical inventory crashes are still required.
 
 ## Fuel reservation lifecycle
 

@@ -81,8 +81,12 @@ final class FuelReceiptNativeChecks {
                         stage(plugin, root, empty);
                         // These expectations were built on the owner before either debit.
                         // They are fixture inputs, never copies of the worker's readback.
-                        invoke(pins, "sealFuel", new Class<?>[]{initial.getClass(), Path.class, List.class},
-                                initial, root, List.of(partial.expected(), empty.expected()));
+                        var receipts = List.of(partial.expected(), empty.expected());
+                        Object sealed = invoke(pins, "sealFuel", new Class<?>[]{initial.getClass(), Path.class, List.class},
+                                initial, root, receipts);
+                        Object plan = invoke(partial.debit(), "plan", new Class<?>[0]);
+                        invoke(pins, "postCredit", new Class<?>[]{initial.getClass(), Path.class, List.class, UUID.class},
+                                sealed, root, receipts, invoke(plan, "operation", new Class<?>[0]));
                     }
                 } catch (Throwable failure) {
                     problem = failure;
@@ -112,6 +116,7 @@ final class FuelReceiptNativeChecks {
         if (row == null || !trial.generator().equals(invoke(row, "generator", new Class<?>[0])) ||
                 (long) invoke(row, "storedBefore", new Class<?>[0]) != 10L ||
                 (long) invoke(row, "isolatedUnits", new Class<?>[0]) != isolated ||
+                (long) invoke(row, "postedBalance", new Class<?>[0]) != (isolated == 0 ? 0L : 10L + isolated) ||
                 (long) invoke(row, "completedTransfers", new Class<?>[0]) != 0L ||
                 !Map.of(trial.generator(), 10L + isolated).equals(invoke(row, "projectedBalances", new Class<?>[0])))
             throw new AssertionError("Wrong isolated generator balance");

@@ -529,12 +529,19 @@ class SlimeworksEnergyFuelTest {
         var review = worker(() -> pins.reviewFuel(sealed, root, expected));
         long isolated = stage.equals("credit") ? 10 : 0;
         assertEquals(Map.of(EPOCH, new SlimeworksEnergyPins.FuelReview(sealed.sha256(), OP, GEN, 9, 1,
-                5, isolated, Map.of(GEN, 5 + isolated, LOAD, 0L))), review);
+                5, isolated, 0, Map.of(GEN, 5 + isolated, LOAD, 0L))), review);
         assertThrows(UnsupportedOperationException.class, review::clear);
         assertThrows(UnsupportedOperationException.class, () -> review.get(EPOCH).projectedBalances().clear());
         assertEquals(review, worker(() -> pins.reviewFuel(sealed, root, expected)));
         assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(root, EPOCH, 2));
         for (int i = 0; i < files.size(); i++) assertArrayEquals(original.get(i), Files.readAllBytes(files.get(i)));
+        if (stage.equals("credit")) {
+            var posted = worker(() -> pins.postCredit(sealed, root, expected, OP));
+            var frozen = worker(() -> pins.reviewFuel(posted, root, expected)).get(EPOCH);
+            assertEquals(15, frozen.postedBalance());
+            assertEquals(1, frozen.completedTransfers());
+            assertEquals(review.get(EPOCH).projectedBalances(), frozen.projectedBalances());
+        }
         assertEquals(1, live.calls);
     }
 
@@ -673,13 +680,171 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    @Test void competingPostersCannotDoubleCreditOrAdvanceTheTransferTurn() throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, "credit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var first = worker(pins::current);
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(SlimeworksEnergyFuel.Credit.forDebit(live.saved));
+        var sealed = worker(() -> pins.sealFuel(first, root, receipts));
+        var files = List.of(root.resolve(EPOCH + ".swe"), root.resolve(EPOCH + ".pending"), root.resolve(EPOCH + ".lock"));
+        var original = new ArrayList<byte[]>();
+        for (var file : files) original.add(Files.readAllBytes(file));
+        assertThrows(IllegalStateException.class, () -> pins.postCredit(sealed, root, receipts, OP));
+
+        var start = new CountDownLatch(1);
+        Callable<Boolean> attempt = () -> {
+            start.await();
+            try {
+                pins.postCredit(sealed, root, receipts, OP);
+                return true;
+            } catch (IOException refused) {
+                return false;
+            }
+        };
+        var left = new FutureTask<>(attempt);
+        var right = new FutureTask<>(attempt);
+        Thread.startVirtualThread(left);
+        Thread.startVirtualThread(right);
+        start.countDown();
+        assertNotEquals(left.get(5, TimeUnit.SECONDS), right.get(5, TimeUnit.SECONDS));
+
+        // The successful writer lost its acknowledgement. Neither pin can authorize another posting.
+        var restarted = new SlimeworksEnergyPins(pins.directory(), Thread.currentThread());
+        var posted = worker(restarted::current);
+        assertNotEquals(sealed, posted);
+        for (var expected : List.of(sealed, posted)) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> restarted.postCredit(expected, root, receipts, OP))).getCause());
+        }
+        var review = worker(() -> restarted.reviewFuel(posted, root, receipts)).get(EPOCH);
+        assertEquals(20, review.postedBalance());
+        assertEquals(Map.of(GEN, 20L, LOAD, 0L), review.projectedBalances());
+        assertEquals(0, review.completedTransfers());
+        assertEquals(posted, worker(restarted::current));
+        try (var index = worker(() -> restarted.recover(root))) {
+            assertTrue(index.matchesSavedFuel(1, receipts.getFirst(), live));
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+        assertThrows(IOException.class, () -> SlimeworksEnergyStore.reopen(root, EPOCH, 0));
+        for (int i = 0; i < files.size(); i++) assertArrayEquals(original.get(i), Files.readAllBytes(files.get(i)));
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"debit", "unsealed", "unknown", "missing", "damaged", "interrupted"})
+    void invalidPostingLeavesTheAuthorityUntouched(String mode) throws Exception {
+        var live = new Live();
+        boolean debitOnly = mode.equals("debit");
+        try (var ignored = recoverFuel(live, debitOnly ? "debit" : "credit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var first = worker(pins::current);
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(debitOnly
+                ? live.saved : SlimeworksEnergyFuel.Credit.forDebit(live.saved));
+        var current = mode.equals("unsealed") ? first : worker(() -> pins.sealFuel(first, root, receipts));
+        var roster = Files.readAllBytes(current.file());
+        var pin = pins.directory().resolve("active.pin");
+        var digest = Files.readAllBytes(pin);
+        if (mode.equals("missing")) Files.delete(root.resolve(EPOCH + ".pending"));
+        if (mode.equals("damaged")) Files.write(root.resolve(EPOCH + ".lock"), new byte[]{1});
+        if (mode.equals("interrupted")) Files.write(pins.directory().resolve("next.pin"), digest);
+        var operation = mode.equals("unknown") ? UUID.randomUUID() : OP;
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.postCredit(current, root, receipts, operation))).getCause());
+        assertArrayEquals(roster, Files.readAllBytes(current.file()));
+        assertArrayEquals(digest, Files.readAllBytes(pin));
+        assertTrue(Files.notExists(pins.directory().resolve("next.swr")));
+        if (mode.equals("interrupted")) assertArrayEquals(digest, Files.readAllBytes(pins.directory().resolve("next.pin")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-1, 0, 19, SlimeworksEnergyNetwork.MAX_UNITS + 1})
+    void evenARehashedPostingMustMatchTheCredit(long forged) throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, "credit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(SlimeworksEnergyFuel.Credit.forDebit(live.saved));
+        var sealed = worker(() -> pins.sealFuel(pins.current(), root, receipts));
+        var posted = worker(() -> pins.postCredit(sealed, root, receipts, OP));
+        var bytes = Files.readAllBytes(posted.file());
+        java.nio.ByteBuffer.wrap(bytes).putLong(bytes.length - Long.BYTES, forged);
+        Files.write(posted.file(), bytes);
+        var digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+        Files.write(pins.directory().resolve("active.pin"), digest);
+        var altered = new SlimeworksEnergyRoster(posted.file(), java.util.HexFormat.of().formatHex(digest));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.reviewFuel(altered, root, receipts))).getCause());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.recover(root))).getCause());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void laterSealsPreserveTheFirstPostingAndRejectReusedOperations(boolean duplicate) throws Exception {
+        var live = new Live();
+        try (var ignored = recoverFuel(live, "fullCredit")) { }
+        var root = dir.resolve("components");
+        var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
+        var credit = SlimeworksEnergyFuel.Credit.forDebit(live.saved);
+        var sealed = worker(() -> pins.sealFuel(pins.current(), root, List.of(credit)));
+        var posted = worker(() -> pins.postCredit(sealed, root, List.of(credit), OP));
+        assertEquals(4104, Files.size(posted.file()));
+        var previous = posted.read();
+
+        var epoch = new UUID(7, 1);
+        var image = Files.readAllBytes(root.resolve(epoch + ".swe"));
+        var state = SlimeworksEnergyCheckpoint.restore(image, epoch);
+        var input = new Input(epoch, new UUID(6, 1), 0, 5, 1, DIGEST, "slimeworks:test_fuel", 10);
+        var operation = duplicate ? OP : new UUID(8, 1);
+        var plan = new Plan(state, operation, 12, input);
+        var debit = new Debit(plan, 6, 0, "");
+        var second = SlimeworksEnergyFuel.Credit.forDebit(debit);
+        var intent = SlimeworksEnergyFuel.encode(plan, image);
+        var bytes = new java.io.ByteArrayOutputStream();
+        bytes.write(intent);
+        bytes.write(SlimeworksEnergyFuel.debitTrailer(debit, intent));
+        bytes.write(SlimeworksEnergyFuel.creditTrailer(second, bytes.toByteArray()));
+        Files.write(root.resolve(epoch + ".lock"), bytes.toByteArray());
+        Files.write(root.resolve(epoch + ".pending"), bytes.toByteArray());
+
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit, second);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.postCredit(posted, root, receipts, operation))).getCause());
+        var both = worker(() -> pins.sealFuel(posted, root, receipts));
+        if (duplicate) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> pins.postCredit(both, root, receipts, operation))).getCause());
+            assertEquals(both, worker(pins::current));
+            var held = worker(() -> pins.reviewFuel(both, root, receipts));
+            assertEquals(20, held.get(EPOCH).postedBalance());
+            assertEquals(0, held.get(epoch).postedBalance());
+            return;
+        }
+        var updated = worker(() -> pins.postCredit(both, root, receipts, operation));
+        var rows = updated.read();
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).epoch().equals(epoch)) assertEquals(10, rows.get(i).postedBalance());
+            else assertEquals(previous.get(i), rows.get(i));
+        }
+        var reviews = worker(() -> pins.reviewFuel(updated, root, receipts));
+        assertEquals(20, reviews.get(EPOCH).postedBalance());
+        assertEquals(10, reviews.get(epoch).postedBalance());
+        try (var index = worker(() -> pins.recover(root))) {
+            assertTrue(index.observe(state).isEmpty());
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+    }
+
     private SlimeworksEnergyIndex recoverFuel(Live live, String mode) throws Exception {
         var before = live.start();
         var root = Files.createDirectory(dir.resolve("components"));
         var pins = new SlimeworksEnergyPins(dir.resolve("owners"), Thread.currentThread());
         var owners = new ArrayList<State>();
         owners.add(before);
-        if (mode.equals("full")) {
+        if (mode.equals("full") || mode.equals("fullCredit")) {
             for (int i = 1; i < SlimeworksEnergyIndex.MAX_RESERVATIONS; i++) {
                 var id = new UUID(6, i);
                 var node = new Node(id, WORLD, i * 4, 64, 0, Kind.GENERATOR, 0, 20, 0, 5, 0, 0);
@@ -694,7 +859,7 @@ class SlimeworksEnergyFuelTest {
             var hold = store.reserveFuel(index.prepareFuel(before, OP, 8, live.slot, live).orElseThrow());
             assertTrue(index.debitFuel(8, hold, live));
             live.saved = store.recordFuelDebit(hold);
-            if (mode.equals("credit")) {
+            if (mode.equals("credit") || mode.equals("fullCredit")) {
                 assertTrue(index.confirmFuelSave(9, hold, live));
                 store.recordFuelCredit(hold);
             }

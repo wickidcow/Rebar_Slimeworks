@@ -278,6 +278,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
                 digests.put(epoch, SlimeworksEnergyFuel.unitDigest(bytes));
             }
             if (digests.size() != observed.size()) throw new IOException("Unexpected fuel owner");
+            for (var entry : entries) entry.verifyPosting(observed.get(entry.epoch()));
             for (var store : stores) store.verifyImage();
             return check.run(entries, digests);
         });
@@ -293,7 +294,9 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             var components = new ArrayList<Recovered>(stores.size());
             for (int i = 0; i < stores.size(); i++) {
                 var store = stores.get(i);
-                var evidence = store.recoveredFuel(entries.get(i).fuelDigest());
+                var entry = entries.get(i);
+                var evidence = store.recoveredFuel(entry.fuelDigest());
+                entry.verifyPosting(evidence);
                 components.add(new Recovered(new Footprint(store.state), evidence));
             }
             for (var store : stores) store.verifyImage();

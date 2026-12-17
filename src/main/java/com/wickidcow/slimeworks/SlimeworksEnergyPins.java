@@ -109,9 +109,39 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         return observed;
     }
 
+    private static void requireSealed(List<SlimeworksEnergyRoster.Entry> entries, Map<UUID, String> digests)
+            throws IOException {
+        for (var entry : entries) {
+            if (!Objects.equals(entry.fuelDigest(), digests.get(entry.epoch())))
+                throw new IOException("Unsealed or changed fuel receipt");
+        }
+    }
+
+    /** Offline CAS for one independently confirmed operation. The component remains quarantined. */
+    SlimeworksEnergyRoster postCredit(SlimeworksEnergyRoster expected, Path checkpoints,
+                                      List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation) throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
+            var observed = observations(receipts);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed, (entries, digests) -> {
+                requireSealed(entries, digests);
+                SlimeworksEnergyFuel.Credit target = null;
+                for (var receipt : observed.values()) {
+                    if (!debitOf(receipt).plan().operation().equals(operation)) continue;
+                    if (target != null || !(receipt instanceof SlimeworksEnergyFuel.Credit credit))
+                        throw new IOException("Ambiguous operation or missing credit");
+                    target = credit;
+                }
+                if (target == null) throw new IOException("Unknown generator credit");
+                return publish(root, SlimeworksEnergyRoster.postCredit(root.resolve("next.swr"), entries, target));
+            });
+        });
+    }
+
     // Diagnostic only. No writable State, new revision, permit or change to consumer rotation.
     record FuelReview(String rosterSha256, UUID operation, UUID generator, long tick, long completedTransfers,
-                      long storedBefore, long isolatedUnits, Map<UUID, Long> projectedBalances) {
+                      long storedBefore, long isolatedUnits, long postedBalance, Map<UUID, Long> projectedBalances) {
         FuelReview {
             projectedBalances = Map.copyOf(projectedBalances);
         }
@@ -125,10 +155,9 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
             var observed = observations(receipts);
             return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed, (entries, digests) -> {
+                requireSealed(entries, digests);
                 var result = new HashMap<UUID, FuelReview>();
                 for (var entry : entries) {
-                    if (!Objects.equals(entry.fuelDigest(), digests.get(entry.epoch())))
-                        throw new IOException("Unsealed or changed fuel receipt");
                     if (entry.fuelDigest() == null) continue;
 
                     var receipt = observed.get(entry.epoch());
@@ -141,7 +170,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     balances.put(generator, Math.addExact(plan.storedBefore(), isolated));
                     result.put(entry.epoch(), new FuelReview(current.sha256(), plan.operation(), generator,
                             plan.tick(), plan.before().completedTransfers(), plan.storedBefore(),
-                            isolated, balances));
+                            isolated, entry.postedBalance(), balances));
                 }
                 return Map.copyOf(result);
             });
