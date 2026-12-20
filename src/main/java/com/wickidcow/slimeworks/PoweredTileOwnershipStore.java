@@ -237,7 +237,9 @@ final class PoweredTileOwnershipStore {
 
     private static boolean isolated(Dispenser tile, int main, int queue) {
         var slots = tile.getSnapshotInventory();
-        if (slots.getSize() != 9 || slots.getMaxStackSize() != 64) return false;
+        // Paper 26.3 reports 99 for the container. plain() and next() independently
+        // cap both vanilla material stacks and the complete batch at 64.
+        if (slots.getSize() != 9 || slots.getMaxStackSize() < 64) return false;
         for (int i = 0; i < 9; i++) {
             if (i == main || i == queue) continue;
             var other = slots.getItem(i);

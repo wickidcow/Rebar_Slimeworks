@@ -192,8 +192,11 @@ final class FuelReceiptNativeChecks {
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(world, 1, true);
         var release = PoweredEmptyInstallationNativeChecks.retainDebitChunk(world, plugin);
         var inventory = ((Dispenser) partial.transfer().load().getState()).getInventory();
-        if (!replay && !ItemStack.of(Material.SAND).equals(inventory.getItem(4)))
-            throw new AssertionError("Crash test did not restore the undelivered order");
+        boolean afterExchange = Boolean.getBoolean("slimeworks.native.afterExchange");
+        var original = inventory.getItem(4);
+        if (!replay && !ItemStack.of(Material.SAND).equals(original)
+                && !(afterExchange && ItemStack.of(Material.GLASS).equals(original)))
+            throw new AssertionError("Unexpected crash inventory " + original);
         Completion finish = () -> {
             PoweredEmptyInstallationNativeChecks.completedBatch(world, replay);
             release.run();
@@ -208,12 +211,19 @@ final class FuelReceiptNativeChecks {
             var foreign = ItemStack.of(Material.DIAMOND, 64);
             inventory.setItem(8, foreign);
             runBatch(plugin, partial, empty, 0, () -> {
-                if (!foreign.equals(inventory.getItem(8)) || !ItemStack.of(Material.SAND).equals(inventory.getItem(4)))
+                if (!foreign.equals(inventory.getItem(8)) || !original.equals(inventory.getItem(4)))
                     throw new AssertionError("Blocked recovery edited inventory");
                 inventory.setItem(8, null);
                 runBatch(plugin, partial, empty, 1, () -> {
                     var pin = Files.readString(plugin.getDataFolder().toPath().resolve("fixture-paid-pin"));
                     PoweredEmptyInstallationNativeChecks.checkSmelt(world, pin);
+                    if (afterExchange) {
+                        release.run();
+                        plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_AFTER_PASS restored="
+                                + original.getType() + " glass=1 remaining=5");
+                        done.run();
+                        return;
+                    }
                     plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS unresolved=0");
                     ((Dispenser) partial.transfer().load().getState()).getInventory().setItem(3, ItemStack.of(Material.SAND, 7));
                     runBatch(plugin, partial, empty, 8, finish);
@@ -326,6 +336,10 @@ final class FuelReceiptNativeChecks {
             throw new AssertionError("Incorrect persisted SW-EU debit");
         String pin = (String) invoke(paid, "sha256", new Class<?>[0]);
         Files.writeString(root.resolveSibling("fixture-paid-pin"), pin);
+        if (Boolean.getBoolean("slimeworks.native.beforeExchange")) {
+            plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED");
+            return;
+        }
         onOwner(plugin, () -> {
             var signature = new Class<?>[]{long.class, type("SlimeworksEnergyPins$Payment")};
             long tick = Bukkit.getCurrentTick();

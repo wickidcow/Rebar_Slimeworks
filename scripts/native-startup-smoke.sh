@@ -72,7 +72,11 @@ run_phase() {
     echo "Starting isolated Paper/Rebar validation phase: $phase"
     local cut=false
     if [[ "$phase" == SLIMEWORKS_NATIVE_FURNACE_CUT_READY ]]; then cut=true; fi
-    java -Xms512M -Xmx2G -Dslimeworks.native.furnaceCut="$cut" -jar paper.jar nogui <&3 >server.log 2>&1 &
+    local after=false
+    if [[ "$phase" == SLIMEWORKS_NATIVE_FURNACE_AFTER_DONE ]]; then after=true; fi
+    java -Xms512M -Xmx2G -Dslimeworks.native.furnaceCut="$cut" \
+        -Dslimeworks.native.beforeExchange="${2:-false}" -Dslimeworks.native.afterExchange="$after" \
+        -jar paper.jar nogui <&3 >server.log 2>&1 &
     SERVER_PID="$!"
     local passed=false
     for n in $(seq 1 210); do
@@ -95,8 +99,8 @@ run_phase() {
     fi
     grep -F "$phase" server.log
     if [[ "$cut" == true ]]; then
-        # Only the child JVM in this temporary world. Lose the unsaved output
-        # after the worker has published v6 and the owner has confirmed glass.
+        # Only the child JVM in this temporary world. Cut after the forced
+        # payment, either before delivery or after the owner's readback.
         kill -KILL "$SERVER_PID"
         local code=0
         wait "$SERVER_PID" || code=$?
@@ -283,8 +287,19 @@ grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_RESTART_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
+# Fork the stopped, unpaid fixture so each crash gets its own world and ledger.
+mkdir before-exchange
+cp -a world plugins/SlimeworksNativeChecks before-exchange/
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1' server.log
+run_phase SLIMEWORKS_NATIVE_FURNACE_AFTER_DONE
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_AFTER_PASS' server.log
+mkdir after-exchange
+mv world plugins/SlimeworksNativeChecks after-exchange/
+mv before-exchange/world .
+mv before-exchange/SlimeworksNativeChecks plugins/
+run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY true
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log
 # The default restart is complete. Reuse downloaded pinned binaries/world;
 # configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
 # Only this disposable server's configuration is changed.

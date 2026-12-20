@@ -41,6 +41,11 @@ public final class NativeChecks extends JavaPlugin {
                     BeheadingConnectedProbe.start(this);
                     return;
                 }
+                if (Boolean.getBoolean("slimeworks.native.afterExchange")) {
+                    FuelReceiptNativeChecks.recoverBatch(this, false,
+                            () -> getLogger().info("SLIMEWORKS_NATIVE_FURNACE_AFTER_DONE"));
+                    return;
+                }
                 if (Boolean.getBoolean("slimeworks.native.furnaceCut")) {
                     FuelReceiptNativeChecks.schedule(this, true,
                             () -> getLogger().info("SLIMEWORKS_NATIVE_FURNACE_CUT_READY"));

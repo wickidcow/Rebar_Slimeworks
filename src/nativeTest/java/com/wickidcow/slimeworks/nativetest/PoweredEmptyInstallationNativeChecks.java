@@ -288,8 +288,9 @@ final class PoweredEmptyInstallationNativeChecks {
             }
         }
         if (stagedPin != null) {
-            require(!chunk.has(witness), "Repeated smelt");
-            chunk.set(witness, PersistentDataType.STRING, pin);
+            if (chunk.has(witness))
+                require(pin.equals(chunk.get(witness, PersistentDataType.STRING)), "Conflicting saved smelt pin");
+            else chunk.set(witness, PersistentDataType.STRING, pin);
         }
     }
 
