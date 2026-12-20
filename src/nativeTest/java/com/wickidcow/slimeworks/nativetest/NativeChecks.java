@@ -41,6 +41,11 @@ public final class NativeChecks extends JavaPlugin {
                     BeheadingConnectedProbe.start(this);
                     return;
                 }
+                if (Boolean.getBoolean("slimeworks.native.furnaceCut")) {
+                    FuelReceiptNativeChecks.schedule(this, true,
+                            () -> getLogger().info("SLIMEWORKS_NATIVE_FURNACE_CUT_READY"));
+                    return;
+                }
                 JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
                 if (addon != null && addon.getConfig().getBoolean("rainbow.preview-shapes", false)) {
                     RainbowShapePreviewNativeChecks.run(addon, marker(), getLogger());
@@ -61,11 +66,10 @@ public final class NativeChecks extends JavaPlugin {
                                 "Unexpected Storm restart fixture version");
                         StormStaffChargeNativeChecks.verifySavedChest(new SlimeworksItems(addon), getLogger());
                         Files.delete(stormMarker);
-                        getLogger().info("SLIMEWORKS_NATIVE_STORM_RESTART_PASS (saved chest, exact remaining uses and exhaustion)");
+                        FuelReceiptNativeChecks.recoverBatch(this, true,
+                                () -> getLogger().info("SLIMEWORKS_NATIVE_STORM_RESTART_PASS (saved chest, exact remaining uses and exhaustion)"));
                     } else {
                         require(!Files.exists(stormMarker), "Unexpected Storm restart marker");
-                        PoweredEmptyInstallationNativeChecks.checkSmelt(Bukkit.getWorlds().getFirst(), null);
-                        getLogger().info("SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS");
                         AnvilTalismanTransactionNativeChecks.verifyOptInCrafts(addon, getLogger());
                         MagicalTalismanStartupNativeChecks.verifyOptInCrafts(addon, getLogger());
                         MinerTalismanStartupNativeChecks.verifyOptInCrafts(addon, getLogger());
@@ -75,7 +79,8 @@ public final class NativeChecks extends JavaPlugin {
                         StormStaffChargeNativeChecks.stageSavedChest(new SlimeworksItems(addon), crafted, getLogger());
                         Files.createDirectories(getDataFolder().toPath());
                         Files.writeString(stormMarker, "Storm Staff chest persistence v1");
-                        getLogger().info("SLIMEWORKS_NATIVE_STORM_RESTART_STAGED");
+                        FuelReceiptNativeChecks.recoverBatch(this, false,
+                                () -> getLogger().info("SLIMEWORKS_NATIVE_STORM_RESTART_STAGED"));
                     }
                     return;
                 }

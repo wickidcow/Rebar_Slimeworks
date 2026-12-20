@@ -257,8 +257,8 @@ final class PoweredEmptyInstallationNativeChecks {
                                 "Reservation changed the consumer");
                         return; // Paid smelt and its later restart check own this pair.
                     }
-                    block.setType(Material.AIR, false);
-                    chunk.remove(key);
+                    // Preserve the debit-only fixture for the independent receipt set on every boot.
+                    require(((Dispenser) block.getState()).getInventory().isEmpty(), "Unexpected debit remainder");
                 });
     }
 
@@ -290,12 +290,26 @@ final class PoweredEmptyInstallationNativeChecks {
         if (stagedPin != null) {
             require(!chunk.has(witness), "Repeated smelt");
             chunk.set(witness, PersistentDataType.STRING, pin);
-        } else {
-            chunk.remove(witness);
-            chunk.remove(key);
-            load.setType(Material.AIR, false);
-            generator.setType(Material.AIR, false);
         }
+    }
+
+    static void completedBatch(World world, boolean cleanup) {
+        Block generator = target(world, Z_RESTART).getRelative(-5, 0, 0);
+        Block load = generator.getRelative(-1, 0, 0);
+        var furnace = ((Dispenser) load.getState()).getSnapshotInventory();
+        require(((Dispenser) generator.getState()).getSnapshotInventory().isEmpty(), "Fuel remains");
+        for (int slot = 0; slot < 9; slot++) {
+            var item = furnace.getItem(slot);
+            require(slot == 4 ? ItemStack.of(Material.GLASS, 8).equals(item)
+                    : item == null || item.isEmpty(), "Batch inventory drift");
+        }
+        if (!cleanup) return;
+        var chunk = generator.getChunk().getPersistentDataContainer();
+        for (var name : java.util.List.of("saved_coal_4", "saved_coal_1", "paid_smelt"))
+            chunk.remove(new NamespacedKey("slimeworksnativechecks", name));
+        load.setType(Material.AIR, false);
+        generator.setType(Material.AIR, false);
+        target(world, Z_RESTART).getRelative(-2, 0, 0).setType(Material.AIR, false);
     }
 
     private static UUID newInstallation(Block block) {

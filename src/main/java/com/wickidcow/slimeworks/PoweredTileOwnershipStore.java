@@ -135,6 +135,10 @@ final class PoweredTileOwnershipStore {
                 expected.toString().equals(keys.get(INSTALLATION, PersistentDataType.STRING)) ? state : null;
     }
 
+    private static final NamespacedKey ORDER =
+            new NamespacedKey("slimeworks", "powered_order_v1");
+    private static final NamespacedKey BATCH =
+            new NamespacedKey("slimeworks", "powered_batch_v1");
     private static final NamespacedKey SMELT =
             new NamespacedKey("slimeworks", "powered_smelt_v1");
 
@@ -150,27 +154,45 @@ final class PoweredTileOwnershipStore {
     }
 
     private static Dispenser furnaceInput(Block block, SlimeworksEnergyNetwork.Node load,
-                                         ElectricFurnace.Recipe recipe) {
+                                          ElectricFurnace.Recipe recipe, String order) {
         if (!atMachine(block, load)) return null;
-        var tile = unclaimed(block, load.installation());
-        var input = switch (recipe) {
+        var tile = order == null ? unclaimed(block, load.installation()) : batchTile(block, load);
+        if (tile == null) return null;
+        var pdc = tile.getPersistentDataContainer();
+        if (order != null && (pdc.getKeys().size() != 2 ||
+                !order.equals(pdc.get(ORDER, PersistentDataType.STRING)))) return null;
+        return exactSingle(tile, furnaceMaterial(recipe)) ? tile : null;
+    }
+
+    private static Material furnaceMaterial(ElectricFurnace.Recipe recipe) {
+        return switch (recipe) {
             case GLASS -> Material.SAND;
             case STONE -> Material.COBBLESTONE;
         };
-        return exactSingle(tile, input) ? tile : null;
     }
 
-    static boolean readyToSmelt(Block block, SlimeworksEnergyNetwork.Node load, ElectricFurnace.Recipe recipe) {
-        return furnaceInput(block, load, recipe) != null;
+    static boolean readyToSmelt(Block block, SlimeworksEnergyNetwork.Node load,
+                                ElectricFurnace.Recipe recipe, String order) {
+        return furnaceInput(block, load, recipe, order) != null;
+    }
+
+    static boolean sealOrder(Block block, SlimeworksEnergyNetwork.Node load,
+                             ElectricFurnace.Recipe recipe, String order) {
+        if (readyToSmelt(block, load, recipe, order)) return true;
+        var tile = furnaceInput(block, load, recipe, null);
+        if (tile == null) return false;
+        tile.getPersistentDataContainer().set(ORDER, PersistentDataType.STRING, order);
+        return tile.update(false, false) && readyToSmelt(block, load, recipe, order);
     }
 
     // A single snapshot replacement avoids a gap between extracting an input and
     // inserting the result. Uncertain writes never authorize a second attempt.
     static boolean smelt(Block block, ElectricFurnace.Permit permit) {
         var load = permit.load();
-        var tile = furnaceInput(block, load, permit.recipe());
+        var tile = furnaceInput(block, load, permit.recipe(), permit.pending());
         if (tile == null) return false;
         tile.getSnapshotInventory().setItem(ElectricFurnace.SLOT, ItemStack.of(furnaceOutput(permit.recipe())));
+        tile.getPersistentDataContainer().remove(ORDER);
         tile.getPersistentDataContainer().set(SMELT, PersistentDataType.STRING, permit.marker());
         if (!permit.claim() || !tile.update(false, false)) return false;
         return matchesSmelt(block, load, permit.recipe(), permit.marker());
@@ -192,6 +214,112 @@ final class PoweredTileOwnershipStore {
         return keys.getKeys().size() == 2
                 && load.installation().toString().equals(keys.get(INSTALLATION, PersistentDataType.STRING))
                 && marker.equals(keys.get(SMELT, PersistentDataType.STRING));
+    }
+
+    private static Dispenser batchTile(Block block, SlimeworksEnergyNetwork.Node node) {
+        if (!atMachine(block, node)) return null;
+        var tile = rawDispenser(block);
+        if (tile == null || tile.getLootTable() != null || tile.isLocked()
+                || !tile.getInventory().getViewers().isEmpty()
+                || !node.installation().toString().equals(
+                        tile.getPersistentDataContainer().get(INSTALLATION, PersistentDataType.STRING))) return null;
+        return tile;
+    }
+
+    private static final int QUEUE = 3;
+
+    private static int plain(ItemStack stack, Material material) {
+        if (stack == null || stack.isEmpty()) return 0;
+        int count = stack.getAmount();
+        if (stack.getType() != material || count < 1 || count > 64 || stack.hasItemMeta()) return -1;
+        return Arrays.equals(stack.serializeAsBytes(), ItemStack.of(material, count).serializeAsBytes()) ? count : -1;
+    }
+
+    private static boolean isolated(Dispenser tile, int main, int queue) {
+        var slots = tile.getSnapshotInventory();
+        if (slots.getSize() != 9 || slots.getMaxStackSize() != 64) return false;
+        for (int i = 0; i < 9; i++) {
+            if (i == main || i == queue) continue;
+            var other = slots.getItem(i);
+            if (other != null && !other.isEmpty()) return false;
+        }
+        return true;
+    }
+
+    private record Stock(Dispenser generator, Dispenser furnace, int burned, int completed, int queued) {}
+
+    private static Stock stock(Block source, Block load, PoweredFurnaceBatch batch, byte[] debit) {
+        var generator = batchTile(source, batch.source());
+        var furnace = batchTile(load, batch.load());
+        var input = batch.credit().debit().plan().input();
+        if (generator == null || furnace == null || !isolated(generator, input.slot(), -1)
+                || !isolated(furnace, ElectricFurnace.SLOT, QUEUE)) return null;
+        var fuel = generator.getPersistentDataContainer();
+        var work = furnace.getPersistentDataContainer();
+        int coal = plain(generator.getSnapshotInventory().getItem(input.slot()), Material.COAL);
+        int burned = input.count() - coal;
+        if (coal < 0 || burned < 1 || !Arrays.equals(debit, fuel.get(FUEL_DEBIT, PersistentDataType.BYTE_ARRAY))
+                || fuel.getKeys().size() != (burned == 1 ? 2 : 3)
+                || (burned > 1 && !(batch.receipt() + "/" + burned).equals(
+                        fuel.get(BATCH, PersistentDataType.STRING)))) return null;
+
+        var slots = furnace.getSnapshotInventory();
+        if (work.has(ORDER)) {
+            var order = ElectricFurnace.pending(batch.credit(), batch.load(), batch.recipe());
+            if (work.getKeys().size() != 2 || !order.equals(work.get(ORDER, PersistentDataType.STRING))
+                    || !exactSingle(furnace, furnaceMaterial(batch.recipe()))) return null;
+            return new Stock(generator, furnace, burned, 0, 0);
+        }
+        int completed = plain(slots.getItem(ElectricFurnace.SLOT), furnaceOutput(batch.recipe()));
+        int queued = plain(slots.getItem(QUEUE), furnaceMaterial(batch.recipe()));
+        if (completed < 1 || queued < 0 || completed + queued > 64
+                || !batch.receipt().equals(work.get(SMELT, PersistentDataType.STRING))
+                || work.getKeys().size() != (completed == 1 ? 2 : 3)
+                || (completed > 1 && !(batch.receipt() + "/" + completed + "/" + queued).equals(
+                        work.get(BATCH, PersistentDataType.STRING)))) return null;
+        return new Stock(generator, furnace, burned, completed, queued);
+    }
+
+    /** Each counter is saved with the inventory it describes. Never edit both
+     * carriers, restore snapshots or infer success from update() alone. */
+    static PoweredFurnaceBatch.Result advance(Block source, Block load, PoweredFurnaceBatch batch,
+            byte[] debit, java.util.function.BooleanSupplier current) {
+        var before = stock(source, load, batch, debit);
+        var blocked = PoweredFurnaceBatch.Result.BLOCKED;
+        if (before == null || !current.getAsBoolean()) return blocked;
+        var next = batch.next(before.burned(), before.completed(), before.queued());
+        int queued = before.queued();
+        Dispenser target;
+        switch (next.action()) {
+            case BURN -> {
+                target = before.generator();
+                var input = batch.credit().debit().plan().input();
+                int remaining = input.count() - next.burned();
+                target.getSnapshotInventory().setItem(input.slot(),
+                        remaining == 0 ? null : ItemStack.of(Material.COAL, remaining));
+                target.getPersistentDataContainer().set(BATCH, PersistentDataType.STRING,
+                        batch.receipt() + "/" + next.burned());
+            }
+            case RECOVER, SMELT -> {
+                target = before.furnace();
+                var work = target.getPersistentDataContainer();
+                var slots = target.getSnapshotInventory();
+                if (next.action() == PoweredFurnaceBatch.Action.RECOVER) {
+                    work.remove(ORDER);
+                    work.set(SMELT, PersistentDataType.STRING, batch.receipt());
+                } else {
+                    queued--;
+                    slots.setItem(QUEUE, queued == 0 ? null : ItemStack.of(furnaceMaterial(batch.recipe()), queued));
+                    work.set(BATCH, PersistentDataType.STRING, batch.receipt() + "/" + next.completed() + "/" + queued);
+                }
+                slots.setItem(ElectricFurnace.SLOT, ItemStack.of(furnaceOutput(batch.recipe()), next.completed()));
+            }
+            default -> { return next; }
+        }
+        if (!current.getAsBoolean() || !target.update(false, false) || !current.getAsBoolean()) return blocked;
+        var after = stock(source, load, batch, debit);
+        return after != null && after.burned() == next.burned() && after.completed() == next.completed()
+                && after.queued() == queued ? next : blocked;
     }
 
     /** Compare and edit one fresh tile snapshot after all external authority callbacks.

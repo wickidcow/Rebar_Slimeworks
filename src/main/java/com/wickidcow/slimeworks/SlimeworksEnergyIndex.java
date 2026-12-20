@@ -98,6 +98,8 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         watch.recoveredReview = review;
         watch.fenced = true;
         watch.revoke();
+        // Original fence stays revoked. Later lifecycle notifications stop continuations too.
+        watch.batchStopped = false;
         if (!attach(watch, false)) throw new IOException("Conflicting energy recovery owners");
         recoveryHolds++;
     }
@@ -126,6 +128,9 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private PostedRequest request;
         private ElectricFurnace.Request furnace;
         private ElectricFurnace.Owner furnaceOwner;
+        private boolean orderStaged;
+        private boolean batchActive;
+        private boolean batchStopped;
         private boolean revoked;
         private boolean fenced;
 
@@ -158,6 +163,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
 
         private void revoke() {
             revoked = true;
+            batchStopped = true;
             if (comparison != null) comparison.revoke();
             if (request != null) request.cancel();
             if (furnace != null) furnace.cancel();
@@ -270,6 +276,25 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         return Optional.of(hold.request);
     }
 
+    /** Seal the exact input separately, before payment. The owner must preserve this
+     * snapshot across a save boundary before requesting a worker debit. */
+    boolean stageFurnace(long tick, SlimeworksEnergyFuel.Credit credit, ElectricFurnace.Recipe recipe,
+                         ElectricFurnace.Owner owner) {
+        requireOwner();
+        if (credit == null || recipe == null || !furnaceBudget.tryAcquire(tick)) return false;
+        var hold = compareSavedFuel(tick, credit, owner, true);
+        if (hold == null || hold.batchStopped || hold.recoveredReview.paidRecipe() != null) return false;
+        var load = ElectricFurnace.consumer(credit, hold.recoveredReview.reservation());
+        if (load == null) return false;
+        try {
+            hold.orderStaged = true;
+            return owner.seal(load, recipe) && !hold.batchStopped;
+        } catch (RuntimeException unavailable) {
+            hold.batchStopped = true;
+            return false;
+        }
+    }
+
     /** A paid receipt never authorizes a second edit, including after a fresh recovery. */
     Optional<ElectricFurnace.Request> prepareFurnace(long tick, SlimeworksEnergyFuel.Credit credit,
             ElectricFurnace.Recipe recipe, ElectricFurnace.Owner owner) {
@@ -278,7 +303,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
                 || !furnaceBudget.tryAcquire(tick))
             return Optional.empty();
         var hold = compareSavedFuel(tick, credit, owner, true);
-        if (hold == null || hold.recoveredReview.paidRecipe() != null) return Optional.empty();
+        if (hold == null || hold.orderStaged || hold.recoveredReview.paidRecipe() != null) return Optional.empty();
         var load = ElectricFurnace.consumer(credit, hold.recoveredReview.reservation());
         if (load == null) return Optional.empty();
         var plan = credit.debit().plan();
@@ -288,7 +313,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         hold.furnace = request;
         hold.furnaceOwner = owner;
         try {
-            if (owner.ready(load, recipe) && request.open()) return Optional.of(request);
+            if (!hold.batchStopped && owner.sealed(load, recipe) && request.open()) return Optional.of(request);
         } catch (RuntimeException unavailable) {
             // No worker claim. Keep the component fenced until a fresh recovery.
         }
@@ -302,6 +327,36 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         var request = payment.request();
         var hold = epochs.get(request.credit.debit().plan().before().componentEpoch());
         return hold != null && hold.furnace == request && request.deliver(ownerKey, payment, hold.furnaceOwner);
+    }
+
+    /** Only a worker-verified paid snapshot can advance the closed batch. Keep its original
+     * fence in place, including on idle, cancellation and ambiguous acknowledgements. */
+    Optional<PoweredFurnaceBatch.Result> cycleFurnace(long tick, SlimeworksEnergyFuel.Credit credit,
+                                                    PoweredFurnaceBatch.Owner live) {
+        requireOwner();
+        if (closed || snapshot == null || credit == null || live == null
+                || !furnaceBudget.tryAcquire(tick) || !charge(tick, tick)) return Optional.empty();
+        var plan = credit.debit().plan();
+        var hold = epochs.get(plan.before().componentEpoch());
+        if (hold == null || hold.batchActive || hold.batchStopped || hold.comparison != null
+                || hold.request != null || hold.furnace != null || !credit.equals(hold.recoveredFuel))
+            return Optional.empty();
+        var batch = PoweredFurnaceBatch.paid(credit, hold.recoveredReview);
+        if (batch == null) return Optional.empty();
+        hold.generator = Position.of(batch.source());
+        generators.put(hold.generator, hold);
+        hold.batchActive = true;
+        try {
+            var result = live.advance(batch, () -> hold.batchActive && !hold.batchStopped && !closed);
+            if (!hold.batchStopped && result != null && result.action() != PoweredFurnaceBatch.Action.BLOCKED)
+                return Optional.of(result);
+        } catch (RuntimeException uncertain) {
+            // Never repeat an uncertain tile update in this session.
+        } finally {
+            hold.batchActive = false;
+        }
+        hold.batchStopped = true;
+        return Optional.of(PoweredFurnaceBatch.Result.BLOCKED);
     }
 
     /** Read-only recovery. Never reissue a payment even if the pre-smelt input survived. */
@@ -356,7 +411,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         if (requireReview && (hold == null || hold.recoveredReview == null)) return null;
         Watch watch;
         if (recovered) {
-            if (hold == null || hold.comparison != null || hold.request != null || hold.furnace != null ||
+            if (hold == null || hold.batchActive || hold.comparison != null || hold.request != null || hold.furnace != null ||
                     !evidence.equals(hold.recoveredFuel)) return null;
             watch = new Watch(hold.footprint, null);
             hold.comparison = watch;

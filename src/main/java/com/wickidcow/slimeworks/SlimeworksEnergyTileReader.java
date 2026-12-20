@@ -180,6 +180,7 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
             throw new IllegalArgumentException("Invalid furnace owner");
         var target = Position.of(load);
         var source = credit.debit().plan().input();
+        String order = ElectricFurnace.pending(credit, load, recipe);
         return new ElectricFurnace.Owner() {
             @Override public long revision() { return saved.revision(); }
 
@@ -198,11 +199,26 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
                         && accessible(load.x() >> 4, load.z() >> 4);
             }
 
-            @Override public boolean ready(Node node, ElectricFurnace.Recipe rule) {
+            private boolean permitted(Node node, ElectricFurnace.Recipe rule) {
                 return load.equals(node) && recipe == rule && available()
-                        && authorized.test(ledger.componentEpoch(), load) && available()
-                        && PoweredTileOwnershipStore.readyToSmelt(
-                                world.getBlockAt(load.x(), load.y(), load.z()), load, recipe);
+                        && authorized.test(ledger.componentEpoch(), load) && available();
+            }
+
+            @Override public boolean ready(Node node, ElectricFurnace.Recipe rule) {
+                if (!permitted(node, rule)) return false;
+                var block = world.getBlockAt(load.x(), load.y(), load.z());
+                return PoweredTileOwnershipStore.readyToSmelt(block, load, recipe, null)
+                        || PoweredTileOwnershipStore.readyToSmelt(block, load, recipe, order);
+            }
+
+            @Override public boolean sealed(Node node, ElectricFurnace.Recipe rule) {
+                return permitted(node, rule) && PoweredTileOwnershipStore.readyToSmelt(
+                        world.getBlockAt(load.x(), load.y(), load.z()), load, recipe, order);
+            }
+
+            @Override public boolean seal(Node node, ElectricFurnace.Recipe rule) {
+                return permitted(node, rule) && PoweredTileOwnershipStore.sealOrder(
+                        world.getBlockAt(load.x(), load.y(), load.z()), load, recipe, order);
             }
 
             @Override public ElectricFurnace.Evidence inspect(Node node, ElectricFurnace.Recipe rule, String marker) {
@@ -212,16 +228,55 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
                 var block = world.getBlockAt(load.x(), load.y(), load.z());
                 if (PoweredTileOwnershipStore.matchesSmelt(block, load, recipe, marker))
                     return ElectricFurnace.Evidence.OUTPUT_PRESENT;
-                return PoweredTileOwnershipStore.readyToSmelt(block, load, recipe)
+                return PoweredTileOwnershipStore.readyToSmelt(block, load, recipe, order)
                         ? ElectricFurnace.Evidence.INPUT_PRESENT : ElectricFurnace.Evidence.UNKNOWN;
             }
 
             @Override public boolean exchange(ElectricFurnace.Permit permit) {
-                if (!ready(permit.load(), permit.recipe())
+                if (!sealed(permit.load(), permit.recipe())
                         || !credit.debit().equals(savedDebit(source.generator(), source.slot()))
                         || !available()) return false;
                 return PoweredTileOwnershipStore.smelt(world.getBlockAt(load.x(), load.y(), load.z()), permit);
             }
+        };
+    }
+
+    PoweredFurnaceBatch.Owner batchOwner(SlimeworksEnergyFuel.Credit credit, LongSupplier slotRevision,
+            Supplier<SlimeworksEnergyFuel.Debit> persisted) throws IOException {
+        var debit = credit.debit();
+        // Check independent ledger, canonical coal and original slot ownership.
+        savedCoal(debit, slotRevision, persisted);
+        byte[] marker = SlimeworksEnergyFuel.slotMarker(debit);
+        return (batch, current) -> {
+            if (!current.getAsBoolean() || !credit.equals(batch.credit()) || revision() < 0)
+                return PoweredFurnaceBatch.Result.BLOCKED;
+            // Occupied members are authenticated by the paired snapshot below.
+            // Preserve the idle reader's fail-closed check on every external face.
+            var boundary = new SlimeworksEnergyTopology.Reader() {
+                @Override public long revision() {
+                    return current.getAsBoolean() ? SlimeworksEnergyTileReader.this.revision() : -1;
+                }
+
+                @Override public Probe probe(Position pos) {
+                    if (!current.getAsBoolean()) return Probe.unknown();
+                    var node = indexed.get(pos);
+                    if (node == null) return SlimeworksEnergyTileReader.this.probe(pos);
+                    return pos.world().equals(world.getUID()) && pos.y() >= world.getMinHeight()
+                            && pos.y() < world.getMaxHeight() && accessible(pos.x() >> 4, pos.z() >> 4)
+                            && authorized.test(ledger.componentEpoch(), node) ? Probe.node(node) : Probe.unknown();
+                }
+            };
+            var source = batch.source();
+            var load = batch.load();
+            var topology = SlimeworksEnergyTopology.discover(Position.of(source), boundary);
+            if (topology.status() != SlimeworksEnergyTopology.Status.COMPLETE || topology.nodes().size() != 2
+                    || !topology.nodes().contains(source) || !topology.nodes().contains(load)
+                    || !current.getAsBoolean() || !debit.equals(persisted.get())
+                    || slotRevision.getAsLong() != debit.revision() || boundary.revision() < 0
+                    || !current.getAsBoolean() || !accessible(source.x() >> 4, source.z() >> 4))
+                return PoweredFurnaceBatch.Result.BLOCKED;
+            return PoweredTileOwnershipStore.advance(world.getBlockAt(source.x(), source.y(), source.z()),
+                    world.getBlockAt(load.x(), load.y(), load.z()), batch, marker, current);
         };
     }
 

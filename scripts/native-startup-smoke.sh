@@ -70,7 +70,9 @@ exec 3<>minecraft.stdin
 run_phase() {
     local phase="$1"
     echo "Starting isolated Paper/Rebar validation phase: $phase"
-    java -Xms512M -Xmx2G -jar paper.jar nogui <&3 >server.log 2>&1 &
+    local cut=false
+    if [[ "$phase" == SLIMEWORKS_NATIVE_FURNACE_CUT_READY ]]; then cut=true; fi
+    java -Xms512M -Xmx2G -Dslimeworks.native.furnaceCut="$cut" -jar paper.jar nogui <&3 >server.log 2>&1 &
     SERVER_PID="$!"
     local passed=false
     for n in $(seq 1 210); do
@@ -92,6 +94,16 @@ run_phase() {
         return 1
     fi
     grep -F "$phase" server.log
+    if [[ "$cut" == true ]]; then
+        # Only the child JVM in this temporary world. Lose the unsaved output
+        # after the worker has published v6 and the owner has confirmed glass.
+        kill -KILL "$SERVER_PID"
+        local code=0
+        wait "$SERVER_PID" || code=$?
+        SERVER_PID=""
+        [[ "$code" == 137 ]]
+        return
+    fi
     echo 'stop' >&3
     for n in $(seq 1 45); do
         if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
@@ -262,7 +274,7 @@ grep -F 'SLIMEWORKS_NATIVE_ENERGY_COAL_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_ISOLATED_CREDIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_RESERVATION_RESTART_PASS' server.log
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1' server.log
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_ORDER_STAGED' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_INTAKE_OWNERSHIP_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_LIFECYCLE_GUARD_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_RECONCILIATION_PASS' server.log
@@ -271,12 +283,15 @@ grep -F 'SLIMEWORKS_NATIVE_ANCIENT_ALTAR_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_RESTART_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
+run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1' server.log
 # The default restart is complete. Reuse downloaded pinned binaries/world;
 # configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
 # Only this disposable server's configuration is changed.
 printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\nremaining-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS unresolved=0' server.log
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_CYCLES_PASS coal=4 produced=40 spent=40 left=0 glass=8' server.log
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS' server.log
 grep -F 'Villagers Rune opted in:' server.log
 grep -F 'Storm Staff opted in:' server.log
@@ -296,6 +311,7 @@ test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 test -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
 # Same world, config and installation JAR; verify saved chest before any restaging.
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MINER_ENABLED_PASS' server.log

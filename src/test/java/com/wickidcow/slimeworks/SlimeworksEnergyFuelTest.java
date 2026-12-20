@@ -1240,6 +1240,14 @@ class SlimeworksEnergyFuelTest {
             return ready && load.equals(consumer);
         }
 
+        @Override public boolean seal(Node load, ElectricFurnace.Recipe recipe) {
+            return ready(load, recipe);
+        }
+
+        @Override public boolean sealed(Node load, ElectricFurnace.Recipe recipe) {
+            return ready(load, recipe);
+        }
+
         @Override public ElectricFurnace.Evidence inspect(Node load, ElectricFurnace.Recipe recipe, String marker) {
             assertSame(owner, Thread.currentThread());
             if (writes == 0) return ElectricFurnace.Evidence.INPUT_PRESENT;
@@ -1384,6 +1392,77 @@ class SlimeworksEnergyFuelTest {
                 var changed = restarted.reviewFurnace(6, f.credit, live).orElseThrow();
                 assertEquals(ElectricFurnace.Evidence.UNKNOWN, changed.evidence());
                 assertEquals(5, changed.unresolvedUnits());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void recoverPaidOrderThenRestartAtEveryFuelAndOutputBoundary(boolean glass) throws Exception {
+        var live = new Furnace();
+        live.slot = new Input(EPOCH, GEN, 0, 7, 4, DIGEST, "slimeworks:coal", 10);
+        var f = reserveFurnace(live, "credit");
+        var recipe = glass ? ElectricFurnace.Recipe.GLASS : ElectricFurnace.Recipe.STONE;
+        try (var stage = f.recover()) {
+            assertTrue(stage.stageFurnace(1, f.credit, recipe, live));
+            assertTrue(stage.cycleFurnace(2, f.credit, (batch, current) -> fail("Not paid")).isEmpty());
+        }
+        Posted paid;
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
+            var payment = worker(() -> f.pins.debitFurnace(request));
+            paid = new Posted(f.root, f.pins, f.sealed, payment.pin(), f.credit);
+            // Stop after payment without delivering.
+        }
+        var files = authorityImages(f.pins);
+        int burned = 1, done = 0;
+        for (var step : List.of("RECOVER", "SMELT", "BURN", "SMELT", "SMELT", "BURN",
+                "SMELT", "SMELT", "BURN", "SMELT", "SMELT", "IDLE", "IDLE")) {
+            int oldBurned = burned, oldDone = done;
+            try (var reopened = paid.recover()) {
+                assertFalse(reopened.stageFurnace(0, paid.credit, recipe, live));
+                PoweredFurnaceBatch.Owner owner = (batch, current) -> {
+                    assertTrue(current.getAsBoolean());
+                    assertEquals(recipe, batch.recipe());
+                    assertEquals(OP + "/" + recipe.code + "/" + paid.pin.sha256(), batch.receipt());
+                    return batch.next(oldBurned, oldDone, oldDone == 0 ? 0 : 8 - oldDone);
+                };
+                var result = reopened.cycleFurnace(1, paid.credit, owner).orElseThrow();
+                assertEquals(step, result.action().name());
+                if (step.equals("BURN")) burned++;
+                if (step.equals("SMELT") || step.equals("RECOVER")) done++;
+                assertEquals(done, result.completed());
+                assertEquals(burned, result.burned());
+                assertEquals(10L * burned - 5L * done, result.remaining());
+                for (int i = 0; i < 1000; i++)
+                    assertTrue(reopened.cycleFurnace(1, paid.credit, owner).isEmpty());
+                reopened.inventoryChanged(Position.of(live.consumer));
+                assertTrue(reopened.cycleFurnace(2, paid.credit, owner).isEmpty());
+            }
+        }
+        assertEquals(8, done);
+        assertEquals(4, burned);
+        assertEquals(files, authorityImages(f.pins));
+    }
+
+    @Test void invalidCountsAndUncertainUpdatesStopTheBatch() throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, ElectricFurnace.Recipe.GLASS, live).orElseThrow();
+            var payment = worker(() -> f.pins.debitFurnace(request));
+            var paid = new Posted(f.root, f.pins, f.sealed, payment.pin(), f.credit);
+            try (var reopened = paid.recover()) {
+                var result = reopened.cycleFurnace(1, paid.credit, (batch, current) -> {
+                    for (var bad : List.of(batch.next(0, 1, 1), batch.next(2, 1, 1), batch.next(1, 3, 0),
+                            batch.next(1, 1, 64), batch.next(1, 0, 1), batch.next(1, 2, -1)))
+                        assertEquals(PoweredFurnaceBatch.Result.BLOCKED, bad);
+                    assertEquals(PoweredFurnaceBatch.Action.IDLE, batch.next(1, 2, 1).action());
+                    assertEquals(PoweredFurnaceBatch.Action.IDLE, batch.next(1, 1, 0).action());
+                    throw new IllegalStateException("Lost update acknowledgement");
+                }).orElseThrow();
+                assertEquals(PoweredFurnaceBatch.Result.BLOCKED, result);
+                assertTrue(reopened.cycleFurnace(2, paid.credit, (batch, current) -> fail("Retry")).isEmpty());
             }
         }
     }

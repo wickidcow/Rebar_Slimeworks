@@ -51,6 +51,8 @@ final class ElectricFurnace {
 
     interface Owner extends SlimeworksEnergyFuel.SavedOwner {
         boolean ready(Node consumer, Recipe recipe);
+        boolean seal(Node consumer, Recipe recipe);
+        boolean sealed(Node consumer, Recipe recipe);
         boolean exchange(Permit permit);
         Evidence inspect(Node consumer, Recipe recipe, String marker);
     }
@@ -122,6 +124,12 @@ final class ElectricFurnace {
         }
     }
 
+    static String pending(Credit credit, Node load, Recipe recipe) {
+        var plan = credit.debit().plan();
+        return plan.operation() + "/" + recipe.code + "/" + plan.before().componentEpoch()
+                + "/" + plan.input().generator() + "/" + load.installation();
+    }
+
     static String marker(UUID operation, Recipe recipe, String pin) {
         return operation + "/" + recipe.code + "/" + pin;
     }
@@ -139,6 +147,7 @@ final class ElectricFurnace {
 
         Node load() { return request.load; }
         Recipe recipe() { return request.recipe; }
+        String pending() { return ElectricFurnace.pending(request.credit, load(), recipe()); }
         String marker() { return ElectricFurnace.marker(request.credit.debit().plan().operation(), recipe(), pin); }
 
         boolean claim() {
