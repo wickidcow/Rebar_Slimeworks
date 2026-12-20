@@ -128,7 +128,7 @@ class SlimeworksEnergyFurnaceQueueTest {
         }
     }
 
-    @Test void disjointPairsShareOneReadAndOneFairStepWithoutPoolingFuel() throws Exception {
+    @Test void disjointPairsShareOneSubmissionAndOneFairStepPerPeriodWithoutPoolingFuel() throws Exception {
         var a = new Pair(2);
         var b = new Pair(6);
         a.pay();
@@ -158,6 +158,165 @@ class SlimeworksEnergyFurnaceQueueTest {
         }
     }
 
+    @Test void slowReviewCannotStarveAnIndependentPaidPairOrPublishAfterExpiry() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(34);
+        a.pay();
+        b.pay();
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(a.credit));
+            assertTrue(queue.enroll(b.credit));
+            assertTrue(a.start(queue, turns));
+            assertTrue(b.start(queue, turns));
+            queue.pulse(0);
+            assertEquals(1, reads.size());
+            queue.pulse(5);
+            assertEquals(2, reads.size());
+            worker(() -> { reads.removeLast().run(); return null; });
+            for (int tick = 10; tick <= 35; tick += 5) queue.pulse(tick);
+            assertEquals(new Result(Action.IDLE, 2, 4, 0), b.result);
+            assertEquals(List.of(34, 34, 34, 34, 34, 34), turns);
+            assertNull(a.result);
+            queue.pulse(600);
+            assertEquals(Result.BLOCKED, a.result);
+            assertTrue(queue.idle());
+            assertFalse(queue.enroll(new Pair(3).expected()));
+
+            // Retry with identical evidence. The old result must never satisfy this watch.
+            a.result = null;
+            assertTrue(a.start(queue, turns));
+            queue.pulse(605);
+            assertEquals(1, reads.size());
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(610);
+            assertEquals(6, turns.size());
+            assertNull(a.result);
+            assertEquals(1, reads.size());
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(615);
+            assertEquals(2, turns.getLast());
+        }
+    }
+
+    @Test void twoConcurrentCompletionsStillUseOneOwnerTurnPerPeriod() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(6);
+        a.pay();
+        b.pay();
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(a.credit));
+            assertTrue(queue.enroll(b.credit));
+            assertTrue(a.start(queue, turns));
+            assertTrue(b.start(queue, turns));
+            queue.pulse(0);
+            queue.pulse(5);
+            var first = Thread.startVirtualThread(reads.remove());
+            var second = Thread.startVirtualThread(reads.remove());
+            first.join(5000);
+            second.join(5000);
+            assertFalse(first.isAlive());
+            assertFalse(second.isAlive());
+            assertTrue(turns.isEmpty());
+            for (int tick = 10; tick <= 65; tick += 5) {
+                queue.pulse(tick);
+                queue.pulse(tick + 4);
+                assertEquals(tick / 5 - 1, turns.size());
+            }
+            assertEquals(List.of(2, 6, 2, 6, 2, 6, 2, 6, 2, 6, 2, 6), turns);
+            assertEquals(new Result(Action.IDLE, 2, 4, 0), a.result);
+            assertEquals(a.result, b.result);
+            assertTrue(queue.idle());
+        }
+    }
+
+    @Test void deadlineWinsEvenWhenTheWorkerFinishedBeforeTheLatePulse() throws Exception {
+        var a = new Pair(2);
+        a.pay();
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(a.credit));
+            assertTrue(a.start(queue, turns));
+            queue.pulse(25);
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(625);
+            assertEquals(Result.BLOCKED, a.result);
+            assertTrue(turns.isEmpty());
+            assertTrue(queue.idle());
+        }
+    }
+
+    @Test void twoStallsBoundWorkerUseEvenThroughUnloadAndRetry() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(34);
+        var c = new Pair(66);
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            for (var pair : List.of(a, b, c)) {
+                pair.credit = pair.expected();
+                assertTrue(queue.enroll(pair.credit));
+                assertTrue(pair.start(queue, turns));
+            }
+            queue.pulse(50);
+            queue.pulse(55);
+            queue.observations.chunkUnavailable(world, 0, 0);
+            queue.pulse(60);
+            assertEquals(Result.BLOCKED, a.result);
+            a.result = null;
+            assertTrue(a.start(queue, turns));
+            for (int tick = 65; tick <= 645; tick += 5) queue.pulse(tick);
+            assertNull(b.result);
+            assertNull(c.result);
+            queue.pulse(650);
+            queue.pulse(655);
+            assertEquals(Result.BLOCKED, b.result);
+            assertEquals(Result.BLOCKED, c.result);
+            assertNull(a.result);
+            queue.pulse(665);
+            assertEquals(Result.BLOCKED, a.result);
+            assertEquals(2, reads.size());
+            assertTrue(turns.isEmpty());
+            assertTrue(queue.idle());
+        }
+    }
+
+    @Test void sharedPinOrCheckpointWaitsWithoutBlockingAnUnrelatedReview() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(6);
+        var c = new Pair(10);
+        var d = new Pair(34);
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            for (var pair : List.of(a, b, c, d)) {
+                pair.credit = pair.expected();
+                assertTrue(queue.enroll(pair.credit));
+            }
+            assertTrue(a.start(queue, turns));
+            var pinAlias = new SlimeworksEnergyPins(a.pins.directory().resolve("."), Thread.currentThread());
+            assertTrue(queue.start(pinAlias, b.checkpoints, List.of(b.credit), b.credit,
+                    (batch, current) -> fail(), result -> b.result = result));
+            assertTrue(queue.start(c.pins, a.checkpoints.resolve("."), List.of(c.credit), c.credit,
+                    (batch, current) -> fail(), result -> c.result = result));
+            assertTrue(d.start(queue, turns));
+            queue.pulse(0);
+            queue.pulse(5);
+            assertEquals(2, reads.size());
+            worker(() -> { reads.removeLast().run(); return null; });
+            queue.pulse(10);
+            assertEquals(Result.BLOCKED, d.result);
+            assertNull(b.result);
+            assertNull(c.result);
+            assertEquals(1, reads.size());
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(15);
+            assertEquals(Result.BLOCKED, a.result);
+            assertEquals(1, reads.size());
+            queue.pulse(20);
+            assertEquals(2, reads.size());
+        }
+    }
+
     @Test void waitingUnloadAndLateShutdownReadCannotPublish() throws Exception {
         var a = new Pair(2);
         var b = new Pair(34);
@@ -173,16 +332,16 @@ class SlimeworksEnergyFurnaceQueueTest {
             queue.pulse(0);
             queue.observations.chunkUnavailable(world, 2, 0);
             queue.pulse(500);
+            assertEquals(Result.BLOCKED, b.result);
+            assertTrue(turns.isEmpty());
             assertEquals(1, reads.size());
             worker(() -> { reads.remove().run(); return null; });
             queue.pulse(505);
-            queue.pulse(510);
-            assertEquals(Result.BLOCKED, b.result);
             assertTrue(reads.isEmpty());
             assertEquals(List.of(2), turns);
             b.result = null;
             assertTrue(b.start(queue, turns));
-            queue.pulse(515);
+            queue.pulse(510);
             assertEquals(1, reads.size());
         }
         worker(() -> { reads.remove().run(); return null; });
