@@ -118,9 +118,58 @@ enum FuelReceiptNativeChecks {
                 FIRST.recoverPair(plugin, replay, first, null, () -> {});
                 SECOND.recoverPair(plugin, replay, second, null, () -> {});
             } else {
-                recoverAcrossUnload(plugin, chunks, first, second);
+                var beforeMove = FIRST.interruptedPayment(plugin);
+                var afterMove = SECOND.interruptedPayment(plugin);
+                Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+                    try {
+                        beforeMove.run();
+                        afterMove.run();
+                        onOwner(plugin, () -> recoverAcrossUnload(plugin, chunks, first, second));
+                    } catch (Throwable failure) {
+                        plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+                        Bukkit.getScheduler().runTask(plugin, chunks::close);
+                    }
+                });
             }
         }, done);
+    }
+
+    // The smoke script stages the two rename boundaries while Paper is stopped.
+    // Capture only the independent world evidence here. The worker never reads tiles.
+    private Completion interruptedPayment(JavaPlugin plugin) {
+        var world = Bukkit.getWorlds().getFirst();
+        var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, true);
+        var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, true);
+        var receipts = List.of(partial.expected(), empty.expected());
+        var plan = invoke(partial.debit(), "plan", new Class<?>[0]);
+        var operation = invoke(plan, "operation", new Class<?>[0]);
+        var data = plugin.getDataFolder().toPath().toAbsolutePath();
+        var authority = data.resolve("fuel-owners" + suffix);
+        var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
+                authority, Thread.currentThread());
+        return () -> {
+            var backup = data.resolve("unpaid" + suffix);
+            var original = java.util.HexFormat.of().formatHex(Files.readAllBytes(backup.resolve("active.pin")));
+            var previous = construct(type("SlimeworksEnergyRoster"), new Class<?>[]{Path.class, String.class},
+                    authority.resolve("owners.swr"), original);
+            try {
+                invoke(pins, "current", new Class<?>[0]);
+                throw new AssertionError("Ordinary recovery accepted interrupted payment");
+            } catch (AssertionError failure) {
+                if (!(failure.getCause() instanceof IOException)) throw failure;
+            }
+            var rule = type("ElectricFurnace$Recipe");
+            var glass = java.util.Arrays.stream(rule.getEnumConstants())
+                    .filter(value -> value.toString().equals("GLASS")).findFirst().orElseThrow();
+            var paid = invoke(pins, "finishInterruptedFurnace",
+                    new Class<?>[]{previous.getClass(), Path.class, List.class, UUID.class, rule, byte[].class},
+                    previous, data.resolve("fuel-receipts" + suffix), receipts, operation, glass,
+                    Files.readAllBytes(backup.resolve("owners.swr")));
+            if (!Files.readString(data.resolve("fixture-paid-pin" + suffix)).equals(invoke(paid, "sha256", new Class<?>[0]))
+                    || !paid.equals(invoke(pins, "current", new Class<?>[0])))
+                throw new AssertionError("Recovered furnace debit differs from original payment");
+            plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PIN_PASS " + name());
+        };
     }
 
     @FunctionalInterface

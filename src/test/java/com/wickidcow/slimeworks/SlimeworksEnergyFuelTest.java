@@ -1801,6 +1801,102 @@ class SlimeworksEnergyFuelTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"GLASS,false", "GLASS,true", "STONE,false", "STONE,true"})
+    void interruptedFurnaceDebitPublishesOnlyItsOriginalCharge(ElectricFurnace.Recipe recipe, boolean moved)
+            throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, moved ? "fullCredit" : "credit");
+        var original = Files.readAllBytes(f.pin.file());
+        var components = directoryImages(f.root);
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(f.credit);
+        SlimeworksEnergyRoster paid;
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
+            paid = worker(() -> f.pins.debitFurnace(request)).pin();
+        }
+        var paidBytes = Files.readAllBytes(paid.file());
+        interruptSeal(f.pins, f.pin, original, moved);
+        var restarted = new SlimeworksEnergyPins(f.pins.directory(), Thread.currentThread());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, f::recover).getCause());
+        Callable<SlimeworksEnergyRoster> finish = () ->
+                restarted.finishInterruptedFurnace(f.pin, f.root, receipts, OP, recipe, original);
+        assertThrows(IllegalStateException.class, finish::call);
+        assertSingleWinner(finish);
+        assertEquals(paid, worker(restarted::current));
+        assertArrayEquals(paidBytes, Files.readAllBytes(paid.file()));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(finish)).getCause());
+        try (var index = worker(() -> restarted.recoverReviewedFuel(paid, f.root, receipts))) {
+            var row = index.reviewSavedFuel(1, f.credit, live).orElseThrow();
+            assertEquals(recipe, row.paidRecipe());
+            assertEquals(Map.of(GEN, 5L, LOAD, 0L), row.projectedBalances());
+            assertEquals(5, index.reviewFurnace(2, f.credit, live).orElseThrow().unresolvedUnits());
+            assertTrue(index.prepareFurnace(3, f.credit, recipe, live).isEmpty());
+            assertTrue(index.preparePostedTransfer(4, 10, f.credit, live).isEmpty());
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+        assertEquals(components, directoryImages(f.root));
+        assertEquals(1, live.calls);
+        assertEquals(0, live.writes);
+        assertNull(live.slot);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"recipe", "operation", "wrongStage", "predecessor", "missingProof", "tornPin",
+            "missingMirror", "unpaid", "unrecoverable", "stale", "busyOwner", "wrongActiveRoster", "otherTick"})
+    void interruptedFurnaceDebitRequiresExactProofBeforeReplacingFiles(String fault) throws Exception {
+        var live = new Furnace();
+        if (fault.equals("unrecoverable")) live.generator = generator(10);
+        var f = reserveFurnace(live, "credit");
+        var original = Files.readAllBytes(f.pin.file());
+        var stage = f.pins.directory().resolve("next.swr");
+        var pending = f.pins.directory().resolve("next.pin");
+        var active = f.pins.directory().resolve("active.pin");
+        var reservation = f.pin.read();
+        if (fault.equals("otherTick")) {
+            // A valid allocation for the same five units, but not the one in the independent pin.
+            var row = reservation.getFirst();
+            var posted = new SlimeworksEnergyRoster.Entry(row.epoch(), row.floor(), row.installations(),
+                    row.floorState(), row.fuelDigest(), row.postedBalance(), null);
+            reservation = SlimeworksEnergyRoster.reservePosted(List.of(posted), f.credit, 10)
+                    .install(dir.resolve("other.swr")).read();
+        }
+        var candidate = SlimeworksEnergyRoster.payFurnace(reservation, EPOCH, ElectricFurnace.Recipe.GLASS)
+                .install(stage);
+        Files.write(pending, java.util.HexFormat.of().parseHex(candidate.sha256()));
+        switch (fault) {
+            case "tornPin" -> Files.write(pending, new byte[31]);
+            case "missingMirror" -> Files.delete(f.root.resolve(EPOCH + ".pending"));
+            case "stale" -> Files.write(active, new byte[32]);
+            case "wrongActiveRoster" -> Files.write(f.pin.file(), new byte[0]);
+            case "unpaid" -> {
+                Files.write(stage, original);
+                Files.write(pending, Files.readAllBytes(active));
+            }
+            case "predecessor", "recipe" -> {
+                Files.move(stage, f.pin.file(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                if (fault.equals("predecessor")) original[original.length - 1] ^= 1;
+            }
+        }
+        var proof = fault.equals("missingProof") ? null : original;
+        var operation = fault.equals("operation") ? UUID.randomUUID() : OP;
+        var recipe = fault.equals("recipe") ? ElectricFurnace.Recipe.STONE : ElectricFurnace.Recipe.GLASS;
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(fault.equals("wrongStage") ? live.saved : f.credit);
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        try (var channel = java.nio.channels.FileChannel.open(f.root.resolve(EPOCH + ".lock"),
+                java.nio.file.StandardOpenOption.WRITE);
+             var lock = fault.equals("busyOwner") ? channel.lock() : null) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                    f.pins.finishInterruptedFurnace(f.pin, f.root, receipts, operation, recipe, proof))).getCause());
+        }
+        assertEquals(authority, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, f::recover).getCause());
+        assertEquals(0, live.writes);
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"beforeRename", "afterRename", "unknownRecipe", "missingDebit", "changedPin", "truncated"})
     void uncertainFurnacePaymentsDoNotReissueWorkOrAllowReservationCompletion(String fault) throws Exception {
         var live = new Furnace();

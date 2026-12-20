@@ -278,6 +278,14 @@ Use `reviewFurnace` with a fresh reviewed index and the original saved owner. It
 
 Preserve both directories and the world for review. A replacement input could look identical to the original. Never recreate an output, refund coal or reissue energy from these observations. A later roster change can make an older delivery marker inconclusive. Interrupted v6 publication blocks ordinary recovery. No older reservation or posting completion may finish it.
 
+### Completing an interrupted furnace debit
+
+For a complete staged SWR v6 payment, stop writers and back up the world, authority and checkpoint directories together. The internal storage-worker method `finishInterruptedFurnace` requires the independently retained reservation pin and roster bytes, complete fuel receipts, operation UUID and authorized recipe. Never infer the requested recipe or the predecessor from the proposed payment. Missing proof leaves the component quarantined.
+
+Under the authority and component locks the worker verifies the mirrored fuel records, replays the allocations and checks the generator and furnace can recover as a pair. It applies the ordinary one-row payment rule to the retained roster in memory. Every entry must match the candidate. Before the roster rename it also verifies the original on disk. After the rename it checks the replacement against the staged pin. Only then can it finish publication. A torn pin, changed reservation tick, missing seal, busy lock or competing winner prevents completion.
+
+The return value is a roster pin. Completion grants no delivery permit, edits no inventory and never repeats the debit. A fresh locked review and the separate physical order checks below still apply. This method is internal and has no production startup hook.
+
 ### Automatic recovery of a paid order and closed fuel batches
 
 The earlier unsealed crash trial could establish only that sand was present. Old unsealed inputs and ambiguous charges stay on hold. Never attach a new seal to a paid row. The runner requires a locked review of the current pin and all independent fuel receipts on the worker. The owner rechecks the exact two installations, permissions, loaded faces, generation, original debit and canonical stacks. A pending seal plus its matching paid row authorizes just the original exchange. The result replaces the input and the delivery receipt replaces the seal in one furnace snapshot. A delivered job with its original receipt is already complete.
@@ -300,6 +308,8 @@ The Paper script stages two pairs 128 blocks apart in separate chunks, with inde
 
 - After charging and delivering, flush the disposable world and stop. Each furnace must reopen with exactly one glass and five units remaining.
 - After charging but before delivery, stop without flushing the exchange. Each furnace must reopen with sealed sand, refuse a foreign stack, recover its first glass once and smelt seven more under hopper contention. Check each store again after restart. On the replay boot, a synthetic unload for each chunk must veto both the dispatched and the waiting request before a fresh review.
+
+The pre-delivery fixture copies both unpaid rosters and pins before charging. After the forced JVM stop the script reconstructs the two interrupted file layouts from the actual paid bytes. The first site retains a staged roster and pin. The second has already replaced the roster. On restart ordinary reads must fail, then explicit completion must reproduce the original paid digests (`SLIMEWORKS_NATIVE_FURNACE_PIN_PASS FIRST` and `SECOND`). This simulates the rename boundaries. The stop itself occurs after both publications, so power loss during a filesystem write remains untested.
 
 The pre-delivery restart also exercises a real unload. The fixture puts hoppers around the second enrolled pair, drops only its ticket and asks Paper to unload the chunk. It waits up to 200 ticks for a matching unload event and an absent chunk. A request prepared while loaded must now fail admission. The first furnace must recover its paid glass while the second remains absent. An unexpected load event fails the check.
 

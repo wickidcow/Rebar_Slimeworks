@@ -215,6 +215,20 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
 
     // The original allocation remains recoverable. A spent row can never issue another payment.
     static Prepared payFurnace(List<Entry> entries, UUID epoch, ElectricFurnace.Recipe recipe) throws IOException {
+        var updated = paidEntries(entries, epoch, recipe);
+        return target -> writeSealed(target, updated);
+    }
+
+    // Replay the original one-row change against a separately retained reservation.
+    // A later payment must preserve every other row, including earlier payments.
+    void verifyFurnaceDebit(byte[] predecessor, List<Entry> candidate, UUID epoch, ElectricFurnace.Recipe recipe)
+            throws IOException {
+        if (!paidEntries(readPredecessor(predecessor), epoch, recipe).equals(candidate))
+            throw new IOException("Staged roster differs from the authorized furnace debit");
+    }
+
+    private static List<Entry> paidEntries(List<Entry> entries, UUID epoch, ElectricFurnace.Recipe recipe)
+            throws IOException {
         var updated = new ArrayList<>(entries);
         for (int i = 0; i < entries.size(); i++) {
             var entry = entries.get(i);
@@ -224,7 +238,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
                 throw new IOException("Missing or spent machine reservation");
             updated.set(i, new Entry(epoch, entry.floor(), entry.installations(), entry.floorState(),
                     entry.fuelDigest(), entry.postedBalance(), new Allocation(allocation.tick(), allocation.digest(), recipe)));
-            return target -> writeSealed(target, updated);
+            return List.copyOf(updated);
         }
         throw new IOException("Missing furnace owner");
     }

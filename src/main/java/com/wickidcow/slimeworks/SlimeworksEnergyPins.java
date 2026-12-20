@@ -249,7 +249,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     SlimeworksEnergyRoster finishInterruptedSeal(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, byte[] predecessor) throws IOException {
         return finishInterrupted(expected, checkpoints, receipts,
-                (entries, digests, observed) -> expected.verifySeal(predecessor, entries, digests));
+                (entries, digests, observed, reservations) -> expected.verifySeal(predecessor, entries, digests));
     }
 
     /**
@@ -270,14 +270,28 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
     private SlimeworksEnergyRoster finishCreditUpdate(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, OptionalLong transferTick) throws IOException {
-        return finishInterrupted(expected, checkpoints, receipts, (entries, digests, observed) ->
+        return finishInterrupted(expected, checkpoints, receipts, (entries, digests, observed, reservations) ->
                 SlimeworksEnergyRoster.verifyFuelPredecessor(expected.sha256(), entries,
                         uniqueCredit(observed, operation), transferTick));
     }
 
+    /** Offline only. Finish a complete staged debit without returning a delivery permit. */
+    SlimeworksEnergyRoster finishInterruptedFurnace(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, ElectricFurnace.Recipe recipe,
+            byte[] predecessor) throws IOException {
+        return finishInterrupted(expected, checkpoints, receipts, (entries, digests, observed, reservations) -> {
+            var credit = uniqueCredit(observed, operation);
+            var epoch = credit.debit().plan().before().componentEpoch();
+            if (PoweredFurnaceBatch.recoverableConsumer(credit, reservations.get(epoch)) == null)
+                throw new IOException("Unrecoverable furnace reservation");
+            expected.verifyFurnaceDebit(predecessor, entries, epoch, recipe);
+        });
+    }
+
     private interface Transition {
         void verify(List<SlimeworksEnergyRoster.Entry> entries, Map<UUID, String> digests,
-                    Map<UUID, SlimeworksEnergyFuel.Evidence> observed) throws IOException;
+                    Map<UUID, SlimeworksEnergyFuel.Evidence> observed,
+                    Map<UUID, SlimeworksEnergyTickJournal.Intent> reservations) throws IOException;
     }
 
     private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, Path checkpoints,
@@ -288,7 +302,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     (entries, digests, states, reservations) -> {
                 requireSealed(entries, digests);
                 // withFuelReceipts has already replayed every stored allocation against the sealed credit.
-                transition.verify(entries, digests, observed);
+                transition.verify(entries, digests, observed, reservations);
                 return finish.install();
             });
         });

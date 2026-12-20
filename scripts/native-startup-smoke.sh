@@ -323,13 +323,31 @@ mkdir after-exchange
 mv world plugins/SlimeworksNativeChecks after-exchange/
 mv before-exchange/world .
 mv before-exchange/SlimeworksNativeChecks plugins/
+# Keep an independent copy of each reservation before the disposable payment run.
+fixture=plugins/SlimeworksNativeChecks
+cp -a "$fixture/fuel-owners" "$fixture/unpaid"
+cp -a "$fixture/fuel-owners_second" "$fixture/unpaid_second"
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY true
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log)" -eq 2
+# Paper is stopped. Reconstruct complete staged payments from the actual paid
+# bytes, before the roster rename at the first site and after it at the second.
+for suffix in '' _second; do
+    authority="$fixture/fuel-owners$suffix"
+    test ! -e "$authority/next.pin" && test ! -e "$authority/next.swr" || exit 1
+    mv "$authority/active.pin" "$authority/next.pin"
+    cp "$fixture/unpaid$suffix/active.pin" "$authority/active.pin"
+    if [[ -z "$suffix" ]]; then
+        mv "$authority/owners.swr" "$authority/next.swr"
+        cp "$fixture/unpaid/owners.swr" "$authority/owners.swr"
+    fi
+done
 # The default restart is complete. Reuse downloaded pinned binaries/world;
 # configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
 # Only this disposable server's configuration is changed.
 printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\nremaining-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_PIN_PASS FIRST' server.log
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_PIN_PASS SECOND' server.log
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_UNLOAD_PASS' server.log)" -eq 1
 grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS unconfirmed' server.log
 grep -E 'SLIMEWORKS_NATIVE_FUEL_RESTORED coal=[34] isolated=0' server.log
