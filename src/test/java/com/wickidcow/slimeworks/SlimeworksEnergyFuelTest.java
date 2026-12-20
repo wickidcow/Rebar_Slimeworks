@@ -2083,6 +2083,10 @@ class SlimeworksEnergyFuelTest {
             assertTrue(index.preparePostedTransfer(1, 9, f.credit, live).isEmpty());
             assertEquals(2, live.savedReads);
             live.onSavedRead = () -> {};
+            assertTrue(index.preparePostedTransfer(2, 9, f.credit, live).isEmpty());
+            assertEquals(2, live.savedReads);
+        }
+        try (var index = f.recover()) {
             var request = index.preparePostedTransfer(2, 9, f.credit, live).orElseThrow();
             index.inventoryChanged(receiver);
             assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
@@ -2093,6 +2097,47 @@ class SlimeworksEnergyFuelTest {
         assertEquals(files, authorityImages(f.pins));
         assertEquals(f.pin, worker(f.pins::current));
         assertEquals(3, live.slot.count());
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"chunk", "boundary", "world", "block", "conflict", "inventory", "fuel-read"})
+    void restoredTopologyCannotRearmARevokedPosting(String notice) throws Exception {
+        var live = new Live();
+        var f = post(live, "credit");
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        try (var index = f.recover()) {
+            switch (notice) {
+                case "chunk" -> index.chunkUnavailable(WORLD, -1, 0);
+                case "boundary" -> index.chunkUnavailable(WORLD, -2, 0);
+                case "world" -> index.worldUnavailable(WORLD);
+                case "block" -> index.blockChanged(Position.of(live.generator));
+                case "conflict" -> assertTrue(index.observe(live.start()).isEmpty());
+                case "inventory" -> index.inventoryChanged(Position.of(live.consumer));
+                case "fuel-read" -> {
+                    live.onSavedRead = () -> index.fuelChanged(Position.of(live.generator));
+                    assertTrue(index.preparePostedTransfer(1, 9, f.credit, live).isEmpty());
+                    live.onSavedRead = () -> {};
+                }
+                default -> fail(notice);
+            }
+            // The same owners and amounts can be visible again after a reload.
+            assertNull(index.reviewSavedFuel(1, f.credit, live).orElseThrow().reservation());
+            int reads = live.savedReads;
+            assertTrue(index.preparePostedTransfer(2, 9, f.credit, live).isEmpty());
+            assertEquals(reads, live.savedReads);
+            assertFalse(index.watchingFuel());
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+        assertEquals(authority, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+        try (var fresh = f.recover()) {
+            var request = fresh.preparePostedTransfer(3, 9, f.credit, live).orElseThrow();
+            var reserved = worker(() -> f.pins.reservePostedTransfer(request));
+            assertNotNull(reserved.read().getFirst().allocation());
+        }
+        assertEquals(components, directoryImages(f.root));
         assertEquals(1, live.calls);
     }
 

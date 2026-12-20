@@ -12,6 +12,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -105,8 +107,8 @@ enum FuelReceiptNativeChecks {
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
         both(plugin, !restart, (chunks, first, second) -> {
-            FIRST.stageReceipts(plugin, restart, first);
-            SECOND.stageReceipts(plugin, restart, second);
+            FIRST.stageReceipts(plugin, chunks, restart, first);
+            SECOND.stageReceipts(plugin, chunks, restart, second);
         }, done);
     }
 
@@ -183,7 +185,7 @@ enum FuelReceiptNativeChecks {
         });
     }
 
-    private void stageReceipts(JavaPlugin plugin, boolean restart, Completion done) {
+    private void stageReceipts(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, boolean restart, Completion done) {
         Path root = plugin.getDataFolder().toPath().resolve("fuel-receipts" + suffix);
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 root.resolveSibling("fuel-owners" + suffix), Thread.currentThread());
@@ -249,8 +251,10 @@ enum FuelReceiptNativeChecks {
                     Object plan = invoke(partial.debit(), "plan", new Class<?>[0]);
                     Object posted = invoke(pins, "postCredit", new Class<?>[]{initial.getClass(), Path.class, List.class, UUID.class},
                             sealed, root, receipts, invoke(plan, "operation", new Class<?>[0]));
-                    Object index = invoke(pins, "recoverReviewedFuel",
+                    Supplier<Object> recover = () -> invoke(pins, "recoverReviewedFuel",
                             new Class<?>[]{initial.getClass(), Path.class, List.class}, posted, root, receipts);
+                    if (this == SECOND) verifyPostedUnload(plugin, chunks, pins, posted, recover, partial);
+                    Object index = recover.get();
                     try {
                         var request = new AtomicReference<Object>();
                         onOwner(plugin, () -> request.set(partial.transfer().prepare().apply(index).orElseThrow()));
@@ -280,6 +284,51 @@ enum FuelReceiptNativeChecks {
                 }
             });
         });
+    }
+
+    // Two views of one immutable posting straddle the same real unload. One has
+    // already issued a worker request. The other has yet to authorize spending.
+    private static void verifyPostedUnload(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, Object pins,
+                                           Object posted, Supplier<Object> recover, Trial trial) throws Exception {
+        var issued = recover.get();
+        var waiting = recover.get();
+        var lifecycle = type("SlimeworksEnergyLifecycle");
+        var signature = new Class<?>[]{issued.getClass()};
+        var issuedListener = (Listener) construct(lifecycle, signature, issued);
+        var waitingListener = (Listener) construct(lifecycle, signature, waiting);
+        var request = new AtomicReference<Object>();
+        var reloaded = new CompletableFuture<Void>();
+        try {
+            onOwner(plugin, () -> {
+                Bukkit.getPluginManager().registerEvents(issuedListener, plugin);
+                Bukkit.getPluginManager().registerEvents(waitingListener, plugin);
+                request.set(trial.transfer().prepare().apply(issued).orElseThrow());
+                chunks.unload(() -> chunks.reload(() -> reloaded.complete(null)));
+            });
+            // Only this test worker waits, with no storage locks held.
+            reloaded.get(30, TimeUnit.SECONDS);
+            try {
+                invoke(pins, "reservePostedTransfer", new Class<?>[]{request.get().getClass()}, request.get());
+                throw new AssertionError("Pre-unload transfer survived reload");
+            } catch (AssertionError failure) {
+                if (!(failure.getCause() instanceof IOException)) throw failure;
+            }
+            onOwner(plugin, () -> {
+                // prepare checks the saved debit and unchanged stock before trying to spend.
+                if (trial.transfer().prepare().apply(waiting).isPresent())
+                    throw new AssertionError("Pre-unload review authorized a new transfer");
+            });
+            if (!posted.equals(invoke(pins, "current", new Class<?>[0])))
+                throw new AssertionError("Stale transfer changed the active pin");
+            plugin.getLogger().info("SLIMEWORKS_NATIVE_POSTED_UNLOAD_PASS");
+        } finally {
+            onOwner(plugin, () -> {
+                HandlerList.unregisterAll(issuedListener);
+                HandlerList.unregisterAll(waitingListener);
+                invoke(issued, "close", new Class<?>[0]);
+                invoke(waiting, "close", new Class<?>[0]);
+            });
+        }
     }
 
     private void recoverPair(JavaPlugin plugin, boolean replay, Completion done,
