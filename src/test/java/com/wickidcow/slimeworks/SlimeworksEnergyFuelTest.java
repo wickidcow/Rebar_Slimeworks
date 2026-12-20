@@ -26,6 +26,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -1227,6 +1228,7 @@ class SlimeworksEnergyFuelTest {
         boolean ready = true;
         int writes;
         ElectricFurnace.Permit permit;
+        Runnable beforeSeal = () -> {};
         Runnable beforeWrite = () -> {};
         Runnable afterWrite = () -> {};
 
@@ -1241,6 +1243,7 @@ class SlimeworksEnergyFuelTest {
         }
 
         @Override public boolean seal(Node load, ElectricFurnace.Recipe recipe) {
+            beforeSeal.run();
             return ready(load, recipe);
         }
 
@@ -1443,6 +1446,76 @@ class SlimeworksEnergyFuelTest {
         assertEquals(8, done);
         assertEquals(4, burned);
         assertEquals(files, authorityImages(f.pins));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fuel", "input", "close", "saved"})
+    void sealedOrderStaysWatchedAcrossOwnerCallbackAndSaveHandoff(String event) throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        var recipe = ElectricFurnace.Recipe.GLASS;
+        try (var index = f.recover()) {
+            assertFalse(index.watchingInventories());
+            live.beforeSeal = () -> {
+                assertTrue(index.watchingInventories());
+                assertTrue(index.watchingFuel());
+                switch (event) {
+                    case "fuel" -> index.fuelChanged(Position.of(live.generator));
+                    case "input" -> index.inventoryChanged(Position.of(live.consumer));
+                    case "close" -> index.close();
+                    case "saved" -> { }
+                    default -> fail(event);
+                }
+            };
+            assertEquals(event.equals("saved"), index.stageFurnace(1, f.credit, recipe, live));
+            live.beforeSeal = () -> fail("Second seal");
+            if (event.equals("saved")) {
+                assertTrue(index.reviewSavedFuel(2, f.credit, live).isPresent());
+                assertTrue(index.watchingFuel());
+                assertTrue(index.watchingInventories());
+            }
+            assertFalse(index.stageFurnace(3, f.credit, recipe, live));
+            assertTrue(index.prepareFurnace(4, f.credit, recipe, live).isEmpty());
+            assertEquals(0, live.writes);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"review", "mismatch", "during", "close"})
+    void batchReviewPreservesRoutingAndNeverRevivesAnEarlierVisit(String mode) throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        Posted paid;
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, ElectricFurnace.Recipe.GLASS, live).orElseThrow();
+            var payment = worker(() -> f.pins.debitFurnace(request));
+            paid = new Posted(f.root, f.pins, f.sealed, payment.pin(), f.credit);
+        }
+        try (var index = paid.recover()) {
+            var visits = new ArrayList<BooleanSupplier>();
+            PoweredFurnaceBatch.Owner owner = (batch, current) -> {
+                for (var old : visits) assertFalse(old.getAsBoolean());
+                visits.add(current);
+                assertTrue(current.getAsBoolean());
+                return batch.next(1, 1, 0);
+            };
+            assertTrue(index.cycleFurnace(1, paid.credit, owner).isPresent());
+            assertFalse(visits.getFirst().getAsBoolean());
+            assertTrue(index.cycleFurnace(2, paid.credit, owner).isPresent());
+            assertFalse(visits.getLast().getAsBoolean());
+            switch (mode) {
+                case "review" -> assertTrue(index.reviewFurnace(3, paid.credit, live).isPresent());
+                case "mismatch" -> live.saved = null;
+                case "during" -> live.onSavedRead = () -> index.fuelChanged(Position.of(live.generator));
+                case "close" -> live.onSavedRead = index::close;
+                default -> fail(mode);
+            }
+            if (!mode.equals("review")) assertTrue(index.reviewSavedFuel(3, paid.credit, live).isEmpty());
+            assertEquals(!mode.equals("close"), index.watchingInventories());
+            if (mode.equals("review") || mode.equals("mismatch")) index.fuelChanged(Position.of(live.generator));
+            assertTrue(index.cycleFurnace(4, paid.credit, owner).isEmpty());
+            assertEquals(2, visits.size());
+        }
     }
 
     @Test void invalidCountsAndUncertainUpdatesStopTheBatch() throws Exception {

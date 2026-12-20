@@ -292,7 +292,14 @@ mkdir before-exchange
 cp -a world plugins/SlimeworksNativeChecks before-exchange/
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1' server.log
+# Test idle protection when Paper skips InventoryMoveItemEvent. Restore the
+# disposable defaults before testing active burns with normal event delivery.
+cp config/paper-world-defaults.yml furnace-defaults.yml
+sed -i 's/^  disable-move-event: false$/  disable-move-event: true/' config/paper-world-defaults.yml
+grep -Fx '  disable-move-event: true' config/paper-world-defaults.yml
 run_phase SLIMEWORKS_NATIVE_FURNACE_AFTER_DONE
+mv furnace-defaults.yml config/paper-world-defaults.yml
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_AFTER_PASS' server.log
 mkdir after-exchange
 mv world plugins/SlimeworksNativeChecks after-exchange/
@@ -306,6 +313,8 @@ grep -F 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log
 printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\nremaining-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS unresolved=0' server.log
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_GUARD_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_CYCLES_PASS coal=4 produced=40 spent=40 left=0 glass=8' server.log
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS' server.log
 grep -F 'Villagers Rune opted in:' server.log
@@ -326,6 +335,7 @@ test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 test -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
 # Same world, config and installation JAR; verify saved chest before any restaging.
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log

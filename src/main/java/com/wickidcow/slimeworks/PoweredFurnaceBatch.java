@@ -23,16 +23,22 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
     }
 
     static PoweredFurnaceBatch paid(Credit credit, SlimeworksEnergyPins.FuelReview row) {
-        if (row == null || row.paidRecipe() == null || credit.before() != 0) return null;
+        if (row == null || row.paidRecipe() == null) return null;
         var plan = credit.debit().plan();
         var source = plan.before().nodes().get(plan.input().generator());
         var load = ElectricFurnace.consumer(credit, row.reservation());
-        if (load == null || !row.operation().equals(plan.operation()) || !source.world().equals(load.world())
-                || (source.x() >> 4) != (load.x() >> 4) || (source.z() >> 4) != (load.z() >> 4)
-                || Math.abs(source.x() - load.x()) + Math.abs(source.y() - load.y())
-                   + Math.abs(source.z() - load.z()) != 1 || plan.input().count() > 64) return null;
+        if (!row.operation().equals(plan.operation()) || !pair(credit, source, load)) return null;
         return new PoweredFurnaceBatch(credit, source, load, row.paidRecipe(),
                 ElectricFurnace.marker(row.operation(), row.paidRecipe(), row.rosterSha256()));
+    }
+
+    static boolean pair(Credit credit, Node source, Node load) {
+        return credit.before() == 0 && credit.units() == COAL_UNITS
+                && "slimeworks:coal".equals(credit.debit().plan().input().rule())
+                && load != null && load.demand() == COST && source.world().equals(load.world())
+                && (source.x() >> 4) == (load.x() >> 4) && (source.z() >> 4) == (load.z() >> 4)
+                && Math.abs(source.x() - load.x()) + Math.abs(source.y() - load.y())
+                   + Math.abs(source.z() - load.z()) == 1;
     }
 
     /** Counts include the original coal and the prepaid job. Never debit that job again. */

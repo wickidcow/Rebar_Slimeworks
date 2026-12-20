@@ -271,6 +271,18 @@ The shared runner accepts one enrolled pair, one step every five ticks, at most 
 
 The Paper script forks the stopped fixture with its sealed order into two private worlds with separate ledgers. It kills the first child JVM after the v6 charge and one confirmed in-memory exchange. Either the sealed sand or the delivered glass can reach disk. Recovery must finish with exactly one glass. It kills the other child after payment and before the exchange. That restart must find the sealed sand. The test checks refusal with a foreign stack, automatic completion with five units left, seven additional smelts and a second restart with eight glass, four coal consumed and zero remaining SW-EU. Initial save evidence, authorization and external slot generation are fixture inputs. A process kill cannot qualify power failure, independent world restores, multiplayer hopper contention, live protection hooks or high-load TPS.
 
+### Protecting an enrolled furnace pair
+
+Only the native fixture enrolls an independently described generator and its adjacent furnace. The owner checks both physical installation IDs in their already loaded chunk before starting any storage work. One guard protects just those addresses for the plugin lifetime, including blocked and idle intervals. Another enrollment cannot displace the pair. The guard has no authority to generate fuel credit, deliver an item or retire a machine.
+
+Paper hopper lookup excludes both targets, including a redirected dispenser. This also works with `hopper.disable-move-event` enabled. The move handler covers other insertion and extraction paths. Normal inventory events use the inventory type and location without opening containers or decoding tile contents. Player opens, clicks, drags, creative block picks, redstone, break and replacement attempts are denied for the enrolled pair. An orphaned energy receipt also blocks manual crafting, including a receipt of unknown type.
+
+The runner attaches its observation watch before the storage worker starts. An unload or unexpected uncancelled mutation can veto that handoff. A later review cannot displace the generator watch, and a callback from an earlier visit cannot become valid on another tick. Ending the run leaves the guard installed. External plugins that write directly without firing events must still participate in slot generation tracking.
+
+The disposable Paper test runs real extraction hoppers below both carriers, an insertion hopper above the generator, and an unprotected control. It requires attempted searches in all three directions, no exposed target, unchanged control item count after transfer, and exact final furnace inventory. The idle phase runs with move events disabled. The batch phase uses normal settings. Another test sends an unload notice only to the enrolled listener before the storage callback, then requires a fresh successful recovery.
+
+A separate local Paper 26.3 test used two connected protocol clients during a batch. Two use packets, two break packets, twenty server-side inventory opens and twenty server-side break attempts were denied. An ordinary dispenser still opened and broke normally. The batch reached eight glass with no remaining coal or SW-EU. This isolated test ran without Rebar or a claims plugin. Live startup before enrollment, plugin shutdown with outstanding work, malicious or silent writes, and production-scale hopper costs remain release gates.
+
 An isolated Paper 26.3 timing check repeatedly reviewed one loaded, paid pair with no players. After 40 warm-up ticks, 200 one-review ticks took 0.896 ms at the median, 1.601 ms at p95 and 8.207 ms at the maximum. This measures the review callback including fixture reflection, excluding disk work. Four reviews together had reached 16.888 ms in an earlier run. Use a shared index, keep reviews out of any recurring tick loop and profile under real load before activation.
 
 ### Completing an interrupted transfer reservation
@@ -312,7 +324,7 @@ Unload and block notices cover the same footprint as a transfer. For a fuel-only
 
 Only `cancelFuel` that wins before the storage worker claims the submission can release a prepared watch. After a claim, even an I/O failure leaves the component blocked. Only the admitting index can recheck a staged proposal, once. A successful recheck does not authorize consumption or credit. Closing the index discards in-memory watches and leaves all disk evidence in place. Preserve any `.pending` file for reconciliation.
 
-The two-boot Paper fixture delivers synthetic transfer, dispense and chunk unload events to a temporary listener on the saved coal fixture. JUnit separately exercises the worker handoff, conflicting transfers and failed staging with real files. Actual hopper movement, player access and crash recovery during a physical debit remain unverified.
+The two-boot Paper fixture delivers synthetic transfer, dispense and chunk unload events to a temporary listener on the saved coal fixture. JUnit separately exercises the worker handoff, conflicting transfers and failed staging with real files. See the separate [enrolled furnace checks](#protecting-an-enrolled-furnace-pair) for real hopper and player trials. Recovery during the original physical fuel debit remains unverified.
 
 ## Reservation lifecycle events
 

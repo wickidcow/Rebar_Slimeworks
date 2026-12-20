@@ -129,7 +129,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private ElectricFurnace.Request furnace;
         private ElectricFurnace.Owner furnaceOwner;
         private boolean orderStaged;
-        private boolean batchActive;
+        private Object batchVisit;
         private boolean batchStopped;
         private boolean revoked;
         private boolean fenced;
@@ -283,11 +283,17 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         requireOwner();
         if (credit == null || recipe == null || !furnaceBudget.tryAcquire(tick)) return false;
         var hold = compareSavedFuel(tick, credit, owner, true);
-        if (hold == null || hold.batchStopped || hold.recoveredReview.paidRecipe() != null) return false;
+        if (hold == null || hold.orderStaged || hold.batchStopped || hold.recoveredReview.paidRecipe() != null)
+            return false;
         var load = ElectricFurnace.consumer(credit, hold.recoveredReview.reservation());
         if (load == null) return false;
+        // Keep both carriers watched from before seal() through the save handoff,
+        // even if the owner cannot acknowledge the tile update.
+        var plan = credit.debit().plan();
+        hold.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
+        generators.put(hold.generator, hold);
+        hold.orderStaged = true;
         try {
-            hold.orderStaged = true;
             return owner.seal(load, recipe) && !hold.batchStopped;
         } catch (RuntimeException unavailable) {
             hold.batchStopped = true;
@@ -338,22 +344,25 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
                 || !furnaceBudget.tryAcquire(tick) || !charge(tick, tick)) return Optional.empty();
         var plan = credit.debit().plan();
         var hold = epochs.get(plan.before().componentEpoch());
-        if (hold == null || hold.batchActive || hold.batchStopped || hold.comparison != null
+        if (hold == null || hold.batchVisit != null || hold.batchStopped || hold.comparison != null
                 || hold.request != null || hold.furnace != null || !credit.equals(hold.recoveredFuel))
             return Optional.empty();
         var batch = PoweredFurnaceBatch.paid(credit, hold.recoveredReview);
         if (batch == null) return Optional.empty();
         hold.generator = Position.of(batch.source());
         generators.put(hold.generator, hold);
-        hold.batchActive = true;
+        // A retained callback must stay invalid even inside a later visit to this pair.
+        var visit = new Object();
+        hold.batchVisit = visit;
         try {
-            var result = live.advance(batch, () -> hold.batchActive && !hold.batchStopped && !closed);
+            var result = live.advance(batch, () -> Thread.currentThread() == owner
+                    && hold.batchVisit == visit && !hold.batchStopped && !closed);
             if (!hold.batchStopped && result != null && result.action() != PoweredFurnaceBatch.Action.BLOCKED)
                 return Optional.of(result);
         } catch (RuntimeException uncertain) {
             // Never repeat an uncertain tile update in this session.
         } finally {
-            hold.batchActive = false;
+            hold.batchVisit = null;
         }
         hold.batchStopped = true;
         return Optional.of(PoweredFurnaceBatch.Result.BLOCKED);
@@ -411,8 +420,8 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         if (requireReview && (hold == null || hold.recoveredReview == null)) return null;
         Watch watch;
         if (recovered) {
-            if (hold == null || hold.batchActive || hold.comparison != null || hold.request != null || hold.furnace != null ||
-                    !evidence.equals(hold.recoveredFuel)) return null;
+            if (hold == null || hold.batchVisit != null || hold.comparison != null || hold.request != null
+                    || hold.furnace != null || !evidence.equals(hold.recoveredFuel)) return null;
             watch = new Watch(hold.footprint, null);
             hold.comparison = watch;
         } else {
@@ -422,7 +431,9 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         }
         try {
             watch.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
-            generators.put(watch.generator, watch);
+            // A staged or cycling hold already forwards revocation to its comparison.
+            // Borrow the route only when empty. Cleanup removes this watch by identity.
+            generators.putIfAbsent(watch.generator, watch);
             if (!plan.matchesSaved(debit, watch.guard(owner), owner, () -> !watch.revoked)) return null;
             return hold == null ? watch : hold;
         } finally {
@@ -453,7 +464,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
 
     boolean watchingInventories() {
         requireOwner();
-        // Dormant recovery holds only need inventory events during a comparison or posted request.
+        // Active comparisons, staged orders, requests and batches retain a generator route.
         return epochs.size() > recoveryHolds || !generators.isEmpty();
     }
 

@@ -1,5 +1,7 @@
 package com.wickidcow.slimeworks.nativetest;
 
+import io.papermc.paper.event.block.BlockPreDispenseEvent;
+import io.papermc.paper.event.player.PlayerPickBlockEvent;
 import org.bukkit.ExplosionResult;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -12,10 +14,13 @@ import org.bukkit.event.Event;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.inventory.HopperInventorySearchEvent;
 import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
@@ -23,6 +28,7 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
@@ -104,7 +110,7 @@ final class PoweredMachineLifecycleNativeChecks {
         require(!unrelated.isCancelled(), "Unowned virtual inventories were blocked");
 
         var place = new BlockPlaceEvent(pending, pending.getState(), escrow,
-                ItemStack.of(Material.DISPENSER), player, true);
+                ItemStack.of(Material.DISPENSER), player, true, EquipmentSlot.HAND);
         invoke(guard, "onPlace", BlockPlaceEvent.class, place);
         require(place.isCancelled(), "Replacement placement discarded owned tile");
 
@@ -130,6 +136,16 @@ final class PoweredMachineLifecycleNativeChecks {
             var ordinaryBreak = new BlockBreakEvent(ordinary, player);
             invoke(guard, "onBreak", BlockBreakEvent.class, ordinaryBreak);
             require(!ordinaryBreak.isCancelled(), "Guard blocked ordinary dispenser break");
+
+            for (String suffix : List.of("fuel_debit", "order", "smelt", "batch")) {
+                var orphan = (Dispenser) ordinary.getState();
+                var key = new NamespacedKey("slimeworks", "powered_" + suffix + "_v1");
+                orphan.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, -1);
+                require(orphan.update(false, false) && inspect(ordinary).equals("PROTECTED"),
+                        "Unknown energy receipt was available to manual crafting");
+                orphan.getPersistentDataContainer().remove(key);
+                require(orphan.update(false, false), "Unable to reset disposable receipt");
+            }
 
             var ordinaryDispense = new BlockDispenseEvent(ordinary,
                     ItemStack.of(Material.STONE), new Vector());
@@ -161,6 +177,54 @@ final class PoweredMachineLifecycleNativeChecks {
                 Arrays.equals(beforeEscrow, snapshot(escrowInv)),
                 "Lifecycle guard altered reserved ingredients");
         logger.info("SLIMEWORKS_NATIVE_POWERED_LIFECYCLE_GUARD_PASS (break, redstone, hopper, GUI, explosion, piston and corrupt marker)");
+    }
+
+    // Exercise the actual enrolled guard on both participants. Do not broadcast
+    // synthetic player events to unrelated server listeners.
+    static void verifyPair(Object guard, Block furnace) {
+        var who = player();
+        var external = org.bukkit.Bukkit.createInventory(null, 9);
+        for (var block : List.of(furnace, furnace.getRelative(BlockFace.EAST))) {
+            var carrier = inventory(block);
+            var before = snapshot(carrier);
+            var screen = view(carrier, who);
+            var open = new InventoryOpenEvent(screen);
+            invoke(guard, "onOpen", InventoryOpenEvent.class, open);
+            var shift = new InventoryClickEvent(screen, InventoryType.SlotType.CONTAINER, 10,
+                    ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY);
+            invoke(guard, "onClick", InventoryClickEvent.class, shift);
+            var swap = new InventoryClickEvent(screen, InventoryType.SlotType.CONTAINER, 4,
+                    ClickType.NUMBER_KEY, InventoryAction.HOTBAR_SWAP, 2);
+            invoke(guard, "onClick", InventoryClickEvent.class, swap);
+            var drag = new InventoryDragEvent(screen, null, ItemStack.of(Material.STONE), false,
+                    Map.of(4, ItemStack.of(Material.STONE)));
+            invoke(guard, "onDrag", InventoryDragEvent.class, drag);
+            var pick = new PlayerPickBlockEvent(who, block, ItemStack.of(Material.DISPENSER), true, 0, 0);
+            invoke(guard, "onPick", PlayerPickBlockEvent.class, pick);
+            require(open.isCancelled() && shift.isCancelled() && swap.isCancelled()
+                    && drag.isCancelled() && pick.isCancelled(), "Protected machine access was allowed");
+
+            var redstone = new BlockPreDispenseEvent(block, ItemStack.of(Material.COAL), 4);
+            invoke(guard, "onPreDispense", BlockPreDispenseEvent.class, redstone);
+            var broken = new BlockBreakEvent(block, who);
+            invoke(guard, "onBreak", BlockBreakEvent.class, broken);
+            var other = block.getRelative(BlockFace.NORTH);
+            var multi = new BlockMultiPlaceEvent(List.of(other.getState(), block.getState()),
+                    other, ItemStack.of(Material.DISPENSER), who, true, EquipmentSlot.HAND);
+            invoke(guard, "onPlace", BlockPlaceEvent.class, multi);
+            require(redstone.isCancelled() && broken.isCancelled() && !broken.isDropItems()
+                    && multi.isCancelled(), "Protected block change escaped");
+
+            var push = new InventoryMoveItemEvent(external, ItemStack.of(Material.COAL), carrier, true);
+            var pull = new InventoryMoveItemEvent(carrier, ItemStack.of(Material.COAL), external, false);
+            invoke(guard, "onMove", InventoryMoveItemEvent.class, push);
+            invoke(guard, "onMove", InventoryMoveItemEvent.class, pull);
+            var redirect = new HopperInventorySearchEvent(carrier,
+                    HopperInventorySearchEvent.ContainerType.SOURCE, other, other);
+            invoke(guard, "onSearch", HopperInventorySearchEvent.class, redirect);
+            require(push.isCancelled() && pull.isCancelled() && redirect.getInventory() == null
+                    && Arrays.equals(before, snapshot(carrier)), "Automation changed the pair");
+        }
     }
 
     private static String inspect(Block block) {

@@ -7,6 +7,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.Dispenser;
 import org.bukkit.block.TileState;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.Arrays;
@@ -141,6 +142,12 @@ final class PoweredTileOwnershipStore {
             new NamespacedKey("slimeworks", "powered_batch_v1");
     private static final NamespacedKey SMELT =
             new NamespacedKey("slimeworks", "powered_smelt_v1");
+
+    // A damaged tile may have lost its installation ID. Never pass its remaining
+    // receipt or reserved stock to a manual crafting recipe.
+    static boolean hasEnergyReceipt(PersistentDataContainer data) {
+        return data.has(FUEL_DEBIT) || data.has(ORDER) || data.has(SMELT) || data.has(BATCH);
+    }
 
     private static boolean atMachine(Block block, SlimeworksEnergyNetwork.Node load) {
         return load.world().equals(block.getWorld().getUID()) && load.x() == block.getX()
