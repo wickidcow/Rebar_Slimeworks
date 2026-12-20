@@ -60,3 +60,10 @@ miner-talismans:
 # and representative server performance are measured. Restart to change.
 remaining-talismans:
   enabled: false
+
+# Staging only. When Slimefun is installed, unrestricted startup is refused.
+# See docs/coexistence.md. This mode replaces normal gameplay with a read-only check.
+coexistence:
+  enabled: false
+  world: Slimeworks_Test
+  world-uuid: ''

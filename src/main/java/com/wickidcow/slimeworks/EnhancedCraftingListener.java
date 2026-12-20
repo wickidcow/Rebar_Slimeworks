@@ -38,11 +38,7 @@ import java.util.logging.Logger;
  * are still required before treating this as production-verified.
  */
 public final class EnhancedCraftingListener implements Listener {
-    private static final GridPattern GOLD_PAN = new GridPattern(
-            "minecraft:stone", "minecraft:bowl", "minecraft:stone",
-            "minecraft:stone", "minecraft:stone", "minecraft:stone",
-            null, null, null
-    );
+    private static final GridPattern GOLD_PAN = CoexistencePolicy.GOLD_PAN;
 
     private static final String COMPRESSED_CARBON_ID = "slimeworks:compressed_carbon";
     private static final GridPattern CARBON_CHUNK = new GridPattern(

@@ -8,11 +8,18 @@ authors:
 website: https://github.com/wickidcow/Rebar_Slimeworks
 dependencies:
   server:
+    Slimefun:
+      required: false
+      load: BEFORE
+      join-classpath: false
     Rebar:
       required: true
       load: BEFORE
       join-classpath: true
 permissions:
+  slimeworks.coexistence.preview:
+    default: false
+    description: Check a Gold Pan pattern in the dedicated read-only preview world
   slimeworks.machine.place:
     default: false
     description: Future powered machine placement; requires one live protection provider (currently inactive)

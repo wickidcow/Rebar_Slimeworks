@@ -46,8 +46,9 @@ public final class SlimeworksPlugin extends JavaPlugin implements RebarAddon {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
-        registerWithRebar();
         saveDefaultConfig();
+        if (CoexistencePreview.installOrStop(this)) return;
+        registerWithRebar();
         boolean rainbowPreview = RainbowShapePreview.admit(this);
         SlimeworksItems items = new SlimeworksItems(this);
         items.register();
