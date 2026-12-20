@@ -103,11 +103,13 @@ enum FuelReceiptNativeChecks {
     }
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
-        both(plugin, (site, finish) -> site.stageReceipts(plugin, restart, finish), done);
+        PoweredEmptyInstallationNativeChecks.whenDebitChunkReady(plugin,
+                () -> both(plugin, (site, finish) -> site.stageReceipts(plugin, restart, finish), done));
     }
 
     static void recoverBatch(JavaPlugin plugin, boolean replay, Completion done) {
-        both(plugin, (site, finish) -> site.recoverPair(plugin, replay, finish), done);
+        PoweredEmptyInstallationNativeChecks.whenDebitChunkReady(plugin,
+                () -> both(plugin, (site, finish) -> site.recoverPair(plugin, replay, finish), done));
     }
 
     private static void both(JavaPlugin plugin, java.util.function.BiConsumer<FuelReceiptNativeChecks, Completion> start,

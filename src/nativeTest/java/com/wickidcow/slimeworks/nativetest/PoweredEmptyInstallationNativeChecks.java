@@ -198,6 +198,26 @@ final class PoweredEmptyInstallationNativeChecks {
         logger.info("SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_RESTART_PASS (saved owner, no claim, old token rejected)");
     }
 
+    // A fresh test JVM may start outside the saved fixture chunk. Ask Paper for
+    // that single existing chunk before taking the shared ticket. Never generate it.
+    static void whenDebitChunkReady(org.bukkit.plugin.java.JavaPlugin plugin, Runnable start) {
+        World world = org.bukkit.Bukkit.getWorlds().getFirst();
+        int x = X >> 4, z = Z_RESTART >> 4;
+        if (world.isChunkLoaded(x, z)) {
+            start.run();
+            return;
+        }
+        world.getChunkAtAsync(x, z, false).thenAccept(chunk -> {
+            if (!org.bukkit.Bukkit.isPrimaryThread() || chunk == null || !plugin.isEnabled()
+                    || chunk.getWorld() != world || chunk.getX() != x || chunk.getZ() != z)
+                throw new AssertionError("Saved debit fixture unavailable");
+            start.run();
+        }).exceptionally(failure -> {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+            return null;
+        });
+    }
+
     // Both debit tiles, the consumer and all their faces lie inside this one fixture chunk.
     // Do not acquire a ticket for a missing chunk or remove another test's ticket.
     static Runnable retainDebitChunk(World world, org.bukkit.plugin.java.JavaPlugin plugin) {
