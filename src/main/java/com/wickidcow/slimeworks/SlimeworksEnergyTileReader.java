@@ -168,6 +168,13 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
         };
     }
 
+    ElectricFurnace.SavedOrder savedOrder(SlimeworksEnergyFuel.Credit credit, UUID consumer,
+            String reservation, LongSupplier slotRevision, Supplier<SlimeworksEnergyFuel.Debit> persisted) {
+        if (!Bukkit.isPrimaryThread()) return null;
+        return ElectricFurnace.capture(credit, consumer, reservation,
+                recipe -> furnace(credit, consumer, recipe, slotRevision, persisted));
+    }
+
     /** A paid smelt is restricted to one loaded generator and one isolated furnace.
      * No other topology reader accepts occupied consumers. */
     ElectricFurnace.Owner furnace(SlimeworksEnergyFuel.Credit credit, UUID consumer,

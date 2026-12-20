@@ -134,6 +134,14 @@ enum FuelReceiptNativeChecks {
         }, done);
     }
 
+    private static Object savedOrder(Trial partial, String reservation, long revision) {
+        var transfer = partial.transfer();
+        return invoke(transfer.reader(), "savedOrder",
+                new Class<?>[]{partial.expected().getClass(), UUID.class, String.class, LongSupplier.class, Supplier.class},
+                partial.expected(), transfer.consumer(), reservation, (LongSupplier) () -> revision,
+                (Supplier<Object>) partial::debit);
+    }
+
     // The smoke script simulates interruption before pin creation and after roster replacement while Paper is stopped.
     // Capture only the independent world evidence here. The worker never reads tiles.
     private Completion interruptedPayment(JavaPlugin plugin) {
@@ -141,8 +149,6 @@ enum FuelReceiptNativeChecks {
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, true);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, true);
         var receipts = List.of(partial.expected(), empty.expected());
-        var plan = invoke(partial.debit(), "plan", new Class<?>[0]);
-        var operation = invoke(plan, "operation", new Class<?>[0]);
         var data = plugin.getDataFolder().toPath().toAbsolutePath();
         var authority = data.resolve("fuel-owners" + suffix);
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
@@ -152,21 +158,21 @@ enum FuelReceiptNativeChecks {
             throw new AssertionError("Missing saved reservation chunk");
         var original = load.getChunk().getPersistentDataContainer().get(key("reserved_roster_v5"), PersistentDataType.STRING);
         if (original == null) throw new AssertionError("Missing independent reservation pin");
+        if (savedOrder(partial, original, 13L) != null)
+            throw new AssertionError("Stale generator revision accepted");
+        var order = savedOrder(partial, original, 12L);
+        if (order == null) throw new AssertionError("Saved furnace order missing");
+        plugin.getLogger().info("SLIMEWORKS_NATIVE_SAVED_ORDER_PASS " + name());
         return () -> {
-            var previous = construct(type("SlimeworksEnergyRoster"), new Class<?>[]{Path.class, String.class},
-                    authority.resolve("owners.swr"), original);
             try {
                 invoke(pins, "current", new Class<?>[0]);
                 throw new AssertionError("Ordinary recovery accepted interrupted payment");
             } catch (AssertionError failure) {
                 if (!(failure.getCause() instanceof IOException)) throw failure;
             }
-            var rule = type("ElectricFurnace$Recipe");
-            var glass = java.util.Arrays.stream(rule.getEnumConstants())
-                    .filter(value -> value.toString().equals("GLASS")).findFirst().orElseThrow();
-            var paid = invoke(pins, "finishRecordedFurnace",
-                    new Class<?>[]{previous.getClass(), Path.class, List.class, UUID.class, rule, Path.class},
-                    previous, data.resolve("fuel-receipts" + suffix), receipts, operation, glass, data);
+            var paid = invoke(pins, "finishSavedFurnace",
+                    new Class<?>[]{order.getClass(), Path.class, List.class, Path.class},
+                    order, data.resolve("fuel-receipts" + suffix), receipts, data);
             if (!Files.readString(data.resolve("fixture-paid-pin" + suffix)).equals(invoke(paid, "sha256", new Class<?>[0]))
                     || !paid.equals(invoke(pins, "current", new Class<?>[0])))
                 throw new AssertionError("Recovered furnace debit differs from original payment");
@@ -230,6 +236,8 @@ enum FuelReceiptNativeChecks {
             }, 30L);
         });
         chunks.unload(() -> {
+            if (savedOrder(partial, "ab".repeat(32), 12L) != null)
+                throw new AssertionError("Read an order from an unloaded furnace");
             if (stale.getAsBoolean()) throw new AssertionError("Unloaded furnace admitted to storage queue");
             chunks.requireAbsent();
             FIRST.recoverPair(plugin, false, first, null, reload);
@@ -549,6 +557,8 @@ enum FuelReceiptNativeChecks {
                 inventory.setItem(8, null);
             });
             onOwner(plugin, () -> {
+                if (savedOrder(partial, "ab".repeat(32), 12L) != null)
+                    throw new AssertionError("Plain sand without an order seal accepted");
                 if (!(boolean) invoke(index, "stageFurnace",
                         new Class<?>[]{long.class, partial.expected().getClass(), rule, type("ElectricFurnace$Owner")},
                         (long) Bukkit.getCurrentTick(), partial.expected(), glass, owner.get()))

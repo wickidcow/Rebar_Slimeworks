@@ -57,6 +57,53 @@ final class ElectricFurnace {
         Evidence inspect(Node consumer, Recipe recipe, String marker);
     }
 
+    @FunctionalInterface
+    interface OrderReader {
+        Owner forRecipe(Recipe recipe) throws IOException;
+    }
+
+    /** Immutable restart evidence only. No tile, callback or delivery permit travels to storage. */
+    static final class SavedOrder {
+        final Credit credit;
+        final Recipe recipe;
+        final String reservation;
+
+        private SavedOrder(Credit credit, Recipe recipe, String reservation) {
+            this.credit = credit;
+            this.recipe = recipe;
+            this.reservation = reservation;
+        }
+    }
+
+    // Quiescent restart only. The owner supplies the saved reservation independently of
+    // the worker files. Neither plain input nor the proposed payment selects a recipe.
+    static SavedOrder capture(Credit credit, UUID consumer, String reservation, OrderReader reader) {
+        if (credit == null || consumer == null || reservation == null || reservation.length() != 64
+                || !reservation.matches("[0-9a-f]{64}")) return null;
+        var plan = credit.debit().plan();
+        var nodes = plan.before().nodes();
+        var load = nodes.get(consumer);
+        if (nodes.size() != 2 || load == null || load.kind() != Kind.CONSUMER
+                || !PoweredFurnaceBatch.pair(credit, nodes.get(plan.input().generator()), load)) return null;
+        try {
+            Recipe selected = null;
+            Owner owner = null;
+            for (var recipe : Recipe.values()) {
+                var view = reader.forRecipe(recipe);
+                if (!view.sealed(load, recipe)) continue;
+                if (selected != null) return null;
+                selected = recipe;
+                owner = view;
+            }
+            if (owner == null || !plan.matchesSaved(credit.debit(), owner, owner, () -> true)
+                    || !owner.sealed(load, selected) || owner.revision() != plan.before().topologyRevision())
+                return null;
+            return new SavedOrder(credit, selected, reservation);
+        } catch (IOException | RuntimeException unavailable) {
+            return null;
+        }
+    }
+
     // A reservation for another consumer, capacitor or mixed load cannot pay for a smelt.
     static Node consumer(Credit credit, Intent intent) {
         var plan = credit.debit().plan();

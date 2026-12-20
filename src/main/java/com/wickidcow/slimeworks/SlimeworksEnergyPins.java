@@ -280,6 +280,21 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                         uniqueCredit(observed, operation), transferTick));
     }
 
+    /** Complete storage publication only. Physical delivery still needs a fresh owner review. */
+    SlimeworksEnergyRoster finishSavedFurnace(ElectricFurnace.SavedOrder order, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, Path proofs) throws IOException {
+        requireWorker();
+        if (order == null || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS)
+            throw new IOException("Missing saved order or invalid receipt count");
+        var observed = observations(receipts);
+        var operation = order.credit.debit().plan().operation();
+        if (!order.credit.equals(uniqueCredit(observed, operation)))
+            throw new IOException("Saved furnace order belongs to a different credit");
+        var expected = new SlimeworksEnergyRoster(directory.toRealPath().resolve("owners.swr"), order.reservation);
+        return finishRecordedFurnace(expected, checkpoints, List.copyOf(observed.values()),
+                operation, order.recipe, proofs);
+    }
+
     /** Read the worker's retained reservation. The caller must independently supply the pin and order. */
     SlimeworksEnergyRoster finishRecordedFurnace(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, ElectricFurnace.Recipe recipe,

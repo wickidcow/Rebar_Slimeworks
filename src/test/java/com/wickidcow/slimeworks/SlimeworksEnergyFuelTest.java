@@ -1405,6 +1405,7 @@ class SlimeworksEnergyFuelTest {
 
     private static final class Furnace extends Live implements ElectricFurnace.Owner {
         boolean ready = true;
+        java.util.function.Predicate<ElectricFurnace.Recipe> sealMatches = recipe -> true;
         int writes;
         ElectricFurnace.Permit permit;
         Runnable beforeSeal = () -> {};
@@ -1427,7 +1428,7 @@ class SlimeworksEnergyFuelTest {
         }
 
         @Override public boolean sealed(Node load, ElectricFurnace.Recipe recipe) {
-            return ready(load, recipe);
+            return ready(load, recipe) && sealMatches.test(recipe);
         }
 
         @Override public ElectricFurnace.Evidence inspect(Node load, ElectricFurnace.Recipe recipe, String marker) {
@@ -1890,6 +1891,91 @@ class SlimeworksEnergyFuelTest {
         assertEquals(components, directoryImages(f.root));
         assertEquals(0, live.writes);
         assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unsealed", "ambiguous", "changedSeal", "noDebit", "lostDebit", "changedGeneration",
+            "unloaded", "changedConsumer", "wrongId", "invalidPin", "unavailable", "denied"})
+    void savedOrderRequiresOneStableSealAndTheOriginalSavedGenerator(String fault) throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        live.beforeSeal = () -> fail("Restart must not create a seal");
+        live.sealMatches = recipe -> recipe == ElectricFurnace.Recipe.GLASS;
+        switch (fault) {
+            case "unsealed" -> live.sealMatches = recipe -> false;
+            case "ambiguous" -> live.sealMatches = recipe -> true;
+            case "changedSeal" -> live.during = () -> live.sealMatches = recipe -> false;
+            case "noDebit" -> live.saved = null;
+            case "lostDebit" -> live.during = () -> live.saved = null;
+            case "changedGeneration" -> live.during = () -> live.revision++;
+            case "unloaded" -> live.loaded = false;
+            case "changedConsumer" -> live.during = () -> live.consumer = null;
+            case "denied" -> live.sealMatches = recipe -> { throw new IllegalStateException(); };
+        }
+        var id = fault.equals("wrongId") ? GEN : LOAD;
+        var pin = fault.equals("invalidPin") ? "z".repeat(64) : f.pin.sha256();
+        assertNull(ElectricFurnace.capture(f.credit, id, pin, rule -> {
+            if (fault.equals("unavailable") && rule == ElectricFurnace.Recipe.STONE) throw new IOException();
+            return live;
+        }));
+        assertEquals(authority, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+        assertEquals(1, live.calls);
+        assertEquals(0, live.writes);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GLASS,false", "GLASS,true", "STONE,false", "STONE,true"})
+    void savedOrderBindsRecipeCreditAndReservationBeforePublication(ElectricFurnace.Recipe recipe, boolean moved)
+            throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        var original = Files.readAllBytes(f.pin.file());
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(f.credit);
+        SlimeworksEnergyRoster paid;
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
+            paid = worker(() -> f.pins.debitFurnace(request, dir)).pin();
+        }
+        interruptSeal(f.pins, f.pin, original, moved);
+        if (!moved) Files.delete(f.pins.directory().resolve("next.pin"));
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        live.sealMatches = rule -> rule != recipe;
+        var mismatch = ElectricFurnace.capture(f.credit, LOAD, f.pin.sha256(), rule -> live);
+        assertNotNull(mismatch);
+        live.sealMatches = rule -> rule == recipe;
+        var stale = ElectricFurnace.capture(f.credit, LOAD, f.sealed.sha256(), rule -> live);
+        // A different physical debit can name the same operation. Checking the UUID alone
+        // would publish the staged payment using the original worker receipts.
+        var debit = f.credit.debit();
+        var plan = debit.plan();
+        live.saved = new Debit(new Plan(plan.before(), OP, plan.tick() + 1, plan.input()),
+                debit.revision(), debit.remaining(), debit.unitSha256());
+        var other = ElectricFurnace.capture(SlimeworksEnergyFuel.Credit.forDebit(live.saved),
+                LOAD, f.pin.sha256(), rule -> live);
+        assertNotNull(other);
+        live.saved = debit;
+        var order = ElectricFurnace.capture(f.credit, LOAD, f.pin.sha256(), rule -> live);
+        assertNotNull(order);
+        assertEquals(recipe, order.recipe);
+        assertThrows(IllegalStateException.class, () -> f.pins.finishSavedFurnace(order, f.root, receipts, dir));
+        for (var invalid : List.of(stale, mismatch, other)) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                    f.pins.finishSavedFurnace(invalid, f.root, receipts, dir))).getCause());
+        }
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                f.pins.finishSavedFurnace(order, f.root, List.of(f.credit.debit()), dir))).getCause());
+        assertEquals(authority, authorityImages(f.pins));
+        Callable<SlimeworksEnergyRoster> finish = () -> f.pins.finishSavedFurnace(order, f.root, receipts, dir);
+        assertSingleWinner(finish);
+        assertEquals(paid, worker(f.pins::current));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(finish)).getCause());
+        assertEquals(components, directoryImages(f.root));
+        assertEquals(1, live.calls);
+        assertEquals(0, live.writes);
     }
 
     @ParameterizedTest
