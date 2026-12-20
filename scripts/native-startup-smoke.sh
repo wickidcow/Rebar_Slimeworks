@@ -291,7 +291,7 @@ grep -F 'SLIMEWORKS_NATIVE_ENERGY_COAL_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_ISOLATED_CREDIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_RESERVATION_RESTART_PASS' server.log
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_ORDER_STAGED' server.log
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_ORDER_STAGED' server.log)" -eq 2
 grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS seed' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_INTAKE_OWNERSHIP_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_LIFECYCLE_GUARD_PASS' server.log
@@ -305,7 +305,7 @@ test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 mkdir before-exchange
 cp -a world plugins/SlimeworksNativeChecks before-exchange/
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1' server.log
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1' server.log)" -eq 2
 # Test idle protection when Paper skips InventoryMoveItemEvent. Restore the
 # disposable defaults before testing active burns with normal event delivery.
 cp config/paper-world-defaults.yml furnace-defaults.yml
@@ -316,13 +316,13 @@ grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS saved' server.log
 grep -F 'SLIMEWORKS_NATIVE_FUEL_RESTORED coal=3 isolated=10' server.log
 mv furnace-defaults.yml config/paper-world-defaults.yml
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS' server.log
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_AFTER_PASS' server.log
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_AFTER_PASS' server.log)" -eq 2
 mkdir after-exchange
 mv world plugins/SlimeworksNativeChecks after-exchange/
 mv before-exchange/world .
 mv before-exchange/SlimeworksNativeChecks plugins/
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY true
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log)" -eq 2
 # The default restart is complete. Reuse downloaded pinned binaries/world;
 # configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
 # Only this disposable server's configuration is changed.
@@ -330,10 +330,10 @@ printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-t
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
 grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS unconfirmed' server.log
 grep -E 'SLIMEWORKS_NATIVE_FUEL_RESTORED coal=[34] isolated=0' server.log
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS unresolved=0' server.log
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS unresolved=0' server.log)" -eq 2
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_GUARD_PASS' server.log
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_CYCLES_PASS coal=4 produced=40 spent=40 left=0 glass=8' server.log
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_CYCLES_PASS coal=4 produced=40 spent=40 left=0 glass=8' server.log)" -eq 2
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS' server.log
 grep -F 'Villagers Rune opted in:' server.log
 grep -F 'Storm Staff opted in:' server.log
@@ -353,8 +353,8 @@ test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 test -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
 # Same world, config and installation JAR; verify saved chest before any restaging.
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS' server.log
-grep -F 'SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS' server.log
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS' server.log)" -eq 2
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS' server.log)" -eq 2
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MINER_ENABLED_PASS' server.log

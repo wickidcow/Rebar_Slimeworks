@@ -282,9 +282,18 @@ The generator starts at zero and the two adjacent carriers must share a chunk. S
 
 Each extra burn saves the decremented coal and cumulative burn count together on the generator. A smelt saves its input decrement, output increment and cumulative completion count together on the furnace. Each continuation rederives the balance from ten units per coal less five per completed job, including the first payment once. Only an empty buffer with queued work and an audited full admission permits another burn. A saved burn without its next smelt leaves ten units to use first. Missing, modified or mismatched evidence stops the runner. Never roll back an uncertain write.
 
-The shared runner accepts one enrolled pair, one step every five ticks, at most 96 visits. It stops on idle or uncertainty. There are no chunk tickets, catch-up loops, storage waits on the owner or background scans in the runner. Furnace work shares the one-attempt index budget inside the four-attempt component cap. Native tests alone retain the fixture chunk.
+### Scheduling independent furnace pairs
 
-The Paper script forks the stopped fixture with its sealed order into two private worlds with separate ledgers. The first child JVM flushes its disposable world after the v6 charge and one confirmed exchange. Recovery must finish with exactly one glass. It kills the other child after payment and before the exchange. That restart must find the sealed sand. The test checks refusal with a foreign stack, automatic completion with five units left, seven additional smelts and a second restart with eight glass, four coal consumed and zero remaining SW-EU. Initial save evidence, authorization and external slot generation are fixture inputs. A process kill cannot qualify power failure, independent world restores, multiplayer hopper contention, live protection hooks or high-load TPS.
+The inactive runner accepts up to four disjoint generator and furnace pairs per plugin. Enrollment reserves each operation, component epoch, installation UUID and address until disable. No carrier may occupy a neighbor's observed face. Pairs may share empty space on their boundaries. Each pair retains its own paid order, physical stacks, receipts and remaining SW-EU. The runner never pools their balances.
+
+One lifecycle listener watches all queued pairs from admission. One timer runs while work is pending. Every five ticks it can start one asynchronous roster review and visit one ready pair. Only one roster read may be in flight. A delayed read holds up later reads while ready pairs continue in round-robin order. There is no catch-up after a missed tick. Each batch has at most 96 visits, including its terminal observation. Idle or uncertain work leaves the queue with its protection and payment fence intact. Shutdown revokes all watches. A late worker result cannot start a new visit.
+
+The Paper script stages two pairs eight blocks apart vertically in the same retained test chunk, with separate checkpoint directories, pin files and chunk witnesses. Both must finish before each phase advances. The script forks the stopped world after sealing both orders and tests two JVM stops.
+
+- After charging and delivering, flush the disposable world and stop. Each furnace must reopen with exactly one glass and five units remaining.
+- After charging but before delivery, stop without flushing the exchange. Each furnace must reopen with sealed sand, refuse a foreign stack, recover its first glass once and smelt seven more under hopper contention. Check each store again after restart. A synthetic unload between dispatch and handoff must veto both pairs before a fresh review.
+
+Only the native fixture retains a chunk ticket. Initial save evidence, authorization and external slot generation are fixture inputs. Process termination cannot qualify power loss, independent world restores, live protection hooks or high-load TPS.
 
 ### Protecting an enrolled furnace pair
 

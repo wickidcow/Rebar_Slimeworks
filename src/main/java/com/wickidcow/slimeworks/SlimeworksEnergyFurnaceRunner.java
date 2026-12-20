@@ -10,36 +10,35 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
 
-import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Internal, explicitly enrolled owner only. Protection lasts for the installation,
+ * Internal, explicitly enrolled pairs only. Protection lasts for the installation,
  * including while idle or quarantined. No discovery, chunk tickets or catch-up.
  */
 final class SlimeworksEnergyFurnaceRunner implements Listener {
     private static SlimeworksEnergyFurnaceRunner enrolled;
     private final JavaPlugin plugin;
-    private final Credit credit;
-    private final PoweredMachineLifecycleGuard protection;
-    private final SlimeworksEnergyIndex observations = new SlimeworksEnergyIndex();
-    private final SlimeworksEnergyLifecycle lifecycle = new SlimeworksEnergyLifecycle(observations);
-    private SlimeworksEnergyIndex.Watch active;
+    private final List<PoweredMachineLifecycleGuard> protections = new ArrayList<>();
+    private final SlimeworksEnergyFurnaceQueue queue;
+    private final SlimeworksEnergyLifecycle lifecycle;
+    private BukkitTask timer;
 
-    private SlimeworksEnergyFurnaceRunner(JavaPlugin plugin, Credit credit, Node source, Node load) {
+    private SlimeworksEnergyFurnaceRunner(JavaPlugin plugin) {
         this.plugin = plugin;
-        this.credit = credit;
-        protection = new PoweredMachineLifecycleGuard(source, load);
+        queue = new SlimeworksEnergyFurnaceQueue(task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task));
+        lifecycle = new SlimeworksEnergyLifecycle(queue.observations);
     }
 
     /** Server-side expectation, supplied before dispatching even the first storage job.
      * Only a fresh physical match may protect addresses. No payment authority is issued. */
     static PoweredMachineLifecycleGuard enroll(JavaPlugin plugin, Credit credit) {
-        if (!Bukkit.isPrimaryThread() || !plugin.isEnabled() || credit == null || enrolled != null)
+        if (!Bukkit.isPrimaryThread() || !plugin.isEnabled() || credit == null || (enrolled != null && enrolled.plugin != plugin))
             return null;
         var plan = credit.debit().plan();
         var nodes = plan.before().nodes();
@@ -47,16 +46,27 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
         var source = nodes.get(plan.input().generator());
         var load = nodes.values().stream().filter(n -> n.kind() == Kind.CONSUMER).findFirst().orElse(null);
         if (!PoweredFurnaceBatch.pair(credit, source, load) || !installed(source) || !installed(load)) return null;
-        var owner = new SlimeworksEnergyFurnaceRunner(plugin, credit, source, load);
+        boolean first = enrolled == null;
+        var owner = first ? new SlimeworksEnergyFurnaceRunner(plugin) : enrolled;
+        var guard = new PoweredMachineLifecycleGuard(source, load);
         var events = Bukkit.getPluginManager();
         try {
-            events.registerEvents(owner.protection, plugin);
-            events.registerEvents(owner.lifecycle, plugin);
-            events.registerEvents(owner, plugin);
+            if (first) {
+                events.registerEvents(owner.lifecycle, plugin);
+                events.registerEvents(owner, plugin);
+            }
+            events.registerEvents(guard, plugin);
+            if (!owner.queue.enroll(credit)) {
+                HandlerList.unregisterAll(guard);
+                if (first) owner.close();
+                return null;
+            }
+            owner.protections.add(guard);
             enrolled = owner;
-            return owner.protection;
+            return guard;
         } catch (RuntimeException unavailable) {
-            owner.close();
+            HandlerList.unregisterAll(guard);
+            if (first) owner.close();
             throw unavailable;
         }
     }
@@ -80,9 +90,11 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
     }
 
     private void close() {
-        observations.close();
+        stopTimer();
+        queue.close();
         HandlerList.unregisterAll(lifecycle);
-        HandlerList.unregisterAll(protection);
+        for (var guard : protections) HandlerList.unregisterAll(guard);
+        protections.clear();
         HandlerList.unregisterAll(this);
         if (enrolled == this) enrolled = null;
     }
@@ -90,64 +102,32 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
     static boolean start(JavaPlugin plugin, SlimeworksEnergyPins pins, Path checkpoints,
             List<Evidence> receipts, Credit credit, PoweredFurnaceBatch.Owner live,
             Consumer<PoweredFurnaceBatch.Result> done) {
-        if (!Bukkit.isPrimaryThread() || !plugin.isEnabled() || pins.owner() != Thread.currentThread()
-                || live == null || done == null || credit == null) return false;
-        var owner = enrolled;
-        if (owner == null || owner.plugin != plugin || owner.active != null || !owner.credit.equals(credit)
-                || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS) return false;
-        var immutable = List.copyOf(receipts);
-        if (!immutable.contains(credit)) return false;
-        // Watch the pair and every neighboring face before the worker handoff.
-        var watch = owner.observations.observe(credit.debit().plan().before()).orElseThrow();
-        owner.active = watch;
-        try {
-            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-                SlimeworksEnergyIndex recovered;
-                try {
-                    recovered = pins.recoverReviewedFuel(pins.current(), checkpoints, immutable);
-                } catch (IOException | RuntimeException failure) {
-                    Bukkit.getScheduler().runTask(plugin, () -> owner.finish(done, PoweredFurnaceBatch.Result.BLOCKED));
-                    return;
-                }
-                Bukkit.getScheduler().runTask(plugin, () -> owner.run(recovered, watch, live, done));
-            });
-            return true;
-        } catch (RuntimeException unavailable) {
-            owner.observations.discard(watch);
-            owner.active = null;
+        if (!Bukkit.isPrimaryThread() || !plugin.isEnabled() || enrolled == null || enrolled.plugin != plugin)
             return false;
+        var owner = enrolled;
+        if (owner.timer == null) {
+            try {
+                owner.timer = Bukkit.getScheduler().runTaskTimer(plugin, owner::pulse, 1,
+                        SlimeworksEnergyFurnaceQueue.PERIOD);
+            } catch (RuntimeException unavailable) {
+                return false;
+            }
         }
+        boolean accepted = owner.queue.start(pins, checkpoints, receipts, credit, live, done);
+        if (owner.queue.idle()) owner.stopTimer();
+        return accepted;
     }
 
-    private void run(SlimeworksEnergyIndex index, SlimeworksEnergyIndex.Watch watch,
-            PoweredFurnaceBatch.Owner live, Consumer<PoweredFurnaceBatch.Result> done) {
-        PoweredFurnaceBatch.Owner guarded = (batch, current) -> live.advance(batch,
-                () -> current.getAsBoolean() && active == watch && !watch.revoked());
+    private void pulse() {
         try {
-            new BukkitRunnable() {
-                // At most 64 outputs, 31 further burns and a terminal observation.
-                private int left = 96;
-
-                @Override public void run() {
-                    var result = watch.revoked() ? PoweredFurnaceBatch.Result.BLOCKED
-                            : index.cycleFurnace(Bukkit.getCurrentTick(), credit, guarded)
-                                    .orElse(PoweredFurnaceBatch.Result.BLOCKED);
-                    if (!watch.revoked() && result.action() != PoweredFurnaceBatch.Action.IDLE
-                            && result.action() != PoweredFurnaceBatch.Action.BLOCKED && --left > 0) return;
-                    cancel();
-                    index.close();
-                    finish(done, watch.revoked() || left == 0 ? PoweredFurnaceBatch.Result.BLOCKED : result);
-                }
-            }.runTaskTimer(plugin, 1, 5);
-        } catch (RuntimeException failure) {
-            index.close();
-            finish(done, PoweredFurnaceBatch.Result.BLOCKED);
+            queue.pulse(Integer.toUnsignedLong(Bukkit.getCurrentTick()));
+        } finally {
+            if (queue.idle()) stopTimer();
         }
     }
 
-    private void finish(Consumer<PoweredFurnaceBatch.Result> done, PoweredFurnaceBatch.Result result) {
-        observations.discard(active);
-        active = null;
-        done.accept(result);
+    private void stopTimer() {
+        if (timer != null) timer.cancel();
+        timer = null;
     }
 }

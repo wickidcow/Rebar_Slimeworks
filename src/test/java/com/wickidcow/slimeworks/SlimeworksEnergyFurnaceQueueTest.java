@@ -1,0 +1,253 @@
+package com.wickidcow.slimeworks;
+
+import com.wickidcow.slimeworks.PoweredFurnaceBatch.Action;
+import com.wickidcow.slimeworks.PoweredFurnaceBatch.Result;
+import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Credit;
+import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Debit;
+import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Input;
+import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Plan;
+import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Kind;
+import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
+import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
+import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Probe;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SlimeworksEnergyFurnaceQueueTest {
+    @TempDir Path root;
+    private final UUID world = UUID.randomUUID();
+    private final ArrayDeque<Runnable> reads = new ArrayDeque<>();
+
+    private static <T> T worker(Callable<T> call) throws Exception {
+        var task = new FutureTask<>(call);
+        Thread.startVirtualThread(task);
+        return task.get(5, TimeUnit.SECONDS);
+    }
+
+    // Real independent store and pin files. Only physical inventory and authorization are simulated.
+    private final class Pair implements SlimeworksEnergyFuel.Owner, ElectricFurnace.Owner {
+        final UUID epoch = UUID.randomUUID(), operation = UUID.randomUUID();
+        final Node source, load;
+        final Input coal;
+        final Path checkpoints;
+        final SlimeworksEnergyPins pins;
+        Debit saved;
+        Credit credit;
+        int burned = 1, completed;
+        Result result;
+
+        Pair(int x) throws Exception {
+            source = new Node(UUID.randomUUID(), world, x, 64, 4, Kind.GENERATOR, 0, 20, 0, 5, 0, 0);
+            load = new Node(UUID.randomUUID(), world, x + 1, 64, 4, Kind.CONSUMER, 0, 0, 0, 0, 5, 0);
+            coal = new Input(epoch, source.installation(), 0, 7, 2, "ab".repeat(32), "slimeworks:coal", 10);
+            checkpoints = Files.createDirectory(root.resolve(epoch.toString()));
+            pins = new SlimeworksEnergyPins(root.resolve("pins-" + epoch), Thread.currentThread());
+        }
+
+        private SlimeworksEnergyTickJournal.State state() {
+            return SlimeworksEnergyTickJournal.initialize(epoch,
+                    SlimeworksEnergyTopology.discover(Position.of(source), this));
+        }
+
+        Credit expected() {
+            return Credit.forDebit(new Debit(new Plan(state(), operation, 8, coal), 8, 1, coal.unitSha256()));
+        }
+
+        @Override public long revision() { return 17; }
+        @Override public Probe probe(Position p) {
+            if (Position.of(source).equals(p)) return Probe.node(source);
+            if (Position.of(load).equals(p)) return Probe.node(load);
+            return Probe.empty();
+        }
+        @Override public Input fuel(UUID generator) { return saved == null ? coal : null; }
+        @Override public Debit compareAndDebit(SlimeworksEnergyStore.DebitPermit permit) {
+            assertTrue(permit.claim());
+            return saved = new Debit(permit.plan(), 8, 1, coal.unitSha256());
+        }
+        @Override public Debit savedDebit(UUID generator, int slot) {
+            return generator.equals(source.installation()) && slot == 0 ? saved : null;
+        }
+        @Override public boolean ready(Node n, ElectricFurnace.Recipe recipe) { return load.equals(n); }
+        @Override public boolean seal(Node n, ElectricFurnace.Recipe recipe) { return ready(n, recipe); }
+        @Override public boolean sealed(Node n, ElectricFurnace.Recipe recipe) { return ready(n, recipe); }
+        @Override public boolean exchange(ElectricFurnace.Permit permit) { return fail("Premature exchange"); }
+        @Override public ElectricFurnace.Evidence inspect(Node n, ElectricFurnace.Recipe recipe, String marker) {
+            return ElectricFurnace.Evidence.INPUT_PRESENT;
+        }
+
+        void pay() throws Exception {
+            var before = state();
+            worker(() -> pins.provision(List.of(before)));
+            try (var index = new SlimeworksEnergyIndex(); var store = SlimeworksEnergyStore.create(checkpoints, before)) {
+                var hold = store.reserveFuel(index.prepareFuel(before, operation, 8, coal, this).orElseThrow());
+                assertTrue(index.debitFuel(8, hold, this));
+                assertEquals(saved, store.recordFuelDebit(hold));
+                assertTrue(index.confirmFuelSave(9, hold, this));
+                credit = store.recordFuelCredit(hold);
+            }
+            var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit);
+            var sealed = worker(() -> pins.sealFuel(pins.current(), checkpoints, receipts));
+            var posted = worker(() -> pins.postCredit(sealed, checkpoints, receipts, operation));
+            try (var index = worker(() -> pins.recoverReviewedFuel(posted, checkpoints, receipts))) {
+                var request = index.preparePostedTransfer(1, 9, credit, this).orElseThrow();
+                worker(() -> pins.reservePostedTransfer(request));
+            }
+            try (var index = worker(() -> pins.recoverReviewedFuel(pins.current(), checkpoints, receipts))) {
+                var request = index.prepareFurnace(1, credit, ElectricFurnace.Recipe.GLASS, this).orElseThrow();
+                worker(() -> pins.debitFurnace(request));
+            }
+        }
+
+        boolean start(SlimeworksEnergyFurnaceQueue queue, List<Integer> turns) {
+            return queue.start(pins, checkpoints, List.of(credit), credit, (batch, current) -> {
+                assertSame(pins.owner(), Thread.currentThread());
+                assertTrue(current.getAsBoolean());
+                assertEquals(credit, batch.credit());
+                assertEquals(load, batch.load());
+                turns.add(source.x());
+                var step = batch.next(burned, completed, completed == 0 ? 0 : 4 - completed);
+                burned = step.burned();
+                completed = step.completed();
+                return step;
+            }, outcome -> {
+                assertNull(result);
+                result = outcome;
+            });
+        }
+    }
+
+    @Test void disjointPairsShareOneReadAndOneFairStepWithoutPoolingFuel() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(6);
+        a.pay();
+        b.pay();
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(a.credit));
+            assertTrue(queue.enroll(b.credit));
+            assertTrue(a.start(queue, turns));
+            assertTrue(b.start(queue, turns));
+            for (long tick = 0; tick < 80 && !queue.idle(); tick += 5) {
+                int before = turns.size();
+                queue.pulse(tick);
+                if (!reads.isEmpty()) {
+                    assertEquals(1, reads.size());
+                    worker(() -> { reads.remove().run(); return null; });
+                }
+                queue.pulse(tick);
+                queue.pulse(tick + 4);
+                assertTrue(turns.size() <= before + 1);
+                if (tick < 15) assertFalse(a.start(queue, turns));
+            }
+            assertTrue(queue.idle());
+            assertEquals(List.of(2, 2, 6, 2, 6, 2, 6, 2, 6, 2, 6, 6), turns);
+            assertEquals(new Result(Action.IDLE, 2, 4, 0), a.result);
+            assertEquals(a.result, b.result);
+        }
+    }
+
+    @Test void waitingUnloadAndLateShutdownReadCannotPublish() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(34);
+        a.pay();
+        b.pay();
+        var turns = new ArrayList<Integer>();
+        var queue = new SlimeworksEnergyFurnaceQueue(reads::add);
+        try (queue) {
+            assertTrue(queue.enroll(a.credit));
+            assertTrue(queue.enroll(b.credit));
+            assertTrue(a.start(queue, turns));
+            assertTrue(b.start(queue, turns));
+            queue.pulse(0);
+            queue.observations.chunkUnavailable(world, 2, 0);
+            queue.pulse(500);
+            assertEquals(1, reads.size());
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(505);
+            queue.pulse(510);
+            assertEquals(Result.BLOCKED, b.result);
+            assertTrue(reads.isEmpty());
+            assertEquals(List.of(2), turns);
+            b.result = null;
+            assertTrue(b.start(queue, turns));
+            queue.pulse(515);
+            assertEquals(1, reads.size());
+        }
+        worker(() -> { reads.remove().run(); return null; });
+        queue.pulse(520);
+        assertTrue(queue.idle());
+        assertNull(a.result);
+        assertNull(b.result);
+        assertEquals(List.of(2, 2), turns);
+    }
+
+    @Test void failedReviewDoesNotReleaseTheGuardOrStopAnotherPaidPair() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(6);
+        a.credit = a.expected(); // No matching pin or payment on disk.
+        b.pay();
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(a.credit));
+            assertTrue(queue.enroll(b.credit));
+            assertTrue(a.start(queue, turns));
+            assertTrue(b.start(queue, turns));
+            queue.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(5);
+            assertEquals(Result.BLOCKED, a.result);
+            assertFalse(queue.enroll(new Pair(3).expected()));
+            worker(() -> { reads.remove().run(); return null; });
+            for (int tick = 10; tick <= 35; tick += 5) queue.pulse(tick);
+            assertEquals(List.of(6, 6, 6, 6, 6, 6), turns);
+            assertEquals(new Result(Action.IDLE, 2, 4, 0), b.result);
+            assertTrue(queue.idle());
+        }
+    }
+
+    @Test void revokeWhileAdvancingInvalidatesTheLiveClaimAndDoesNotRepeatIt() throws Exception {
+        var a = new Pair(2);
+        a.pay();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(a.credit));
+            assertTrue(queue.start(a.pins, a.checkpoints, List.of(a.credit), a.credit, (batch, current) -> {
+                assertTrue(current.getAsBoolean());
+                assertFalse(a.start(queue, new ArrayList<>()));
+                queue.observations.blockChanged(Position.of(a.load));
+                assertFalse(current.getAsBoolean());
+                return batch.next(1, 0, 0);
+            }, outcome -> a.result = outcome));
+            queue.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(5);
+            assertEquals(Result.BLOCKED, a.result);
+            assertTrue(queue.idle());
+        }
+    }
+
+    @Test void enrollmentRejectsSharedFacesAndOverCapacityWithoutDisplacingOwners() throws Exception {
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            var first = new Pair(2).expected();
+            assertTrue(queue.enroll(first));
+            assertFalse(queue.enroll(first));
+            assertFalse(queue.enroll(new Pair(3).expected()));
+            assertFalse(queue.enroll(new Pair(4).expected()));
+            assertTrue(queue.enroll(new Pair(5).expected()));
+            assertTrue(queue.enroll(new Pair(8).expected()));
+            assertTrue(queue.enroll(new Pair(11).expected()));
+            assertFalse(queue.enroll(new Pair(18).expected()));
+        }
+    }
+}
