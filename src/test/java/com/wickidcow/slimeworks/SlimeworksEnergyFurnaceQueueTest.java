@@ -12,6 +12,8 @@ import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Probe;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,6 +47,8 @@ class SlimeworksEnergyFurnaceQueueTest {
         final SlimeworksEnergyPins pins;
         Debit saved;
         Credit credit;
+        SlimeworksEnergyRoster reserved, paid;
+        byte[] original;
         int burned = 1, completed;
         Result result;
 
@@ -81,7 +85,9 @@ class SlimeworksEnergyFurnaceQueueTest {
         }
         @Override public boolean ready(Node n, ElectricFurnace.Recipe recipe) { return load.equals(n); }
         @Override public boolean seal(Node n, ElectricFurnace.Recipe recipe) { return ready(n, recipe); }
-        @Override public boolean sealed(Node n, ElectricFurnace.Recipe recipe) { return ready(n, recipe); }
+        @Override public boolean sealed(Node n, ElectricFurnace.Recipe recipe) {
+            return recipe == ElectricFurnace.Recipe.GLASS && ready(n, recipe);
+        }
         @Override public boolean exchange(ElectricFurnace.Permit permit) { return fail("Premature exchange"); }
         @Override public ElectricFurnace.Evidence inspect(Node n, ElectricFurnace.Recipe recipe, String marker) {
             return ElectricFurnace.Evidence.INPUT_PRESENT;
@@ -102,12 +108,34 @@ class SlimeworksEnergyFurnaceQueueTest {
             var posted = worker(() -> pins.postCredit(sealed, checkpoints, receipts, operation));
             try (var index = worker(() -> pins.recoverReviewedFuel(posted, checkpoints, receipts))) {
                 var request = index.preparePostedTransfer(1, 9, credit, this).orElseThrow();
-                worker(() -> pins.reservePostedTransfer(request));
+                reserved = worker(() -> pins.reservePostedTransfer(request));
+                original = Files.readAllBytes(reserved.file());
             }
             try (var index = worker(() -> pins.recoverReviewedFuel(pins.current(), checkpoints, receipts))) {
                 var request = index.prepareFurnace(1, credit, ElectricFurnace.Recipe.GLASS, this).orElseThrow();
-                worker(() -> pins.debitFurnace(request, root));
+                paid = worker(() -> pins.debitFurnace(request, root)).pin();
             }
+        }
+
+        void interrupt() throws Exception {
+            pay();
+            var active = pins.directory().resolve("active.pin");
+            Files.move(active, pins.directory().resolve("next.pin"));
+            Files.write(active, java.util.HexFormat.of().parseHex(reserved.sha256()));
+            Files.move(paid.file(), pins.directory().resolve("next.swr"));
+            Files.write(reserved.file(), original);
+        }
+
+        ElectricFurnace.SavedOrder capture() {
+            assertSame(pins.owner(), Thread.currentThread());
+            return ElectricFurnace.capture(credit, load.installation(), reserved.sha256(), recipe -> this);
+        }
+
+        boolean restore(SlimeworksEnergyFurnaceQueue queue, List<SlimeworksEnergyRoster> results) {
+            return queue.recover(pins, checkpoints, List.of(credit), credit, root, this::capture, pin -> {
+                assertSame(pins.owner(), Thread.currentThread());
+                results.add(pin);
+            });
         }
 
         boolean start(SlimeworksEnergyFurnaceQueue queue, List<Integer> turns) {
@@ -125,6 +153,131 @@ class SlimeworksEnergyFurnaceQueueTest {
                 assertNull(result);
                 result = outcome;
             });
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"generator", "furnace", "face", "chunk", "world", "expiry", "shutdown"})
+    void pendingRepairLosesItsWorkerClaimEvenBeforeAnotherPulse(String event) throws Exception {
+        var pair = new Pair(2);
+        pair.interrupt();
+        var replies = new ArrayList<SlimeworksEnergyRoster>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertFalse(pair.restore(queue, replies));
+            assertTrue(queue.enroll(pair.credit));
+            assertTrue(pair.restore(queue, replies));
+            queue.pulse(0);
+            assertEquals(1, reads.size());
+            switch (event) {
+                case "generator" -> queue.observations.inventoryChanged(Position.of(pair.source));
+                case "furnace" -> queue.observations.inventoryChanged(Position.of(pair.load));
+                case "face" -> queue.observations.blockChanged(new Position(world, 4, 64, 4));
+                case "chunk" -> queue.observations.chunkUnavailable(world, 0, 0);
+                case "world" -> queue.observations.worldUnavailable(world);
+                case "expiry" -> queue.pulse(600);
+                case "shutdown" -> queue.close();
+            }
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(605);
+            assertTrue(queue.idle());
+            if (event.equals("shutdown")) assertTrue(replies.isEmpty());
+            else {
+                assertEquals(1, replies.size());
+                assertNull(replies.getFirst());
+            }
+            assertArrayEquals(pair.original, Files.readAllBytes(pair.reserved.file()));
+            var staged = new SlimeworksEnergyRoster(pair.pins.directory().resolve("next.swr"), pair.paid.sha256());
+            assertNotNull(staged.read());
+            assertArrayEquals(java.util.HexFormat.of().parseHex(pair.paid.sha256()),
+                    Files.readAllBytes(pair.pins.directory().resolve("next.pin")));
+            assertEquals(0, pair.completed);
+        }
+    }
+
+    @Test void rejectedRepairCannotRunLaterEvenIfTheExecutorKeptIt() throws Exception {
+        var pair = new Pair(2);
+        pair.interrupt();
+        var replies = new ArrayList<SlimeworksEnergyRoster>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(task -> {
+            reads.add(task);
+            throw new java.util.concurrent.RejectedExecutionException();
+        })) {
+            assertTrue(queue.enroll(pair.credit));
+            assertTrue(pair.restore(queue, replies));
+            queue.pulse(0);
+            assertEquals(1, replies.size());
+            assertNull(replies.getFirst());
+            worker(() -> { reads.remove().run(); return null; });
+            assertArrayEquals(pair.original, Files.readAllBytes(pair.reserved.file()));
+            assertTrue(queue.idle());
+        }
+    }
+
+    @Test void captureIsWatchedAndCannotReenterOrSubstituteAnotherPair() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(34);
+        a.interrupt();
+        b.interrupt();
+        var replies = new ArrayList<SlimeworksEnergyRoster>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(a.credit));
+            assertFalse(queue.recover(a.pins, a.checkpoints, List.of(a.credit), a.credit, root, b::capture, replies::add));
+            assertFalse(queue.recover(a.pins, a.checkpoints, List.of(a.credit), a.credit, root,
+                    () -> { throw new IllegalStateException("lost owner"); }, replies::add));
+            assertFalse(queue.recover(a.pins, a.checkpoints, List.of(a.credit), a.credit, root, () -> {
+                assertFalse(a.restore(queue, replies));
+                var order = a.capture();
+                queue.observations.chunkUnavailable(world, 0, 0);
+                return order;
+            }, replies::add));
+            assertTrue(queue.idle());
+            assertTrue(a.restore(queue, replies));
+            assertFalse(a.restore(queue, replies));
+            assertFalse(a.start(queue, new ArrayList<>()));
+            queue.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            assertTrue(replies.isEmpty());
+            queue.pulse(5);
+            assertEquals(List.of(a.paid), replies);
+            assertEquals(a.paid, worker(a.pins::current));
+            assertEquals(0, a.completed);
+            assertArrayEquals(b.original, Files.readAllBytes(b.reserved.file()));
+        }
+    }
+
+    @Test void revokedCompletedRepairCannotContinueAndIndependentPairCanFinish() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(34);
+        a.interrupt();
+        b.interrupt();
+        var replies = new ArrayList<SlimeworksEnergyRoster>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(a.credit));
+            assertTrue(queue.enroll(b.credit));
+            assertTrue(a.restore(queue, replies));
+            assertTrue(b.restore(queue, replies));
+            queue.pulse(0);
+            assertEquals(1, reads.size());
+            queue.pulse(5);
+            assertEquals(2, reads.size());
+            worker(() -> { reads.removeLast().run(); return null; });
+            queue.pulse(10);
+            assertEquals(List.of(b.paid), replies);
+            worker(() -> { reads.remove().run(); return null; });
+            queue.observations.inventoryChanged(Position.of(a.load));
+            queue.pulse(15);
+            assertEquals(2, replies.size());
+            assertNull(replies.getLast());
+            assertEquals(a.paid, worker(a.pins::current));
+            assertEquals(0, a.completed + b.completed);
+            assertTrue(queue.idle());
+            var turns = new ArrayList<Integer>();
+            assertTrue(a.start(queue, turns));
+            queue.pulse(20);
+            assertTrue(turns.isEmpty());
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(25);
+            assertEquals(List.of(2), turns);
         }
     }
 

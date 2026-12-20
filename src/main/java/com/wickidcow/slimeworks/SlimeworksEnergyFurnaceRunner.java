@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Internal, explicitly enrolled pairs only. Protection lasts for the installation,
@@ -109,6 +110,17 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
     static boolean start(JavaPlugin plugin, SlimeworksEnergyPins pins, Path checkpoints,
             List<Evidence> receipts, Credit credit, PoweredFurnaceBatch.Owner live,
             Consumer<PoweredFurnaceBatch.Result> done) {
+        return submit(plugin, credit, queue -> queue.start(pins, checkpoints, receipts, credit, live, done));
+    }
+
+    static boolean recover(JavaPlugin plugin, SlimeworksEnergyPins pins, Path checkpoints,
+            List<Evidence> receipts, Credit credit, Path proofs, Supplier<ElectricFurnace.SavedOrder> capture,
+            Consumer<SlimeworksEnergyRoster> restored) {
+        return submit(plugin, credit, queue -> queue.recover(pins, checkpoints, receipts, credit, proofs, capture, restored));
+    }
+
+    private static boolean submit(JavaPlugin plugin, Credit credit,
+            java.util.function.Predicate<SlimeworksEnergyFurnaceQueue> admission) {
         if (!Bukkit.isPrimaryThread() || !plugin.isEnabled() || credit == null
                 || enrolled == null || enrolled.plugin != plugin)
             return false;
@@ -127,9 +139,11 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
                 return false;
             }
         }
-        boolean accepted = owner.queue.start(pins, checkpoints, receipts, credit, live, done);
-        if (owner.queue.idle()) owner.stopTimer();
-        return accepted;
+        try {
+            return admission.test(owner.queue);
+        } finally {
+            if (owner.queue.idle()) owner.stopTimer();
+        }
     }
 
     private void pulse() {

@@ -122,9 +122,10 @@ enum FuelReceiptNativeChecks {
                 var afterMove = SECOND.interruptedPayment(plugin);
                 Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                     try {
-                        beforeMove.run();
-                        afterMove.run();
-                        onOwner(plugin, () -> recoverAcrossUnload(plugin, chunks, first, second));
+                        beforeMove.task().run();
+                        afterMove.task().run();
+                        onOwner(plugin, () -> recoverAcrossUnload(plugin, chunks, first, second,
+                                beforeMove.guard(), afterMove.guard()));
                     } catch (Throwable failure) {
                         plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
                         Bukkit.getScheduler().runTask(plugin, chunks::close);
@@ -142,42 +143,79 @@ enum FuelReceiptNativeChecks {
                 (Supplier<Object>) partial::debit);
     }
 
+    private static void simulateUnload(JavaPlugin plugin, Block load) {
+        var unload = new ChunkUnloadEvent(load.getChunk(), true);
+        int listeners = 0;
+        for (var handler : unload.getHandlers().getRegisteredListeners()) {
+            if (handler.getPlugin() == plugin && handler.getListener().getClass() == type("SlimeworksEnergyLifecycle")) {
+                invoke(handler.getListener(), "onChunkUnload", new Class<?>[]{ChunkUnloadEvent.class}, unload);
+                listeners++;
+            }
+        }
+        if (listeners != 1) throw new AssertionError("Expected one shared owner watch, found " + listeners);
+    }
+
+    private record Restart(Object guard, Completion task) {}
+
     // The smoke script simulates interruption before pin creation and after roster replacement while Paper is stopped.
     // Capture only the independent world evidence here. The worker never reads tiles.
-    private Completion interruptedPayment(JavaPlugin plugin) {
+    private Restart interruptedPayment(JavaPlugin plugin) {
         var world = Bukkit.getWorlds().getFirst();
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, true);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, true);
+        var guard = enroll(plugin, partial);
+        PoweredMachineLifecycleNativeChecks.verifyPair(guard, partial.transfer().load());
         var receipts = List.of(partial.expected(), empty.expected());
         var data = plugin.getDataFolder().toPath().toAbsolutePath();
         var authority = data.resolve("fuel-owners" + suffix);
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 authority, Thread.currentThread());
         var load = partial.transfer().load();
-        if (!world.isChunkLoaded(load.getX() >> 4, load.getZ() >> 4))
-            throw new AssertionError("Missing saved reservation chunk");
-        var original = load.getChunk().getPersistentDataContainer().get(key("reserved_roster_v5"), PersistentDataType.STRING);
-        if (original == null) throw new AssertionError("Missing independent reservation pin");
-        if (savedOrder(partial, original, 13L) != null)
-            throw new AssertionError("Stale generator revision accepted");
-        var order = savedOrder(partial, original, 12L);
-        if (order == null) throw new AssertionError("Saved furnace order missing");
-        plugin.getLogger().info("SLIMEWORKS_NATIVE_SAVED_ORDER_PASS " + name());
-        return () -> {
-            try {
-                invoke(pins, "current", new Class<?>[0]);
-                throw new AssertionError("Ordinary recovery accepted interrupted payment");
-            } catch (AssertionError failure) {
-                if (!(failure.getCause() instanceof IOException)) throw failure;
+        Supplier<Object> capture = () -> {
+            if (!world.isChunkLoaded(load.getX() >> 4, load.getZ() >> 4))
+                throw new AssertionError("Missing saved reservation chunk");
+            var original = load.getChunk().getPersistentDataContainer()
+                    .get(key("reserved_roster_v5"), PersistentDataType.STRING);
+            if (original == null) throw new AssertionError("Missing independent reservation pin");
+            if (savedOrder(partial, original, 13L) != null)
+                throw new AssertionError("Stale generator revision accepted");
+            var order = savedOrder(partial, original, 12L);
+            if (order == null) throw new AssertionError("Saved furnace order missing");
+            plugin.getLogger().info("SLIMEWORKS_NATIVE_SAVED_ORDER_PASS " + name());
+            return order;
+        };
+        return new Restart(guard, () -> {
+            Object paid = null;
+            for (boolean revoke : new boolean[]{true, false}) {
+                var restored = new CompletableFuture<Object>();
+                try {
+                    invoke(pins, "current", new Class<?>[0]);
+                    throw new AssertionError("Ordinary recovery accepted interrupted payment");
+                } catch (AssertionError failure) {
+                    if (!(failure.getCause() instanceof IOException)) throw failure;
+                }
+                onOwner(plugin, () -> {
+                    boolean accepted = (boolean) invokeStatic(type("SlimeworksEnergyFurnaceRunner"), "recover",
+                            new Class<?>[]{JavaPlugin.class, pins.getClass(), Path.class, List.class,
+                                    partial.expected().getClass(), Path.class, Supplier.class, Consumer.class},
+                            plugin, pins, data.resolve("fuel-receipts" + suffix), receipts, partial.expected(), data,
+                            capture, (Consumer<Object>) restored::complete);
+                    if (!accepted) throw new AssertionError("Guarded payment recovery rejected");
+                    PoweredMachineLifecycleNativeChecks.verifyPair(guard, load);
+                    if (revoke) simulateUnload(plugin, load);
+                });
+                paid = restored.get(40, TimeUnit.SECONDS);
+                if (revoke) {
+                    if (paid != null) throw new AssertionError("Revoked repair published a pin");
+                    plugin.getLogger().info("SLIMEWORKS_NATIVE_REPAIR_REVOKED_PASS " + name());
+                }
             }
-            var paid = invoke(pins, "finishSavedFurnace",
-                    new Class<?>[]{order.getClass(), Path.class, List.class, Path.class},
-                    order, data.resolve("fuel-receipts" + suffix), receipts, data);
+            if (paid == null) throw new AssertionError("Interrupted payment still fenced");
             if (!Files.readString(data.resolve("fixture-paid-pin" + suffix)).equals(invoke(paid, "sha256", new Class<?>[0]))
                     || !paid.equals(invoke(pins, "current", new Class<?>[0])))
                 throw new AssertionError("Recovered furnace debit differs from original payment");
             plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PIN_PASS " + name());
-        };
+        });
     }
 
     @FunctionalInterface
@@ -205,11 +243,10 @@ enum FuelReceiptNativeChecks {
     // Both paid orders still contain sand. Keep the second absent until the first
     // delivers its paid glass. Only the test harness may request the saved chunk.
     private static void recoverAcrossUnload(JavaPlugin plugin, FurnaceChunkNativeChecks chunks,
-                                            Completion first, Completion second) {
+                                            Completion first, Completion second, Object firstGuard, Object guard) {
         var world = Bukkit.getWorlds().getFirst();
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(SECOND, world, 4, true);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(SECOND, world, 1, true);
-        var guard = enroll(plugin, partial);
         var input = ((Dispenser) partial.transfer().load().getState()).getSnapshotInventory();
         if (!ItemStack.of(Material.SAND).equals(input.getItem(4)))
             throw new AssertionError("Missing paid input before unload");
@@ -240,7 +277,7 @@ enum FuelReceiptNativeChecks {
                 throw new AssertionError("Read an order from an unloaded furnace");
             if (stale.getAsBoolean()) throw new AssertionError("Unloaded furnace admitted to storage queue");
             chunks.requireAbsent();
-            FIRST.recoverPair(plugin, false, first, null, reload);
+            FIRST.recoverPair(plugin, false, first, firstGuard, reload);
         });
     }
 
@@ -417,17 +454,7 @@ enum FuelReceiptNativeChecks {
                 plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS");
                 runBatch(plugin, partial, empty, 8, finish);
             });
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                var unload = new ChunkUnloadEvent(partial.transfer().load().getChunk(), true);
-                int listeners = 0;
-                for (var handler : unload.getHandlers().getRegisteredListeners()) {
-                    if (handler.getPlugin() == plugin && handler.getListener().getClass() == type("SlimeworksEnergyLifecycle")) {
-                        invoke(handler.getListener(), "onChunkUnload", new Class<?>[]{ChunkUnloadEvent.class}, unload);
-                        listeners++;
-                    }
-                }
-                if (listeners != 1) throw new AssertionError("Expected one shared owner watch, found " + listeners);
-            }, 2L);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> simulateUnload(plugin, partial.transfer().load()), 2L);
         } else {
             // A foreign slot must block even a genuine paid order. No extraction or refund.
             var foreign = ItemStack.of(Material.DIAMOND, 64);

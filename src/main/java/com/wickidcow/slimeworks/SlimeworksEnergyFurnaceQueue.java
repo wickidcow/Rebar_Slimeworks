@@ -16,7 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** Owner-thread dispatcher for independent closed pairs. No ticking or polling on a storage worker. */
 final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
@@ -33,6 +35,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
     private final List<Read> reading = new ArrayList<>(MAX_READS);
     private long last = -PERIOD;
     private boolean closed;
+    private boolean capturing;
 
     SlimeworksEnergyFurnaceQueue(Executor worker) {
         this.worker = worker;
@@ -64,9 +67,26 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
 
     boolean start(SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts, Credit credit,
                   PoweredFurnaceBatch.Owner live, Consumer<Result> done) {
-        if (Thread.currentThread() != owner || closed || pins.owner() != owner || live == null || done == null
-                || checkpoints == null || !enrolled.containsKey(credit) || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS)
-            return false;
+        if (live == null || done == null) return false;
+        return enqueue(pins, checkpoints, receipts, credit, live, done, null);
+    }
+
+    // Quiescent restart only. Always start a separate reviewed batch for physical work.
+    boolean recover(SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts, Credit credit,
+                    Path proofs, Supplier<ElectricFurnace.SavedOrder> capture, Consumer<SlimeworksEnergyRoster> restored) {
+        if (proofs == null || capture == null || restored == null) return false;
+        return enqueue(pins, checkpoints, receipts, credit, null, null, new Restart(proofs, capture, restored));
+    }
+
+    // Owner-only input. Drop the supplier immediately after capture.
+    private record Restart(Path proofs, Supplier<ElectricFurnace.SavedOrder> capture,
+                           Consumer<SlimeworksEnergyRoster> restored) {}
+
+    private boolean enqueue(SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts, Credit credit,
+            PoweredFurnaceBatch.Owner live, Consumer<Result> done, Restart restart) {
+        if (Thread.currentThread() != owner || closed || capturing || pins == null || pins.owner() != owner
+                || checkpoints == null || !enrolled.containsKey(credit) || receipts == null
+                || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS) return false;
         var immutable = List.copyOf(receipts);
         if (!immutable.contains(credit)) return false;
         // observe() revokes a conflicting watch. Reject duplicate starts before touching it.
@@ -74,13 +94,28 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         for (var job : ready) if (job.credit.equals(credit)) return false;
         var watch = observations.observe(credit.debit().plan().before()).orElse(null);
         if (watch == null) return false;
-        waiting.addLast(new Job(new Review(credit, pins, checkpoints, immutable), watch, live, done));
+        Repair repair = null;
+        if (restart != null) {
+            capturing = true;
+            try {
+                var order = restart.capture.get();
+                if (closed || watch.revoked() || order == null || !credit.equals(order.credit)) return false;
+                repair = new Repair(order, restart.proofs, watch.armRepair());
+            } catch (RuntimeException unavailable) {
+                return false;
+            } finally {
+                capturing = false;
+                if (repair == null) observations.discard(watch);
+            }
+        }
+        waiting.addLast(new Job(new Review(credit, pins, checkpoints, immutable, repair), watch, live, done,
+                restart == null ? null : restart.restored));
         return true;
     }
 
     boolean idle() {
         // An abandoned worker has no callbacks. Reap its result on the next dispatch.
-        return waiting.isEmpty() && ready.isEmpty();
+        return !capturing && waiting.isEmpty() && ready.isEmpty();
     }
 
     // Waiting includes submitted jobs. Drop an invalid watch even when storage never returns.
@@ -89,6 +124,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
             var job = it.next();
             if (job.since < 0) job.since = tick;
             if (job.watch.revoked() || tick - job.since >= REVIEW_TICKS) {
+                job.review.cancel();
                 it.remove();
                 ready.addLast(job);
             }
@@ -97,15 +133,18 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
             var read = it.next();
             if (!read.future.isDone()) continue;
             it.remove();
-            var index = read.future.isCompletedExceptionally() ? null : read.future.getNow(null);
+            var outcome = read.future.isCompletedExceptionally() ? null : read.future.getNow(null);
             // Match this submission by identity. A retry can have identical receipts.
             Job recipient = null;
             for (var job : waiting) if (job.review == read.review) recipient = job;
             if (recipient == null) {
-                if (index != null) index.close();
+                if (outcome != null && outcome.index != null) outcome.index.close();
             } else {
                 waiting.remove(recipient);
-                recipient.index = index;
+                if (outcome != null) {
+                    recipient.index = outcome.index;
+                    recipient.pin = outcome.pin;
+                }
                 ready.addLast(recipient);
             }
         }
@@ -121,6 +160,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
                 // Never capture the live owner, watch or completion callback in the worker.
                 reading.add(new Read(review, CompletableFuture.supplyAsync(review::recover, worker)));
             } catch (RuntimeException rejected) {
+                review.cancel();
                 it.remove();
                 ready.addLast(job);
             }
@@ -134,9 +174,15 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         last = tick;
         collect(tick);
         submitOne();
-        // Keep the current job visible during callbacks so it cannot be re-entered.
         var job = ready.peekFirst();
         if (job == null) return;
+        if (job.restored != null) {
+            ready.removeFirst();
+            observations.discard(job.watch);
+            job.restored.accept(job.watch.revoked() ? null : job.pin);
+            return;
+        }
+        // Keep the batch visible during physical callbacks so it cannot be re-entered.
         Result result = Result.BLOCKED;
         if (job.index != null && !job.watch.revoked()) {
             result = job.index.cycleFurnace(tick, job.credit, (batch, current) ->
@@ -165,14 +211,16 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         for (var job : ready) if (job.index != null) job.index.close();
         ready.clear();
         waiting.clear();
-        // A late read returns only an inert snapshot. No async callback can publish it.
+        // A claimed repair may complete on disk. It cannot deliver or call back after shutdown.
         reading.clear();
         enrolled.clear();
     }
 
-    private record Read(Review review, CompletableFuture<SlimeworksEnergyIndex> future) {}
+    private record Read(Review review, CompletableFuture<Outcome> future) {}
+    private record Outcome(SlimeworksEnergyIndex index, SlimeworksEnergyRoster pin) {}
+    private record Repair(ElectricFurnace.SavedOrder order, Path proofs, AtomicBoolean pending) {}
 
-    private record Review(Credit credit, SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts) {
+    private record Review(Credit credit, SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts, Repair repair) {
         boolean conflicts(Review other) {
             // No filesystem lookups on the tick thread. Storage locks still guard real paths.
             return credit.equals(other.credit)
@@ -180,9 +228,17 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
                     || checkpoints.toAbsolutePath().normalize().equals(other.checkpoints.toAbsolutePath().normalize());
         }
 
-        SlimeworksEnergyIndex recover() {
+        void cancel() {
+            if (repair != null) repair.pending.set(false);
+        }
+
+        Outcome recover() {
             try {
-                return pins.recoverReviewedFuel(pins.current(), checkpoints, receipts);
+                if (repair != null) {
+                    if (!repair.pending.compareAndSet(true, false)) return null;
+                    return new Outcome(null, pins.finishSavedFurnace(repair.order, checkpoints, receipts, repair.proofs));
+                }
+                return new Outcome(pins.recoverReviewedFuel(pins.current(), checkpoints, receipts), null);
             } catch (IOException unavailable) {
                 return null;
             }
@@ -195,16 +251,20 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         final SlimeworksEnergyIndex.Watch watch;
         final PoweredFurnaceBatch.Owner live;
         final Consumer<Result> done;
+        final Consumer<SlimeworksEnergyRoster> restored;
+        SlimeworksEnergyRoster pin;
         long since = -1;
         SlimeworksEnergyIndex index;
         int left = 96; // 64 exchanges, 31 further burns and a terminal observation
 
-        Job(Review review, SlimeworksEnergyIndex.Watch watch, PoweredFurnaceBatch.Owner live, Consumer<Result> done) {
+        Job(Review review, SlimeworksEnergyIndex.Watch watch, PoweredFurnaceBatch.Owner live, Consumer<Result> done,
+            Consumer<SlimeworksEnergyRoster> restored) {
             this.review = review;
             this.credit = review.credit;
             this.watch = watch;
             this.live = live;
             this.done = done;
+            this.restored = restored;
         }
     }
 }

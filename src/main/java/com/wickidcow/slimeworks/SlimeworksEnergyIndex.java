@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -141,6 +142,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private PostedRequest request;
         private ElectricFurnace.Request furnace;
         private ElectricFurnace.Owner furnaceOwner;
+        private AtomicBoolean pendingRepair;
         private boolean orderStaged;
         private Object batchVisit;
         private boolean continuationStopped;
@@ -174,7 +176,16 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
             };
         }
 
+        // Only the gate crosses threads. An invalidation after a worker claim
+        // still blocks owner continuation but cannot roll back a disk write.
+        AtomicBoolean armRepair() {
+            if (revoked || pendingRepair != null) throw new IllegalStateException("Invalid furnace watch");
+            pendingRepair = new AtomicBoolean(true);
+            return pendingRepair;
+        }
+
         private void revoke() {
+            if (pendingRepair != null) pendingRepair.set(false);
             revoked = true;
             continuationStopped = true;
             if (comparison != null) comparison.revoke();

@@ -358,6 +358,8 @@ printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-t
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
 grep -F 'SLIMEWORKS_NATIVE_SAVED_ORDER_PASS FIRST' server.log
 grep -F 'SLIMEWORKS_NATIVE_SAVED_ORDER_PASS SECOND' server.log
+grep -F 'SLIMEWORKS_NATIVE_REPAIR_REVOKED_PASS FIRST' server.log
+grep -F 'SLIMEWORKS_NATIVE_REPAIR_REVOKED_PASS SECOND' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_PIN_PASS FIRST' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_PIN_PASS SECOND' server.log
 sha256sum -c first-paid.sha256
