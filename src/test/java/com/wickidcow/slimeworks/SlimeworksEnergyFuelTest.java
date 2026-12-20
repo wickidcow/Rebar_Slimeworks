@@ -641,6 +641,20 @@ class SlimeworksEnergyFuelTest {
                 () -> worker(() -> pins.advance(sealed, root, List.of(ticket.pending()))));
         assertInstanceOf(IOException.class, refused.getCause());
         assertEquals(sealed, worker(pins::current));
+
+        // Even after the roster move, the predecessor still pins the lost debit.
+        var backup = Files.readAllBytes(sealed.file());
+        var proposal = List.of(ticket.pending());
+        var staged = SlimeworksEnergyRoster.create(pins.directory().resolve("next.swr"), proposal);
+        Files.move(staged.file(), sealed.file(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        var pending = pins.directory().resolve("next.pin");
+        Files.write(pending, java.util.HexFormat.of().parseHex(staged.sha256()));
+        var blocked = assertThrows(ExecutionException.class,
+                () -> worker(() -> pins.finishInterruptedAdvance(sealed, root, proposal, backup)));
+        assertInstanceOf(IOException.class, blocked.getCause());
+        assertArrayEquals(java.util.HexFormat.of().parseHex(sealed.sha256()),
+                Files.readAllBytes(pins.directory().resolve("active.pin")));
+        assertArrayEquals(java.util.HexFormat.of().parseHex(staged.sha256()), Files.readAllBytes(pending));
     }
 
     // Recreate both durable boundaries from an actual publication. Preserve the

@@ -415,6 +415,16 @@ The owner can compare a recovered debit or credit against the saved slot even wi
 
 A local Java 25 test created the roster before provisioning two components, then halted the writer after a pending transfer and a fuel intent. A separate process received the pinned digest, refused four overlapping proposals before any reader calls and admitted a separate owner. All six files retained their original hashes. The test used synthetic readers. Saved-world reconciliation and physical receipts remain required before releasing any hold.
 
+### Completing an interrupted revision floor advance
+
+Before an advance, stop writers and save the original roster bytes, its trusted pin and independently confirmed target states for every owner outside the working directories. Include unchanged owners. If publication stops, preserve the interrupted directories separately. Normal startup still refuses staged files.
+
+A storage worker can call `SlimeworksEnergyPins.finishInterruptedAdvance` with that pin, the checkpoint directory, the original target states and the backed-up roster bytes. It requires the old active pin and a complete pending pin. Before the first rename the installed roster must match the backup and the staged roster must match the target. Between renames the installed roster must match the target and there must be no staged roster. After activation use ordinary locked recovery.
+
+The worker reconstructs the SWR v2 target and checks the retained history of every checkpoint against the original floors under lock. Two histories that end at the same balance can still disagree about an earlier transfer. Missing history, sealed fuel, an open writer or any conflicting evidence prevents completion. The operation only finishes the remaining renames. Every component stays quarantined and no transfer runs again.
+
+A local Java 25 test stopped an instrumented writer with 32 synthetic components before pending pin creation, after 13 bytes, after the complete write before force, after directory force and after the roster rename. Fresh processes refused the first two cases and completed the last three once, including another interruption during recovery. All 64 checkpoint and lock files kept their hashes. These tests cover process termination on local storage. Physical inventory saves and power loss remain unverified.
+
 ### Equal-priority rotation
 
 At ticks 12, 18 and 24, taking the tick modulo three always selects the same first consumer. With three equal-priority consumers and power for just one per turn, that can leave the other two waiting indefinitely.

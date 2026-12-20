@@ -262,7 +262,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     static <T> T withFuelReceipts(Path root, SlimeworksEnergyRoster roster,
             Map<UUID, SlimeworksEnergyFuel.Evidence> observed, FuelCheck<T> check)
             throws IOException {
-        return withCheckpoints(root, roster, true, (stores, entries) -> {
+        return withCheckpoints(root, roster.read(), true, (stores, entries) -> {
             // An earlier roster may predate cross-component admission checks.
             var states = stores.stream().map(store -> store.state).toList();
             SlimeworksEnergyIndex.verifyIndependentOwners(states);
@@ -296,7 +296,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
      * physical write. Never interpret a sidecar as permission to resume work.
      */
     static List<Recovered> quarantineComponents(Path root, SlimeworksEnergyRoster roster) throws IOException {
-        return withCheckpoints(root, roster, true, (stores, entries) -> {
+        return withCheckpoints(root, roster.read(), true, (stores, entries) -> {
             var components = new ArrayList<Recovered>(stores.size());
             for (int i = 0; i < stores.size(); i++) {
                 var store = stores.get(i);
@@ -318,7 +318,17 @@ final class SlimeworksEnergyStore implements AutoCloseable {
     // AND the independently supplied target under the same locks before staging.
     static SlimeworksEnergyRoster advancePinnedOwners(Path root, SlimeworksEnergyRoster roster,
             List<State> proposed, PinUpdate update) throws IOException {
-        return withCheckpoints(root, roster, false, (stores, entries) -> {
+        return advancePinnedOwners(root, roster.read(), proposed, update);
+    }
+
+    static SlimeworksEnergyRoster finishPinnedAdvance(Path root, SlimeworksEnergyRoster roster,
+            byte[] backup, List<State> proposed, PinUpdate update) throws IOException {
+        return advancePinnedOwners(root, roster.readPredecessor(backup), proposed, update);
+    }
+
+    private static SlimeworksEnergyRoster advancePinnedOwners(Path root, List<SlimeworksEnergyRoster.Entry> predecessor,
+            List<State> proposed, PinUpdate update) throws IOException {
+        return withCheckpoints(root, predecessor, false, (stores, entries) -> {
             if (stores.size() != proposed.size()) throw new IOException("Changed energy owner count");
             for (int i = 0; i < stores.size(); i++) {
                 if (!stores.get(i).state.equals(SlimeworksEnergyTickJournal.onRestart(proposed.get(i))))
@@ -333,9 +343,8 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         T run(List<SlimeworksEnergyStore> stores, List<SlimeworksEnergyRoster.Entry> entries) throws IOException;
     }
 
-    private static <T> T withCheckpoints(Path root, SlimeworksEnergyRoster roster, boolean inspectOnly,
-                                         LockedCheck<T> check) throws IOException {
-        var expected = roster.read();
+    private static <T> T withCheckpoints(Path root, List<SlimeworksEnergyRoster.Entry> expected,
+                                         boolean inspectOnly, LockedCheck<T> check) throws IOException {
         var allowed = new HashSet<String>();
         for (var entry : expected) {
             if (!inspectOnly && entry.fuelDigest() != null) throw new IOException("Pinned fuel remains quarantined");

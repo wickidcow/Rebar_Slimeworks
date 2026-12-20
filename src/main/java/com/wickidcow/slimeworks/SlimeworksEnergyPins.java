@@ -61,19 +61,37 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             var current = readPin(root);
             if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
             var entries = current.read();
-            var snapshot = SlimeworksEnergyRoster.orderedOwners(owners);
-            if (snapshot.size() != entries.size()) throw new IOException("Changed energy owner count");
-            boolean advanced = false;
-            for (int i = 0; i < entries.size(); i++) {
-                var entry = entries.get(i);
-                var state = snapshot.get(i);
-                entry.verify(state);
-                advanced |= state.storeRevision() > entry.floor();
-            }
-            if (!advanced) throw new IOException("Energy revision floors did not advance");
+            var snapshot = checkedAdvance(entries, owners);
             return SlimeworksEnergyStore.advancePinnedOwners(checkpoints, current, snapshot,
                     () -> install(root, snapshot));
         });
+    }
+
+    // Even after owners.swr was replaced, verify checkpoint history against the
+    // original pin. Matching the proposed final balances alone cannot prove it.
+    SlimeworksEnergyRoster finishInterruptedAdvance(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<State> owners, byte[] predecessor) throws IOException {
+        return finishInterrupted(expected, (candidate, finish) -> {
+            var entries = expected.readPredecessor(predecessor);
+            var snapshot = checkedAdvance(entries, owners);
+            candidate.verifyAdvance(snapshot);
+            return SlimeworksEnergyStore.finishPinnedAdvance(checkpoints, expected, predecessor, snapshot, finish);
+        });
+    }
+
+    private static List<State> checkedAdvance(List<SlimeworksEnergyRoster.Entry> entries, List<State> owners)
+            throws IOException {
+        var snapshot = SlimeworksEnergyRoster.orderedOwners(owners);
+        if (snapshot.size() != entries.size()) throw new IOException("Changed energy owner count");
+        boolean advanced = false;
+        for (int i = 0; i < entries.size(); i++) {
+            var entry = entries.get(i);
+            var state = snapshot.get(i);
+            entry.verify(state);
+            advanced |= state.storeRevision() > entry.floor();
+        }
+        if (!advanced) throw new IOException("Energy revision floors did not advance");
+        return snapshot;
     }
 
     // Explicit offline operation. Supply independent durable receipts, never
@@ -208,6 +226,26 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
     private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, Transition transition) throws IOException {
+        return finishInterrupted(expected, (candidate, finish) -> {
+            var observed = observations(receipts);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                // withFuelReceipts has already replayed every stored allocation against the sealed credit.
+                transition.verify(entries, digests, observed);
+                return finish.install();
+            });
+        });
+    }
+
+    private interface InterruptedUpdate {
+        SlimeworksEnergyRoster verifyAndFinish(SlimeworksEnergyRoster candidate,
+                SlimeworksEnergyStore.PinUpdate finish) throws IOException;
+    }
+
+    // The caller invokes finish only while holding every verified component lock.
+    private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, InterruptedUpdate update)
+            throws IOException {
         return locked(true, root -> {
             if (!readPin(root).equals(expected)) throw new IOException("Stale predecessor pin");
             var pending = root.resolve("next.pin");
@@ -217,12 +255,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             if (!needsMove && !Files.notExists(stage, LinkOption.NOFOLLOW_LINKS))
                 throw new IOException("Invalid staged energy roster");
             var candidate = needsMove ? new SlimeworksEnergyRoster(stage, proposed.sha256()) : proposed;
-            var observed = observations(receipts);
-            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed,
-                    (entries, digests, states, reservations) -> {
-                requireSealed(entries, digests);
-                // withFuelReceipts has already replayed every stored allocation against the sealed credit.
-                transition.verify(entries, digests, observed);
+            return update.verifyAndFinish(candidate, () -> {
                 // A complete pin may have reached the page cache before its force.
                 forceStagedFile(pending);
                 if (needsMove) forceStagedFile(stage);

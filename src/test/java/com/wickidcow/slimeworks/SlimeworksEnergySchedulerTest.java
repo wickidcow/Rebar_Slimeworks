@@ -764,6 +764,136 @@ class SlimeworksEnergySchedulerTest {
         assertEquals(latest, onWorker(restarted::current));
     }
 
+    private static SlimeworksEnergyRoster stageAdvance(Path root, List<State> proposal, boolean moved)
+            throws IOException {
+        var staged = SlimeworksEnergyRoster.create(root.resolve("next.swr"), proposal);
+        Files.write(root.resolve("next.pin"), HexFormat.of().parseHex(staged.sha256()));
+        var installed = root.resolve("owners.swr");
+        if (moved) Files.move(staged.file(), installed, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        return new SlimeworksEnergyRoster(installed, staged.sha256());
+    }
+
+    private static Map<String, String> images(Path root) throws IOException {
+        var files = new java.util.TreeMap<String, String>();
+        try (var stream = Files.newDirectoryStream(root)) {
+            for (var file : stream)
+                files.put(file.getFileName().toString(), HexFormat.of().formatHex(Files.readAllBytes(file)));
+        }
+        return files;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void oneWorkerFinishesAnInterruptedAdvanceAndAllOwnersStayHeld(boolean moved) throws Exception {
+        var owners = new ArrayList<State>();
+        for (int i = 1; i <= SlimeworksEnergyIndex.MAX_RESERVATIONS; i++)
+            owners.add(closedOwner(i, 16 * i));
+        var root = inventories.resolve("authority");
+        var pins = new SlimeworksEnergyPins(root, Thread.currentThread());
+        var first = onWorker(() -> pins.provision(owners));
+        var backup = Files.readAllBytes(first.file());
+        var proposal = new ArrayList<>(owners);
+        var a = owners.getFirst();
+        writeReservation(a);
+        proposal.set(0, SlimeworksEnergyCheckpoint.canonical(a, 1).pending());
+        var target = stageAdvance(root, proposal, moved);
+        var original = images(directory);
+        assertThrows(IOException.class, () -> onWorker(() -> pins.recover(directory)));
+        assertThrows(IllegalStateException.class, () ->
+                pins.finishInterruptedAdvance(first, directory, proposal, backup));
+        var start = new CyclicBarrier(2);
+        Callable<Boolean> finish = () -> {
+            start.await(5, TimeUnit.SECONDS);
+            try {
+                assertEquals(target, pins.finishInterruptedAdvance(first, directory, proposal.reversed(), backup));
+                return true;
+            } catch (IOException refused) {
+                return false;
+            }
+        };
+        var one = new FutureTask<>(finish);
+        var two = new FutureTask<>(finish);
+        Thread.startVirtualThread(one);
+        Thread.startVirtualThread(two);
+        assertNotEquals(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS));
+        assertEquals(target, onWorker(pins::current));
+        assertThrows(IOException.class, () -> onWorker(() ->
+                pins.finishInterruptedAdvance(first, directory, proposal, backup)));
+        try (var restored = onWorker(() -> pins.recover(directory))) {
+            for (var state : proposal) assertTrue(restored.observe(state).isEmpty());
+        }
+        assertEquals(original, images(directory));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void completionMustCheckTheOldPinnedTransferEvenWithIdenticalFinalBalances(boolean moved) throws Exception {
+        var before = closedOwner(1, 0);
+        var pending = SlimeworksEnergyCheckpoint.canonical(before, 1).pending();
+        var pins = new SlimeworksEnergyPins(inventories.resolve("authority"), Thread.currentThread());
+        var first = onWorker(() -> pins.provision(List.of(pending)));
+        var backup = Files.readAllBytes(first.file());
+        var good = twoTurns(before, 1);
+        var fork = twoTurns(before, 2);
+        var latest = SlimeworksEnergyCheckpoint.restore(good, before.componentEpoch());
+        assertEquals(latest, SlimeworksEnergyCheckpoint.restore(fork, before.componentEpoch()));
+        var file = Files.write(directory.resolve(before.componentEpoch() + ".swe"), fork);
+        var proposal = List.of(latest);
+        var target = stageAdvance(pins.directory(), proposal, moved);
+        var authority = images(pins.directory());
+        assertThrows(IOException.class, () -> onWorker(() ->
+                pins.finishInterruptedAdvance(first, directory, proposal, backup)));
+        assertEquals(authority, images(pins.directory()));
+        assertArrayEquals(fork, Files.readAllBytes(file));
+        Files.write(file, good);
+        assertEquals(target, onWorker(() -> pins.finishInterruptedAdvance(first, directory, proposal, backup)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"backup", "oversize", "missing", "partialPin", "wrongPin", "oldRoster",
+            "damagedStage", "unrelatedStage", "unchanged", "ownerMissing", "busy", "pending", "witness",
+            "checkpoint", "unchangedOwner", "stale"})
+    void refusedAdvanceCompletionPreservesBothDirectories(String fault) throws Exception {
+        var a = closedOwner(1, 0);
+        var b = request(new Pair(2, 16));
+        if (!fault.equals("busy")) b.store().close();
+        var root = inventories.resolve("authority");
+        var pins = new SlimeworksEnergyPins(root, Thread.currentThread());
+        var first = onWorker(() -> pins.provision(List.of(a, b.before())));
+        var backup = Files.readAllBytes(first.file());
+        var next = SlimeworksEnergyCheckpoint.canonical(a, 1).pending();
+        if (!fault.equals("unchanged") && !fault.equals("checkpoint")) writeReservation(a);
+        var proposal = List.of(fault.equals("unchanged") ? a : next, b.before());
+        var staged = fault.equals("unrelatedStage")
+                ? List.of(SlimeworksEnergyCheckpoint.canonical(a, 2).pending(), b.before()) : proposal;
+        var target = stageAdvance(root, staged, false);
+        switch (fault) {
+            case "backup" -> backup[9] ^= 1;
+            case "partialPin" -> Files.write(root.resolve("next.pin"), new byte[13]);
+            case "wrongPin" -> Files.write(root.resolve("next.pin"), new byte[32]);
+            case "oldRoster" -> Files.write(first.file(), new byte[8]);
+            case "damagedStage" -> Files.write(root.resolve("next.swr"), new byte[8]);
+            case "pending" -> Files.createFile(directory.resolve(b.epoch() + ".pending"));
+            case "witness" -> Files.write(directory.resolve(b.epoch() + ".lock"), new byte[]{1});
+            case "unchangedOwner" -> writeReservation(b.before());
+            case "oversize", "missing", "unrelatedStage", "unchanged", "ownerMissing",
+                    "busy", "checkpoint", "stale" -> { }
+            default -> fail(fault);
+        }
+        byte[] proof = switch (fault) {
+            case "missing" -> null;
+            case "oversize" -> new byte[5385];
+            default -> backup;
+        };
+        var authority = images(root);
+        var checkpoints = images(directory);
+        assertThrows(IOException.class, () -> onWorker(() -> pins.finishInterruptedAdvance(
+                fault.equals("stale") ? target : first, directory,
+                fault.equals("ownerMissing") ? List.of(next) : proposal, proof)));
+        assertEquals(authority, images(root));
+        assertEquals(checkpoints, images(directory));
+    }
+
     @Test void activePinRequiresEveryOwnerAndMonotoneFloorsBeforeStaging() throws Exception {
         var a = closedOwner(1, 0);
         var b = closedOwner(2, 16);

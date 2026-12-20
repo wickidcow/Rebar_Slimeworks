@@ -30,6 +30,60 @@ class RebarEnergyConservationGateTest {
                 sample(MIXED_LOAD_AND_STORAGE, 20, 10, 2.5, 1, 3.5)));
     }
 
+    private static List<RebarEnergyConservationGate.Sample> conservative(int ticks) {
+        var cases = conservative();
+        cases.replaceAll(s -> {
+            double funded = s.fundedConsumerWatts() * ticks / 20.0;
+            double offer = s.offeredStorageEnergy() * ticks / 5.0;
+            double accepted = Math.min(1, offer);
+            return new RebarEnergyConservationGate.Sample(s.scenario(), ticks, s.producerWatts(),
+                    s.fundedConsumerWatts(), offer, accepted, funded + accepted);
+        });
+        return cases;
+    }
+
+    @Test
+    void labelsAloneCannotEstablishTheNativeLoadProfile() {
+        var cases = conservative();
+        cases.replaceAll(s -> sample(s.scenario(), 0, 0, 0, 0, 0));
+        var empty = RebarEnergyConservationGate.evaluate(cases);
+        assertTrue(empty.completeCoverage());
+        assertFalse(empty.numericallyConserved());
+        assertEquals(6, empty.failures());
+    }
+
+    @Test
+    void balancedButIncorrectProducerOrConsumerIsRejected() {
+        for (var wrong : List.of(sample(ZERO_SUPPLY, 20, 10, 0, 0, 2.5),
+                sample(FUNDED_CONSUMER, 21, 10, 0, 0, 2.5),
+                sample(COMPETING_CACHED_TICK, 20, 0, 0, 0, 0),
+                sample(FULLY_FUNDED_LOADS, 25, 10, 0, 0, 2.5))) {
+            assertEquals(PROFILE_MISMATCH, RebarEnergyConservationGate.check(wrong).status());
+        }
+    }
+
+    @Test
+    void storageMustActuallyAcceptItsBoundedShareEvenWithABalancedDebit() {
+        for (var wrong : List.of(sample(PARTIAL_STORAGE, 20, 0, 5, 0, 0),
+                sample(PARTIAL_STORAGE, 20, 0, 5, 2, 2),
+                sample(MIXED_LOAD_AND_STORAGE, 20, 10, 2.5, 0.5, 3))) {
+            assertEquals(STORAGE_ACCEPTANCE_MISMATCH, RebarEnergyConservationGate.check(wrong).status());
+        }
+    }
+
+    @Test
+    void singleIntervalRequiredAcrossOtherwiseValidSamples() {
+        for (int ticks : List.of(1, 5, 20, 1200))
+            assertTrue(RebarEnergyConservationGate.evaluate(conservative(ticks)).numericallyConserved());
+        var cases = conservative();
+        cases.set(4, conservative(20).get(4));
+        var report = RebarEnergyConservationGate.evaluate(cases);
+        assertTrue(report.completeCoverage());
+        assertFalse(report.numericallyConserved());
+        assertEquals(1, report.failures());
+        assertEquals(INTERVAL_MISMATCH, report.verdicts().get(4).status());
+    }
+
     @Test
     void everyMandatoryProfileMustConserveForNumericalPrerequisite() {
         var report = RebarEnergyConservationGate.evaluate(conservative());

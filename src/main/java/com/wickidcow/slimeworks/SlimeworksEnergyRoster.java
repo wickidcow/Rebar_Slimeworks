@@ -101,7 +101,18 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
 
     // Validate and encode before creating even the first authority directory.
     static Prepared prepare(List<State> owners) throws IOException {
-        var sorted = orderedOwners(owners);
+        var buffer = encodeOwners(orderedOwners(owners));
+        return target -> write(target, buffer.duplicate());
+    }
+
+    // Compare the exact SWR v2 image without creating any recovery files.
+    void verifyAdvance(List<State> sorted) throws IOException {
+        if (!sha256.equals(HEX.formatHex(hash(encodeOwners(sorted).array()))))
+            throw new IOException("Staged roster differs from the authorized floor advance");
+        read();
+    }
+
+    private static ByteBuffer encodeOwners(List<State> sorted) throws IOException {
         SlimeworksEnergyIndex.verifyIndependentOwners(sorted);
         var buffer = ByteBuffer.allocate(8 + ROW_BYTES * sorted.size());
         buffer.putInt(V2).putInt(sorted.size());
@@ -110,7 +121,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             buffer.putLong(epoch.getMostSignificantBits()).putLong(epoch.getLeastSignificantBits());
             buffer.putLong(state.storeRevision()).put(identity(state)).put(stateDigest(state));
         }
-        return target -> write(target, buffer.duplicate());
+        return buffer;
     }
 
     // Preserve every previous owner and floor verbatim. Only add evidence,
@@ -123,9 +134,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     // Recovery must reproduce the same transition as the original seal, including
     // every unrelated posting, allocation and revision floor.
     void verifySeal(byte[] predecessor, List<Entry> candidate, Map<UUID, String> receipts) throws IOException {
-        if (predecessor == null || predecessor.length > MAX_IMAGE_BYTES)
-            throw new IOException("Missing or oversized fuel seal predecessor");
-        var original = decode(predecessor.clone());
+        var original = readPredecessor(predecessor);
         if (!sealedEntries(original, receipts).equals(candidate))
             throw new IOException("Staged roster differs from the authorized fuel seal");
     }
@@ -274,6 +283,12 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             image = input.readNBytes(MAX_IMAGE_BYTES + 1);
         }
         return decode(image);
+    }
+
+    List<Entry> readPredecessor(byte[] predecessor) throws IOException {
+        if (predecessor == null || predecessor.length > MAX_IMAGE_BYTES)
+            throw new IOException("Missing or oversized roster predecessor");
+        return decode(predecessor.clone());
     }
 
     private List<Entry> decode(byte[] image) throws IOException {
