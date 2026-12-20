@@ -22,6 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -30,16 +31,16 @@ import java.util.logging.Level;
 
 import static com.wickidcow.slimeworks.nativetest.ProductionInternals.*;
 
-/** Two independent ledgers, witnesses and physical pairs in one retained test chunk. */
+/** Two independent ledgers, witnesses and physical pairs in separate test chunks. */
 enum FuelReceiptNativeChecks {
-    FIRST("", 0), SECOND("_second", -8);
+    FIRST("", 0), SECOND("_second", 128);
 
     private final String suffix;
-    final int heightOffset;
+    final int blockX;
 
-    FuelReceiptNativeChecks(String suffix, int heightOffset) {
+    FuelReceiptNativeChecks(String suffix, int offset) {
         this.suffix = suffix;
-        this.heightOffset = heightOffset;
+        blockX = PoweredEmptyInstallationNativeChecks.X + offset;
     }
 
     NamespacedKey key(String name) {
@@ -103,35 +104,83 @@ enum FuelReceiptNativeChecks {
     }
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
-        PoweredEmptyInstallationNativeChecks.whenDebitChunkReady(plugin,
-                () -> both(plugin, (site, finish) -> site.stageReceipts(plugin, restart, finish), done));
+        both(plugin, !restart, (chunks, first, second) -> {
+            FIRST.stageReceipts(plugin, restart, first);
+            SECOND.stageReceipts(plugin, restart, second);
+        }, done);
     }
 
     static void recoverBatch(JavaPlugin plugin, boolean replay, Completion done) {
-        PoweredEmptyInstallationNativeChecks.whenDebitChunkReady(plugin,
-                () -> both(plugin, (site, finish) -> site.recoverPair(plugin, replay, finish), done));
+        both(plugin, false, (chunks, first, second) -> {
+            if (replay || Boolean.getBoolean("slimeworks.native.afterExchange")) {
+                FIRST.recoverPair(plugin, replay, first, null, () -> {});
+                SECOND.recoverPair(plugin, replay, second, null, () -> {});
+            } else {
+                recoverAcrossUnload(plugin, chunks, first, second);
+            }
+        }, done);
     }
 
-    private static void both(JavaPlugin plugin, java.util.function.BiConsumer<FuelReceiptNativeChecks, Completion> start,
-                             Completion done) {
-        var completed = EnumSet.noneOf(FuelReceiptNativeChecks.class);
-        var release = PoweredEmptyInstallationNativeChecks.retainDebitChunk(Bukkit.getWorlds().getFirst(), plugin);
-        try {
-            for (var site : values()) {
-                start.accept(site, () -> {
-                    if (!Bukkit.isPrimaryThread() || !completed.add(site))
-                        throw new AssertionError("Unexpected pair completion " + site);
-                    if (completed.size() == values().length) {
-                        release.run();
-                        plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PAIRS_PASS count=" + completed.size());
-                        done.run();
-                    }
-                });
-            }
-        } catch (RuntimeException | Error rejected) {
-            release.run();
-            throw rejected;
-        }
+    @FunctionalInterface
+    private interface Start {
+        void run(FurnaceChunkNativeChecks chunks, Completion first, Completion second);
+    }
+
+    private static void both(JavaPlugin plugin, boolean seed, Start start, Completion done) {
+        PoweredEmptyInstallationNativeChecks.whenDebitChunkReady(plugin, () -> {
+            var chunks = new FurnaceChunkNativeChecks(plugin);
+            var completed = EnumSet.noneOf(FuelReceiptNativeChecks.class);
+            Function<FuelReceiptNativeChecks, Completion> finish = site -> () -> {
+                if (!Bukkit.isPrimaryThread() || !completed.add(site))
+                    throw new AssertionError("Unexpected pair completion " + site);
+                if (completed.size() == values().length) {
+                    chunks.close();
+                    plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PAIRS_PASS count=" + completed.size());
+                    done.run();
+                }
+            };
+            chunks.load(seed, () -> start.run(chunks, finish.apply(FIRST), finish.apply(SECOND)));
+        });
+    }
+
+    // Both paid orders still contain sand. Keep the second absent until the first
+    // delivers its paid glass. Only the test harness may request the saved chunk.
+    private static void recoverAcrossUnload(JavaPlugin plugin, FurnaceChunkNativeChecks chunks,
+                                            Completion first, Completion second) {
+        var world = Bukkit.getWorlds().getFirst();
+        var partial = PoweredEmptyInstallationNativeChecks.debitFixture(SECOND, world, 4, true);
+        var empty = PoweredEmptyInstallationNativeChecks.debitFixture(SECOND, world, 1, true);
+        var guard = enroll(plugin, partial);
+        var input = ((Dispenser) partial.transfer().load().getState()).getSnapshotInventory();
+        if (!ItemStack.of(Material.SAND).equals(input.getItem(4)))
+            throw new AssertionError("Missing paid input before unload");
+        var hoppers = FurnaceHopperNativeChecks.install(plugin, partial.transfer().load());
+        var stale = SECOND.admission(plugin, partial, empty, result -> {
+            plugin.getLogger().severe("SLIMEWORKS_NATIVE_DISPENSER_FAIL rejected furnace received a callback");
+        });
+        Runnable reload = () -> chunks.reload(() -> {
+            var fresh = PoweredEmptyInstallationNativeChecks.debitFixture(SECOND, world, 4, true);
+            var restored = ((Dispenser) fresh.transfer().load().getState()).getSnapshotInventory();
+            if (!partial.expected().equals(fresh.expected())
+                    || !java.util.Arrays.equals(input.getContents(), restored.getContents()))
+                throw new AssertionError("Paid furnace or inventory changed during unload");
+            // Allow the control hopper to tick even if the chunk left memory immediately.
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                try {
+                    hoppers.verifyAndRemove();
+                    SECOND.recoverPair(plugin, false, second, guard, () ->
+                            plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_UNLOAD_PASS"));
+                } catch (Throwable failure) {
+                    plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+                    chunks.close();
+                }
+            }, 30L);
+        });
+        chunks.unload(() -> {
+            if (stale.getAsBoolean()) throw new AssertionError("Unloaded furnace admitted to storage queue");
+            chunks.requireAbsent();
+            FIRST.recoverPair(plugin, false, first, null, reload);
+        });
     }
 
     private void stageReceipts(JavaPlugin plugin, boolean restart, Completion done) {
@@ -233,11 +282,12 @@ enum FuelReceiptNativeChecks {
         });
     }
 
-    private void recoverPair(JavaPlugin plugin, boolean replay, Completion done) {
+    private void recoverPair(JavaPlugin plugin, boolean replay, Completion done,
+                             Object existingGuard, Runnable afterFirstGlass) {
         var world = Bukkit.getWorlds().getFirst();
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, true);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, true);
-        var guard = enroll(plugin, partial);
+        var guard = existingGuard == null ? enroll(plugin, partial) : existingGuard;
         PoweredMachineLifecycleNativeChecks.verifyPair(guard, partial.transfer().load());
         var inventory = ((Dispenser) partial.transfer().load().getState()).getInventory();
         boolean afterExchange = Boolean.getBoolean("slimeworks.native.afterExchange");
@@ -259,7 +309,7 @@ enum FuelReceiptNativeChecks {
                 plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS");
                 runBatch(plugin, partial, empty, 8, finish);
             });
-            if (this == FIRST) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 var unload = new ChunkUnloadEvent(partial.transfer().load().getChunk(), true);
                 int listeners = 0;
                 for (var handler : unload.getHandlers().getRegisteredListeners()) {
@@ -297,6 +347,7 @@ enum FuelReceiptNativeChecks {
                         }, 30L);
                         return;
                     }
+                    afterFirstGlass.run();
                     plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS unresolved=0");
                     ((Dispenser) partial.transfer().load().getState()).getInventory().setItem(3, ItemStack.of(Material.SAND, 7));
                     var hoppers = FurnaceHopperNativeChecks.install(plugin, partial.transfer().load());
@@ -312,12 +363,6 @@ enum FuelReceiptNativeChecks {
     }
 
     private void runBatch(JavaPlugin plugin, Trial partial, Trial empty, int expected, Completion done) {
-        Path root = plugin.getDataFolder().toPath().resolve("fuel-receipts" + suffix);
-        var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
-                root.resolveSibling("fuel-owners" + suffix), Thread.currentThread());
-        var owner = invoke(partial.transfer().reader(), "batchOwner",
-                new Class<?>[]{partial.expected().getClass(), LongSupplier.class, Supplier.class},
-                partial.expected(), (LongSupplier) () -> 12L, (Supplier<Object>) partial::debit);
         Consumer<Object> check = result -> {
             try {
                 if (!Bukkit.isPrimaryThread()) throw new AssertionError("Off-thread furnace callback");
@@ -336,11 +381,21 @@ enum FuelReceiptNativeChecks {
                 plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
             }
         };
-        Supplier<Boolean> start = () -> (boolean) invokeStatic(type("SlimeworksEnergyFurnaceRunner"), "start",
+        var start = admission(plugin, partial, empty, check);
+        if (!start.getAsBoolean() || start.getAsBoolean()) throw new AssertionError("Expected one exclusive runner");
+    }
+
+    private BooleanSupplier admission(JavaPlugin plugin, Trial partial, Trial empty, Consumer<Object> check) {
+        Path root = plugin.getDataFolder().toPath().resolve("fuel-receipts" + suffix);
+        var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
+                root.resolveSibling("fuel-owners" + suffix), Thread.currentThread());
+        var owner = invoke(partial.transfer().reader(), "batchOwner",
+                new Class<?>[]{partial.expected().getClass(), LongSupplier.class, Supplier.class},
+                partial.expected(), (LongSupplier) () -> 12L, (Supplier<Object>) partial::debit);
+        return () -> (boolean) invokeStatic(type("SlimeworksEnergyFurnaceRunner"), "start",
                 new Class<?>[]{JavaPlugin.class, pins.getClass(), Path.class, List.class, partial.expected().getClass(),
                         type("PoweredFurnaceBatch$Owner"), Consumer.class},
                 plugin, pins, root, List.of(partial.expected(), empty.expected()), partial.expected(), owner, check);
-        if (!start.get() || start.get()) throw new AssertionError("Expected one exclusive runner");
     }
 
     private void smelt(JavaPlugin plugin, Object pins, Path root, Object index, Trial partial, Trial empty)

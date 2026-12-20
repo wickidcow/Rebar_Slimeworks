@@ -292,18 +292,24 @@ Up to two reads can be outstanding. If one stalls, the scheduler can skip past p
 
 A revoked watch or a review still pending 600 ticks after its first pulse queues a blocked result, even if the worker just finished. This deadline includes time waiting for a slot. The timer stops when no owner work remains. An abandoned read retains its slot until it finishes. A retry needs a fresh watch and a new read, even for identical evidence. The owner discards late results on a subsequent pulse. Two stuck workers can prevent further reads, but cannot create an unbounded backlog. Idle and blocked pairs retain their protection and payment fences. Shutdown revokes all watches.
 
-The Paper script stages two pairs eight blocks apart vertically in the same retained test chunk, with separate checkpoint directories, pin files and chunk witnesses. Both must finish before each phase advances. The script forks the stopped world after sealing both orders and tests two JVM stops.
+The Paper script stages two pairs 128 blocks apart in separate chunks, with independent checkpoint directories, pin files and chunk witnesses. Both must finish before each phase advances. The script forks the stopped world after sealing both orders and tests two JVM stops.
 
 - After charging and delivering, flush the disposable world and stop. Each furnace must reopen with exactly one glass and five units remaining.
-- After charging but before delivery, stop without flushing the exchange. Each furnace must reopen with sealed sand, refuse a foreign stack, recover its first glass once and smelt seven more under hopper contention. Check each store again after restart. A synthetic unload between dispatch and handoff must veto both pairs before a fresh review.
+- After charging but before delivery, stop without flushing the exchange. Each furnace must reopen with sealed sand, refuse a foreign stack, recover its first glass once and smelt seven more under hopper contention. Check each store again after restart. On the replay boot, a synthetic unload for each chunk must veto both the dispatched and the waiting request before a fresh review.
 
-Only the native fixture retains a chunk ticket. Initial save evidence, authorization and external slot generation are fixture inputs. Process termination cannot qualify power loss, independent world restores, live protection hooks or high-load TPS.
+The pre-delivery restart also exercises a real unload. The fixture puts hoppers around the second enrolled pair, drops only its ticket and asks Paper to unload the chunk. It waits up to 200 ticks for a matching unload event and an absent chunk. A request prepared while loaded must now fail admission. The first furnace must recover its paid glass while the second remains absent. An unexpected load event fails the check.
+
+The fixture then requests the existing second chunk asynchronously with generation disabled. It compares the installation and fuel evidence and every furnace slot, checks protected and control hoppers, then resumes through the original guard with a fresh reader. The smoke script requires one `SLIMEWORKS_NATIVE_FURNACE_UNLOAD_PASS` and two complete eight-glass batches.
+
+Only the native fixture retains chunk tickets. Initial save evidence, authorization and external slot generation are fixture inputs. Process termination cannot qualify power loss, independent world restores, live protection hooks or high-load TPS.
 
 ### Protecting an enrolled furnace pair
 
 Only the native fixture enrolls an independently described generator and its adjacent furnace. The owner checks both physical installation IDs in their already loaded chunk before starting any storage work. One guard protects just those addresses for the plugin lifetime, including blocked and idle intervals. Another enrollment cannot displace the pair. The guard has no authority to generate fuel credit, deliver an item or retire a machine.
 
 Paper hopper lookup excludes both targets, including a redirected dispenser. This also works with `hopper.disable-move-event` enabled. The move handler covers other insertion and extraction paths. Normal inventory events use the inventory type and location without opening containers or decoding tile contents. Player opens, clicks, drags, creative block picks, redstone, break and replacement attempts are denied for the enrolled pair. An orphaned energy receipt also blocks manual crafting, including a receipt of unknown type.
+
+Enrollment outlives chunk availability. Before each start, the runner checks that the world exists and the calling thread owns the loaded chunk shared by the two carriers. A failed check returns false before creating a timer, observing any blocks or submitting a roster read. No completion callback follows a rejected start.
 
 The runner attaches its observation watch before the storage worker starts. An unload or unexpected uncancelled mutation can veto that handoff. A later review cannot displace the generator watch, and a callback from an earlier visit cannot become valid on another tick. Ending the run leaves the guard installed. External plugins that write directly without firing events must still participate in slot generation tracking.
 

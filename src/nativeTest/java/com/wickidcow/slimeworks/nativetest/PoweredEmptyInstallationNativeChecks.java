@@ -28,7 +28,8 @@ final class PoweredEmptyInstallationNativeChecks {
             new NamespacedKey("slimeworks", "powered_intake_claim_v1");
     private static final NamespacedKey SAVED_FUEL =
             new NamespacedKey("slimeworksnativechecks", "generator_fuel_v1");
-    private static final int X = 93, Z_NOW = 139, Z_RESTART = 140, Z_FUEL = 141;
+    static final int X = 93, Z_RESTART = 140;
+    private static final int Z_NOW = 139, Z_FUEL = 141;
 
     private PoweredEmptyInstallationNativeChecks() {}
 
@@ -228,8 +229,8 @@ final class PoweredEmptyInstallationNativeChecks {
     }
 
     static void reservationWitness(FuelReceiptNativeChecks site, World world, String digest, boolean restart) {
-        require(world.isChunkLoaded(X >> 4, Z_RESTART >> 4), "Missing reservation witness chunk");
-        var chunk = world.getChunkAt(X >> 4, Z_RESTART >> 4).getPersistentDataContainer();
+        require(world.isChunkLoaded(site.blockX >> 4, Z_RESTART >> 4), "Missing reservation witness chunk");
+        var chunk = world.getChunkAt(site.blockX >> 4, Z_RESTART >> 4).getPersistentDataContainer();
         var key = site.key("reserved_roster_v5");
         if (restart) {
             require(digest.equals(chunk.get(key, PersistentDataType.STRING)), "World and reservation pin disagree");
@@ -240,10 +241,15 @@ final class PoweredEmptyInstallationNativeChecks {
         }
     }
 
+    private static Block debitTarget(FuelReceiptNativeChecks site, World world) {
+        require(world.isChunkLoaded(site.blockX >> 4, Z_RESTART >> 4), "Missing furnace chunk");
+        return world.getBlockAt(site.blockX, world.getMaxHeight() - 25, Z_RESTART);
+    }
+
     // The world witness is stored separately from the worker file. Both chunk
     // metadata and tile contents still share a save, so this tests clean restart only.
     static FuelReceiptNativeChecks.Trial debitFixture(FuelReceiptNativeChecks site, World world, int count, boolean restart) {
-        Block block = target(world, Z_RESTART).getRelative(count == 4 ? -5 : -2, site.heightOffset, 0);
+        Block block = debitTarget(site, world).getRelative(count == 4 ? -5 : -2, 0, 0);
         Block load = count == 4 ? block.getRelative(-1, 0, 0) : null;
         var key = site.key("saved_coal_" + count);
         var chunk = block.getChunk().getPersistentDataContainer();
@@ -283,7 +289,7 @@ final class PoweredEmptyInstallationNativeChecks {
     }
 
     static void checkSmelt(FuelReceiptNativeChecks site, World world, String stagedPin) {
-        Block generator = target(world, Z_RESTART).getRelative(-5, site.heightOffset, 0);
+        Block generator = debitTarget(site, world).getRelative(-5, 0, 0);
         Block load = generator.getRelative(-1, 0, 0);
         var chunk = generator.getChunk().getPersistentDataContainer();
         var key = site.key("saved_coal_4");
@@ -315,7 +321,7 @@ final class PoweredEmptyInstallationNativeChecks {
     }
 
     static void completedBatch(FuelReceiptNativeChecks site, World world, boolean cleanup) {
-        Block generator = target(world, Z_RESTART).getRelative(-5, site.heightOffset, 0);
+        Block generator = debitTarget(site, world).getRelative(-5, 0, 0);
         Block load = generator.getRelative(-1, 0, 0);
         var furnace = ((Dispenser) load.getState()).getSnapshotInventory();
         require(((Dispenser) generator.getState()).getSnapshotInventory().isEmpty(), "Fuel remains");
@@ -330,7 +336,7 @@ final class PoweredEmptyInstallationNativeChecks {
             chunk.remove(site.key(name));
         load.setType(Material.AIR, false);
         generator.setType(Material.AIR, false);
-        target(world, Z_RESTART).getRelative(-2, site.heightOffset, 0).setType(Material.AIR, false);
+        debitTarget(site, world).getRelative(-2, 0, 0).setType(Material.AIR, false);
     }
 
     static UUID newInstallation(Block block) {

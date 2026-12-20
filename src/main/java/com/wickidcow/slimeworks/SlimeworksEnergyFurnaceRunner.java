@@ -5,6 +5,7 @@ import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Evidence;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Kind;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
 import org.bukkit.Bukkit;
+import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
@@ -71,11 +72,17 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
         }
     }
 
-    private static boolean installed(Node node) {
+    private static World loadedWorld(Node node) {
         var world = Bukkit.getWorld(node.world());
         int x = node.x() >> 4, z = node.z() >> 4;
         if (world == null || node.y() < world.getMinHeight() || node.y() >= world.getMaxHeight()
-                || !world.isChunkLoaded(x, z) || !Bukkit.isOwnedByCurrentRegion(world, x, z)) return false;
+                || !world.isChunkLoaded(x, z) || !Bukkit.isOwnedByCurrentRegion(world, x, z)) return null;
+        return world;
+    }
+
+    private static boolean installed(Node node) {
+        var world = loadedWorld(node);
+        if (world == null) return false;
         try {
             return node.installation().equals(PoweredTileOwnershipStore.readInstallation(
                     world.getBlockAt(node.x(), node.y(), node.z())));
@@ -102,8 +109,15 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
     static boolean start(JavaPlugin plugin, SlimeworksEnergyPins pins, Path checkpoints,
             List<Evidence> receipts, Credit credit, PoweredFurnaceBatch.Owner live,
             Consumer<PoweredFurnaceBatch.Result> done) {
-        if (!Bukkit.isPrimaryThread() || !plugin.isEnabled() || enrolled == null || enrolled.plugin != plugin)
+        if (!Bukkit.isPrimaryThread() || !plugin.isEnabled() || credit == null
+                || enrolled == null || enrolled.plugin != plugin)
             return false;
+        // Enrollment requires both carriers in one chunk and survives unload. Refuse
+        // offline retries before allocating a timer, watch or storage slot. The
+        // live owner must still recheck both installations at the physical step.
+        var plan = credit.debit().plan();
+        var generator = plan.before().nodes().get(plan.input().generator());
+        if (generator == null || loadedWorld(generator) == null) return false;
         var owner = enrolled;
         if (owner.timer == null) {
             try {
