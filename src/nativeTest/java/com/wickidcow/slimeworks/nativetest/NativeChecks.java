@@ -43,12 +43,15 @@ public final class NativeChecks extends JavaPlugin {
                 }
                 if (Boolean.getBoolean("slimeworks.native.afterExchange")) {
                     FuelReceiptNativeChecks.recoverBatch(this, false,
-                            () -> getLogger().info("SLIMEWORKS_NATIVE_FURNACE_AFTER_DONE"));
+                            () -> FuelCrashNativeChecks.test(this, "saved",
+                                    () -> getLogger().info("SLIMEWORKS_NATIVE_FURNACE_AFTER_DONE")));
                     return;
                 }
                 if (Boolean.getBoolean("slimeworks.native.furnaceCut")) {
+                    String phase = Boolean.getBoolean("slimeworks.native.beforeExchange") ? "logged" : "cut";
                     FuelReceiptNativeChecks.schedule(this, true,
-                            () -> getLogger().info("SLIMEWORKS_NATIVE_FURNACE_CUT_READY"));
+                            () -> FuelCrashNativeChecks.test(this, phase,
+                                    () -> getLogger().info("SLIMEWORKS_NATIVE_FURNACE_CUT_READY")));
                     return;
                 }
                 JavaPlugin addon = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
@@ -85,7 +88,8 @@ public final class NativeChecks extends JavaPlugin {
                         Files.createDirectories(getDataFolder().toPath());
                         Files.writeString(stormMarker, "Storm Staff chest persistence v1");
                         FuelReceiptNativeChecks.recoverBatch(this, false,
-                                () -> getLogger().info("SLIMEWORKS_NATIVE_STORM_RESTART_STAGED"));
+                                () -> FuelCrashNativeChecks.test(this, "unconfirmed",
+                                        () -> getLogger().info("SLIMEWORKS_NATIVE_STORM_RESTART_STAGED")));
                     }
                     return;
                 }
@@ -99,7 +103,8 @@ public final class NativeChecks extends JavaPlugin {
                     runRestartCheck();
                     FuelReceiptNativeChecks.schedule(this, true, () -> {
                         Files.delete(marker());
-                        getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases incl. restart)");
+                        FuelCrashNativeChecks.test(this, "seed",
+                                () -> getLogger().info("SLIMEWORKS_NATIVE_DISPENSER_PASS (8 cases incl. restart)"));
                     });
                 } else {
                     SlimeworksItems items = runFirstBootChecks();

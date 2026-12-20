@@ -99,8 +99,21 @@ run_phase() {
     fi
     grep -F "$phase" server.log
     if [[ "$cut" == true ]]; then
-        # Only the child JVM in this temporary world. Cut after the forced
-        # payment, either before delivery or after the owner's readback.
+        # Only the child JVM in this temporary world. For the separate fuel
+        # fixture, stop once with a saved tile but no debit trailer and once
+        # with a debit trailer but no independent save acknowledgement.
+        if [[ "${2:-false}" == false ]]; then
+            grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS cut' server.log
+            echo 'save-all flush' >&3
+            for n in $(seq 1 45); do
+                if grep -Fq 'Saved the game' server.log; then break; fi
+                sleep 1
+            done
+            grep -F 'Saved the game' server.log
+            cp plugins/SlimeworksNativeChecks/fixture-fuel-source plugins/SlimeworksNativeChecks/fixture-fuel-flushed
+        else
+            grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS logged' server.log
+        fi
         kill -KILL "$SERVER_PID"
         local code=0
         wait "$SERVER_PID" || code=$?
@@ -279,6 +292,7 @@ grep -F 'SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_ISOLATED_CREDIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_RESERVATION_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_ORDER_STAGED' server.log
+grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS seed' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_INTAKE_OWNERSHIP_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_LIFECYCLE_GUARD_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_RECONCILIATION_PASS' server.log
@@ -298,6 +312,8 @@ cp config/paper-world-defaults.yml furnace-defaults.yml
 sed -i 's/^  disable-move-event: false$/  disable-move-event: true/' config/paper-world-defaults.yml
 grep -Fx '  disable-move-event: true' config/paper-world-defaults.yml
 run_phase SLIMEWORKS_NATIVE_FURNACE_AFTER_DONE
+grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS saved' server.log
+grep -F 'SLIMEWORKS_NATIVE_FUEL_RESTORED coal=3 isolated=10' server.log
 mv furnace-defaults.yml config/paper-world-defaults.yml
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_AFTER_PASS' server.log
@@ -312,6 +328,8 @@ grep -F 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log
 # Only this disposable server's configuration is changed.
 printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\nremaining-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
+grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS unconfirmed' server.log
+grep -E 'SLIMEWORKS_NATIVE_FUEL_RESTORED coal=[34] isolated=0' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS unresolved=0' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_GUARD_PASS' server.log

@@ -72,10 +72,20 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
      */
     static SlimeworksEnergyIndex recoverQuarantined(Path directory, SlimeworksEnergyRoster roster,
                                                     Thread owner) throws IOException {
+        return recoverQuarantined(directory, roster, owner, null);
+    }
+
+    static SlimeworksEnergyIndex recoverQuarantined(Path directory, SlimeworksEnergyRoster roster,
+            Thread owner, SlimeworksEnergyPins authority) throws IOException {
         if (Thread.currentThread() == owner) throw new IllegalStateException("Recovery requires a storage worker");
+        if (authority != null && authority.owner() != owner)
+            throw new IllegalStateException("Wrong fuel recovery owner");
         var index = new SlimeworksEnergyIndex(owner, true, null);
-        for (var component : SlimeworksEnergyStore.quarantineComponents(directory, roster)) {
-            index.attachRecovered(component.footprint(), component.fuel(), null);
+        var root = directory.toRealPath();
+        for (var component : SlimeworksEnergyStore.quarantineComponents(root, roster)) {
+            var hold = index.attachRecovered(component.footprint(), component.fuel(), null);
+            if (authority != null && component.interruptedDigest() != null)
+                hold.interrupted = new InterruptedFuel(authority, roster, root, component.interruptedDigest());
         }
         return index;
     }
@@ -91,7 +101,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         return index;
     }
 
-    private void attachRecovered(Footprint footprint, SlimeworksEnergyFuel.Evidence fuel,
+    private Watch attachRecovered(Footprint footprint, SlimeworksEnergyFuel.Evidence fuel,
                                  SlimeworksEnergyPins.FuelReview review) throws IOException {
         var watch = new Watch(footprint, null);
         watch.recoveredFuel = fuel;
@@ -102,6 +112,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         watch.batchStopped = false;
         if (!attach(watch, false)) throw new IOException("Conflicting energy recovery owners");
         recoveryHolds++;
+        return watch;
     }
 
     // Storage worker only. Use the same admission rules as restart without attaching
@@ -125,6 +136,8 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private SlimeworksEnergyFuel.Evidence recoveredFuel;
         private SlimeworksEnergyPins.FuelReview recoveredReview;
         private Watch comparison;
+        private InterruptedFuel interrupted;
+        private FuelRecovery recovery;
         private PostedRequest request;
         private ElectricFurnace.Request furnace;
         private ElectricFurnace.Owner furnaceOwner;
@@ -165,6 +178,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
             revoked = true;
             batchStopped = true;
             if (comparison != null) comparison.revoke();
+            if (recovery != null) recovery.cancel();
             if (request != null) request.cancel();
             if (furnace != null) furnace.cancel();
             if (reservation != null) reservation.revoke();
@@ -240,6 +254,62 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         return hold == null ? Optional.empty() : Optional.of(hold.recoveredReview);
     }
 
+    private record InterruptedFuel(SlimeworksEnergyPins authority, SlimeworksEnergyRoster roster,
+                                   Path directory, String digest) {}
+
+    /** Finishes evidence for an independently saved physical debit, never a permit to consume again. */
+    static final class FuelRecovery {
+        private enum Gate { OPEN, CHECKING, CLAIMED, CANCELLED }
+        private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.OPEN);
+        final SlimeworksEnergyPins authority;
+        final SlimeworksEnergyRoster roster;
+        final Path directory;
+        final String digest;
+        final SlimeworksEnergyFuel.Evidence prefix;
+        final SlimeworksEnergyFuel.Debit debit;
+
+        private FuelRecovery(Watch hold, SlimeworksEnergyFuel.Debit debit) {
+            authority = hold.interrupted.authority();
+            roster = hold.interrupted.roster();
+            directory = hold.interrupted.directory();
+            digest = hold.interrupted.digest();
+            prefix = hold.recoveredFuel;
+            this.debit = debit;
+        }
+
+        boolean begin() { return gate.compareAndSet(Gate.OPEN, Gate.CHECKING); }
+        boolean claim() { return gate.compareAndSet(Gate.CHECKING, Gate.CLAIMED); }
+        private void cancel() { gate.getAndUpdate(g -> g == Gate.CLAIMED ? g : Gate.CANCELLED); }
+    }
+
+    /** The receipt and saved owner come from outside the checkpoint set. A
+     * restored pre-debit stack or unavailable proof cannot authorize a retry. */
+    Optional<FuelRecovery> prepareFuelRecovery(long tick, SlimeworksEnergyFuel.Debit saved,
+                                               SlimeworksEnergyFuel.SavedOwner owner) {
+        requireOwner();
+        if (!recovered || saved == null || owner == null || !charge(tick, tick)
+                || !furnaceBudget.tryAcquire(tick)) return Optional.empty();
+        var plan = saved.plan();
+        var hold = epochs.get(plan.input().epoch());
+        if (hold == null || hold.interrupted == null || hold.batchStopped || hold.comparison != null
+                || hold.recovery != null || !(plan.equals(hold.recoveredFuel) || saved.equals(hold.recoveredFuel)))
+            return Optional.empty();
+
+        var comparison = new Watch(hold.footprint, null);
+        hold.comparison = comparison;
+        hold.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
+        generators.put(hold.generator, hold);
+        try {
+            if (!plan.matchesSaved(saved, comparison.guard(owner), owner, () -> !comparison.revoked))
+                return Optional.empty();
+            hold.recovery = new FuelRecovery(hold, saved);
+            return Optional.of(hold.recovery);
+        } finally {
+            hold.comparison = null;
+            if (hold.recovery == null) generators.remove(hold.generator, hold);
+        }
+    }
+
     // Immutable worker inputs plus a single atomic gate. No live readers cross the handoff.
     static final class PostedRequest {
         private enum Gate { OPEN, CHECKING, CLAIMED, CANCELLED }
@@ -285,7 +355,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         var hold = compareSavedFuel(tick, credit, owner, true);
         if (hold == null || hold.orderStaged || hold.batchStopped || hold.recoveredReview.paidRecipe() != null)
             return false;
-        var load = ElectricFurnace.consumer(credit, hold.recoveredReview.reservation());
+        var load = PoweredFurnaceBatch.recoverableConsumer(credit, hold.recoveredReview.reservation());
         if (load == null) return false;
         // Keep both carriers watched from before seal() through the save handoff,
         // even if the owner cannot acknowledge the tile update.
@@ -310,7 +380,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
             return Optional.empty();
         var hold = compareSavedFuel(tick, credit, owner, true);
         if (hold == null || hold.orderStaged || hold.recoveredReview.paidRecipe() != null) return Optional.empty();
-        var load = ElectricFurnace.consumer(credit, hold.recoveredReview.reservation());
+        var load = PoweredFurnaceBatch.recoverableConsumer(credit, hold.recoveredReview.reservation());
         if (load == null) return Optional.empty();
         var plan = credit.debit().plan();
         hold.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
@@ -420,8 +490,8 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         if (requireReview && (hold == null || hold.recoveredReview == null)) return null;
         Watch watch;
         if (recovered) {
-            if (hold == null || hold.batchVisit != null || hold.comparison != null || hold.request != null
-                    || hold.furnace != null || !evidence.equals(hold.recoveredFuel)) return null;
+            if (hold == null || hold.recovery != null || hold.batchVisit != null || hold.comparison != null
+                    || hold.request != null || hold.furnace != null || !evidence.equals(hold.recoveredFuel)) return null;
             watch = new Watch(hold.footprint, null);
             hold.comparison = watch;
         } else {

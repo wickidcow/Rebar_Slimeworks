@@ -422,7 +422,7 @@ final class FuelReceiptNativeChecks {
     }
 
     // Only the disposable fixture worker waits. No disk monitor spans a server callback.
-    private static void onOwner(JavaPlugin plugin, Completion action) throws Exception {
+    static void onOwner(JavaPlugin plugin, Completion action) throws Exception {
         // FutureTask propagates AssertionError as well as Exception to the waiting worker.
         var task = new FutureTask<Void>(() -> {
             if (!Bukkit.isPrimaryThread()) throw new AssertionError("Wrong tile owner");

@@ -181,6 +181,21 @@ On the owner thread, `matchesSavedFuel` refuses an intent without reading the wo
 
 A match cannot prove crash ordering or freshness after the observation. Every outcome leaves the pending file in quarantine. Never resume consumption, refund fuel, publish energy or clear the file from this check. JUnit pairs real files with synthetic owners. The Paper fixture uses real worker files and disposable saved tiles with injected authorization and revision counters.
 
+### Finishing a saved coal debit after a crash
+
+The generator can lose power between updating its tile and writing the debit receipt. After restart, keep the component locked. A trusted owner must supply the independently saved operation, the live slot generation and authorization. The storage worker opens the pinned roster with `SlimeworksEnergyPins.recover`. The owner thread can then call `prepareFuelRecovery` once per index tick within the shared budget. It checks the saved operation before and after loaded-only discovery, including the exact remainder, installation and marker. A restored full stack, a count alone or an unavailable proof cannot authorize another burn.
+
+| Evidence on disk | Result with matching independent save proof |
+|---|---|
+| Identical SWF v2 intents in both files | Append the debit and isolated credit |
+| Identical SWF v2 intents and SWD receipts | Append only the isolated credit |
+| Credit already present or receipt already sealed | Leave the files untouched |
+| Missing, conflicting, torn or legacy evidence | Keep the hold for review |
+
+The storage worker calls `finishFuelRecovery` on the same pin authority. It checks the roster, revision, locked components and original receipt bytes again. An unload, shutdown or inventory change before its single claim cancels the request. A later notification cannot reverse an append. A failure requires a fresh inspection. Never remove either copy or retry an inventory edit. The checkpoint, pin and physical inventory stay unchanged. The separate seal, posting, transfer and furnace checks still apply. A second crash between the two file forces can leave conflicting copies that require review.
+
+The disposable Paper script saves four coal before forking its worlds. In one branch the harness flushes the world after the physical edit, retains the independent fixture identity as acknowledgement and kills the process before the debit trailer. The new process must retain three coal and recover exactly ten isolated units. In the other branch it kills the process after the debit trailer without confirming a save. Three or four coal may have reached disk. Recovery must leave the restored stack untouched and add zero units. The flush command runs only in this disposable test. Production still needs an independent, nonblocking save acknowledgement and persistent slot generations.
+
 ### Pinning generator receipts for offline review
 
 The inactive storage worker has an explicit `SlimeworksEnergyPins.sealFuel` operation. Stop all writers, close the stores and back up the checkpoint and authority directories together. Supply the expected authority, checkpoint directory and independently retained debit or credit receipts for every mirrored operation. Never reconstruct these expectations from the files being checked. The caller must establish their provenance. This operation cannot confirm that a world save reached disk.
@@ -263,13 +278,13 @@ Preserve both directories and the world for review. A replacement input could lo
 
 The earlier unsealed crash trial could establish only that sand was present. Old unsealed inputs and ambiguous charges stay on hold. Never attach a new seal to a paid row. The runner requires a locked review of the current pin and all independent fuel receipts on the worker. The owner rechecks the exact two installations, permissions, loaded faces, generation, original debit and canonical stacks. A pending seal plus its matching paid row authorizes just the original exchange. The result replaces the input and the delivery receipt replaces the seal in one furnace snapshot. A delivered job with its original receipt is already complete.
 
-The generator starts at zero and the two adjacent carriers must share a chunk. Only this pair owns the remaining SW-EU. The v6 projection is historical and stays permanently fenced. The first glass or stone occupies slot 4. The fixture may enqueue up to 63 more matching plain items in slot 3 before the second smelt. Thereafter the queue and output counts are fixed by the last furnace receipt. No refilling or extraction during this closed batch.
+The generator starts at zero and the two adjacent carriers must share a chunk. Slimeworks checks these conditions before sealing an order, preparing payment and writing the charge. An older v6 row outside these limits remains readable for review and cannot start a new payment. Only this pair owns the remaining SW-EU. The v6 projection is historical and stays permanently fenced. The first glass or stone occupies slot 4. The fixture may enqueue up to 63 more matching plain items in slot 3 before the second smelt. Thereafter the queue and output counts are fixed by the last furnace receipt. No refilling or extraction during this closed batch.
 
 Each extra burn saves the decremented coal and cumulative burn count together on the generator. A smelt saves its input decrement, output increment and cumulative completion count together on the furnace. Each continuation rederives the balance from ten units per coal less five per completed job, including the first payment once. Only an empty buffer with queued work and an audited full admission permits another burn. A saved burn without its next smelt leaves ten units to use first. Missing, modified or mismatched evidence stops the runner. Never roll back an uncertain write.
 
 The shared runner accepts one enrolled pair, one step every five ticks, at most 96 visits. It stops on idle or uncertainty. There are no chunk tickets, catch-up loops, storage waits on the owner or background scans in the runner. Furnace work shares the one-attempt index budget inside the four-attempt component cap. Native tests alone retain the fixture chunk.
 
-The Paper script forks the stopped fixture with its sealed order into two private worlds with separate ledgers. It kills the first child JVM after the v6 charge and one confirmed in-memory exchange. Either the sealed sand or the delivered glass can reach disk. Recovery must finish with exactly one glass. It kills the other child after payment and before the exchange. That restart must find the sealed sand. The test checks refusal with a foreign stack, automatic completion with five units left, seven additional smelts and a second restart with eight glass, four coal consumed and zero remaining SW-EU. Initial save evidence, authorization and external slot generation are fixture inputs. A process kill cannot qualify power failure, independent world restores, multiplayer hopper contention, live protection hooks or high-load TPS.
+The Paper script forks the stopped fixture with its sealed order into two private worlds with separate ledgers. The first child JVM flushes its disposable world after the v6 charge and one confirmed exchange. Recovery must finish with exactly one glass. It kills the other child after payment and before the exchange. That restart must find the sealed sand. The test checks refusal with a foreign stack, automatic completion with five units left, seven additional smelts and a second restart with eight glass, four coal consumed and zero remaining SW-EU. Initial save evidence, authorization and external slot generation are fixture inputs. A process kill cannot qualify power failure, independent world restores, multiplayer hopper contention, live protection hooks or high-load TPS.
 
 ### Protecting an enrolled furnace pair
 
@@ -324,7 +339,7 @@ Unload and block notices cover the same footprint as a transfer. For a fuel-only
 
 Only `cancelFuel` that wins before the storage worker claims the submission can release a prepared watch. After a claim, even an I/O failure leaves the component blocked. Only the admitting index can recheck a staged proposal, once. A successful recheck does not authorize consumption or credit. Closing the index discards in-memory watches and leaves all disk evidence in place. Preserve any `.pending` file for reconciliation.
 
-The two-boot Paper fixture delivers synthetic transfer, dispense and chunk unload events to a temporary listener on the saved coal fixture. JUnit separately exercises the worker handoff, conflicting transfers and failed staging with real files. See the separate [enrolled furnace checks](#protecting-an-enrolled-furnace-pair) for real hopper and player trials. Recovery during the original physical fuel debit remains unverified.
+The two-boot Paper fixture delivers synthetic transfer, dispense and chunk unload events to a temporary listener on the saved coal fixture. JUnit separately exercises the worker handoff, conflicting transfers and failed staging with real files. See the separate [enrolled furnace checks](#protecting-an-enrolled-furnace-pair) for real hopper and player trials. The [saved coal crash checks](#finishing-a-saved-coal-debit-after-a-crash) cover the first physical edit under controlled save conditions.
 
 ## Reservation lifecycle events
 

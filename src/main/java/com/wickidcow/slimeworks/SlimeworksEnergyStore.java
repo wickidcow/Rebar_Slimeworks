@@ -228,23 +228,30 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         }
     }
 
-    record Recovered(Footprint footprint, SlimeworksEnergyFuel.Evidence fuel) {}
+    record Recovered(Footprint footprint, SlimeworksEnergyFuel.Evidence fuel, String interruptedDigest) {}
 
-    // Only a mirrored operation can accompany a recovered hold. Missing, legacy,
-    // torn or contradictory evidence still requires the entire footprint to stay fenced.
-    private SlimeworksEnergyFuel.Evidence recoveredFuel(String pinned) throws IOException {
-        if (pinned != null) {
+    // A plain inspection never grants permission to finish a receipt. Capture
+    // the exact mirrored prefix only for an unsealed, state-pinned operation.
+    private Recovered recoveredFuel(SlimeworksEnergyRoster.Entry entry) throws IOException {
+        var footprint = new Footprint(state);
+        if (entry.fuelDigest() != null) {
             var bytes = readFuel();
-            if (lock.size() == 0 || !pinned.equals(SlimeworksEnergyFuel.unitDigest(bytes)))
+            if (lock.size() == 0 || !entry.fuelDigest().equals(SlimeworksEnergyFuel.unitDigest(bytes)))
                 throw new IOException("Missing or changed pinned fuel receipt");
-            return recordedFuel(bytes);
+            return new Recovered(footprint, recordedFuel(bytes), null);
         }
-        if (lock.size() == 0) return null;
-        try {
-            return SlimeworksEnergyFuel.inspectEvidence(readFuel(), state, image);
-        } catch (IOException ambiguous) {
-            return null;
+        if (lock.size() != 0) {
+            try {
+                var bytes = readFuel();
+                var evidence = SlimeworksEnergyFuel.inspectEvidence(bytes, state, image);
+                boolean eligible = entry.floorState() != null && entry.floor() == state.storeRevision()
+                        && !(evidence instanceof SlimeworksEnergyFuel.Credit);
+                return new Recovered(footprint, evidence, eligible ? SlimeworksEnergyFuel.unitDigest(bytes) : null);
+            } catch (IOException ambiguous) {
+                // Preserve the footprint even if neither copy is usable.
+            }
         }
+        return new Recovered(footprint, null, null);
     }
 
     private SlimeworksEnergyFuel.Evidence recordedFuel(byte[] bytes) throws IOException {
@@ -301,13 +308,65 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             for (int i = 0; i < stores.size(); i++) {
                 var store = stores.get(i);
                 var entry = entries.get(i);
-                var evidence = store.recoveredFuel(entry.fuelDigest());
-                entry.verifyPosting(evidence);
-                components.add(new Recovered(new Footprint(store.state), evidence));
+                var component = store.recoveredFuel(entry);
+                entry.verifyPosting(component.fuel());
+                components.add(component);
             }
             for (var store : stores) store.verifyImage();
             return List.copyOf(components);
         });
+    }
+
+    // Storage worker under the original authority lock. Recheck the complete
+    // roster before claiming the append. No tile mutation, payout or unlock.
+    static SlimeworksEnergyFuel.Credit finishSavedFuel(SlimeworksEnergyIndex.FuelRecovery request)
+            throws IOException {
+        return withCheckpoints(request.directory, request.roster.read(), true, (stores, entries) -> {
+            SlimeworksEnergyIndex.verifyIndependentOwners(stores.stream().map(s -> s.state).toList());
+            var plan = request.debit.plan();
+            var operations = new HashSet<UUID>();
+            SlimeworksEnergyStore target = null;
+            for (int i = 0; i < stores.size(); i++) {
+                var store = stores.get(i);
+                var entry = entries.get(i);
+                store.verifyImage();
+                var component = store.recoveredFuel(entry);
+                entry.verifyPosting(component.fuel());
+                var operation = switch (component.fuel()) {
+                    case SlimeworksEnergyFuel.Plan p -> p.operation();
+                    case SlimeworksEnergyFuel.Debit d -> d.plan().operation();
+                    case SlimeworksEnergyFuel.Credit c -> c.debit().plan().operation();
+                    case null -> null;
+                };
+                if (operation != null && !operations.add(operation))
+                    throw new IOException("Duplicate fuel operation across components");
+                if (entry.epoch().equals(plan.input().epoch())) {
+                    if (!request.digest.equals(component.interruptedDigest())
+                            || !request.prefix.equals(component.fuel()))
+                        throw new IOException("Changed or sealed fuel operation");
+                    target = store;
+                } else if (component.fuel() == null && (store.lock.size() != 0
+                        || !Files.notExists(store.staging, LinkOption.NOFOLLOW_LINKS))) {
+                    throw new IOException("Ambiguous sibling fuel operation");
+                }
+            }
+            if (target == null || !request.claim()) throw new IOException("Missing or revoked saved debit");
+            return target.appendSavedFuel(request.debit, request.prefix);
+        });
+    }
+
+    private SlimeworksEnergyFuel.Credit appendSavedFuel(SlimeworksEnergyFuel.Debit debit,
+            SlimeworksEnergyFuel.Evidence expected) throws IOException {
+        var bytes = readFuel();
+        if (expected instanceof SlimeworksEnergyFuel.Plan) {
+            if (!Arrays.equals(bytes, SlimeworksEnergyFuel.encode(debit.plan(), image)))
+                throw new IOException("Changed fuel intent");
+            appendFuelEvidence(bytes.length, SlimeworksEnergyFuel.debitTrailer(debit, bytes));
+            bytes = readFuel();
+        }
+        if (!debit.equals(SlimeworksEnergyFuel.inspectDebit(bytes, state, image)))
+            throw new IOException("Changed saved debit");
+        return appendCredit(debit, bytes);
     }
 
     interface PinUpdate {
@@ -594,6 +653,11 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         byte[] prefix = readFuel();
         var debit = SlimeworksEnergyFuel.inspectDebit(prefix, state, image);
         if (!debit.equals(reservation.recorded)) throw new IOException("Stored fuel debit changed before credit");
+        return appendCredit(debit, prefix);
+    }
+
+    private SlimeworksEnergyFuel.Credit appendCredit(SlimeworksEnergyFuel.Debit debit, byte[] prefix)
+            throws IOException {
         var credit = SlimeworksEnergyFuel.Credit.forDebit(debit);
         appendFuelEvidence(prefix.length, SlimeworksEnergyFuel.creditTrailer(credit, prefix));
         var stored = SlimeworksEnergyFuel.inspectCredit(readFuel(),

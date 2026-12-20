@@ -313,7 +313,7 @@ final class PoweredEmptyInstallationNativeChecks {
         target(world, Z_RESTART).getRelative(-2, 0, 0).setType(Material.AIR, false);
     }
 
-    private static UUID newInstallation(Block block) {
+    static UUID newInstallation(Block block) {
         Object provision = ProductionInternals.invokeStatic(
                 STORE, "provisionFresh", new Class<?>[]{Block.class}, block);
         require(PROVISION == provision.getClass(), "Wrong production provisioning class");

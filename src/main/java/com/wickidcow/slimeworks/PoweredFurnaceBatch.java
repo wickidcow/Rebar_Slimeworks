@@ -3,6 +3,7 @@ package com.wickidcow.slimeworks;
 import com.wickidcow.slimeworks.ElectricFurnace.Recipe;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Credit;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
+import com.wickidcow.slimeworks.SlimeworksEnergyTickJournal.Intent;
 
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -26,10 +27,19 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
         if (row == null || row.paidRecipe() == null) return null;
         var plan = credit.debit().plan();
         var source = plan.before().nodes().get(plan.input().generator());
-        var load = ElectricFurnace.consumer(credit, row.reservation());
-        if (!row.operation().equals(plan.operation()) || !pair(credit, source, load)) return null;
+        var load = recoverableConsumer(credit, row.reservation());
+        if (load == null || !row.operation().equals(plan.operation())) return null;
         return new PoweredFurnaceBatch(credit, source, load, row.paidRecipe(),
                 ElectricFurnace.marker(row.operation(), row.paidRecipe(), row.rosterSha256()));
+    }
+
+    /** New orders and payments must qualify for the same recovery path.
+     * Keep ElectricFurnace.consumer available for inspecting older v6 debits. */
+    static Node recoverableConsumer(Credit credit, Intent reservation) {
+        var plan = credit.debit().plan();
+        var source = plan.before().nodes().get(plan.input().generator());
+        var load = ElectricFurnace.consumer(credit, reservation);
+        return pair(credit, source, load) ? load : null;
     }
 
     static boolean pair(Credit credit, Node source, Node load) {

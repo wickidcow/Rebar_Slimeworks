@@ -325,6 +325,11 @@ final class EnergyTileNativeChecks {
     /** Exercise the installed debit path on disposable tiles. Only the saved pair can attempt a smelt. */
     static FuelReceiptNativeChecks.Trial prepareDebit(Block block, UUID id, UUID epoch, UUID operation,
             Block load, UUID consumer, int count, String digest, boolean restart, Runnable finish) {
+        return prepareDebit(block, id, epoch, operation, load, consumer, count, digest, restart, !restart, finish);
+    }
+
+    static FuelReceiptNativeChecks.Trial prepareDebit(Block block, UUID id, UUID epoch, UUID operation,
+            Block load, UUID consumer, int count, String digest, boolean restart, boolean initialize, Runnable finish) {
         var generator = node(block, id, true, consumer == null ? 10L : 0L);
         var nodes = consumer == null ? Map.of(id, generator)
                 : Map.of(id, generator, consumer, node(load, consumer, false));
@@ -346,7 +351,7 @@ final class EnergyTileNativeChecks {
         Object debit = construct(type("SlimeworksEnergyFuel$Debit"),
                 new Class<?>[]{plan.getClass(), long.class, int.class, String.class},
                 plan, 12L, count - 1, count == 1 ? "" : digest);
-        if (!restart) {
+        if (initialize) {
             var inventory = ((Dispenser) block.getState()).getInventory();
             inventory.setItem(4, ItemStack.of(Material.COAL, count));
             for (String mode : List.of("revoked", "slot", "extra", "count")) {

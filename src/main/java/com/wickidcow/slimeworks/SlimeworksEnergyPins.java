@@ -50,7 +50,20 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     }
 
     SlimeworksEnergyIndex recover(Path checkpoints) throws IOException {
-        return locked(root -> SlimeworksEnergyIndex.recoverQuarantined(checkpoints, readPin(root), owner));
+        return locked(root -> SlimeworksEnergyIndex.recoverQuarantined(checkpoints, readPin(root), owner, this));
+    }
+
+    /** Append only the missing evidence. The resulting credit remains isolated
+     * until the separate sealing and posting checks have run. */
+    SlimeworksEnergyFuel.Credit finishFuelRecovery(SlimeworksEnergyIndex.FuelRecovery request)
+            throws IOException {
+        requireWorker();
+        if (request == null || request.authority != this || !request.begin())
+            throw new IOException("Wrong or spent fuel recovery request");
+        return locked(root -> {
+            if (!request.roster.equals(readPin(root))) throw new IOException("Stale fuel recovery pin");
+            return SlimeworksEnergyStore.finishSavedFuel(request);
+        });
     }
 
     // A stale caller cannot advance even a disjoint component. Never infer
@@ -204,7 +217,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                 var epoch = plan.before().componentEpoch();
                 var credit = uniqueCredit(snapshot.receipts, plan.operation());
                 var intent = reservations.get(epoch);
-                if (!credit.equals(request.credit) || !request.load.equals(ElectricFurnace.consumer(credit, intent))
+                if (!credit.equals(request.credit)
+                        || !request.load.equals(PoweredFurnaceBatch.recoverableConsumer(credit, intent))
                         || intent.consumedUnits() != request.step.energyDebit())
                     throw new IOException("Furnace does not own this allocation");
                 var prepared = SlimeworksEnergyRoster.payFurnace(entries, epoch, request.recipe);
