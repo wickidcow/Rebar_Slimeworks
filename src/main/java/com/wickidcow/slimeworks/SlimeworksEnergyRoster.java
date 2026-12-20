@@ -225,6 +225,13 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
         return target -> writeSealed(target, updated);
     }
 
+    // Derive the missing pin from authenticated reservation rows, never from the staged bytes.
+    static SlimeworksEnergyRoster expectedPayment(Path stage, List<Entry> entries, UUID epoch,
+            ElectricFurnace.Recipe recipe) throws IOException {
+        var image = encodeSealed(paidEntries(entries, epoch, recipe)).array();
+        return new SlimeworksEnergyRoster(stage, HEX.formatHex(hash(image)));
+    }
+
     // Replay the original one-row change against a separately retained reservation.
     // A later payment must preserve every other row, including earlier payments.
     void verifyFurnaceDebit(byte[] predecessor, List<Entry> candidate, UUID epoch, ElectricFurnace.Recipe recipe)

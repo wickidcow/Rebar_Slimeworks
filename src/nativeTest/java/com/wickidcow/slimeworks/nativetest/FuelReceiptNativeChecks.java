@@ -134,7 +134,7 @@ enum FuelReceiptNativeChecks {
         }, done);
     }
 
-    // The smoke script stages the two rename boundaries while Paper is stopped.
+    // The smoke script simulates interruption before pin creation and after roster replacement while Paper is stopped.
     // Capture only the independent world evidence here. The worker never reads tiles.
     private Completion interruptedPayment(JavaPlugin plugin) {
         var world = Bukkit.getWorlds().getFirst();

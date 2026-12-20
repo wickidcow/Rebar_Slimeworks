@@ -1893,9 +1893,62 @@ class SlimeworksEnergyFuelTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"GLASS,false", "GLASS,true", "STONE,false", "STONE,true"})
-    void interruptedFurnaceDebitPublishesOnlyItsOriginalCharge(ElectricFurnace.Recipe recipe, boolean moved)
+    @ValueSource(strings = {"noStage", "tornStage", "otherRecipe", "proof", "mirror", "activePin",
+            "activeRoster", "busy", "missingCredit", "tornPin", "afterRename", "link"})
+    void missingPaymentPinRequiresExactUnmovedStageAndIndependentEvidence(String fault) throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        var original = Files.readAllBytes(f.pin.file());
+        var recipe = ElectricFurnace.Recipe.GLASS;
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
+            worker(() -> f.pins.debitFurnace(request, dir));
+        }
+        interruptSeal(f.pins, f.pin, original, fault.equals("afterRename"));
+        var pending = f.pins.directory().resolve("next.pin");
+        var stage = f.pins.directory().resolve("next.swr");
+        var proof = dir.resolve(OP + ".sfp");
+        Files.delete(pending);
+        switch (fault) {
+            case "noStage" -> Files.delete(stage);
+            case "tornStage" -> Files.write(stage, new byte[7]);
+            case "otherRecipe" -> {
+                Files.delete(stage);
+                SlimeworksEnergyRoster.payFurnace(f.pin.read(), EPOCH, ElectricFurnace.Recipe.STONE).install(stage);
+            }
+            case "proof" -> {
+                var image = Files.readAllBytes(proof);
+                image[image.length - 1] ^= 1;
+                Files.write(proof, image);
+            }
+            case "mirror" -> Files.delete(f.root.resolve(EPOCH + ".pending"));
+            case "activePin" -> Files.write(f.pins.directory().resolve("active.pin"), new byte[32]);
+            case "activeRoster" -> Files.write(f.pin.file(), new byte[1]);
+            case "tornPin" -> Files.write(pending, new byte[31]);
+            case "link" -> Files.createSymbolicLink(pending, dir.resolve("absent"));
+        }
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        var retained = Files.readAllBytes(proof);
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(fault.equals("missingCredit") ? live.saved : f.credit);
+        try (var channel = java.nio.channels.FileChannel.open(f.root.resolve(EPOCH + ".lock"),
+                java.nio.file.StandardOpenOption.WRITE);
+             var lock = fault.equals("busy") ? channel.lock() : null) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                    f.pins.finishRecordedFurnace(f.pin, f.root, receipts, OP, recipe, dir))).getCause());
+        }
+        assertEquals(authority, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+        assertArrayEquals(retained, Files.readAllBytes(proof));
+        assertEquals(0, live.writes);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GLASS,beforePin", "GLASS,beforeRename", "GLASS,afterRename",
+            "STONE,beforePin", "STONE,beforeRename", "STONE,afterRename"})
+    void interruptedFurnaceDebitPublishesOnlyItsOriginalCharge(ElectricFurnace.Recipe recipe, String boundary)
             throws Exception {
+        boolean moved = boundary.equals("afterRename");
         var live = new Furnace();
         var f = reserveFurnace(live, moved ? "fullCredit" : "credit");
         var original = Files.readAllBytes(f.pin.file());
@@ -1912,6 +1965,7 @@ class SlimeworksEnergyFuelTest {
         assertArrayEquals(original, Arrays.copyOfRange(retained, 21, retained.length));
         var paidBytes = Files.readAllBytes(paid.file());
         interruptSeal(f.pins, f.pin, original, moved);
+        if (boundary.equals("beforePin")) Files.delete(f.pins.directory().resolve("next.pin"));
         var restarted = new SlimeworksEnergyPins(f.pins.directory(), Thread.currentThread());
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, f::recover).getCause());
         Callable<SlimeworksEnergyRoster> finish = () ->
@@ -2204,7 +2258,8 @@ class SlimeworksEnergyFuelTest {
     private static Map<Path, String> directoryImages(Path directory) throws IOException {
         var result = new java.util.HashMap<Path, String>();
         try (var paths = Files.newDirectoryStream(directory)) {
-            for (var path : paths) result.put(path, SlimeworksEnergyFuel.unitDigest(Files.readAllBytes(path)));
+            for (var path : paths) result.put(path, Files.isSymbolicLink(path)
+                    ? "link " + Files.readSymbolicLink(path) : SlimeworksEnergyFuel.unitDigest(Files.readAllBytes(path)));
         }
         return result;
     }

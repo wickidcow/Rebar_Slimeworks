@@ -332,16 +332,18 @@ cp "$fixture/fuel-owners_second/active.pin" unpaid/second.pin
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY true
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log)" -eq 2
 # Paper is stopped. Reconstruct complete staged payments from the actual paid
-# bytes, before the roster rename at the first site and after it at the second.
+# bytes, before pin creation at the first site and after roster rename at the second.
 for suffix in '' _second; do
     authority="$fixture/fuel-owners$suffix"
     test ! -e "$authority/next.pin" && test ! -e "$authority/next.swr" || exit 1
-    mv "$authority/active.pin" "$authority/next.pin"
     if [[ -z "$suffix" ]]; then
+        # Keep only a checksum for the independent comparison after recovery.
+        sha256sum "$authority/active.pin" > first-paid.sha256
         mv "$authority/owners.swr" "$authority/next.swr"
         mv unpaid/first.swr "$authority/owners.swr"
         mv unpaid/first.pin "$authority/active.pin"
     else
+        mv "$authority/active.pin" "$authority/next.pin"
         mv unpaid/second.pin "$authority/active.pin"
     fi
 done
@@ -356,6 +358,7 @@ printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-t
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_PIN_PASS FIRST' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_PIN_PASS SECOND' server.log
+sha256sum -c first-paid.sha256
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_UNLOAD_PASS' server.log)" -eq 1
 grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS unconfirmed' server.log
 grep -E 'SLIMEWORKS_NATIVE_FUEL_RESTORED coal=[34] isolated=0' server.log

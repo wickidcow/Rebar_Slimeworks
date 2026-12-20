@@ -286,6 +286,33 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             Path proofs) throws IOException {
         requireWorker();
         var proof = SlimeworksEnergyFurnaceProof.file(proofs, directory, checkpoints, operation);
+        // This is only a routing hint. Check the layout again under exclusive ownership.
+        if (Files.notExists(directory.resolve("next.pin"), LinkOption.NOFOLLOW_LINKS)) {
+            return locked(Layout.UNPINNED_PAYMENT, root -> {
+                if (!readPin(root).equals(expected)) throw new IOException("Stale furnace reservation");
+                var observed = observations(receipts);
+                return SlimeworksEnergyStore.withFuelReceipts(checkpoints, expected, observed,
+                        (entries, digests, states, reservations) -> {
+                    requireSealed(entries, digests);
+                    var credit = uniqueCredit(observed, operation);
+                    var epoch = credit.debit().plan().before().componentEpoch();
+                    if (PoweredFurnaceBatch.recoverableConsumer(credit, reservations.get(epoch)) == null)
+                        throw new IOException("Unrecoverable furnace reservation");
+                    var retained = SlimeworksEnergyFurnaceProof.read(proof, operation, recipe);
+                    if (!java.util.Arrays.equals(retained, expected.reservationImage(entries)))
+                        throw new IOException("Furnace proof differs from active reservation");
+                    var stage = SlimeworksEnergyRoster.expectedPayment(root.resolve("next.swr"), entries, epoch, recipe);
+                    stage.read();
+                    forceStagedFile(stage.file());
+                    forceDirectory(root);
+                    if (!readPin(root).equals(expected)) throw new IOException("Reservation changed during review");
+                    expected.read();
+                    stage.read();
+                    // CREATE_NEW refuses any intervening pin. No tile permit is issued.
+                    return publish(root, stage);
+                });
+            });
+        }
         return finishInterruptedFurnace(expected, checkpoints, receipts, operation, recipe,
                 SlimeworksEnergyFurnaceProof.read(proof, operation, recipe));
     }
@@ -331,7 +358,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     // The caller invokes finish only while holding every verified component lock.
     private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, InterruptedUpdate update)
             throws IOException {
-        return locked(true, root -> {
+        return locked(Layout.PINNED_UPDATE, root -> {
             if (!readPin(root).equals(expected)) throw new IOException("Stale predecessor pin");
             var pending = root.resolve("next.pin");
             var proposed = readPin(root, pending);
@@ -510,10 +537,12 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     }
 
     private <T> T locked(Operation<T> operation) throws IOException {
-        return locked(false, operation);
+        return locked(Layout.CLEAN, operation);
     }
 
-    private <T> T locked(boolean completingUpdate, Operation<T> operation) throws IOException {
+    private enum Layout { CLEAN, PINNED_UPDATE, UNPINNED_PAYMENT }
+
+    private <T> T locked(Layout layout, Operation<T> operation) throws IOException {
         requireWorker();
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing pin directory");
         var root = directory.toRealPath();
@@ -524,11 +553,15 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         try (var channel = FileChannel.open(marker, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
              var lock = channel.tryLock()) {
             var pending = root.resolve("next.pin");
-            boolean validPinState = completingUpdate
-                    ? Files.isRegularFile(pending, LinkOption.NOFOLLOW_LINKS)
-                    : Files.notExists(pending, LinkOption.NOFOLLOW_LINKS);
-            if (lock == null || channel.size() != 0 || !validPinState ||
-                    (!completingUpdate && !Files.notExists(root.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS)))
+            var stage = root.resolve("next.swr");
+            boolean valid = switch (layout) {
+                case CLEAN -> Files.notExists(pending, LinkOption.NOFOLLOW_LINKS)
+                        && Files.notExists(stage, LinkOption.NOFOLLOW_LINKS);
+                case PINNED_UPDATE -> Files.isRegularFile(pending, LinkOption.NOFOLLOW_LINKS);
+                case UNPINNED_PAYMENT -> Files.notExists(pending, LinkOption.NOFOLLOW_LINKS)
+                        && Files.isRegularFile(stage, LinkOption.NOFOLLOW_LINKS);
+            };
+            if (lock == null || channel.size() != 0 || !valid)
                 throw new IOException("Busy or interrupted energy pin update");
             return operation.run(root);
         } catch (OverlappingFileLockException busy) {
