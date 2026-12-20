@@ -233,8 +233,8 @@ final class PoweredEmptyInstallationNativeChecks {
         var chunk = world.getChunkAt(site.blockX >> 4, Z_RESTART >> 4).getPersistentDataContainer();
         var key = site.key("reserved_roster_v5");
         if (restart) {
+            // Retain the independent pin across the order save and the interrupted payment.
             require(digest.equals(chunk.get(key, PersistentDataType.STRING)), "World and reservation pin disagree");
-            chunk.remove(key);
         } else {
             require(!chunk.has(key), "Existing reservation witness");
             chunk.set(key, PersistentDataType.STRING, digest);

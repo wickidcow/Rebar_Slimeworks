@@ -323,10 +323,12 @@ mkdir after-exchange
 mv world plugins/SlimeworksNativeChecks after-exchange/
 mv before-exchange/world .
 mv before-exchange/SlimeworksNativeChecks plugins/
-# Keep an independent copy of each reservation before the disposable payment run.
+# Only the stopped-server fault injector needs these files. Keep them outside the plugin.
 fixture=plugins/SlimeworksNativeChecks
-cp -a "$fixture/fuel-owners" "$fixture/unpaid"
-cp -a "$fixture/fuel-owners_second" "$fixture/unpaid_second"
+mkdir unpaid
+cp "$fixture/fuel-owners/owners.swr" unpaid/first.swr
+cp "$fixture/fuel-owners/active.pin" unpaid/first.pin
+cp "$fixture/fuel-owners_second/active.pin" unpaid/second.pin
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY true
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log)" -eq 2
 # Paper is stopped. Reconstruct complete staged payments from the actual paid
@@ -335,12 +337,18 @@ for suffix in '' _second; do
     authority="$fixture/fuel-owners$suffix"
     test ! -e "$authority/next.pin" && test ! -e "$authority/next.swr" || exit 1
     mv "$authority/active.pin" "$authority/next.pin"
-    cp "$fixture/unpaid$suffix/active.pin" "$authority/active.pin"
     if [[ -z "$suffix" ]]; then
         mv "$authority/owners.swr" "$authority/next.swr"
-        cp "$fixture/unpaid/owners.swr" "$authority/owners.swr"
+        mv unpaid/first.swr "$authority/owners.swr"
+        mv unpaid/first.pin "$authority/active.pin"
+    else
+        mv unpaid/second.pin "$authority/active.pin"
     fi
 done
+rmdir unpaid
+proofs=("$fixture"/*.sfp)
+test "${#proofs[@]}" -eq 2
+sha256sum "${proofs[@]}" > furnace-proofs.sha256
 # The default restart is complete. Reuse downloaded pinned binaries/world;
 # configure opt-in before a fresh JVM boots the *same* ordinary install JAR.
 # Only this disposable server's configuration is changed.
@@ -376,6 +384,7 @@ test -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS' server.log)" -eq 2
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS' server.log)" -eq 2
+sha256sum -c furnace-proofs.sha256
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MINER_ENABLED_PASS' server.log

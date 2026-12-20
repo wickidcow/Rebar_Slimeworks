@@ -147,9 +147,12 @@ enum FuelReceiptNativeChecks {
         var authority = data.resolve("fuel-owners" + suffix);
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 authority, Thread.currentThread());
+        var load = partial.transfer().load();
+        if (!world.isChunkLoaded(load.getX() >> 4, load.getZ() >> 4))
+            throw new AssertionError("Missing saved reservation chunk");
+        var original = load.getChunk().getPersistentDataContainer().get(key("reserved_roster_v5"), PersistentDataType.STRING);
+        if (original == null) throw new AssertionError("Missing independent reservation pin");
         return () -> {
-            var backup = data.resolve("unpaid" + suffix);
-            var original = java.util.HexFormat.of().formatHex(Files.readAllBytes(backup.resolve("active.pin")));
             var previous = construct(type("SlimeworksEnergyRoster"), new Class<?>[]{Path.class, String.class},
                     authority.resolve("owners.swr"), original);
             try {
@@ -161,10 +164,9 @@ enum FuelReceiptNativeChecks {
             var rule = type("ElectricFurnace$Recipe");
             var glass = java.util.Arrays.stream(rule.getEnumConstants())
                     .filter(value -> value.toString().equals("GLASS")).findFirst().orElseThrow();
-            var paid = invoke(pins, "finishInterruptedFurnace",
-                    new Class<?>[]{previous.getClass(), Path.class, List.class, UUID.class, rule, byte[].class},
-                    previous, data.resolve("fuel-receipts" + suffix), receipts, operation, glass,
-                    Files.readAllBytes(backup.resolve("owners.swr")));
+            var paid = invoke(pins, "finishRecordedFurnace",
+                    new Class<?>[]{previous.getClass(), Path.class, List.class, UUID.class, rule, Path.class},
+                    previous, data.resolve("fuel-receipts" + suffix), receipts, operation, glass, data);
             if (!Files.readString(data.resolve("fixture-paid-pin" + suffix)).equals(invoke(paid, "sha256", new Class<?>[0]))
                     || !paid.equals(invoke(pins, "current", new Class<?>[0])))
                 throw new AssertionError("Recovered furnace debit differs from original payment");
@@ -557,7 +559,8 @@ enum FuelReceiptNativeChecks {
         }
         onOwner(plugin, () -> request.set(admit.get().orElseThrow()));
 
-        Object payment = invoke(pins, "debitFurnace", new Class<?>[]{type("ElectricFurnace$Request")}, request.get());
+        Object payment = invoke(pins, "debitFurnace", new Class<?>[]{type("ElectricFurnace$Request"), Path.class},
+                request.get(), root.getParent());
         Object paid = invoke(payment, "pin", new Class<?>[0]);
         Object reviews = invoke(pins, "reviewFuel", new Class<?>[]{paid.getClass(), Path.class, List.class},
                 paid, root, List.of(partial.expected(), empty.expected()));

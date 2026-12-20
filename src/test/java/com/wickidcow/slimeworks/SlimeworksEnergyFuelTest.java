@@ -1509,13 +1509,13 @@ class SlimeworksEnergyFuelTest {
         try (var index = f.recover(); var competitor = f.recover()) {
             var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
             var other = competitor.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
-            assertThrows(IllegalStateException.class, () -> f.pins.debitFurnace(request));
-            var payment = worker(() -> f.pins.debitFurnace(request));
+            assertThrows(IllegalStateException.class, () -> f.pins.debitFurnace(request, dir));
+            var payment = worker(() -> f.pins.debitFurnace(request, dir));
             assertEquals(5, payment.units());
             assertEquals(8 + 32 * 169, Files.size(payment.pin().file()));
             for (var rival : List.of(request, other))
                 assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
-                        () -> worker(() -> f.pins.debitFurnace(rival))).getCause());
+                        () -> worker(() -> f.pins.debitFurnace(rival, dir))).getCause());
             assertFalse(request.deliver(new Object(), payment, live));
             assertFalse(competitor.deliverFurnace(2, payment));
             assertTrue(index.deliverFurnace(2, payment));
@@ -1565,9 +1565,10 @@ class SlimeworksEnergyFuelTest {
                     java.nio.file.StandardOpenOption.WRITE);
                  var lock = fault.equals("busy") ? out.lock() : null) {
                 assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
-                        () -> worker(() -> f.pins.debitFurnace(request))).getCause());
+                        () -> worker(() -> f.pins.debitFurnace(request, dir))).getCause());
             }
             assertEquals(files, authorityImages(f.pins));
+            assertTrue(Files.notExists(dir.resolve(OP + ".sfp")));
             assertEquals(0, live.writes);
         }
     }
@@ -1581,7 +1582,7 @@ class SlimeworksEnergyFuelTest {
         var recipe = ElectricFurnace.Recipe.GLASS;
         try (var index = f.recover()) {
             var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
-            var payment = worker(() -> f.pins.debitFurnace(request));
+            var payment = worker(() -> f.pins.debitFurnace(request, dir));
             switch (fault) {
                 case "blocked" -> live.ready = false;
                 case "receipt" -> live.saved = null;
@@ -1633,7 +1634,7 @@ class SlimeworksEnergyFuelTest {
         Posted paid;
         try (var index = f.recover()) {
             var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
-            var payment = worker(() -> f.pins.debitFurnace(request));
+            var payment = worker(() -> f.pins.debitFurnace(request, dir));
             paid = new Posted(f.root, f.pins, f.sealed, payment.pin(), f.credit);
             // Stop after payment without delivering.
         }
@@ -1708,7 +1709,7 @@ class SlimeworksEnergyFuelTest {
         Posted paid;
         try (var index = f.recover()) {
             var request = index.prepareFurnace(1, f.credit, ElectricFurnace.Recipe.GLASS, live).orElseThrow();
-            var payment = worker(() -> f.pins.debitFurnace(request));
+            var payment = worker(() -> f.pins.debitFurnace(request, dir));
             paid = new Posted(f.root, f.pins, f.sealed, payment.pin(), f.credit);
         }
         try (var index = paid.recover()) {
@@ -1743,7 +1744,7 @@ class SlimeworksEnergyFuelTest {
         var f = reserveFurnace(live, "credit");
         try (var index = f.recover()) {
             var request = index.prepareFurnace(1, f.credit, ElectricFurnace.Recipe.GLASS, live).orElseThrow();
-            var payment = worker(() -> f.pins.debitFurnace(request));
+            var payment = worker(() -> f.pins.debitFurnace(request, dir));
             var paid = new Posted(f.root, f.pins, f.sealed, payment.pin(), f.credit);
             try (var reopened = paid.recover()) {
                 var result = reopened.cycleFurnace(1, paid.credit, (batch, current) -> {
@@ -1771,7 +1772,7 @@ class SlimeworksEnergyFuelTest {
             for (int i = 0; i < 10000; i++) assertTrue(index.prepareFurnace(1, f.credit, recipe, live).isEmpty());
             assertEquals(probes, live.probes);
             var request = index.prepareFurnace(200, f.credit, recipe, live).orElseThrow();
-            var payment = worker(() -> f.pins.debitFurnace(request));
+            var payment = worker(() -> f.pins.debitFurnace(request, dir));
             for (int i = 0; i < 3; i++) assertTrue(index.reviewSavedFuel(200, f.credit, live).isEmpty());
             assertFalse(index.deliverFurnace(200, payment));
             assertFalse(index.deliverFurnace(199, payment));
@@ -1801,6 +1802,97 @@ class SlimeworksEnergyFuelTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"missingDirectory", "authority", "checkpoint", "nested", "directoryLink", "fileLink",
+            "partial", "orphan"})
+    void paymentNeedsExclusiveIndependentProofStorage(String fault) throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        var target = dir.resolve(OP + ".sfp");
+        var original = Files.readAllBytes(f.pin.file());
+        var recipe = ElectricFurnace.Recipe.GLASS;
+        var proofs = switch (fault) {
+            case "missingDirectory" -> dir.resolve("absent");
+            case "authority" -> f.pins.directory();
+            case "checkpoint" -> f.root;
+            case "nested" -> Files.createDirectory(f.pins.directory().resolve("nested"));
+            case "directoryLink" -> Files.createSymbolicLink(dir.resolve("alias"), dir);
+            case "fileLink" -> {
+                Files.createSymbolicLink(target, f.pin.file());
+                yield dir;
+            }
+            case "partial" -> {
+                Files.write(target, new byte[]{1});
+                yield dir;
+            }
+            case "orphan" -> {
+                // The proof was forced but the worker stopped before staging a payment.
+                SlimeworksEnergyFurnaceProof.retain(target, OP, recipe, original);
+                yield dir;
+            }
+            default -> throw new AssertionError(fault);
+        };
+        var components = directoryImages(f.root);
+        var existing = Files.exists(target) ? Files.readAllBytes(target) : null;
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> f.pins.debitFurnace(request, proofs))).getCause());
+        }
+        assertEquals(f.pin, worker(f.pins::current));
+        assertArrayEquals(original, Files.readAllBytes(f.pin.file()));
+        if (existing != null) assertArrayEquals(existing, Files.readAllBytes(target));
+        else assertTrue(Files.notExists(proofs.resolve(OP + ".sfp")));
+        assertEquals(components, directoryImages(f.root));
+        assertEquals(0, live.writes);
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"absent", "partial", "oversized", "magic", "operation", "recipe", "roster", "link"})
+    void damagedRetainedProofCannotActivateAnOtherwiseValidPayment(String fault) throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        var original = Files.readAllBytes(f.pin.file());
+        var recipe = ElectricFurnace.Recipe.STONE;
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
+            worker(() -> f.pins.debitFurnace(request, dir));
+        }
+        interruptSeal(f.pins, f.pin, original, true);
+        var proof = dir.resolve(OP + ".sfp");
+        var image = Files.readAllBytes(proof);
+        switch (fault) {
+            case "absent" -> Files.delete(proof);
+            case "partial" -> Files.write(proof, Arrays.copyOf(image, 20));
+            case "oversized" -> Files.write(proof, Arrays.copyOf(image, 21 + SlimeworksEnergyRoster.MAX_IMAGE_BYTES + 1));
+            case "link" -> {
+                var copy = Files.move(proof, dir.resolve("otherwise-valid"));
+                Files.createSymbolicLink(proof, copy);
+            }
+            default -> {
+                int offset = switch (fault) {
+                    case "magic" -> 3;
+                    case "operation" -> 4;
+                    case "recipe" -> 20;
+                    case "roster" -> image.length - 1;
+                    default -> throw new AssertionError(fault);
+                };
+                image[offset] ^= 1;
+                Files.write(proof, image);
+            }
+        }
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        var restarted = new SlimeworksEnergyPins(f.pins.directory(), Thread.currentThread());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                restarted.finishRecordedFurnace(f.pin, f.root, List.of(f.credit), OP, recipe, dir))).getCause());
+        assertEquals(authority, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+        assertEquals(0, live.writes);
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
     @CsvSource({"GLASS,false", "GLASS,true", "STONE,false", "STONE,true"})
     void interruptedFurnaceDebitPublishesOnlyItsOriginalCharge(ElectricFurnace.Recipe recipe, boolean moved)
             throws Exception {
@@ -1812,18 +1904,23 @@ class SlimeworksEnergyFuelTest {
         SlimeworksEnergyRoster paid;
         try (var index = f.recover()) {
             var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
-            paid = worker(() -> f.pins.debitFurnace(request)).pin();
+            paid = worker(() -> f.pins.debitFurnace(request, dir)).pin();
         }
+        var proof = dir.resolve(OP + ".sfp");
+        var retained = Files.readAllBytes(proof);
+        assertEquals(21 + original.length, retained.length);
+        assertArrayEquals(original, Arrays.copyOfRange(retained, 21, retained.length));
         var paidBytes = Files.readAllBytes(paid.file());
         interruptSeal(f.pins, f.pin, original, moved);
         var restarted = new SlimeworksEnergyPins(f.pins.directory(), Thread.currentThread());
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, f::recover).getCause());
         Callable<SlimeworksEnergyRoster> finish = () ->
-                restarted.finishInterruptedFurnace(f.pin, f.root, receipts, OP, recipe, original);
+                restarted.finishRecordedFurnace(f.pin, f.root, receipts, OP, recipe, dir);
         assertThrows(IllegalStateException.class, finish::call);
         assertSingleWinner(finish);
         assertEquals(paid, worker(restarted::current));
         assertArrayEquals(paidBytes, Files.readAllBytes(paid.file()));
+        assertArrayEquals(retained, Files.readAllBytes(proof));
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(finish)).getCause());
         try (var index = worker(() -> restarted.recoverReviewedFuel(paid, f.root, receipts))) {
             var row = index.reviewSavedFuel(1, f.credit, live).orElseThrow();
@@ -1904,7 +2001,7 @@ class SlimeworksEnergyFuelTest {
         byte[] original = Files.readAllBytes(f.pin.file());
         try (var index = f.recover()) {
             var request = index.prepareFurnace(1, f.credit, ElectricFurnace.Recipe.GLASS, live).orElseThrow();
-            worker(() -> f.pins.debitFurnace(request));
+            worker(() -> f.pins.debitFurnace(request, dir));
         }
         var bytes = Files.readAllBytes(f.pin.file());
         var active = f.pins.directory().resolve("active.pin");

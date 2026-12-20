@@ -44,7 +44,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     private static final int RESERVED_ROW_BYTES = POSTED_ROW_BYTES + Long.BYTES + 32;
     private static final int PAID_ROW_BYTES = RESERVED_ROW_BYTES + 1;
     private static final int LIMIT = SlimeworksEnergyIndex.MAX_RESERVATIONS;
-    private static final int MAX_IMAGE_BYTES = 8 + LIMIT * PAID_ROW_BYTES;
+    static final int MAX_IMAGE_BYTES = 8 + LIMIT * PAID_ROW_BYTES;
     private static final HexFormat HEX = HexFormat.of();
 
     record Allocation(long tick, String digest, ElectricFurnace.Recipe paid) {}
@@ -211,6 +211,12 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             return target -> writeSealed(target, updated);
         }
         throw new IOException("Missing generator owner");
+    }
+
+    byte[] reservationImage(List<Entry> verified) throws IOException {
+        var image = encodeSealed(verified).array();
+        if (!sha256.equals(HEX.formatHex(hash(image)))) throw new IOException("Reservation pin mismatch");
+        return image;
     }
 
     // The original allocation remains recoverable. A spent row can never issue another payment.

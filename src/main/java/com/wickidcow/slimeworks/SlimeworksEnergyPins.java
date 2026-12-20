@@ -203,7 +203,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         long units() { return units; }
     }
 
-    Payment debitFurnace(ElectricFurnace.Request request) throws IOException {
+    Payment debitFurnace(ElectricFurnace.Request request, Path proofs) throws IOException {
         requireWorker();
         var snapshot = request.snapshot;
         if (!equals(snapshot.authority) || !request.begin()) throw new IOException("Invalid furnace request");
@@ -222,7 +222,12 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                         || intent.consumedUnits() != request.step.energyDebit())
                     throw new IOException("Furnace does not own this allocation");
                 var prepared = SlimeworksEnergyRoster.payFurnace(entries, epoch, request.recipe);
+                var proof = SlimeworksEnergyFurnaceProof.file(proofs, root, snapshot.checkpoints, plan.operation());
+                var image = current.reservationImage(entries);
                 if (!request.commit()) throw new IOException("Furnace request revoked");
+                SlimeworksEnergyFurnaceProof.retain(proof, plan.operation(), request.recipe, image);
+                if (!current.equals(readPin(root))) throw new IOException("Reservation changed during proof write");
+                current.read();
                 var pin = publish(root, prepared.install(root.resolve("next.swr")));
                 return new Payment(request, pin, intent.consumedUnits());
             });
@@ -273,6 +278,16 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         return finishInterrupted(expected, checkpoints, receipts, (entries, digests, observed, reservations) ->
                 SlimeworksEnergyRoster.verifyFuelPredecessor(expected.sha256(), entries,
                         uniqueCredit(observed, operation), transferTick));
+    }
+
+    /** Read the worker's retained reservation. The caller must independently supply the pin and order. */
+    SlimeworksEnergyRoster finishRecordedFurnace(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, ElectricFurnace.Recipe recipe,
+            Path proofs) throws IOException {
+        requireWorker();
+        var proof = SlimeworksEnergyFurnaceProof.file(proofs, directory, checkpoints, operation);
+        return finishInterruptedFurnace(expected, checkpoints, receipts, operation, recipe,
+                SlimeworksEnergyFurnaceProof.read(proof, operation, recipe));
     }
 
     /** Offline only. Finish a complete staged debit without returning a delivery permit. */

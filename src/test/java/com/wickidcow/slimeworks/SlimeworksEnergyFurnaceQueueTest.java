@@ -106,7 +106,7 @@ class SlimeworksEnergyFurnaceQueueTest {
             }
             try (var index = worker(() -> pins.recoverReviewedFuel(pins.current(), checkpoints, receipts))) {
                 var request = index.prepareFurnace(1, credit, ElectricFurnace.Recipe.GLASS, this).orElseThrow();
-                worker(() -> pins.debitFurnace(request));
+                worker(() -> pins.debitFurnace(request, root));
             }
         }
 
