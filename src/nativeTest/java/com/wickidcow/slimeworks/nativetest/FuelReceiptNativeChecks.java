@@ -1,6 +1,14 @@
 package com.wickidcow.slimeworks.nativetest;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
+import org.bukkit.block.Dispenser;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.nio.file.Files;
@@ -14,6 +22,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 import static com.wickidcow.slimeworks.nativetest.ProductionInternals.*;
@@ -38,9 +48,9 @@ final class FuelReceiptNativeChecks {
             if (!rosterSha256.equals(invoke(row, "rosterSha256", new Class<?>[0])) ||
                     !invoke(plan, "operation", new Class<?>[0]).equals(invoke(row, "operation", new Class<?>[0])) ||
                     !trial.generator().equals(invoke(row, "generator", new Class<?>[0])) ||
-                    (long) invoke(row, "storedBefore", new Class<?>[0]) != 10L ||
+                    (long) invoke(row, "storedBefore", new Class<?>[0]) != (trial.transfer() == null ? 10L : 0L) ||
                     (long) invoke(row, "isolatedUnits", new Class<?>[0]) != isolated ||
-                    (long) invoke(row, "postedBalance", new Class<?>[0]) != (isolated == 0 ? 0L : 10L + isolated) ||
+                    (long) invoke(row, "postedBalance", new Class<?>[0]) != isolated ||
                     (long) invoke(row, "completedTransfers", new Class<?>[0]) != 0L)
                 throw new AssertionError("Wrong pinned generator balance");
             Object projected = invoke(row, "projectedBalances", new Class<?>[0]);
@@ -57,16 +67,16 @@ final class FuelReceiptNativeChecks {
                     new Class<?>[]{UUID.class, long.class}, consumer, 5L);
             if (pending == null || (long) invoke(pending, "tick", new Class<?>[0]) != 11L ||
                     (long) invoke(pending, "consumedUnits", new Class<?>[0]) != 5L ||
-                    !Map.of(trial.generator(), 20L, consumer, 0L).equals(projected) ||
+                    !Map.of(trial.generator(), 10L, consumer, 0L).equals(projected) ||
                     !projected.equals(invoke(pending, "before", new Class<?>[0])) ||
-                    !Map.of(trial.generator(), 15L, consumer, 0L).equals(invoke(pending, "after", new Class<?>[0])) ||
+                    !Map.of(trial.generator(), 5L, consumer, 0L).equals(invoke(pending, "after", new Class<?>[0])) ||
                     !List.of(flow).equals(invoke(pending, "movements", new Class<?>[0])) ||
                     !List.of(admission).equals(invoke(pending, "consumers", new Class<?>[0])))
                 throw new AssertionError("Recovered transfer differs from the expected five-unit reservation");
         }
     }
 
-    record Transfer(UUID consumer, Function<Object, Optional<?>> prepare) {}
+    record Transfer(UUID consumer, Block load, Object reader, Function<Object, Optional<?>> prepare) {}
 
     record Trial(UUID epoch, UUID generator, Object ledger, Object submission, Object debit, Object expected,
                  Transfer transfer, Consumer<Object> owner, Consumer<Object> confirm, Runnable close) {}
@@ -110,6 +120,7 @@ final class FuelReceiptNativeChecks {
                                     if (admitted.isPresent()) throw new AssertionError("Recovered generator released");
                                 });
                             }
+                            smelt(plugin, pins, root, index, partial, empty);
                         } finally {
                             onOwner(plugin, () -> invoke(index, "close", new Class<?>[0]));
                         }
@@ -163,6 +174,84 @@ final class FuelReceiptNativeChecks {
             release.run();
             throw rejected;
         }
+    }
+
+    private static void smelt(JavaPlugin plugin, Object pins, Path root, Object index, Trial partial, Trial empty)
+            throws Exception {
+        var listener = (Listener) construct(type("SlimeworksEnergyLifecycle"), new Class<?>[]{index.getClass()}, index);
+        onOwner(plugin, () -> Bukkit.getPluginManager().registerEvents(listener, plugin));
+        try {
+            testPayment(plugin, pins, root, index, partial, empty);
+        } finally {
+            onOwner(plugin, () -> HandlerList.unregisterAll(listener));
+        }
+    }
+
+    private static void testPayment(JavaPlugin plugin, Object pins, Path root, Object index, Trial partial, Trial empty)
+            throws Exception {
+        var transfer = partial.transfer();
+        var request = new AtomicReference<Object>();
+        var rule = type("ElectricFurnace$Recipe");
+        Object glass = java.util.Arrays.stream(rule.getEnumConstants())
+                .filter(value -> value.toString().equals("GLASS")).findFirst().orElseThrow();
+        Supplier<Optional<?>> admit = () -> {
+            Object owner = invoke(transfer.reader(), "furnace",
+                    new Class<?>[]{partial.expected().getClass(), UUID.class, rule, LongSupplier.class, Supplier.class},
+                    partial.expected(), transfer.consumer(), glass, (LongSupplier) () -> 12L,
+                    (Supplier<Object>) partial::debit);
+            return (Optional<?>) invoke(index, "prepareFurnace",
+                    new Class<?>[]{long.class, partial.expected().getClass(), rule, type("ElectricFurnace$Owner")},
+                    (long) Bukkit.getCurrentTick(), partial.expected(), glass, owner);
+        };
+        // Exercise each rejection on a fresh tick so a spent budget cannot mask a bad input.
+        onOwner(plugin, () -> {
+            var inventory = ((Dispenser) transfer.load().getState()).getInventory();
+            if (!inventory.isEmpty()) throw new AssertionError("Furnace must start empty");
+            var custom = ItemStack.of(Material.SAND);
+            custom.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("otheraddon", "sand"), PersistentDataType.STRING, "foreign"));
+            inventory.setItem(4, custom);
+            if (admit.get().isPresent() || !custom.equals(inventory.getItem(4)))
+                throw new AssertionError("Custom sand was accepted or modified");
+        });
+        onOwner(plugin, () -> {
+            var inventory = ((Dispenser) transfer.load().getState()).getInventory();
+            inventory.setItem(4, ItemStack.of(Material.SAND, 2));
+            if (admit.get().isPresent()) throw new AssertionError("Stack admitted to one-slot exchange");
+        });
+        onOwner(plugin, () -> {
+            var inventory = ((Dispenser) transfer.load().getState()).getInventory();
+            inventory.setItem(4, ItemStack.of(Material.SAND));
+            inventory.setItem(8, ItemStack.of(Material.DIAMOND, 64));
+            if (admit.get().isPresent() || !ItemStack.of(Material.DIAMOND, 64).equals(inventory.getItem(8)))
+                throw new AssertionError("Shared furnace slot was accepted or modified");
+            inventory.setItem(8, null);
+        });
+        onOwner(plugin, () -> request.set(admit.get().orElseThrow()));
+
+        Object payment = invoke(pins, "debitFurnace", new Class<?>[]{type("ElectricFurnace$Request")}, request.get());
+        Object paid = invoke(payment, "pin", new Class<?>[0]);
+        Object reviews = invoke(pins, "reviewFuel", new Class<?>[]{paid.getClass(), Path.class, List.class},
+                paid, root, List.of(partial.expected(), empty.expected()));
+        var row = ((Map<?, ?>) reviews).get(partial.epoch());
+        if (!"GLASS".equals(invoke(row, "paidRecipe", new Class<?>[0]).toString())
+                || !Map.of(partial.generator(), 5L, transfer.consumer(), 0L)
+                        .equals(invoke(row, "projectedBalances", new Class<?>[0])))
+            throw new AssertionError("Incorrect persisted SW-EU debit");
+        String pin = (String) invoke(paid, "sha256", new Class<?>[0]);
+        onOwner(plugin, () -> {
+            var signature = new Class<?>[]{long.class, type("SlimeworksEnergyPins$Payment")};
+            long tick = Bukkit.getCurrentTick();
+            if (!(boolean) invoke(index, "deliverFurnace", signature, tick, payment))
+                throw new AssertionError("Missing paid glass smelt");
+        });
+        onOwner(plugin, () -> {
+            if ((boolean) invoke(index, "deliverFurnace", new Class<?>[]{long.class, payment.getClass()},
+                    (long) Bukkit.getCurrentTick(), payment))
+                throw new AssertionError("Paid glass smelt repeated");
+            PoweredEmptyInstallationNativeChecks.checkSmelt(transfer.load().getWorld(), pin);
+            plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1");
+        });
     }
 
     private static void stage(JavaPlugin plugin, Path root, Trial trial) throws Exception {

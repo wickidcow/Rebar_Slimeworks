@@ -262,6 +262,7 @@ grep -F 'SLIMEWORKS_NATIVE_ENERGY_COAL_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_ISOLATED_CREDIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_RESERVATION_RESTART_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_INTAKE_OWNERSHIP_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_LIFECYCLE_GUARD_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_RECONCILIATION_PASS' server.log
@@ -275,6 +276,7 @@ test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 # Only this disposable server's configuration is changed.
 printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\nremaining-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_OPT_IN_PASS' server.log
 grep -F 'Villagers Rune opted in:' server.log
 grep -F 'Storm Staff opted in:' server.log

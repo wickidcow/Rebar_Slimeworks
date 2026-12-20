@@ -64,6 +64,8 @@ public final class NativeChecks extends JavaPlugin {
                         getLogger().info("SLIMEWORKS_NATIVE_STORM_RESTART_PASS (saved chest, exact remaining uses and exhaustion)");
                     } else {
                         require(!Files.exists(stormMarker), "Unexpected Storm restart marker");
+                        PoweredEmptyInstallationNativeChecks.checkSmelt(Bukkit.getWorlds().getFirst(), null);
+                        getLogger().info("SLIMEWORKS_NATIVE_FURNACE_RESTART_PASS");
                         AnvilTalismanTransactionNativeChecks.verifyOptInCrafts(addon, getLogger());
                         MagicalTalismanStartupNativeChecks.verifyOptInCrafts(addon, getLogger());
                         MinerTalismanStartupNativeChecks.verifyOptInCrafts(addon, getLogger());

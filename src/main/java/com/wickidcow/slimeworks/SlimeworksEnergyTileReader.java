@@ -168,6 +168,63 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
         };
     }
 
+    /** A paid smelt is restricted to one loaded generator and one isolated furnace.
+     * No other topology reader accepts occupied consumers. */
+    ElectricFurnace.Owner furnace(SlimeworksEnergyFuel.Credit credit, UUID consumer,
+            ElectricFurnace.Recipe recipe, LongSupplier slotRevision,
+            Supplier<SlimeworksEnergyFuel.Debit> persisted) throws IOException {
+        var load = ledger.nodes().get(consumer);
+        var saved = savedCoal(credit.debit(), slotRevision, persisted);
+        if (ledger.nodes().size() != 2 || load == null || load.kind() != SlimeworksEnergyNetwork.Kind.CONSUMER
+                || load.demand() != ElectricFurnace.COST || recipe == null)
+            throw new IllegalArgumentException("Invalid furnace owner");
+        var target = Position.of(load);
+        var source = credit.debit().plan().input();
+        return new ElectricFurnace.Owner() {
+            @Override public long revision() { return saved.revision(); }
+
+            @Override public SlimeworksEnergyFuel.Debit savedDebit(UUID generator, int slot) {
+                return saved.savedDebit(generator, slot);
+            }
+
+            @Override public Probe probe(Position pos) {
+                if (!target.equals(pos)) return saved.probe(pos);
+                return ready(load, recipe) ? Probe.node(load) : Probe.unknown();
+            }
+
+            private boolean available() {
+                return revision() >= 0 && world.getUID().equals(load.world())
+                        && load.y() >= world.getMinHeight() && load.y() < world.getMaxHeight()
+                        && accessible(load.x() >> 4, load.z() >> 4);
+            }
+
+            @Override public boolean ready(Node node, ElectricFurnace.Recipe rule) {
+                return load.equals(node) && recipe == rule && available()
+                        && authorized.test(ledger.componentEpoch(), load) && available()
+                        && PoweredTileOwnershipStore.readyToSmelt(
+                                world.getBlockAt(load.x(), load.y(), load.z()), load, recipe);
+            }
+
+            @Override public ElectricFurnace.Evidence inspect(Node node, ElectricFurnace.Recipe rule, String marker) {
+                if (!load.equals(node) || rule != recipe || !available()
+                        || !authorized.test(ledger.componentEpoch(), load) || !available())
+                    return ElectricFurnace.Evidence.UNKNOWN;
+                var block = world.getBlockAt(load.x(), load.y(), load.z());
+                if (PoweredTileOwnershipStore.matchesSmelt(block, load, recipe, marker))
+                    return ElectricFurnace.Evidence.OUTPUT_PRESENT;
+                return PoweredTileOwnershipStore.readyToSmelt(block, load, recipe)
+                        ? ElectricFurnace.Evidence.INPUT_PRESENT : ElectricFurnace.Evidence.UNKNOWN;
+            }
+
+            @Override public boolean exchange(ElectricFurnace.Permit permit) {
+                if (!ready(permit.load(), permit.recipe())
+                        || !credit.debit().equals(savedDebit(source.generator(), source.slot()))
+                        || !available()) return false;
+                return PoweredTileOwnershipStore.smelt(world.getBlockAt(load.x(), load.y(), load.z()), permit);
+            }
+        };
+    }
+
     private final class Coal implements SlimeworksEnergyFuel.Reader {
         private final Node generator;
         private final Position source;

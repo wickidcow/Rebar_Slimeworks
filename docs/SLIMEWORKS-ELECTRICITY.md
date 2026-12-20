@@ -205,7 +205,7 @@ A local Java 25 process test with 32 synthetic owners halted an instrumented wri
 
 ### Reviewing sealed generator balances
 
-With writers stopped, a storage worker can call `SlimeworksEnergyPins.reviewFuel` with the expected pin, checkpoint directory and complete set of independently retained receipts. This reuses the sealing checks under the same locks for at most 32 components of 256 nodes each. Every receipt must already match its SWR v3, v4 or v5 seal. A stale pin, missing owner, unsealed receipt or rollback of both copies fails the whole review.
+With writers stopped, a storage worker can call `SlimeworksEnergyPins.reviewFuel` with the expected pin, checkpoint directory and complete set of independently retained receipts. This reuses the sealing checks under the same locks for at most 32 components of 256 nodes each. Every receipt must already match its SWR v3 through v6 seal. A stale pin, missing owner, unsealed receipt or rollback of both copies fails the whole review.
 
 Each immutable result identifies the component epoch, roster digest, operation, generator, fuel tick and completed transfer count. The projection starts from the bound checkpoint on every call. A debit adds zero. A credit adds its exact isolated units to its generator alone. Other balances and consumer rotation stay unchanged. The result cannot authorize a payment, refund or restart. There is no file update or hold release.
 
@@ -213,7 +213,7 @@ For a saved-slot comparison, call `recoverReviewedFuel` on the storage worker wi
 
 After handoff, `reviewSavedFuel` returns the captured row only for the exact receipt stage and a matching saved slot and topology. It shares the four attempts per tick with other index work. A missing proof, changed revision or unload during comparison gives no row. Fresh indexes and ordinary recovery cannot supply rows. No owner callback runs under the storage locks. Keep writers stopped through review. The digest identifies the snapshot at capture time and cannot prove later disk freshness.
 
-The restart fixture requires both checkpoints to retain 10 SW-EU. The partial stack projects 20 with a frozen balance of 20. The empty stack projects 10 with no posting. The fixture must still reject an earlier receipt stage and keep both owners quarantined. The simulated acknowledgement does not demonstrate an independent world save.
+The active test pair starts at zero and projects 10 SW-EU from one coal before the first smelt. The empty stack projects 10 with no posting. The fixture must still reject an earlier receipt stage and keep both owners quarantined. The simulated acknowledgement does not demonstrate an independent world save.
 
 ### Posting a sealed credit while quarantined
 
@@ -233,11 +233,39 @@ The storage worker calls `reservePostedTransfer` once. Under the authority and c
 
 SWR v5 adds an eight-byte transfer tick and a 32-byte pending state digest to each v4 row (168 bytes per owner, 5,384 bytes total at 32 owners). Unreserved rows use tick -1 and a zero digest. Older readers reject v5. Recovery reconstructs the allocation from the sealed checkpoint and credit, then verifies the balances, movements, admissions and consumption against the digest. Preserve the v2 allocation policy for replay. `FuelReview.reservation()` exposes the immutable intent or returns null. The posted balance is the input to that reservation. Neither amount is spendable. No machine output, physical buffer update, checkpoint advance or turn change occurs.
 
-The two-boot Paper fixture places a separate, face-adjacent consumer beside the four-coal generator. The owner checks that a full dispenser blocks the request and retains every stack. After clearing that test inventory, the worker reserves five of the frozen 20 SW-EU at logical tick 11. The owner saves the resulting roster digest and installation identities in chunk metadata. The generator retains three coal.
+The Paper fixture places a separate, face-adjacent consumer beside the four-coal generator. The owner checks that a full dispenser blocks the request and retains every stack. After clearing that test inventory, the worker reserves five of the frozen 10 SW-EU at logical tick 11. The owner saves the resulting roster digest and installation identities in chunk metadata. The generator retains three coal.
 
-On restart the fixture compares the world digest to the active pin. It requires a successful saved-credit review before rejecting a second request at logical tick 12. It checks the original tick, exact generator and consumer, one five-unit movement, one full admission, projected generator balance of 15, empty consumer and zero completed transfers. The other generator has only a debit and no allocation. The log markers are `SLIMEWORKS_NATIVE_ENERGY_RESERVATION_STAGED` and `SLIMEWORKS_NATIVE_ENERGY_RESERVATION_RESTART_PASS`. The save acknowledgement, policy, demand and slot revisions are fixture inputs. This exercises the idle installation check and a clean save. It does not qualify a machine inventory transaction, automatic settlement, claims, hoppers or power loss.
+On restart the fixture compares the world digest to the active pin. It requires a successful saved-credit review before rejecting a second request at logical tick 12. It checks the original tick, exact generator and consumer, one five-unit movement, one full admission, projected generator balance of 5, empty consumer and zero completed transfers. The other generator has only a debit and no allocation. The log markers are `SLIMEWORKS_NATIVE_ENERGY_RESERVATION_STAGED` and `SLIMEWORKS_NATIVE_ENERGY_RESERVATION_RESTART_PASS`. The save acknowledgement, policy, demand and slot revisions are fixture inputs. This exercises the idle installation check and a clean save. It does not qualify a machine inventory transaction, automatic settlement, claims, hoppers or power loss.
 
 Normal recovery blocks an interrupted reservation. Posting completion cannot finish a reservation. A local Java 25 synthetic writer halted after publication with 32 owners. A second JVM recovered a 5 SW-EU reservation against 10 posted units, refused another reservation and left all 68 file hashes unchanged. This does not test a physical world save or power loss.
+
+### Paying an electric furnace from saved coal
+
+The first internal machine path uses one provisioned generator and one adjacent electric furnace. Slimeworks owns the integer balances. The test rule yields 10 SW-EU per plain coal and charges 5 for a single glass or stone smelt. These values are provisional. There is no automatic task, placement item or live configuration switch.
+
+A storage worker recovers a reviewed snapshot of the sealed credit and SWR v5 allocation. On the owner thread, `prepareFurnace` checks the saved fuel, both installations and their loaded boundaries. It requires a single full admission to this machine and an exact five-unit transfer from this generator. An isolated, unmodified sand or cobblestone in the center slot must be the only item. The result replaces that item in place. Busy, locked, loot-bearing, shared or unrecognized inventories are refused. Keep the lifecycle listener attached until the owner finishes.
+
+The worker calls `debitFurnace` once. It locks the authority and checkpoints, verifies both fuel receipts, recomputes the allocation and compares the old pin before publishing the debit. SWR v6 adds one byte per row, for at most 5,416 bytes. Code 0 means no debit, 1 means glass and 2 means stone. Prior readers reject v6. A payment is issued only after the roster and pin are forced and read back. The posted amount is historical. For a charged row, `projectedBalances` shows the remaining balance after the debit. No second machine can spend that reservation.
+
+Only the original index can use that payment for `deliverFurnace`. It checks the loaded component, saved generator, permission callback and single input again. A permit allows one tile update with the output and an operation, recipe and pin marker. A matching fresh read confirms the in-memory exchange. The server can still stop before the edited chunk is saved. A lost acknowledgement, failed update or unload never authorizes a retry.
+
+Use `reviewFurnace` with a fresh reviewed index and the original saved owner. It checks the actual tile against the charged record. The result is observational and cannot issue a permit.
+
+| Evidence | Meaning | Unresolved SW-EU |
+|---|---|---:|
+| `OUTPUT_PRESENT` | The result, receipt and saved generator agree with this pin | 0 |
+| `INPUT_PRESENT` | An exact input remains without a delivery marker | 5 |
+| `UNKNOWN` | The check could not confirm either state, including changed pins or unavailable tiles | 5 |
+
+Preserve both directories and the world for review. A replacement input could look identical to the original. Never recreate an output, refund coal or reissue energy from these observations. A later roster change can make an older delivery marker inconclusive. Interrupted v6 publication blocks ordinary recovery. No older reservation or posting completion may finish it.
+
+The Paper fixture starts this generator empty. The first boot removes one of four coal and records the reservation. The next boot checks the saved generator and full allocation, rejects custom sand, a stack and a shared inventory, then smelts one plain sand. The following boot verifies exactly three coal, one glass and matching installation and receipt markers. The initial save acknowledgement, slot revision and authorization policy remain test inputs.
+
+A separate local Paper 26.3 test began with a saved sand input, three coal and a sealed ten-unit posting. The process stopped abruptly immediately before the exchange and again in a separate run immediately after the in-memory exchange. Both restarts found the original sand, three coal and five unresolved SW-EU. The clean shutdown control retained one glass and reported zero unresolved units. All three refused a second smelt. The isolated harness used test owners and no players. These are process stops on local storage, without a simulated power outage.
+
+All disk work runs on the storage worker. Furnace admission, delivery and review share one attempt per index per tick within the existing four-attempt component limit. A deferred delivery retains its one-shot payment until the next eligible tick or cancellation. There is no catch-up loop. The component remains fenced after this one operation. Reusing the remaining energy, repeated burns, independent save confirmation, automatic recovery, real protection and hopper contention, and representative multiplayer performance still require qualification.
+
+An isolated Paper 26.3 timing check repeatedly reviewed one loaded, paid pair with no players. After 40 warm-up ticks, 200 one-review ticks took 0.896 ms at the median, 1.601 ms at p95 and 8.207 ms at the maximum. This measures the review callback including fixture reflection, excluding disk work. Four reviews together had reached 16.888 ms in an earlier run. Use a shared index, keep reviews out of any recurring tick loop and profile under real load before activation.
 
 ### Completing an interrupted transfer reservation
 

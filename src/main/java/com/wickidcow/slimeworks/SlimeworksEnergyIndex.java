@@ -40,6 +40,9 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
     private final Object ownerKey = new Object();
     private long lastTick = -1;
     private int attempts;
+    // Saved coal and furnace comparisons serialize multiple native snapshots.
+    // One such attempt per index also counts toward the shared component cap.
+    private final PoweredTickBudget furnaceBudget = new PoweredTickBudget(1);
     private int recoveryHolds; // Installed only at startup and never detached before close.
     private final Thread owner;
     private final boolean recovered;
@@ -121,6 +124,8 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         private SlimeworksEnergyPins.FuelReview recoveredReview;
         private Watch comparison;
         private PostedRequest request;
+        private ElectricFurnace.Request furnace;
+        private ElectricFurnace.Owner furnaceOwner;
         private boolean revoked;
         private boolean fenced;
 
@@ -155,6 +160,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
             revoked = true;
             if (comparison != null) comparison.revoke();
             if (request != null) request.cancel();
+            if (furnace != null) furnace.cancel();
             if (reservation != null) reservation.revoke();
             if (fuel != null) fuel.invalidate();
         }
@@ -264,6 +270,75 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         return Optional.of(hold.request);
     }
 
+    /** A paid receipt never authorizes a second edit, including after a fresh recovery. */
+    Optional<ElectricFurnace.Request> prepareFurnace(long tick, SlimeworksEnergyFuel.Credit credit,
+            ElectricFurnace.Recipe recipe, ElectricFurnace.Owner owner) {
+        requireOwner();
+        if (credit == null || recipe == null || credit.debit().plan().before().nodes().size() != 2
+                || !furnaceBudget.tryAcquire(tick))
+            return Optional.empty();
+        var hold = compareSavedFuel(tick, credit, owner, true);
+        if (hold == null || hold.recoveredReview.paidRecipe() != null) return Optional.empty();
+        var load = ElectricFurnace.consumer(credit, hold.recoveredReview.reservation());
+        if (load == null) return Optional.empty();
+        var plan = credit.debit().plan();
+        hold.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
+        generators.put(hold.generator, hold);
+        var request = new ElectricFurnace.Request(ownerKey, snapshot, credit, load, recipe);
+        hold.furnace = request;
+        hold.furnaceOwner = owner;
+        try {
+            if (owner.ready(load, recipe) && request.open()) return Optional.of(request);
+        } catch (RuntimeException unavailable) {
+            // No worker claim. Keep the component fenced until a fresh recovery.
+        }
+        request.cancel();
+        return Optional.empty();
+    }
+
+    boolean deliverFurnace(long tick, SlimeworksEnergyPins.Payment payment) {
+        requireOwner();
+        if (payment == null || !furnaceBudget.tryAcquire(tick) || !charge(tick, tick)) return false;
+        var request = payment.request();
+        var hold = epochs.get(request.credit.debit().plan().before().componentEpoch());
+        return hold != null && hold.furnace == request && request.deliver(ownerKey, payment, hold.furnaceOwner);
+    }
+
+    /** Read-only recovery. Never reissue a payment even if the pre-smelt input survived. */
+    Optional<ElectricFurnace.Review> reviewFurnace(long tick, SlimeworksEnergyFuel.Credit credit,
+                                                 ElectricFurnace.Owner owner) {
+        requireOwner();
+        if (closed || owner == null || credit == null || snapshot == null
+                || !furnaceBudget.tryAcquire(tick)) return Optional.empty();
+        var plan = credit.debit().plan();
+        var epoch = plan.before().componentEpoch();
+        var row = snapshot.reviews.get(epoch);
+        if (row == null || row.paidRecipe() == null || !credit.equals(snapshot.receipts.get(epoch)))
+            return Optional.empty();
+        var load = ElectricFurnace.consumer(credit, row.reservation());
+        if (load == null) return Optional.empty();
+        var marker = ElectricFurnace.marker(row.operation(), row.paidRecipe(), row.rosterSha256());
+        var inspection = new SlimeworksEnergyFuel.SavedOwner() {
+            ElectricFurnace.Evidence evidence = ElectricFurnace.Evidence.UNKNOWN;
+
+            @Override public long revision() { return owner.revision(); }
+
+            @Override public SlimeworksEnergyFuel.Debit savedDebit(UUID generator, int slot) {
+                return owner.savedDebit(generator, slot);
+            }
+
+            @Override public Probe probe(Position position) {
+                if (!position.equals(Position.of(load))) return owner.probe(position);
+                evidence = owner.inspect(load, row.paidRecipe(), marker);
+                return evidence == null || evidence == ElectricFurnace.Evidence.UNKNOWN
+                        ? Probe.unknown() : Probe.node(load);
+            }
+        };
+        var matched = compareSavedFuel(tick, credit, inspection, true);
+        return Optional.of(new ElectricFurnace.Review(row.operation(), load.installation(), row.paidRecipe(),
+                row.reservation().consumedUnits(), matched == null ? ElectricFurnace.Evidence.UNKNOWN : inspection.evidence));
+    }
+
     private Watch compareSavedFuel(long tick, SlimeworksEnergyFuel.Evidence evidence,
                                    SlimeworksEnergyFuel.SavedOwner owner, boolean requireReview) {
         requireOwner();
@@ -281,7 +356,7 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         if (requireReview && (hold == null || hold.recoveredReview == null)) return null;
         Watch watch;
         if (recovered) {
-            if (hold == null || hold.comparison != null || hold.request != null ||
+            if (hold == null || hold.comparison != null || hold.request != null || hold.furnace != null ||
                     !evidence.equals(hold.recoveredFuel)) return null;
             watch = new Watch(hold.footprint, null);
             hold.comparison = watch;

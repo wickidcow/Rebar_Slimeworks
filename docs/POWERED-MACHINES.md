@@ -1,6 +1,10 @@
-> **CURRENT ARCHITECTURE OVERRIDE — December 15, 2026:** The owner explicitly requires **Slimeworks-owned electricity**, with Slimefun-style gameplay, built from original code. Rebar remains the item/guide framework only, not the energy network. The older references in this document to mandatory Rebar electricity accounting, `ElectricityManager`, using native Rebar power nodes, avoiding a separate power system or waiting for a patched Rebar jar are **SUPERSEDED**. Our new independent design and gates are in [SLIMEWORKS-ELECTRICITY.md](SLIMEWORKS-ELECTRICITY.md). Prior Rebar energy probes and fork patches are historical experiments and no longer run as required Slimeworks native smoke. No powered Core machines are active until **our** energy network has durable owner/credit/debit transactions and server qualification. AC/DC-like interoperation is deferred until after Core.\n\n# Powered machine architecture (planning stage)
+# Powered machines
 
-Status: **internal cycle planner, validated work journal, machine-bound recovery record and constant-space tick budget implemented; no powered machine registered, connected to Rebar electricity or available in the guide.** This is not a completed electricity system.
+Slimeworks owns generation, storage and machine payments in integer SW-EU. Rebar supplies item registration and guide integration. The [electric furnace test](SLIMEWORKS-ELECTRICITY.md#paying-an-electric-furnace-from-saved-coal) connects a saved coal reservation to a single paid smelt on a disposable Paper world. Gameplay registration stays disabled while the remaining recovery and performance checks are open.
+
+The earlier design and test notes below document the development history. References to using Rebar power or waiting for its accounting changes are obsolete. Follow the [current electricity design](SLIMEWORKS-ELECTRICITY.md) and [Core release requirements](CORE-RELEASE-GATES.md).
+
+## Historical design notes
 
 The current pinned runtime is upstream **Rebar 0.47.0-26.3**. It exposes ElectricRebarBlock, SimpleElectricRebarBlock, ElectricityManager, and producer/consumer/connector node types. See [0.47 API tree](https://github.com/pylonmc/rebar/tree/0.47.0-26.3/rebar/src/main/kotlin/io/github/pylonmc/rebar/electricity) and [public architecture documentation](https://pylonmc.github.io/documentation/internals/electricity/). No Pylon runtime, parallel global electricity network or guessed conversion between watts, per-tick supply and Slimeworks recipe energy is permitted.
 

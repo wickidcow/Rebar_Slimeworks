@@ -135,6 +135,65 @@ final class PoweredTileOwnershipStore {
                 expected.toString().equals(keys.get(INSTALLATION, PersistentDataType.STRING)) ? state : null;
     }
 
+    private static final NamespacedKey SMELT =
+            new NamespacedKey("slimeworks", "powered_smelt_v1");
+
+    private static boolean atMachine(Block block, SlimeworksEnergyNetwork.Node load) {
+        return load.world().equals(block.getWorld().getUID()) && load.x() == block.getX()
+                && load.y() == block.getY() && load.z() == block.getZ();
+    }
+
+    private static boolean exactSingle(Dispenser tile, Material material) {
+        var item = isolatedFuel(tile, ElectricFurnace.SLOT);
+        return item != null && item.getAmount() == 1 && item.getType() == material && !item.hasItemMeta()
+                && Arrays.equals(item.serializeAsBytes(), ItemStack.of(material).serializeAsBytes());
+    }
+
+    private static Dispenser furnaceInput(Block block, SlimeworksEnergyNetwork.Node load,
+                                         ElectricFurnace.Recipe recipe) {
+        if (!atMachine(block, load)) return null;
+        var tile = unclaimed(block, load.installation());
+        var input = switch (recipe) {
+            case GLASS -> Material.SAND;
+            case STONE -> Material.COBBLESTONE;
+        };
+        return exactSingle(tile, input) ? tile : null;
+    }
+
+    static boolean readyToSmelt(Block block, SlimeworksEnergyNetwork.Node load, ElectricFurnace.Recipe recipe) {
+        return furnaceInput(block, load, recipe) != null;
+    }
+
+    // A single snapshot replacement avoids a gap between extracting an input and
+    // inserting the result. Uncertain writes never authorize a second attempt.
+    static boolean smelt(Block block, ElectricFurnace.Permit permit) {
+        var load = permit.load();
+        var tile = furnaceInput(block, load, permit.recipe());
+        if (tile == null) return false;
+        tile.getSnapshotInventory().setItem(ElectricFurnace.SLOT, ItemStack.of(furnaceOutput(permit.recipe())));
+        tile.getPersistentDataContainer().set(SMELT, PersistentDataType.STRING, permit.marker());
+        if (!permit.claim() || !tile.update(false, false)) return false;
+        return matchesSmelt(block, load, permit.recipe(), permit.marker());
+    }
+
+    private static Material furnaceOutput(ElectricFurnace.Recipe recipe) {
+        return switch (recipe) {
+            case GLASS -> Material.GLASS;
+            case STONE -> Material.STONE;
+        };
+    }
+
+    static boolean matchesSmelt(Block block, SlimeworksEnergyNetwork.Node load,
+                                ElectricFurnace.Recipe recipe, String marker) {
+        if (!atMachine(block, load)) return false;
+        var saved = rawDispenser(block);
+        if (saved == null || saved.getLootTable() != null || !exactSingle(saved, furnaceOutput(recipe))) return false;
+        var keys = saved.getPersistentDataContainer();
+        return keys.getKeys().size() == 2
+                && load.installation().toString().equals(keys.get(INSTALLATION, PersistentDataType.STRING))
+                && marker.equals(keys.get(SMELT, PersistentDataType.STRING));
+    }
+
     /** Compare and edit one fresh tile snapshot after all external authority callbacks.
      * No other slots, keys or loot are admitted. Never retry an uncertain update. */
     static boolean debitCoal(Block block, SlimeworksEnergyStore.DebitPermit permit,

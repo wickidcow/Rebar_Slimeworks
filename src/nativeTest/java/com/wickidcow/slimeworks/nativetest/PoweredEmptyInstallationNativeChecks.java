@@ -14,8 +14,8 @@ import java.util.logging.Logger;
 
 /**
  * Disposable real Paper tile test of the installed, inactive empty-install
- * rollback. Never delivers an item, authorizes a break, or retries a claim.
- * Shares the two-JVM world restart with the asynchronous fuel receipt test.
+ * rollback and saved coal/furnace checks. The last boot verifies the paid
+ * inventory and marker before retiring the two disposable tiles.
  */
 final class PoweredEmptyInstallationNativeChecks {
     private static final Class<?> STORE = ProductionInternals.type("PoweredTileOwnershipStore");
@@ -255,11 +255,47 @@ final class PoweredEmptyInstallationNativeChecks {
                     if (load != null) {
                         require(consumer.equals(installed(load)) && ((Dispenser) load.getState()).getInventory().isEmpty(),
                                 "Reservation changed the consumer");
-                        load.setType(Material.AIR, false);
+                        return; // Paid smelt and its later restart check own this pair.
                     }
                     block.setType(Material.AIR, false);
                     chunk.remove(key);
                 });
+    }
+
+    static void checkSmelt(World world, String stagedPin) {
+        Block generator = target(world, Z_RESTART).getRelative(-5, 0, 0);
+        Block load = generator.getRelative(-1, 0, 0);
+        var chunk = generator.getChunk().getPersistentDataContainer();
+        var key = new NamespacedKey("slimeworksnativechecks", "saved_coal_4");
+        var witness = new NamespacedKey("slimeworksnativechecks", "paid_smelt");
+        var marker = new NamespacedKey("slimeworks", "powered_smelt_v1");
+        var proof = chunk.getOrDefault(key, PersistentDataType.STRING, "").split("/");
+        require(proof.length == 4 && installed(generator).toString().equals(proof[0])
+                && installed(load).toString().equals(proof[3]), "Changed furnace installations");
+        String pin = stagedPin == null ? chunk.get(witness, PersistentDataType.STRING) : stagedPin;
+        var tile = (Dispenser) load.getState();
+        require(pin != null && pin.length() == 64 && (proof[2] + "/1/" + pin).equals(
+                tile.getPersistentDataContainer().get(marker, PersistentDataType.STRING)), "Wrong smelt receipt");
+        var furnace = tile.getSnapshotInventory();
+        var fuel = ((Dispenser) generator.getState()).getSnapshotInventory();
+        for (int slot = 0; slot < 9; slot++) {
+            if (slot == 4) {
+                require(ItemStack.of(Material.GLASS).equals(furnace.getItem(slot))
+                        && ItemStack.of(Material.COAL, 3).equals(fuel.getItem(slot)), "Smelt did not conserve items");
+            } else {
+                require((furnace.getItem(slot) == null || furnace.getItem(slot).isEmpty())
+                        && (fuel.getItem(slot) == null || fuel.getItem(slot).isEmpty()), "Unexpected smelt output");
+            }
+        }
+        if (stagedPin != null) {
+            require(!chunk.has(witness), "Repeated smelt");
+            chunk.set(witness, PersistentDataType.STRING, pin);
+        } else {
+            chunk.remove(witness);
+            chunk.remove(key);
+            load.setType(Material.AIR, false);
+            generator.setType(Material.AIR, false);
+        }
     }
 
     private static UUID newInstallation(Block block) {

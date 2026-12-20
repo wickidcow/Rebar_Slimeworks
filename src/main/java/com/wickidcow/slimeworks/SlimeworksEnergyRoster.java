@@ -35,17 +35,19 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     private static final int V3 = 0x53575203; // V2 plus exact, quarantined fuel receipt hashes
     private static final int V4 = 0x53575204; // V3 plus absolute, frozen generator balances
     private static final int V5 = 0x53575205; // V4 plus the first pending allocation against posted energy
+    private static final int V6 = 0x53575206; // V5 plus a non-replayable furnace debit
     private static final String NO_FUEL = "00".repeat(32);
     private static final int V1_ROW_BYTES = 16 + 8 + 32;
     private static final int ROW_BYTES = V1_ROW_BYTES + 32;
     private static final int SEALED_ROW_BYTES = ROW_BYTES + 32;
     private static final int POSTED_ROW_BYTES = SEALED_ROW_BYTES + Long.BYTES;
     private static final int RESERVED_ROW_BYTES = POSTED_ROW_BYTES + Long.BYTES + 32;
+    private static final int PAID_ROW_BYTES = RESERVED_ROW_BYTES + 1;
     private static final int LIMIT = SlimeworksEnergyIndex.MAX_RESERVATIONS;
-    private static final int MAX_IMAGE_BYTES = 8 + LIMIT * RESERVED_ROW_BYTES;
+    private static final int MAX_IMAGE_BYTES = 8 + LIMIT * PAID_ROW_BYTES;
     private static final HexFormat HEX = HexFormat.of();
 
-    record Allocation(long tick, String digest) {}
+    record Allocation(long tick, String digest, ElectricFurnace.Recipe paid) {}
 
     record Entry(UUID epoch, long floor, String installations, String floorState, String fuelDigest,
                  long postedBalance, Allocation allocation) {
@@ -58,6 +60,9 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             var reserved = allocate((SlimeworksEnergyFuel.Credit) receipt, allocation.tick());
             if (!allocation.digest().equals(HEX.formatHex(stateDigest(reserved))))
                 throw new IOException("Reserved transfer differs from the pinned allocation");
+            if (allocation.paid() != null && ElectricFurnace.consumer(
+                    (SlimeworksEnergyFuel.Credit) receipt, reserved.pending()) == null)
+                throw new IOException("Invalid paid machine allocation");
             return reserved.pending();
         }
 
@@ -200,12 +205,28 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             if (!entry.epoch().equals(credit.debit().plan().before().componentEpoch())) continue;
             if (entry.postedBalance() != credit.after() || entry.allocation() != null)
                 throw new IOException("Missing or already reserved posting");
-            var allocation = new Allocation(tick, HEX.formatHex(stateDigest(allocate(credit, tick))));
+            var allocation = new Allocation(tick, HEX.formatHex(stateDigest(allocate(credit, tick))), null);
             updated.set(i, new Entry(entry.epoch(), entry.floor(), entry.installations(), entry.floorState(),
                     entry.fuelDigest(), entry.postedBalance(), allocation));
             return target -> writeSealed(target, updated);
         }
         throw new IOException("Missing generator owner");
+    }
+
+    // The original allocation remains recoverable. A spent row can never issue another payment.
+    static Prepared payFurnace(List<Entry> entries, UUID epoch, ElectricFurnace.Recipe recipe) throws IOException {
+        var updated = new ArrayList<>(entries);
+        for (int i = 0; i < entries.size(); i++) {
+            var entry = entries.get(i);
+            if (!entry.epoch().equals(epoch)) continue;
+            var allocation = entry.allocation();
+            if (allocation == null || allocation.paid() != null || recipe == null)
+                throw new IOException("Missing or spent machine reservation");
+            updated.set(i, new Entry(epoch, entry.floor(), entry.installations(), entry.floorState(),
+                    entry.fuelDigest(), entry.postedBalance(), new Allocation(allocation.tick(), allocation.digest(), recipe)));
+            return target -> writeSealed(target, updated);
+        }
+        throw new IOException("Missing furnace owner");
     }
 
     private static SlimeworksEnergyRoster writeSealed(Path target, List<Entry> entries) throws IOException {
@@ -224,7 +245,8 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             if (entry.fuelDigest() == null || entry.postedBalance() != credit.after())
                 throw new IOException("Incomplete generator posting");
             if (transferTick.isPresent()) {
-                if (entry.allocation() == null || entry.allocation().tick() != transferTick.getAsLong())
+                if (entry.allocation() == null || entry.allocation().paid() != null
+                        || entry.allocation().tick() != transferTick.getAsLong())
                     throw new IOException("Missing or unexpected transfer reservation");
             } else if (entry.allocation() != null) {
                 throw new IOException("Cannot complete a posting over a reservation");
@@ -242,9 +264,11 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
     private static ByteBuffer encodeSealed(List<Entry> entries) {
         boolean posted = entries.stream().anyMatch(entry -> entry.postedBalance() != 0);
         boolean reserved = entries.stream().anyMatch(entry -> entry.allocation() != null);
-        int width = reserved ? RESERVED_ROW_BYTES : posted ? POSTED_ROW_BYTES : SEALED_ROW_BYTES;
+        boolean paid = entries.stream().anyMatch(e -> e.allocation() != null && e.allocation().paid() != null);
+        int width = paid ? PAID_ROW_BYTES : reserved ? RESERVED_ROW_BYTES
+                : posted ? POSTED_ROW_BYTES : SEALED_ROW_BYTES;
         var buffer = ByteBuffer.allocate(8 + width * entries.size());
-        buffer.putInt(reserved ? V5 : posted ? V4 : V3).putInt(entries.size());
+        buffer.putInt(paid ? V6 : reserved ? V5 : posted ? V4 : V3).putInt(entries.size());
         for (var entry : entries) {
             buffer.putLong(entry.epoch().getMostSignificantBits()).putLong(entry.epoch().getLeastSignificantBits());
             buffer.putLong(entry.floor()).put(HEX.parseHex(entry.installations())).put(HEX.parseHex(entry.floorState()));
@@ -254,6 +278,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
                 var allocation = entry.allocation();
                 buffer.putLong(allocation == null ? -1 : allocation.tick());
                 buffer.put(HEX.parseHex(allocation == null ? NO_FUEL : allocation.digest()));
+                if (paid) buffer.put((byte) (allocation == null || allocation.paid() == null ? 0 : allocation.paid().code));
             }
         }
         return buffer;
@@ -302,6 +327,7 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             case V3 -> SEALED_ROW_BYTES;
             case V4 -> POSTED_ROW_BYTES;
             case V5 -> RESERVED_ROW_BYTES;
+            case V6 -> PAID_ROW_BYTES;
             default -> throw new IOException("Unknown energy roster version");
         };
         int count = buffer.getInt();
@@ -320,12 +346,14 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             if (posted < 0 || posted > SlimeworksEnergyNetwork.MAX_UNITS || (posted != 0 && NO_FUEL.equals(fuel)))
                 throw new IOException("Invalid posted generator balance");
             Allocation allocation = null;
-            if (version == V5) {
+            if (version >= V5) {
                 long tick = buffer.getLong();
                 String digest = readDigest(buffer);
                 if (tick < -1 || (tick == -1) != NO_FUEL.equals(digest) || (tick >= 0 && posted == 0))
                     throw new IOException("Invalid reserved generator transfer");
-                if (tick >= 0) allocation = new Allocation(tick, digest);
+                var paid = version == V6 ? ElectricFurnace.Recipe.decode(Byte.toUnsignedInt(buffer.get())) : null;
+                if (paid != null && tick < 0) throw new IOException("Payment without reservation");
+                if (tick >= 0) allocation = new Allocation(tick, digest, paid);
             }
             entries.add(new Entry(epoch, floor, identity, state, NO_FUEL.equals(fuel) ? null : fuel, posted, allocation));
         }
@@ -335,6 +363,8 @@ record SlimeworksEnergyRoster(Path file, String sha256) {
             throw new IOException("Empty generator posting");
         if (version == V5 && entries.stream().noneMatch(entry -> entry.allocation() != null))
             throw new IOException("Empty generator reservation");
+        if (version == V6 && entries.stream().noneMatch(e -> e.allocation() != null && e.allocation().paid() != null))
+            throw new IOException("Empty machine debit");
         return List.copyOf(entries);
     }
 

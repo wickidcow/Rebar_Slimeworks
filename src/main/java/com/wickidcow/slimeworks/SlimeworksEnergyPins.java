@@ -173,6 +173,48 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         });
     }
 
+    /** Issued only after the SWR v6 debit and pin have been forced and read back. */
+    static final class Payment {
+        private final ElectricFurnace.Request request;
+        private final SlimeworksEnergyRoster pin;
+        private final long units;
+
+        private Payment(ElectricFurnace.Request request, SlimeworksEnergyRoster pin, long units) {
+            this.request = request;
+            this.pin = pin;
+            this.units = units;
+        }
+
+        ElectricFurnace.Request request() { return request; }
+        SlimeworksEnergyRoster pin() { return pin; }
+        long units() { return units; }
+    }
+
+    Payment debitFurnace(ElectricFurnace.Request request) throws IOException {
+        requireWorker();
+        var snapshot = request.snapshot;
+        if (!equals(snapshot.authority) || !request.begin()) throw new IOException("Invalid furnace request");
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.equals(snapshot.pin)) throw new IOException("Stale machine reservation");
+            return SlimeworksEnergyStore.withFuelReceipts(snapshot.checkpoints, current, snapshot.receipts,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                var plan = request.credit.debit().plan();
+                var epoch = plan.before().componentEpoch();
+                var credit = uniqueCredit(snapshot.receipts, plan.operation());
+                var intent = reservations.get(epoch);
+                if (!credit.equals(request.credit) || !request.load.equals(ElectricFurnace.consumer(credit, intent))
+                        || intent.consumedUnits() != request.step.energyDebit())
+                    throw new IOException("Furnace does not own this allocation");
+                var prepared = SlimeworksEnergyRoster.payFurnace(entries, epoch, request.recipe);
+                if (!request.commit()) throw new IOException("Furnace request revoked");
+                var pin = publish(root, prepared.install(root.resolve("next.swr")));
+                return new Payment(request, pin, intent.consumedUnits());
+            });
+        });
+    }
+
     private static SlimeworksEnergyFuel.Credit uniqueCredit(Map<UUID, SlimeworksEnergyFuel.Evidence> observed,
                                                               UUID operation) throws IOException {
         SlimeworksEnergyFuel.Credit target = null;
@@ -279,7 +321,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     // Diagnostic only. No writable State, new revision, permit or change to consumer rotation.
     record FuelReview(String rosterSha256, UUID operation, UUID generator, long tick, long completedTransfers,
                       long storedBefore, long isolatedUnits, long postedBalance, Map<UUID, Long> projectedBalances,
-                      SlimeworksEnergyTickJournal.Intent reservation) {
+                      SlimeworksEnergyTickJournal.Intent reservation, ElectricFurnace.Recipe paidRecipe) {
         FuelReview {
             projectedBalances = Map.copyOf(projectedBalances);
         }
@@ -340,9 +382,15 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     plan.before().nodes().forEach((id, node) -> balances.put(id, node.stored()));
                     // A debit alone contributes zero. Always start from the bound checkpoint.
                     balances.put(generator, Math.addExact(plan.storedBefore(), isolated));
+                    var paid = entry.allocation() == null ? null : entry.allocation().paid();
+                    if (paid != null) {
+                        // The posted amount remains historical. Only the remainder belongs to this generator.
+                        balances.clear();
+                        balances.putAll(reservations.get(entry.epoch()).after());
+                    }
                     result.put(entry.epoch(), new FuelReview(current.sha256(), plan.operation(), generator,
                             plan.tick(), plan.before().completedTransfers(), plan.storedBefore(),
-                            isolated, entry.postedBalance(), balances, reservations.get(entry.epoch())));
+                            isolated, entry.postedBalance(), balances, reservations.get(entry.epoch()), paid));
                 }
                 return new FuelSnapshot(this, current, directory, states, observed, result);
             });

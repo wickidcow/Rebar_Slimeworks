@@ -322,10 +322,10 @@ final class EnergyTileNativeChecks {
         throw new AssertionError("Missing handler for " + event.getEventName());
     }
 
-    /** Exercise the installed debit path on disposable tiles. No spendable credit is submitted. */
+    /** Exercise the installed debit path on disposable tiles. Only the saved pair can attempt a smelt. */
     static FuelReceiptNativeChecks.Trial prepareDebit(Block block, UUID id, UUID epoch, UUID operation,
             Block load, UUID consumer, int count, String digest, boolean restart, Runnable finish) {
-        var generator = node(block, id, true);
+        var generator = node(block, id, true, consumer == null ? 10L : 0L);
         var nodes = consumer == null ? Map.of(id, generator)
                 : Map.of(id, generator, consumer, node(load, consumer, false));
         Object ledger = construct(STATE, new Class<?>[]{UUID.class, long.class, long.class, long.class,
@@ -363,8 +363,8 @@ final class EnergyTileNativeChecks {
         // Inject a test-only save acknowledgement for the partial stack. The empty
         // stack remains debit-only. Neither test supplies a production save barrier.
         Object expected = count == 4 ? construct(type("SlimeworksEnergyFuel$Credit"),
-                new Class<?>[]{debit.getClass(), long.class, long.class, long.class}, debit, 10L, 10L, 20L) : debit;
-        var transfer = consumer == null ? null : new FuelReceiptNativeChecks.Transfer(consumer, recovered -> {
+                new Class<?>[]{debit.getClass(), long.class, long.class, long.class}, debit, 0L, 10L, 10L) : debit;
+        var transfer = consumer == null ? null : new FuelReceiptNativeChecks.Transfer(consumer, load, idle, recovered -> {
             if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
                 throw new AssertionError("Reservation chunk unloaded");
             checkStock(block, 3, 2);
@@ -482,6 +482,10 @@ final class EnergyTileNativeChecks {
         tile.getPersistentDataContainer().set(key, PersistentDataType.BYTE_ARRAY, marker);
         if (!tile.update(false, false) || matches.getAsBoolean())
             throw new AssertionError("Changed debit marker accepted");
+        marker[0] ^= 1;
+        tile.getPersistentDataContainer().set(key, PersistentDataType.BYTE_ARRAY, marker);
+        if (!tile.update(false, false) || !matches.getAsBoolean())
+            throw new AssertionError("Could not restore disposable debit marker");
     }
 
     private static void exerciseRefusal(Block block, UUID id, int count,
@@ -534,11 +538,15 @@ final class EnergyTileNativeChecks {
     }
 
     private static Object node(Block block, UUID id, boolean generator) {
+        return node(block, id, generator, generator ? 10L : 0L);
+    }
+
+    private static Object node(Block block, UUID id, boolean generator, long stored) {
         return construct(NODE, new Class<?>[]{UUID.class, UUID.class, int.class, int.class, int.class,
                         KIND, long.class, long.class, long.class, long.class, long.class, int.class},
                 id, block.getWorld().getUID(), block.getX(), block.getY(), block.getZ(),
                 constant(KIND, generator ? "GENERATOR" : "CONSUMER"),
-                generator ? 10L : 0L, generator ? 20L : 0L, 0L, generator ? 6L : 0L, generator ? 0L : 5L, 0);
+                stored, generator ? 20L : 0L, 0L, generator ? 6L : 0L, generator ? 0L : 5L, 0);
     }
 
     private static Object constant(Class<?> type, String name) {

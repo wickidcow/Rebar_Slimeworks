@@ -882,7 +882,7 @@ class SlimeworksEnergySchedulerTest {
         }
         byte[] proof = switch (fault) {
             case "missing" -> null;
-            case "oversize" -> new byte[5385];
+            case "oversize" -> new byte[5417];
             default -> backup;
         };
         var authority = images(root);
