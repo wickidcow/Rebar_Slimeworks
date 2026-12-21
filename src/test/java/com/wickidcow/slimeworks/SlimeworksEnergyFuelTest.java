@@ -2761,6 +2761,56 @@ class SlimeworksEnergyFuelTest {
         checkCharged(f, live);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"exact", "missing", "rollback", "lateRollback", "unload", "revision",
+            "replaced", "extended", "stalePin", "latePin", "exception"})
+    void stationaryStartupChecksPhysicalStockAndBoundaryWithoutReplay(String fault) throws Exception {
+        class Physical extends Charging {
+            boolean extra;
+            @Override public Probe probe(Position pos) {
+                var found = super.probe(pos);
+                if (extra && pos.x() >= -15) {
+                    assertEquals(-15, pos.x(), "Discovery followed an undeclared branch");
+                    return Probe.node(new Node(OP, WORLD, pos.x(), pos.y(), pos.z(), Kind.CABLE, 0, 0, 0, 0, 0, 0));
+                }
+                return found;
+            }
+        }
+        var live = new Physical();
+        var f = reserveCharge(live, "credit");
+        String pin = settleForStartup(f, live);
+        var hold = worker(() -> f.pins.stationaryHold(f.root, pin));
+        var sites = SlimeworksEnergyTopology.stationaryDeclaration(f.credit.debit().plan());
+        var files = directoryImages(f.root);
+        var authority = authorityImages(f.pins);
+        int reads = live.savedReads;
+        int probes = live.probes;
+        switch (fault) {
+            case "missing" -> live.saved = null;
+            case "rollback" -> live.slot = f.credit.debit().plan().input();
+            case "lateRollback" -> live.during = () -> live.slot = f.credit.debit().plan().input();
+            case "unload" -> live.loaded = false;
+            case "revision" -> live.during = () -> live.revision++;
+            case "replaced" -> live.second = new Node(OP, WORLD, -18, 64, 1, Kind.CAPACITOR, 1, 12, 3, 3, 0, 0);
+            case "extended" -> live.extra = true;
+            case "exception" -> live.onSavedRead = () -> { throw new IllegalStateException("Unavailable"); };
+        }
+        boolean matched = hold.matchesPhysical(sites, pin, f.credit, chunk -> {
+            if (fault.equals("stalePin") || (fault.equals("latePin") && live.probes > probes)) return f.pin.sha256();
+            return pin;
+        }, live);
+        assertEquals(fault.equals("exact"), matched);
+        if (fault.equals("stalePin")) {
+            assertEquals(reads, live.savedReads);
+            assertEquals(probes, live.probes);
+        }
+        if (fault.equals("exact")) assertEquals(reads + 2, live.savedReads);
+        assertTrue(live.probes - probes <= 1 + 6 * sites.size());
+        assertEquals(1, live.calls);
+        assertEquals(files, directoryImages(f.root));
+        assertEquals(authority, authorityImages(f.pins));
+    }
+
     @Test void startupDeniesExactSitesBeforeAnyTileReadWithoutReissuingCredit() throws Exception {
         var live = new Charging();
         var f = reserveCharge(live, "credit");

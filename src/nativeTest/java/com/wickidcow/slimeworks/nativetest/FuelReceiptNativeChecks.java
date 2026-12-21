@@ -494,12 +494,7 @@ enum FuelReceiptNativeChecks {
         if (restart) {
             guard = startup.guard();
             hoppers = startup.hoppers();
-            var hold = startup.hold();
-            var signature = new Class<?>[]{hold.getClass(), String.class, trial.expected().getClass()};
-            if ((boolean) invoke(guard, "matchesStationary", signature, null, fields[5], trial.expected())
-                    || (boolean) invoke(guard, "matchesStationary", signature, hold, "stale", trial.expected())
-                    || !(boolean) invoke(guard, "matchesStationary", signature, hold, fields[5], trial.expected()))
-                throw new AssertionError("Startup guard failed saved identity comparison");
+            verifyStationaryStock(plugin, startup, trial, fields[5], List.of(source, cable, buffer));
         } else {
             var plan = invoke(trial.debit(), "plan", new Class<?>[0]);
             guard = (Listener) invokeStatic(type("PoweredMachineLifecycleGuard"), "stationary",
@@ -510,6 +505,45 @@ enum FuelReceiptNativeChecks {
         }
         PoweredMachineLifecycleNativeChecks.verifyCarriers(guard, List.of(source, cable, buffer));
         return new BufferTrial(trial, cableId, source, saved, pins, hoppers);
+    }
+
+    // Disposable world only. Keep exactly the same installation IDs and chunk pins
+    // while introducing stock conflicts, then verify that each refusal preserved them.
+    private static void verifyStationaryStock(JavaPlugin plugin, Startup startup, Trial trial,
+                                              String pin, List<Block> carriers) {
+        var hold = startup.hold();
+        var reader = trial.transfer().reader();
+        var signature = new Class<?>[]{hold.getClass(), String.class, trial.expected().getClass(),
+                reader.getClass(), LongSupplier.class, Supplier.class};
+        record Check(Object proof, String digest, long revision, Object acknowledged) {}
+        java.util.function.Predicate<Check> matches = check -> (boolean) invoke(startup.guard(),
+                "matchesStationary", signature, check.proof(), check.digest(), trial.expected(), reader,
+                (LongSupplier) check::revision, (Supplier<Object>) check::acknowledged);
+        var exact = new Check(hold, pin, 12L, trial.debit());
+        if (matches.test(new Check(null, pin, 12L, trial.debit()))
+                || matches.test(new Check(hold, "stale", 12L, trial.debit()))
+                || matches.test(new Check(hold, pin, 11L, trial.debit()))
+                || matches.test(new Check(hold, pin, 12L, null)) || !matches.test(exact))
+            throw new AssertionError("Startup guard failed saved fuel comparison");
+        for (var carrier : carriers) {
+            var inventory = ((Dispenser) carrier.getState()).getInventory();
+            var unexpected = ItemStack.of(Material.DIAMOND, 64);
+            if (inventory.getItem(0) != null) throw new AssertionError("Occupied test slot");
+            inventory.setItem(0, unexpected);
+            if (matches.test(exact) || !unexpected.equals(inventory.getItem(0)))
+                throw new AssertionError("Unexpected stationary stock accepted or changed");
+            inventory.setItem(0, null);
+        }
+        var fuel = ((Dispenser) carriers.getFirst().getState()).getInventory();
+        var original = ItemStack.of(Material.COAL, 3);
+        if (!original.equals(fuel.getItem(4))) throw new AssertionError("Unexpected starting coal");
+        var rollback = ItemStack.of(Material.COAL, 4);
+        fuel.setItem(4, rollback);
+        if (matches.test(exact) || !rollback.equals(fuel.getItem(4)))
+            throw new AssertionError("Rolled-back coal accepted or changed");
+        fuel.setItem(4, original);
+        if (!matches.test(exact)) throw new AssertionError("Exact stationary stock refused");
+        plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_STOCK_PASS carriers=3 coal=3");
     }
 
     private void checkBuffer(JavaPlugin plugin, BufferTrial fixture, boolean restart) throws Exception {

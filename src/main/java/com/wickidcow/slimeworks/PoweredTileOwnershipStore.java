@@ -122,10 +122,11 @@ final class PoweredTileOwnershipStore {
     }
 
     /** The prototype energy reader accepts only idle, single-marker tiles.
-     * Never open a live inventory, populate loot or adopt an existing claim. */
+     * Reject locks and viewers without opening a menu, populating loot or adopting a claim. */
     static boolean matchesIdleInstallation(Block block, UUID expected) {
         Dispenser state = unclaimed(block, expected);
-        return state != null && state.getSnapshotInventory().isEmpty();
+        return state != null && !state.isLocked() && state.getInventory().getViewers().isEmpty()
+                && state.getSnapshotInventory().isEmpty();
     }
 
     private static Dispenser unclaimed(Block block, UUID expected) {

@@ -72,6 +72,27 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     site.world(), site.x() >> 4, site.z() >> 4)).collect(Collectors.toUnmodifiableSet());
         }
 
+        // A matching chunk can still contain stale tiles. Bracket the physical
+        // review with pin reads and never expand discovery past the declared sites.
+        boolean matchesPhysical(Set<SlimeworksEnergyTopology.Position> declared, String savedPin,
+                                SlimeworksEnergyFuel.Credit saved, Function<SlimeworksEnergyStore.Chunk, String> readPin,
+                                SlimeworksEnergyFuel.SavedOwner owner) {
+            if (owner == null || !matches(declared, savedPin, saved, readPin)) return false;
+            var bounded = new SlimeworksEnergyTopology.Reader() {
+                @Override public long revision() { return owner.revision(); }
+
+                @Override public SlimeworksEnergyTopology.Probe probe(SlimeworksEnergyTopology.Position pos) {
+                    var found = owner.probe(pos);
+                    if (!sites.contains(pos) && found.presence() != SlimeworksEnergyTopology.Presence.EMPTY)
+                        return SlimeworksEnergyTopology.Probe.unknown();
+                    return found;
+                }
+            };
+            var debit = receipt.debit();
+            return debit.plan().matchesSaved(debit, bounded, owner, () -> true)
+                    && matches(declared, savedPin, saved, readPin);
+        }
+
         boolean matches(Set<SlimeworksEnergyTopology.Position> declared, String savedPin,
                         SlimeworksEnergyFuel.Credit saved, Function<SlimeworksEnergyStore.Chunk, String> readPin) {
             if (!sites.equals(declared) || !digest.equals(savedPin) || !receipt.equals(saved)) return false;

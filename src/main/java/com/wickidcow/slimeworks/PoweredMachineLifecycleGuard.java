@@ -37,9 +37,12 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * The no-argument marker reader is used only for standalone safety checks.
@@ -101,19 +104,25 @@ final class PoweredMachineLifecycleGuard implements Listener {
         return new NamespacedKey("slimeworks", "stationary_charge_v1/" + componentEpoch);
     }
 
+    // The owner supplies the independently persisted debit and current slot
+    // revision. A match grants neither payment nor permission to remove the guard.
     boolean matchesStationary(SlimeworksEnergyPins.StationaryHold hold, String savedPin,
-                              SlimeworksEnergyFuel.Credit saved) {
-        if (!Bukkit.isPrimaryThread() || !startup || hold == null || saved == null) return false;
-        var key = stationaryKey(saved.debit().plan().before().componentEpoch());
-        if (!hold.matches(sites, savedPin, saved, chunk -> {
-            var world = Bukkit.getWorld(chunk.world());
-            if (world == null || !world.isChunkLoaded(chunk.x(), chunk.z())
-                    || !Bukkit.isOwnedByCurrentRegion(world, chunk.x(), chunk.z())) return null;
-            return world.getChunkAt(chunk.x(), chunk.z(), false).getPersistentDataContainer()
-                    .get(key, PersistentDataType.STRING);
-        })) return false;
-        return sites.equals(SlimeworksEnergyTopology.stationarySites(
-                saved.debit().plan(), PoweredMachineLifecycleGuard::installed));
+                              SlimeworksEnergyFuel.Credit saved, SlimeworksEnergyTileReader reader,
+                              LongSupplier slotRevision, Supplier<SlimeworksEnergyFuel.Debit> persisted) {
+        if (!Bukkit.isPrimaryThread() || !startup || hold == null || saved == null || reader == null) return false;
+        try {
+            var owner = reader.savedCoal(saved.debit(), slotRevision, persisted);
+            var key = stationaryKey(saved.debit().plan().before().componentEpoch());
+            return hold.matchesPhysical(sites, savedPin, saved, chunk -> {
+                var world = Bukkit.getWorld(chunk.world());
+                if (world == null || !world.isChunkLoaded(chunk.x(), chunk.z())
+                        || !Bukkit.isOwnedByCurrentRegion(world, chunk.x(), chunk.z())) return null;
+                return world.getChunkAt(chunk.x(), chunk.z(), false).getPersistentDataContainer()
+                        .get(key, PersistentDataType.STRING);
+            }, owner);
+        } catch (IOException | RuntimeException unavailable) {
+            return false;
+        }
     }
 
     static World loadedWorld(Node node) {
