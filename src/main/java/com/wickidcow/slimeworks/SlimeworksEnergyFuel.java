@@ -336,7 +336,7 @@ final class SlimeworksEnergyFuel {
         return HexFormat.of().formatHex(digest(image));
     }
 
-    private static byte[] digest(byte[] bytes) throws IOException {
+    static byte[] digest(byte[] bytes) throws IOException {
         try {
             return MessageDigest.getInstance("SHA-256").digest(bytes);
         } catch (NoSuchAlgorithmException missing) {

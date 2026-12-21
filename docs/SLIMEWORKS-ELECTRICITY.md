@@ -443,6 +443,21 @@ On the worker, pass the expected phase to `paidFurnaceHold`. Both output paths r
 
 Matching payment and stock cannot tell whether player and chunk saves describe the same transfer. A simultaneous rollback of all witnesses can still appear consistent. Keep ambiguous installations protected without writing, refunding or issuing a replacement item.
 
+**Owner journal for one closed order.** The second native pair now requires two matching SFJ v1 files before it requests test chunk tickets. The guard starts with independently declared addresses. A worker compares the world, ordered generator and furnace coordinates, component epoch, reservation digest, recipe and expected phase. It also checks the operation, both installation UUIDs and the original physical debit marker against the independent credit before advancing or accepting final replay review. The journal cannot issue credit, authorize inventory changes or replace payment proofs and physical stock checks.
+
+The fixture creates a journal only during fresh provisioning. One copy lives beside the reservation and one in the corresponding pin directory. Each has a 173-byte header and at most eight 33-byte entries. Each entry covers the entire preceding history and its phase code with SHA-256. Workers take nonblocking locks, compare both files with the exact previous bytes, append and force each copy, then read both back before handing off. Creation also forces the parent directories. Missing, aliased, divergent or malformed evidence blocks the order. Never rebuild a missing copy from its peer.
+
+| Confirmed boundary | Next step recorded before work | Expected result |
+| --- | --- | --- |
+| RESERVED | SEALING | SEALED after the input is bound |
+| SEALED | PAYING | PAID after the debit is recorded |
+| PAID | DELIVERING | DELIVERED after one exchange |
+| PAID on the interrupted payment fork | RUNNING | EXHAUSTED after checking the completed batch |
+| DELIVERED | CONTINUING | No further restart admitted on this fork |
+| EXHAUSTED | Read-only review | Both copies unchanged |
+
+A crash during any intermediate step leaves the pair blocked, even if both copies agree. A confirmed boundary records the fixture's observation. Player and chunk saves can still diverge. The fixture supplies the expected stop independently. Production still needs durable address discovery, independent expectations for multiple orders, joint save evidence and a way to resolve interrupted work safely. Keep these paths disabled for gameplay.
+
 Paper hopper lookup excludes both targets, including a redirected dispenser. This also works with `hopper.disable-move-event` enabled. The move handler covers other insertion and extraction paths. Normal inventory events use the inventory type and location without opening containers or decoding tile contents. Player opens, clicks, drags, creative block picks, redstone, break and replacement attempts are denied for the enrolled pair. An orphaned energy receipt also blocks manual crafting, including a receipt of unknown type.
 
 Enrollment outlives chunk availability. Before each start, the runner checks that the world exists and the calling thread owns the loaded chunk shared by the two carriers. A failed check returns false before creating a timer, observing any blocks or submitting a roster read. No completion callback follows a rejected start.

@@ -6,6 +6,7 @@ import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Credit;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Debit;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Input;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Plan;
+import com.wickidcow.slimeworks.SlimeworksEnergyFurnaceJournal.Phase;
 import com.wickidcow.slimeworks.SlimeworksEnergyFurnaceQueue.Layout;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Kind;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -428,6 +430,161 @@ class SlimeworksEnergyFurnaceQueueTest {
             }
         }
         return pair;
+    }
+
+    private SlimeworksEnergyFurnaceJournal journal(Pair pair) throws IOException {
+        return SlimeworksEnergyFurnaceJournal.create(pair.pins, root, pair.credit, pair.reserved.sha256(),
+                ElectricFurnace.Recipe.GLASS);
+    }
+
+    private SlimeworksEnergyFurnaceJournal open(Pair pair, Phase phase) throws IOException {
+        return SlimeworksEnergyFurnaceJournal.open(pair.pins, root, layout(2), pair.epoch, pair.reserved.sha256(),
+                ElectricFurnace.Recipe.GLASS, phase);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"firstOutput", "batch"})
+    void journalAllowsOnlyAcknowledgedBoundariesAndRejectsStaleOwners(String path) throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        assertThrows(IllegalStateException.class, () -> journal(pair));
+        var initial = worker(() -> journal(pair));
+        assertThrows(IllegalStateException.class, () -> initial.advance(pair.credit, Phase.SEALING));
+        assertThrows(IllegalStateException.class, () -> open(pair, Phase.RESERVED));
+        worker(() -> {
+            assertThrows(IOException.class, () -> journal(pair));
+            assertThrows(IOException.class, () -> initial.advance(pair.credit, Phase.PAID));
+            var current = open(pair, Phase.RESERVED);
+            var steps = path.equals("batch")
+                    ? List.of(Phase.SEALING, Phase.SEALED, Phase.PAYING, Phase.PAID, Phase.RUNNING, Phase.EXHAUSTED)
+                    : List.of(Phase.SEALING, Phase.SEALED, Phase.PAYING, Phase.PAID, Phase.DELIVERING,
+                            Phase.DELIVERED, Phase.CONTINUING);
+            for (var step : steps) {
+                var previous = current;
+                current = previous.advance(pair.credit, step);
+                assertThrows(IOException.class, () -> previous.advance(pair.credit, step));
+                assertThrows(IOException.class, () -> previous.verify(pair.credit));
+                for (var attempt : Phase.values()) {
+                    if (attempt == step && step.restart) {
+                        current = open(pair, step);
+                        current.verify(pair.credit);
+                    } else assertThrows(IOException.class, () -> open(pair, attempt));
+                }
+            }
+            assertArrayEquals(Files.readAllBytes(root.resolve("furnace.sfj")),
+                    Files.readAllBytes(pair.pins.directory().resolve("furnace.sfj")));
+            return null;
+        });
+    }
+
+    @Test
+    void competingBatchAndDeliveryCannotBothClaimOnePaidOrder() throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        worker(() -> journal(pair).advance(pair.credit, Phase.SEALING).advance(pair.credit, Phase.SEALED)
+                .advance(pair.credit, Phase.PAYING).advance(pair.credit, Phase.PAID));
+        var gate = new CyclicBarrier(2);
+        var attempts = new ArrayList<FutureTask<SlimeworksEnergyFurnaceJournal>>();
+        for (var step : List.of(Phase.DELIVERING, Phase.RUNNING)) {
+            var attempt = new FutureTask<SlimeworksEnergyFurnaceJournal>(() -> {
+                var lease = open(pair, Phase.PAID);
+                gate.await(5, TimeUnit.SECONDS);
+                try {
+                    return lease.advance(pair.credit, step);
+                } catch (IOException refused) {
+                    return null;
+                }
+            });
+            attempts.add(attempt);
+            Thread.startVirtualThread(attempt);
+        }
+        var delivery = attempts.get(0).get(10, TimeUnit.SECONDS);
+        var batch = attempts.get(1).get(10, TimeUnit.SECONDS);
+        assertNotEquals(delivery == null, batch == null);
+        worker(() -> {
+            assertThrows(IOException.class, () -> open(pair, Phase.PAID));
+            var completed = delivery == null ? Phase.EXHAUSTED : Phase.DELIVERED;
+            (delivery == null ? batch : delivery).advance(pair.credit, completed);
+            open(pair, completed).verify(pair.credit);
+            return null;
+        });
+    }
+
+    @Test
+    void journalRechecksIndependentWitnessAndPhysicalOwner() throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        var wrong = new Pair(2).expected();
+        worker(() -> {
+            var owner = journal(pair);
+            var glass = ElectricFurnace.Recipe.GLASS;
+            var hash = pair.reserved.sha256();
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.open(pair.pins, root,
+                    layout(6), pair.epoch, hash, glass, Phase.RESERVED));
+            var reversed = new Layout(layout(2).furnace(), layout(2).generator());
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.open(pair.pins, root,
+                    reversed, pair.epoch, hash, glass, Phase.RESERVED));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.open(pair.pins, root,
+                    layout(2), UUID.randomUUID(), hash, glass, Phase.RESERVED));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.open(pair.pins, root,
+                    layout(2), pair.epoch, "a1".repeat(32), glass, Phase.RESERVED));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.open(pair.pins, root,
+                    layout(2), pair.epoch, hash, ElectricFurnace.Recipe.STONE, Phase.RESERVED));
+            assertThrows(IOException.class, () -> owner.verify(wrong));
+            assertThrows(IOException.class, () -> owner.advance(wrong, Phase.SEALING));
+            open(pair, Phase.RESERVED).verify(pair.credit);
+            return null;
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"primary", "mirror", "torn", "split", "header", "checksum", "suffix",
+            "hardlink", "symlink", "locked", "oversized"})
+    void journalNeverRepairsAmbiguousCopiesOrUsesAStaleLease(String damage) throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        var current = worker(() -> journal(pair).advance(pair.credit, Phase.SEALING)
+                .advance(pair.credit, Phase.SEALED));
+        var primary = root.resolve("furnace.sfj");
+        var mirror = pair.pins.directory().resolve("furnace.sfj");
+        var bytes = Files.readAllBytes(primary);
+        switch (damage) {
+            case "primary" -> Files.delete(primary);
+            case "mirror" -> Files.delete(mirror);
+            case "split" -> Files.write(primary, java.util.Arrays.copyOf(bytes, bytes.length - 33));
+            case "hardlink", "symlink" -> {
+                Files.delete(mirror);
+                if (damage.equals("hardlink")) Files.createLink(mirror, primary);
+                else Files.createSymbolicLink(mirror, primary);
+            }
+            case "locked" -> {}
+            default -> {
+                switch (damage) {
+                    case "torn" -> bytes = java.util.Arrays.copyOf(bytes, bytes.length - 1);
+                    case "header" -> bytes[100] ^= 1;
+                    case "checksum" -> bytes[bytes.length - 1] ^= 1;
+                    case "suffix" -> bytes = java.util.Arrays.copyOf(bytes, bytes.length + 1);
+                    case "oversized" -> bytes = new byte[4096];
+                    default -> fail();
+                }
+                Files.write(primary, bytes);
+                Files.write(mirror, bytes);
+            }
+        }
+        var first = Files.exists(primary) ? Files.readAllBytes(primary) : null;
+        var second = Files.exists(mirror) ? Files.readAllBytes(mirror) : null;
+        try (var file = damage.equals("locked") ? java.nio.channels.FileChannel.open(mirror,
+                java.nio.file.StandardOpenOption.WRITE) : null;
+             var lock = file == null ? null : file.lock()) {
+            worker(() -> {
+                assertThrows(IOException.class, () -> open(pair, Phase.SEALED));
+                assertThrows(IOException.class, () -> current.advance(pair.credit, Phase.PAYING));
+                assertThrows(IOException.class, () -> journal(pair));
+                return null;
+            });
+        }
+        assertArrayEquals(first, Files.exists(primary) ? Files.readAllBytes(primary) : null);
+        assertArrayEquals(second, Files.exists(mirror) ? Files.readAllBytes(mirror) : null);
     }
 
     private SlimeworksEnergyPins.FurnaceHold outputHold(Pair pair, FurnaceRestart phase) throws IOException {

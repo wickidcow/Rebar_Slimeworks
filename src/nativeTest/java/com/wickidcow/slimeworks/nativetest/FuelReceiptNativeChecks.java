@@ -119,6 +119,11 @@ enum FuelReceiptNativeChecks {
             return;
         }
         var protections = protectBeforeLoad(plugin);
+        journalBeforeLoad(plugin, Boolean.getBoolean("slimeworks.native.furnaceCut") ? "SEALED" : "RESERVED",
+                () -> resumeStartup(plugin, protections, done));
+    }
+
+    private static void resumeStartup(JavaPlugin plugin, Protections protections, Completion done) {
         var guard = protections.buffer();
         var furnaceGuard = protections.furnace();
         var declared = SECOND.bufferSites();
@@ -170,15 +175,67 @@ enum FuelReceiptNativeChecks {
     }
 
     private Object protectPair(JavaPlugin plugin, boolean reverse) {
+        var position = type("SlimeworksEnergyTopology$Position");
+        var layout = layout();
+        var generator = invoke(layout, "generator", new Class<?>[0]);
+        var furnace = invoke(layout, "furnace", new Class<?>[0]);
+        return invokeStatic(type("SlimeworksEnergyFurnaceRunner"), "beforeLoad",
+                new Class<?>[]{JavaPlugin.class, position, position}, plugin,
+                reverse ? furnace : generator, reverse ? generator : furnace);
+    }
+
+    private Object layout() {
         var world = Bukkit.getWorlds().getFirst();
         var position = type("SlimeworksEnergyTopology$Position");
         var signature = new Class<?>[]{UUID.class, int.class, int.class, int.class};
         int y = world.getMaxHeight() - 25, z = PoweredEmptyInstallationNativeChecks.Z_RESTART;
         var generator = construct(position, signature, world.getUID(), blockX - 5, y, z);
         var furnace = construct(position, signature, world.getUID(), blockX - 6, y, z);
-        return invokeStatic(type("SlimeworksEnergyFurnaceRunner"), "beforeLoad",
-                new Class<?>[]{JavaPlugin.class, position, position}, plugin,
-                reverse ? furnace : generator, reverse ? generator : furnace);
+        return construct(type("SlimeworksEnergyFurnaceQueue$Layout"), new Class<?>[]{position, position},
+                generator, furnace);
+    }
+
+    // One disposable order per JVM. The fixture declares addresses and the
+    // intended cut independently. Require both owner records before chunk tickets.
+    private static final Class<?> JOURNAL = type("SlimeworksEnergyFurnaceJournal");
+    private static final Class<?> PHASE = type("SlimeworksEnergyFurnaceJournal$Phase");
+    private volatile Object journal;
+
+    private static Object phase(String name) {
+        return Arrays.stream(PHASE.getEnumConstants()).filter(p -> p.toString().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static void storage(JavaPlugin plugin, Completion action) {
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                action.run();
+            } catch (Throwable failure) {
+                plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+            }
+        });
+    }
+
+    private static void journalBeforeLoad(JavaPlugin plugin, String expected, Completion ready) {
+        var data = plugin.getDataFolder().toPath().toAbsolutePath();
+        var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
+                data.resolve("fuel-owners" + SECOND.suffix), Thread.currentThread());
+        var layout = SECOND.layout();
+        storage(plugin, () -> {
+            var witness = reservation(data);
+            SECOND.journal = invokeStatic(JOURNAL, "open", new Class<?>[]{pins.getClass(), Path.class,
+                    layout.getClass(), UUID.class, String.class, glass().getClass(), PHASE},
+                    pins, data, layout, witness.epoch(), witness.digest(), glass(), phase(expected));
+            onOwner(plugin, () -> {
+                SECOND.requireAbsent();
+                plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_JOURNAL_PASS " + expected);
+                ready.run();
+            });
+        });
+    }
+
+    private void advance(Trial trial, String next) {
+        if (this == SECOND) journal = invoke(journal, "advance",
+                new Class<?>[]{trial.expected().getClass(), PHASE}, trial.expected(), phase(next));
     }
 
     // The west-facing cable ends on the chunk edge. Only the capacitor crosses it.
@@ -263,6 +320,12 @@ enum FuelReceiptNativeChecks {
     static void recoverBatch(JavaPlugin plugin, boolean replay, Completion done) {
         boolean completed = replay || Boolean.getBoolean("slimeworks.native.afterExchange");
         var protections = protectBeforeLoad(plugin);
+        journalBeforeLoad(plugin, replay ? "EXHAUSTED" : completed ? "DELIVERED" : "PAID",
+                () -> resumeBatch(plugin, replay, completed, protections, done));
+    }
+
+    private static void resumeBatch(JavaPlugin plugin, boolean replay, boolean completed,
+                                    Protections protections, Completion done) {
         both(plugin, false, false, (chunks, first, second) -> {
             if (completed) {
                 SECOND.reviewOutput(plugin, replay, protections.furnace(), () -> {
@@ -309,6 +372,8 @@ enum FuelReceiptNativeChecks {
                                 type("ElectricFurnace$Recipe"), List.class, phase},
                         data.resolve("fuel-receipts" + suffix), witness.epoch(), witness.digest(), data, glass(),
                         receipts, expected);
+                if (replay) invoke(journal, "verify", new Class<?>[]{partial.expected().getClass()}, partial.expected());
+                else advance(partial, "CONTINUING");
                 onOwner(plugin, () -> {
                     resumePair(plugin, guard, hold, partial, replay ? Admission.EXHAUSTED : Admission.DELIVERED);
                     ready.run();
@@ -378,6 +443,7 @@ enum FuelReceiptNativeChecks {
                         new Class<?>[]{Path.class, UUID.class, String.class, Path.class,
                                 type("ElectricFurnace$Recipe"), List.class},
                         data.resolve("fuel-receipts" + suffix), witness.epoch(), witness.digest(), data, glass(), receipts);
+                advance(partial, "RUNNING");
                 onOwner(plugin, () -> resumePair(plugin, guard, hold, partial, Admission.REPAIR));
             }
             Object paid = null;
@@ -947,6 +1013,9 @@ enum FuelReceiptNativeChecks {
                                 new Class<?>[]{type("SlimeworksEnergyIndex$PostedRequest")}, request.get());
                         String digest = (String) invoke(reserved, "sha256", new Class<?>[0]);
                         if (this == SECOND) {
+                            journal = invokeStatic(JOURNAL, "create", new Class<?>[]{pins.getClass(), Path.class,
+                                    partial.expected().getClass(), String.class, glass().getClass()},
+                                    pins, root.getParent(), partial.expected(), digest, glass());
                             Files.writeString(root.resolveSibling("furnace-reservation"), partial.epoch().toString() + digest,
                                     StandardCharsets.US_ASCII, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
                         }
@@ -1037,7 +1106,12 @@ enum FuelReceiptNativeChecks {
             PoweredEmptyInstallationNativeChecks.completedBatch(this, world, replay);
             plugin.getLogger().info(replay ? "SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS"
                     : "SLIMEWORKS_NATIVE_FURNACE_CYCLES_PASS coal=4 produced=40 spent=40 left=0 glass=8");
-            done.run();
+            if (this == SECOND && !replay) {
+                storage(plugin, () -> {
+                    advance(partial, "EXHAUSTED");
+                    onOwner(plugin, done);
+                });
+            } else done.run();
         };
         if (replay) {
             // The first pulse dispatches one read. Revoke both the dispatched
@@ -1182,6 +1256,7 @@ enum FuelReceiptNativeChecks {
                     new Class<?>[]{long.class, partial.expected().getClass(), rule, type("ElectricFurnace$Owner")},
                     (long) Bukkit.getCurrentTick(), partial.expected(), glass, owner.get());
         if (!Boolean.getBoolean("slimeworks.native.furnaceCut")) {
+            advance(partial, "SEALING");
             // Exercise each rejection on a fresh tick so a spent budget cannot mask a bad input.
             onOwner(plugin, () -> {
                 var inventory = ((Dispenser) transfer.load().getState()).getInventory();
@@ -1217,8 +1292,10 @@ enum FuelReceiptNativeChecks {
                     throw new AssertionError("Could not seal the pending input");
                 plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_ORDER_STAGED");
             });
+            advance(partial, "SEALED");
             return;
         }
+        advance(partial, "PAYING");
         onOwner(plugin, () -> request.set(admit.get().orElseThrow()));
 
         Object payment = invoke(pins, "debitFurnace", new Class<?>[]{type("ElectricFurnace$Request"), Path.class,
@@ -1233,10 +1310,12 @@ enum FuelReceiptNativeChecks {
             throw new AssertionError("Incorrect persisted SW-EU debit");
         String pin = (String) invoke(paid, "sha256", new Class<?>[0]);
         Files.writeString(root.resolveSibling("fixture-paid-pin" + suffix), pin);
+        advance(partial, "PAID");
         if (Boolean.getBoolean("slimeworks.native.beforeExchange")) {
             plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED");
             return;
         }
+        advance(partial, "DELIVERING");
         onOwner(plugin, () -> {
             var signature = new Class<?>[]{long.class, type("SlimeworksEnergyPins$Payment")};
             long tick = Bukkit.getCurrentTick();
@@ -1250,6 +1329,7 @@ enum FuelReceiptNativeChecks {
             PoweredEmptyInstallationNativeChecks.checkSmelt(this, transfer.load().getWorld(), pin);
             plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1");
         });
+        advance(partial, "DELIVERED");
     }
 
     private static void stage(JavaPlugin plugin, Path root, Trial trial) throws Exception {

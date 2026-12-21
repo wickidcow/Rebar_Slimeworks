@@ -284,6 +284,11 @@ grep -F 'SLIMEWORKS_NATIVE_VAMPIRE_BLADE_PASS' server.log
 test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 # The stationary network must remain protected when Paper skips move events.
 buffer=plugins/SlimeworksNativeChecks
+check_journal() {
+    cmp "$buffer/furnace.sfj" "$buffer/fuel-owners_second/furnace.sfj"
+    test "$(wc -c < "$buffer/furnace.sfj")" -eq "$1"
+}
+check_journal 206
 test "$(wc -c < "$buffer/buffer-witness")" -eq 64
 test "$(wc -c < "$buffer/buffer-reservation")" -eq 64
 test "$(wc -c < "$buffer/furnace-reservation")" -eq 100
@@ -292,6 +297,8 @@ cp config/paper-world-defaults.yml buffer-defaults.yml
 sed -i 's/^  disable-move-event: false$/  disable-move-event: true/' config/paper-world-defaults.yml
 grep -Fx '  disable-move-event: true' config/paper-world-defaults.yml
 run_phase SLIMEWORKS_NATIVE_DISPENSER_PASS
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_JOURNAL_PASS RESERVED' server.log
+check_journal 272
 mv buffer-defaults.yml config/paper-world-defaults.yml
 sha256sum -c buffer.sha256
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS' server.log
@@ -338,6 +345,8 @@ sha256sum "${orders[@]}" > order.sha256
 mkdir before-exchange
 cp -a world plugins/SlimeworksNativeChecks before-exchange/
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_JOURNAL_PASS SEALED' server.log
+check_journal 404
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_ORDER_HOLD_PASS coal=3 sand=1 admissions=1' server.log
 sha256sum -c order.sha256
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1' server.log)" -eq 2
@@ -347,6 +356,8 @@ cp config/paper-world-defaults.yml furnace-defaults.yml
 sed -i 's/^  disable-move-event: false$/  disable-move-event: true/' config/paper-world-defaults.yml
 grep -Fx '  disable-move-event: true' config/paper-world-defaults.yml
 run_phase SLIMEWORKS_NATIVE_FURNACE_AFTER_DONE
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_JOURNAL_PASS DELIVERED' server.log
+check_journal 437
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_OUTPUT_HOLD_PASS glass=1 admissions=1' server.log)" -eq 1
 sha256sum -c order.sha256
 grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS saved' server.log
@@ -367,6 +378,8 @@ cp "$fixture/fuel-owners/owners.swr" unpaid/first.swr
 cp "$fixture/fuel-owners/active.pin" unpaid/first.pin
 cp "$fixture/fuel-owners_second/active.pin" unpaid/second.pin
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY true
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_JOURNAL_PASS SEALED' server.log
+check_journal 338
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_ORDER_HOLD_PASS coal=3 sand=1 admissions=1' server.log
 sha256sum -c order.sha256
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log)" -eq 2
@@ -395,6 +408,9 @@ sha256sum "${proofs[@]}" > furnace-proofs.sha256
 # Only this disposable server's configuration is changed.
 printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\nremaining-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_JOURNAL_PASS PAID' server.log
+check_journal 404
+sha256sum "$buffer/furnace.sfj" "$buffer/fuel-owners_second/furnace.sfj" > journal.sha256
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_REPAIR_HOLD_PASS sand=1 admissions=1' server.log)" -eq 1
 sha256sum -c order.sha256
 grep -F 'SLIMEWORKS_NATIVE_SAVED_ORDER_PASS FIRST' server.log
@@ -445,6 +461,9 @@ done
 sha256sum "${claims[@]}" > furnace-claims.sha256
 # Same world, config and installation JAR; verify saved chest before any restaging.
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_JOURNAL_PASS EXHAUSTED' server.log
+check_journal 404
+sha256sum -c journal.sha256
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_OUTPUT_HOLD_PASS glass=8 admissions=1' server.log)" -eq 1
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS' server.log)" -eq 2
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS' server.log)" -eq 2
