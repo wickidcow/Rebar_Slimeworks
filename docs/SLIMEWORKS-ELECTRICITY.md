@@ -340,6 +340,14 @@ The fixture then requests the existing second chunk asynchronously with generati
 
 Only the native fixture retains chunk tickets. Initial save evidence, authorization and external slot generation are fixture inputs. Process termination cannot qualify power loss, independent world restores, live protection hooks or high-load TPS.
 
+### Quarantine after a furnace write
+
+A new physical reader starts without the previous reader's counts. If a write lost its acknowledgement, the paid roster alone cannot tell that new reader whether the exchange happened. The queue therefore distinguishes a refusal before work from an uncertain write. A failed readback, exception or missing result during the owner call stops the pair. A block or unload after a successful step also stops it if the batch has not reached a clean idle observation. A nested pulse cannot retire a job while its owner is still checking the write.
+
+The completion callback still receives `BLOCKED`. Before that callback runs, the queue quarantines the affected credit for the rest of this enrollment. Both physical starts and payment repairs for that credit fail before capture or worker submission. At most four credits can be held, with no additional disk access or tick task. Other enrolled pairs continue. A refused initial inspection with no write, a cancelled handoff before physical work or a clean idle result still permits a fresh review.
+
+This hold exists only in memory. Do not restart to clear it. Preserve the paid roster, independent proof, fuel receipts and both carriers for offline comparison. No refund, replay or profile change follows from a blocked result. Durable reconciliation across plugin or process restarts remains open.
+
 ### Protecting an enrolled furnace pair
 
 Only the native fixture enrolls an independently described generator and its adjacent furnace. The owner checks both physical installation IDs in their already loaded chunk before starting any storage work. One guard protects just those addresses for the plugin lifetime, including blocked and idle intervals. Another enrollment cannot displace the pair. The guard has no authority to generate fuel credit, deliver an item or retire a machine.

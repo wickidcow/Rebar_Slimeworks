@@ -1799,7 +1799,7 @@ class SlimeworksEnergyFuelTest {
             return false;
         };
         if (threw) assertThrows(IllegalStateException.class, () -> progress.advance(batch, 1, 1, 1, uncertain));
-        else assertEquals(PoweredFurnaceBatch.Result.BLOCKED, progress.advance(batch, 1, 1, 1, uncertain));
+        else assertEquals(PoweredFurnaceBatch.Result.UNCERTAIN, progress.advance(batch, 1, 1, 1, uncertain));
         assertEquals(PoweredFurnaceBatch.Result.BLOCKED,
                 progress.advance(batch, 1, 1, 1, (next, queued) -> fail("Replayed uncertain smelt")));
     }
@@ -1837,7 +1837,7 @@ class SlimeworksEnergyFuelTest {
                     assertEquals(PoweredFurnaceBatch.Action.IDLE, batch.next(1, 1, 0).action());
                     throw new IllegalStateException("Lost update acknowledgement");
                 }).orElseThrow();
-                assertEquals(PoweredFurnaceBatch.Result.BLOCKED, result);
+                assertEquals(PoweredFurnaceBatch.Result.UNCERTAIN, result);
                 assertTrue(reopened.cycleFurnace(2, paid.credit, (batch, current) -> fail("Retry")).isEmpty());
             }
         }

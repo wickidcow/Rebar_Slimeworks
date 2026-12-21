@@ -13,14 +13,21 @@ import static com.wickidcow.slimeworks.ElectricFurnace.COST;
 
 /** Closed two-carrier continuation of one permanently fenced SWR v6 payment. */
 record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe, String receipt) {
-    enum Action { RECOVER, BURN, SMELT, IDLE, BLOCKED }
+    enum Action { RECOVER, BURN, SMELT, IDLE, BLOCKED, UNCERTAIN }
 
     interface Owner {
         Result advance(PoweredFurnaceBatch batch, BooleanSupplier current);
     }
 
     record Result(Action action, int burned, int completed, long remaining) {
+        // BLOCKED alone may describe a clean preflight refusal. UNCERTAIN must
+        // outlive this reader because a fresh one has no progress history.
+        static final Result UNCERTAIN = new Result(Action.UNCERTAIN, 0, 0, -1);
         static final Result BLOCKED = new Result(Action.BLOCKED, 0, 0, -1);
+
+        boolean advanced() {
+            return action == Action.RECOVER || action == Action.BURN || action == Action.SMELT;
+        }
     }
 
     @FunctionalInterface
@@ -42,9 +49,9 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
             if (last != null && (!batch.equals(observed) || last.burned() != burned
                     || last.completed() != completed || queued != expectedQueue)) return Result.BLOCKED;
             var next = observed.next(burned, completed, queued);
-            if (next.action() == Action.BLOCKED || next.action() == Action.IDLE) return next;
+            if (!next.advanced()) return next;
             int remaining = next.action() == Action.SMELT ? queued - 1 : queued;
-            if (!update.writeAndVerify(next, remaining)) return Result.BLOCKED;
+            if (!update.writeAndVerify(next, remaining)) return Result.UNCERTAIN;
             batch = observed;
             last = next;
             expectedQueue = remaining;

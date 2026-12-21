@@ -576,6 +576,94 @@ class SlimeworksEnergyFurnaceQueueTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"recover", "burn", "smelt", "throw", "unload", "rollback", "nested", "between"})
+    void uncertainStockCannotBeReadmittedWithAFreshOwner(String fault) throws Exception {
+        var pair = new Pair(2);
+        var other = new Pair(6);
+        pair.pay();
+        other.pay();
+        var paid = Files.readAllBytes(pair.paid.file());
+        var progress = new PoweredFurnaceBatch.Progress();
+        var writes = new ArrayList<Action>();
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(pair.credit));
+            assertTrue(queue.enroll(other.credit));
+            assertTrue(queue.start(pair.pins, pair.checkpoints, List.of(pair.credit), pair.credit, (batch, current) -> {
+                int completed = switch (fault) {
+                    case "recover" -> 0;
+                    case "burn" -> 2;
+                    default -> 1;
+                };
+                // Rollback presents the old, internally valid stock on the second visit.
+                return progress.advance(batch, 1, completed, completed == 0 ? 0 : 1, (step, left) -> {
+                    assertTrue(current.getAsBoolean());
+                    writes.add(step.action());
+                    if (fault.equals("throw")) throw new IllegalStateException("lost acknowledgement");
+                    if (fault.equals("nested")) {
+                        queue.pulse(10);
+                        assertTrue(current.getAsBoolean(), "nested pulse retired a pending write");
+                    }
+                    if (fault.equals("unload")) queue.observations.chunkUnavailable(world, 0, 0);
+                    return fault.equals("unload") || fault.equals("rollback") || fault.equals("between");
+                });
+            }, result -> {
+                assertEquals(Result.BLOCKED, result);
+                pair.result = result;
+                assertFalse(pair.start(queue, turns), "fresh reader admitted inside completion");
+            }));
+            queue.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(5);
+            if (fault.equals("between")) {
+                assertNull(pair.result);
+                queue.observations.chunkUnavailable(world, 0, 0);
+            }
+            queue.pulse(10);
+            assertEquals(Result.BLOCKED, pair.result);
+            var expected = switch (fault) {
+                case "recover" -> Action.RECOVER;
+                case "burn" -> Action.BURN;
+                default -> Action.SMELT;
+            };
+            assertEquals(List.of(expected), writes);
+            assertFalse(pair.start(queue, turns));
+            assertFalse(queue.recover(pair.pins, pair.checkpoints, List.of(pair.credit), pair.credit,
+                    root, () -> fail("recaptured uncertain stock"), pin -> fail("repaired uncertain stock")));
+            assertFalse(queue.enroll(pair.credit));
+            assertTrue(queue.idle());
+            assertTrue(reads.isEmpty());
+            assertTrue(other.start(queue, turns));
+            queue.pulse(15);
+            worker(() -> { reads.remove().run(); return null; });
+            for (int tick = 20; tick <= 45; tick += 5) queue.pulse(tick);
+            assertEquals(new Result(Action.IDLE, 2, 4, 0), other.result);
+            assertEquals(List.of(6, 6, 6, 6, 6, 6), turns);
+            assertArrayEquals(paid, Files.readAllBytes(pair.paid.file()));
+        }
+    }
+
+    @Test void refusalBeforeAWriteAndCleanIdleAllowFreshReviews() throws Exception {
+        var pair = new Pair(2);
+        pair.pay();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(pair.credit));
+            for (int tick : List.of(0, 10, 20)) {
+                var expected = tick == 0 ? Result.BLOCKED : new Result(Action.IDLE, 1, 1, 5);
+                pair.result = null;
+                assertTrue(queue.start(pair.pins, pair.checkpoints, List.of(pair.credit), pair.credit,
+                        (batch, current) -> tick == 0 ? Result.BLOCKED : batch.next(1, 1, 0),
+                        result -> pair.result = result));
+                queue.pulse(tick);
+                worker(() -> { reads.remove().run(); return null; });
+                queue.pulse(tick + 5);
+                assertEquals(expected, pair.result);
+                assertTrue(queue.idle());
+            }
+        }
+    }
+
     @Test void revokeWhileAdvancingInvalidatesTheLiveClaimAndDoesNotRepeatIt() throws Exception {
         var a = new Pair(2);
         a.pay();

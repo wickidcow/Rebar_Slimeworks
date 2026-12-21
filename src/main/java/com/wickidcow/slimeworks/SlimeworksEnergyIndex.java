@@ -435,18 +435,21 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         // A retained callback must stay invalid even inside a later visit to this pair.
         var visit = new Object();
         hold.batchVisit = visit;
+        var failure = PoweredFurnaceBatch.Result.UNCERTAIN;
         try {
             var result = live.advance(batch, () -> Thread.currentThread() == owner
                     && hold.batchVisit == visit && !hold.continuationStopped && !closed);
-            if (!hold.continuationStopped && result != null && result.action() != PoweredFurnaceBatch.Action.BLOCKED)
-                return Optional.of(result);
+            if (!hold.continuationStopped && result != null) {
+                if (result.advanced() || result.action() == PoweredFurnaceBatch.Action.IDLE) return Optional.of(result);
+                if (result.action() == PoweredFurnaceBatch.Action.BLOCKED) failure = PoweredFurnaceBatch.Result.BLOCKED;
+            }
         } catch (RuntimeException uncertain) {
             // Never repeat an uncertain tile update in this session.
         } finally {
             hold.batchVisit = null;
         }
         hold.continuationStopped = true;
-        return Optional.of(PoweredFurnaceBatch.Result.BLOCKED);
+        return Optional.of(failure);
     }
 
     /** Read-only recovery. Never reissue a payment even if the pre-smelt input survived. */

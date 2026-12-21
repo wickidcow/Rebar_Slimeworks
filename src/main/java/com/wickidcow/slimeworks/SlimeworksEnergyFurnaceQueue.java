@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,9 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
     private final Executor worker;
     private final Map<Credit, Footprint> enrolled = new LinkedHashMap<>();
+    // At most one entry per enrolled pair. A replacement reader must not
+    // turn a lost physical acknowledgement into a second attempt.
+    private final HashSet<Credit> quarantined = new HashSet<>();
     private final ArrayDeque<Job> waiting = new ArrayDeque<>();
     private final ArrayDeque<Job> ready = new ArrayDeque<>();
     final SlimeworksEnergyIndex observations = new SlimeworksEnergyIndex();
@@ -36,6 +40,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
     private long last = -PERIOD;
     private boolean closed;
     private boolean capturing;
+    private boolean dispatching;
 
     SlimeworksEnergyFurnaceQueue(Executor worker) {
         this.worker = worker;
@@ -85,8 +90,8 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
     private boolean enqueue(SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts, Credit credit,
             PoweredFurnaceBatch.Owner live, Consumer<Result> done, Restart restart) {
         if (Thread.currentThread() != owner || closed || capturing || pins == null || pins.owner() != owner
-                || checkpoints == null || !enrolled.containsKey(credit) || receipts == null
-                || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS) return false;
+                || checkpoints == null || !enrolled.containsKey(credit) || quarantined.contains(credit)
+                || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS) return false;
         var immutable = List.copyOf(receipts);
         if (!immutable.contains(credit)) return false;
         // observe() revokes a conflicting watch. Reject duplicate starts before touching it.
@@ -170,8 +175,18 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
 
     /** At most one new submission and one owner step per period, even after a stall. */
     void pulse(long tick) {
-        if (Thread.currentThread() != owner || closed || tick < 0 || tick - last < PERIOD) return;
-        last = tick;
+        if (Thread.currentThread() != owner || closed || dispatching || tick < 0 || tick - last < PERIOD) return;
+        // A nested pulse must not retire the head before its physical acknowledgement.
+        dispatching = true;
+        try {
+            last = tick;
+            dispatch(tick);
+        } finally {
+            dispatching = false;
+        }
+    }
+
+    private void dispatch(long tick) {
         collect(tick);
         submitOne();
         var job = ready.peekFirst();
@@ -191,12 +206,17 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         }
         if (closed) return;
         ready.removeFirst();
-        if (job.watch.revoked()) result = Result.BLOCKED;
-        if (result.action() != Action.IDLE && result.action() != Action.BLOCKED) {
-            if (--job.left > 0) {
+        if (result.advanced()) {
+            job.steps++;
+            if (!job.watch.revoked() && job.steps < Job.MAX_VISITS) {
                 ready.addLast(job);
                 return;
             }
+        }
+        if (job.watch.revoked() || result.action() != Action.IDLE) {
+            // Only a refusal before any physical work is safe to retry. A
+            // later refusal can mean stock rolled back to a plausible old step.
+            if (job.steps > 0 || result.action() != Action.BLOCKED) quarantined.add(job.credit);
             result = Result.BLOCKED;
         }
         if (job.index != null) job.index.close();
@@ -214,6 +234,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         // A claimed repair may complete on disk. It cannot deliver or call back after shutdown.
         reading.clear();
         enrolled.clear();
+        quarantined.clear();
     }
 
     private record Read(Review review, CompletableFuture<Outcome> future) {}
@@ -256,7 +277,8 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         SlimeworksEnergyRoster pin;
         long since = -1;
         SlimeworksEnergyIndex index;
-        int left = 96; // 64 exchanges, 31 further burns and a terminal observation
+        static final int MAX_VISITS = 96; // 64 exchanges, 31 further burns and a terminal observation
+        int steps;
 
         Job(Review review, SlimeworksEnergyIndex.Watch watch, PoweredFurnaceBatch.Owner live, Consumer<Result> done,
             Consumer<SlimeworksEnergyRoster> restored) {
