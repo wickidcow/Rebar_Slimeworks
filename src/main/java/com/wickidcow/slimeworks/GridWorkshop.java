@@ -17,6 +17,11 @@ import com.wickidcow.slimeworks.SingleInputMachine.Status;
 /** The only writable storage is the source dispenser, including its removable capacitor. */
 final class GridWorkshop {
     private static final NamespacedKey CHARGE = new NamespacedKey("slimeworks", "grid_charge_v1");
+    static boolean carriesCharge(ItemStack item) {
+        // Even an unreadable marker needs review. Only the workshop may remove it on discharge.
+        return item != null && item.getType() == Material.PLAYER_HEAD && item.getPersistentDataContainer().has(CHARGE);
+    }
+
     private record Recipe(Material first, List<SingleInputMachine.Requirement> ingredients,
                           List<ItemStack> outputs, java.util.function.IntSupplier select) {}
     private final EnumMap<Part, List<Recipe>> recipes = new EnumMap<>(Part.class);

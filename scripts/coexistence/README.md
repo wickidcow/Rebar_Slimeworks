@@ -1,10 +1,10 @@
 # Connected recovery fixture
 
-Run only in an isolated environment with no production data or connected external services. The controller starts four Paper processes in sequence from one temporary copy. It kills its own child JVM three times and removes the copy after the run. The test plugin changes blocks, player data and inventories in that copy. Never install it on a server used by players.
+Run only in an isolated environment with no production data or connected external services. The controller starts seven Paper processes in sequence from one temporary copy. It kills its own child JVM six times and removes the copy after the run. The test plugin changes blocks, player data and inventories in that copy. Never install it on a server used by players.
 
 ## Prepare a disposable seed
 
-Use Java 25, Python 3, Paper 26.3 build 273 as `paper.jar`, Rebar 0.47.0-26.3, Multiverse-Core 5.9.0, Multiverse-Inventories 5.3.7 and a Legacy build with world exclusion. Use a pre-initialized server with only these plugins and Slimeworks. Complete the [coexistence setup](../../docs/coexistence.md) with a flat primary world named `slimeworks`, an isolated group for that world and a separate default group containing `slimeworks_nether`. Use all inventory shares. Disable bypass, game mode sharing and apply-playerdata-on-join. Use the default listener priorities. Keep the chunk border at x=15/16 near z=8, y=109 clear in both worlds.
+Use Java 25, Python 3, Paper 26.3 build 273 as `paper.jar`, Rebar 0.47.0-26.3, Multiverse-Core 5.9.0, Multiverse-Inventories 5.3.7 and a Legacy build with world exclusion. Use a pre-initialized server with only these plugins and Slimeworks. Complete the [coexistence setup](../../docs/coexistence.md) with a flat primary world named `slimeworks`, an isolated group for that world and a separate default group containing `slimeworks_nether`. Use all inventory shares. Disable bypass, game mode sharing and apply-playerdata-on-join. Use the default listener priorities. Keep x=10..17, y=106..112 at z=8 clear in both worlds. Leave Paper hopper move events enabled with the normal eight-tick transfer delay.
 
 Use only loopback on an isolated machine. The test client speaks protocol 777 without authentication or compression. Set the disposable seed's server properties as follows.
 
@@ -18,7 +18,7 @@ enforce-secure-profile=false
 level-name=slimeworks
 ```
 
-The sole whitelist entry is `SWLabPlayer` with offline UUID `1e47c8fa-bcf0-3ab7-be98-c7d99d00827b`. Start this player in `slimeworks_nether` with an empty hand, an empty hotbar slot 7 and no diamonds or gold ingots in either profile. Prepare the profiles before enabling Slimeworks, then stop cleanly. The saved player location and MVI last world must agree. Keep this fixture separate from the normal server. Use a local seed with no symlinks or absolute world or plugin data paths.
+The sole whitelist entry is `SWLabPlayer` with offline UUID `1e47c8fa-bcf0-3ab7-be98-c7d99d00827b`. Start this player in `slimeworks_nether` with an empty hand, an empty eighth hotbar slot (index 7) and no diamonds or gold ingots in either profile. Prepare the profiles before enabling Slimeworks, then stop cleanly. The saved player location and MVI last world must agree. Keep this fixture separate from the normal server. Use a local seed with no symlinks or absolute world or plugin data paths.
 
 ## Run
 
@@ -28,11 +28,12 @@ Pass the seed directory, candidate Slimeworks JAR and Java compilation classpath
 python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH"
 ```
 
-The test injects distinct markers into storage, armor, offhand and ender chest using Bukkit. A real loopback client sends the generator click. Bukkit teleports exercise the normal Multiverse event path. Check for the following evidence.
+Bukkit prepares the menus, marker stacks and teleports. One headless protocol 777 client sends the generator interaction and number-key clicks. The runner checks these steps in order.
 
-1. The generator converts four coal into 40 SW-EU, spends some, saves and runs another cycle before process termination.
-2. The new process checks material and energy conservation, rejects a changed arrival receipt and verifies that the generator stays disarmed. It stops abruptly after leaving the test world.
-3. The next login verifies the test profile and then the control profile. The controller kills Paper after a return trip from a saved control checkpoint.
-4. The last login checks both profiles and a round trip, logs `RECOVER PASS` and shuts down cleanly.
+1. Charge to 40 SW-EU with four coal. A full dispenser must hold all eight sand and the same charge for 24 ticks. Remove the filler, save a partial batch, allow more work and kill the JVM.
+2. On the next three boots check the saved material and energy balance, an empty player destination and a disarmed generator. Disconnect the cable. Open the dispenser and try one swap from slot 8 to hotbar index 7. Require cancellation, exact source contents and an empty destination and cursor before each crash. Save the player alone, the world alone, then both in successive trials. Look for three `SWAP BLOCKED` lines. The first trial also requires `HOPPER PASS` from a separate dispenser with a plain head and a head carrying an invalid charge marker.
+3. Recheck the flushed checkpoint, reject a changed arrival receipt and stop abruptly after leaving the test world.
+4. Verify the test profile and then the control profile. Kill Paper after a return trip from a saved control checkpoint.
+5. Check both profiles and a round trip. Require `RECOVER PASS` and clean shutdown.
 
-Check logs for the stale login transfer warnings in both directions. The runner refuses to count a pass if the newer Multiverse world marker was never observed during either recovery. Repeat the run if the stop missed that timing window. This test cannot certify a different server stack, hard power loss, all asynchronous write timings, inventory transfers to players during a save, or concurrent production traffic.
+The runner requires a stale login veto during both travel recoveries. Repeat if it misses the timing window. The save-order tests check refusal before ownership changes. They cannot certify a successful portable handoff, arbitrary storage write timing, a power cut, concurrent users or server capacity.

@@ -10,7 +10,9 @@ import org.bukkit.World;
 import org.bukkit.block.Dispenser;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -23,6 +25,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
     private Player player;
     private Inventory source;
     private String phase;
+    private int attempts;
 
     @Override public void onEnable() {
         phase = System.getProperty("sw.fixture");
@@ -110,7 +113,12 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         later(40, () -> {
             conserved();
             check(Arrays.equals(snapshot, source.getContents()), "replay on restart");
-            if (phase.equals("travel")) crashOnExit();
+            check(player.getInventory().getItem(7) == null && player.getItemOnCursor().isEmpty(),
+                    "unexpected player capacitor after restart");
+            if (phase.equals("player") || phase.equals("world") || phase.equals("flush")) {
+                if (phase.equals("player")) checkHopper(() -> attemptTransfer(snapshot));
+                else attemptTransfer(snapshot);
+            } else if (phase.equals("travel")) crashOnExit();
             else if (phase.equals("reverse")) {
                 verify(Material.GOLD_INGOT);
                 warp(control, 10.5);
@@ -124,6 +132,57 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         });
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void click(InventoryClickEvent event) {
+        check(event.getWhoClicked() == player && event.getRawSlot() == 8 && event.getHotbarButton() == 7
+                && event.getView().getTopInventory().equals(source), "wrong transfer");
+        attempts++;
+        check(event.isCancelled(), "charged capacitor swap accepted");
+    }
+
+    private void checkHopper(Runnable next) {
+        var above = lab.getBlockAt(12, 108, 8);
+        var below = lab.getBlockAt(12, 107, 8);
+        above.setType(Material.DISPENSER, false);
+        below.setType(Material.HOPPER, false);
+        var tray = ((Dispenser) above.getState()).getInventory();
+        var hopper = ((org.bukkit.block.Hopper) below.getState()).getInventory();
+        check(tray.isEmpty() && hopper.isEmpty(), "hopper setup");
+        var plain = ItemStack.of(Material.PLAYER_HEAD);
+        var malformed = plain.clone();
+        malformed.editPersistentDataContainer(p -> p.set(new NamespacedKey("slimeworks", "grid_charge_v1"),
+                PersistentDataType.STRING, "invalid"));
+        tray.setItem(0, plain.clone());
+        tray.setItem(8, malformed.clone());
+        later(40, () -> {
+            check(tray.getItem(0) == null && malformed.equals(tray.getItem(8))
+                    && plain.equals(hopper.getItem(0)) && hopper.getItem(1) == null, "hopper isolation");
+            getLogger().info("HOPPER PASS");
+            next.run();
+        });
+    }
+
+    private void attemptTransfer(ItemStack[] snapshot) {
+        verify(Material.GOLD_INGOT);
+        check(charge() > 0, "expected residual charge");
+        lab.getBlockAt(16, 109, 8).setType(Material.AIR, false);
+        player.openInventory(source);
+        later(15, () -> {
+            check(attempts == 1 && Arrays.equals(snapshot, source.getContents())
+                    && player.getInventory().getItem(7) == null && player.getItemOnCursor().isEmpty(),
+                    "swap changed ownership or never arrived");
+            player.closeInventory();
+            switch (phase) {
+                case "player" -> player.saveData();
+                case "world" -> lab.save();
+                case "flush" -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush");
+                default -> throw new AssertionError(phase);
+            }
+            getLogger().info("SWAP BLOCKED " + phase + " averageMSPT=" + Bukkit.getAverageTickTime());
+            getLogger().info("CRASH-LAB " + phase);
+        });
+    }
+
     private void activate() {
         verify(Material.DIAMOND);
         warp(lab, 14.5); // Client sends sneak and use-on-block over the network.
@@ -131,16 +190,24 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         later(112, () -> {
             check(!source.contains(Material.COAL) && charge() == 40, "capacitor fill");
             source.setItem(0, ItemStack.of(Material.SAND, 8));
-            later(25, () -> {
-                conserved();
-                int saved = charge();
-                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush");
-                later(21, () -> {
-                    conserved();
-                    check(charge() < saved, "no work after checkpoint");
-                    getLogger().info("CRASH-LAB machine");
-                });
+            for (int i = 1; i < 8; i++) source.setItem(i, ItemStack.of(Material.STONE, 64));
+            var full = Arrays.stream(source.getContents()).map(ItemStack::clone).toArray(ItemStack[]::new);
+            later(24, () -> {
+                check(Arrays.equals(full, source.getContents()), "blocked output");
+                for (int i = 1; i < 8; i++) source.clear(i);
+                later(25, this::checkpoint);
             });
+        });
+    }
+
+    private void checkpoint() {
+        conserved();
+        int saved = charge();
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush");
+        later(21, () -> {
+            conserved();
+            check(charge() < saved, "no work after checkpoint");
+            getLogger().info("CRASH-LAB machine");
         });
     }
 

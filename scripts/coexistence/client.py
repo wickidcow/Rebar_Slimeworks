@@ -2,6 +2,7 @@
 import io
 import socket
 import struct
+import sys
 import time
 import uuid
 
@@ -39,6 +40,7 @@ def play(sock):
     send(0, varint(777) + string(HOST) + struct.pack(">H", PORT) + varint(2))
     send(0, string(PLAYER) + PLAYER_ID.bytes)
     state = "login"
+    opened = None
     with sock.makefile("rb") as stream:
         while True:
             size = number(stream)
@@ -67,6 +69,17 @@ def play(sock):
                     send(1, body + b"\0")
                 elif packet == 2:
                     raise ValueError(body)
+            elif packet == 60:  # Open screen
+                opened = number(io.BytesIO(body))
+            elif packet == 18 and opened is not None:  # Initial container contents
+                payload = io.BytesIO(body)
+                menu, revision = number(payload), number(payload)
+                if menu == opened and number(payload) == 45:
+                    # Number key 8 swaps raw slot 8 with hotbar index 7.
+                    # Expect cancellation, no changed slots and an empty cursor.
+                    send(18, varint(menu) + varint(revision) + struct.pack(">hB", 8, 7)
+                         + varint(2) + varint(0) + bytes([0]))
+                    opened = None  # Never repeat on resync.
             elif packet == 45:
                 send(28, body)  # Keep alive
             elif packet == 62:
@@ -79,7 +92,7 @@ def play(sock):
                 xyz = struct.unpack(">ddd", pos.read(24))
                 send(0, varint(teleport) + struct.pack(">dddff", *xyz, 0, 0))
                 send(44)
-                if xyz == (14.5, 110, 8.5):
+                if sys.argv[1:] == ["machine"] and xyz == (14.5, 110, 8.5):
                     time.sleep(0.5)
                     send(43, bytes([32]))  # Sneak
                     time.sleep(0.3)
@@ -88,7 +101,7 @@ def play(sock):
                     send(66, varint(0) + block + varint(1) + hit + varint(1))
                     print("Generator click sent", flush=True)
             elif packet == 32:
-                if body.endswith(b"Server closed"):
+                if b"Server closed" in body:
                     return
                 raise ValueError(body)
 

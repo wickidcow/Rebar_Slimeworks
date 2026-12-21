@@ -35,7 +35,7 @@ def phase(root, name):
                         continue
                     line, pending = pending.rstrip(), ""
                     if "Done (" in line and client is None:
-                        client = subprocess.Popen([sys.executable, HERE / "client.py"])
+                        client = subprocess.Popen([sys.executable, HERE / "client.py", name])
                     if "Slimeworks prevented a stale login inventory transfer" in line:
                         replay_observed = True
                     if "WorkshopCheck]" in line or "AssertionError" in line or "stale login inventory" in line:
@@ -83,7 +83,7 @@ def run(seed, plugin, classpath):
         subprocess.run(["javac", "-proc:none", "-cp", classpath, "-d", classes,
                         HERE / "WorkshopCheck.java"], check=True)
         subprocess.run(["jar", "cf", root / "plugins/WorkshopCheck.jar", "-C", classes, "."], check=True)
-        for name in ("machine", "travel", "reverse", "verify"):
+        for name in ("machine", "player", "world", "flush", "travel", "reverse", "verify"):
             phase(root, name)
 
 

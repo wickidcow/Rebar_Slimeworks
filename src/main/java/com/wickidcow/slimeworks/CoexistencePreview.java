@@ -56,6 +56,7 @@ final class CoexistencePreview implements Listener {
                 throw new IllegalArgumentException("Use the full world UUID");
             var policy = new CoexistencePolicy(config.getString("coexistence.world"), id);
             var gate = new CoexistencePreview(policy, legacy);
+            manager.registerEvents(new ChargedCapacitorGuard(id), plugin);
             if (config.contains("coexistence.gameplay") && !config.isBoolean("coexistence.gameplay"))
                 throw new IllegalArgumentException("Expected boolean coexistence.gameplay");
             if (config.getBoolean("coexistence.gameplay", true)) {

@@ -551,3 +551,9 @@ Call `close()` on the owner thread before stopping the executor. Admission stops
 4. The drain exists only in memory. A stalled worker, timeout or process crash requires separate recovery from durable checkpoints. A pending checkpoint reopens quarantined. No automatic replay or clearance is implemented.
 
 These are inactive logical ledger checks with synthetic readers. Native plugin disable, executor termination, durable handoff of unresolved owners and physical fuel or output reconciliation still require qualification.
+
+### Coexistence dispenser ownership
+
+In the isolated preview, the dispenser owns the charged head. Station shutdown, cable removal and server restart do not transfer ownership. The guard checks the configured world UUID and the presence of the charge marker even if the marker cannot be decoded. It runs independently of the generator queue and item switches. It adds no scheduled work, file operations or network traversal. Click collection, drag and player break checks inspect at most nine dispenser slots per event.
+
+A player save and a chunk save can describe two copies of the same capacitor, or neither. The [save-order regression](coexistence.md#charged-capacitor-save-order-check) exercises refusal before transfer. Do not infer authority from a saved lore value or reconcile an older ambiguous transfer by editing the player's inventory. Portability still needs a durable ownership protocol and independent recovery evidence.

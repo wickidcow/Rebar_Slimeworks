@@ -131,3 +131,5 @@ The restart fixture must read the posting and all recovery holds from one locked
 ### Coexistence test evidence, December 20, 2026
 
 The [connected recovery check](coexistence.md#connected-recovery-check-december-20-2026) covers a single protocol 777 client, cross-chunk furnace operation, capacitor charge, restart without replay and both directions of interrupted inventory-group travel on a disposable Paper server. It reproduced a profile overwrite before the fix. Keep multiplayer, active item transfer, claims, other plugin stacks and production performance gates open. The preview uses a shared dispenser and has separate persistence boundaries from enrolled Core machinery.
+
+The [charged capacitor save-order check](coexistence.md#charged-capacitor-save-order-check) now requires a denied number-key swap after disconnecting the cable, followed by three different save orders and restarts. A denied swap cannot qualify portable charge. Keep successful handoffs, independent chunk unloads, explosion drops, event suppression and concurrent inventory changes open.

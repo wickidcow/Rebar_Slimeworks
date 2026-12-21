@@ -80,11 +80,13 @@ Disabled items remain registered and can be moved into storage. The checks cover
 
 A random batch rolls once for all matching endpoints after checking space for every possible outcome. For example, two panning units consume two gravel and produce two of the same rolled result. Each machine uses its corresponding station switch and permission.
 
-### Removable capacitors
+### Discharge before removing a capacitor
 
 Set `capacitors: true` in the world config. Put **one** native capacitor in the bottom-right slot of the generator dispenser. Leave only plain coal in the other slots and arm a connected furnace network to charge. Each cycle consumes one coal for 10 SW-EU until full. To discharge, replace spare fuel with ingredients. Stored energy is spent first, then coal covers the balance. A full capacitor never consumes extra coal for charging. A compressor can treat coal as an ingredient, so use a furnace for dedicated charging.
 
-Small, Medium, Big, Large, Carbonado-Edged and Energized capacitors hold 40, 80, 160, 320, 640 and 1,280 SW-EU respectively in this preview. The charge travels with the item and appears in its lore. Empty capacitors return to their original item identity. Disconnect before moving a capacitor. Do not place it as a head. Fuel, capacitor state, ingredients and results share a single dispenser update. The network never writes another chunk's inventory.
+Small, Medium, Big, Large, Carbonado-Edged and Energized capacitors hold 40, 80, 160, 320, 640 and 1,280 SW-EU respectively in this preview. The lore shows the stored charge. **Leave charged capacitors installed.** Remove spare coal and process enough inputs to spend the remaining charge. When empty, the capacitor returns to its original identity. Stop the generator before removing it. Do not place it as a head. Fuel, capacitor state, ingredients and results share a single dispenser update. The network never writes another chunk's inventory.
+
+A disconnected cable does not make transfers safe. In the configured world, the dispenser guard stays on after restart, disarming or switching off stations, including read-only coexistence mode. It refuses charged head swaps, drags, hopper move events, dispensing and player breaks of dispensers holding charge. A malformed charge marker also blocks movement. Keep hoppers and redstone away from the workshop. If charge cannot be spent, leave the dispenser intact for review. Never clear the marker or grant a replacement to resolve an ambiguous save.
 
 The generator runs only while its tester is online, eligible and within 32 blocks. Re-arm after a disconnect, world change, network change, chunk unload or restart. No elapsed cycles are replayed.
 
@@ -129,14 +131,32 @@ Cross-chunk tests used a simulated player and endpoints across the x=15/16 bound
 
 ## Connected recovery check, December 20, 2026
 
-The [reproducible test](../scripts/coexistence/README.md) uses one headless Java Edition protocol 777 client on loopback and the local stack described above. The client sends sneak and use-on-block packets. A separate test plugin prepares the dispenser and markers, teleports the player through Bukkit and inspects the results. The controller terminates its disposable JVM without shutdown hooks after an unsaved powered cycle, immediately after exit and immediately after entry. The test plugin is outside the production JAR.
+The [reproducible test](../scripts/coexistence/README.md) uses one headless Java Edition protocol 777 client on loopback and the local stack described above. The client sends sneak, use-on-block and inventory click packets. A separate test plugin prepares the dispenser and markers, teleports the player through Bukkit and inspects the results. The controller terminates its disposable JVM without shutdown hooks after an unsaved powered cycle, after each of three denied transfers with different saves, immediately after exit and immediately after entry. The test plugin is outside the production JAR.
 
 Before the login fix, an interrupted exit left Multiverse's last world ahead of the player save. On reconnect, the normal login correction wrote the test items over the control inventory. Both groups then contained the same marker items. This was reproduced only in disposable test data. Updating Slimeworks cannot reconstruct a previously overwritten profile.
 
 A validated arrival now records the tester UUID, test world UUID and group on the player. It grants no gameplay session after reconnect. It allows exit when the original world and group still match. Real world changes clear the old record. During login only, the guard cancels a stale Multiverse switch across the test boundary when the saved player state matches the restored side. An actual world change ends the login check. No extra profile is restored by Slimeworks. This uses existing Bukkit events without a tick task, database query or disk flush. The forced save in the fixture is for fault injection only.
 
-On the corrected build, both login corrections were intercepted. Both profiles retained distinct storage, helmet, offhand and ender chest markers. A changed group record blocked exit. The furnace network crossed the x=15/16 chunk boundary. Four coal charged a small capacitor to 40 SW-EU. The saved dispenser held four sand, four glass and 20 SW-EU. A further cycle ran before the kill. Restart restored the saved contents together, with no automatic replay. Unsaved progress can roll back. Machines still require a fresh verified entry and manual activation.
+In the original four-boot test on `c5e5a2b`, both login corrections were intercepted. Both profiles retained distinct storage, helmet, offhand and ender chest markers. A changed group record blocked exit. The furnace network crossed the x=15/16 chunk boundary. Four coal charged a small capacitor to 40 SW-EU. The saved dispenser held four sand, four glass and 20 SW-EU. A further cycle ran before the kill. Restart restored the saved contents together, with no automatic replay. Unsaved progress can roll back. Machines still require a fresh verified entry and manual activation.
 
 If the receipt is missing or the group changed, restrict test-world access and compare the player's saved world, both inventory groups and the coordinated backup offline. Do not edit the receipt, clear inventories, or grant replacement items based on the machine's last observed progress. Keep the original profiles for investigation.
 
 The 631 Java tests run separately. This check does not cover actual power failure during a disk write, non-atomic saves when a player moves items between containers, concurrent players, other spawn plugins, all machine recipes or AlbionMC performance. A login check cannot prove every asynchronous profile write succeeded.
+
+### Charged capacitor save-order check
+
+December 20, 2026, Paper 26.3 build 273, Java 25, Rebar 0.47.0-26.3, Multiverse-Core 5.9.0 and Multiverse-Inventories 5.3.7. The [previous save-order trials](https://github.com/wickidcow/Rebar_Slimeworks/blob/85d6ced2faff2ad59a5569ad0ee8bf5eca9bb5e5/docs/CORE-RELEASE-GATES.md#coexistence-save-order-trials) found both duplication and loss. The new client assertion failed on `c5e5a2b` because Paper accepted the swap.
+
+With the guard, four coal charged the capacitor to 40 SW-EU. Seven full stone stacks blocked output without consuming any of the eight sand or charge for 24 ticks. After clearing space the saved checkpoint contained six sand, two glass and 30 SW-EU. An unsaved cycle reached four glass and 20 SW-EU before termination. Restart restored the checkpoint. A separate hopper pulled an ordinary player head and left a head with a malformed charge marker in the dispenser.
+
+The test plugin opened the dispenser and the connected client pressed a number key. Each attempt was cancelled before saving. Both the destination slot and cursor stayed empty. Each subsequent login showed six sand, two glass and the original 30 SW-EU on the tile, a total of 40 including the two smelts.
+
+| Save before termination | Swap | Paper average tick time at save |
+| --- | --- | ---: |
+| Player alone | Blocked | 6.0 ms |
+| World alone | Blocked | 16.4 ms |
+| Player and world flush | Blocked | 16.6 ms |
+
+These are three single-client samples including startup. They cannot establish a busy-server TPS bound. Movement by another plugin, suppressed hopper events, explosions, empty-capacitor transfers and existing split saves remain unqualified. The guard neither repairs earlier saves nor establishes durable portable ownership.
+
+The seven boots and six process kills completed with both stale login corrections intercepted and distinct profile markers after the final round trip. The local Java 25 suite passed 631 tests. Python passed 23 tests and skipped two requiring optional pack inputs. These checks cover this preview branch separately from the Core integration CI.
