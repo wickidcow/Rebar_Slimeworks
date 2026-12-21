@@ -23,6 +23,36 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
         static final Result BLOCKED = new Result(Action.BLOCKED, 0, 0, -1);
     }
 
+    @FunctionalInterface
+    interface Update {
+        boolean writeAndVerify(Result next, int queuedAfter);
+    }
+
+    // One admission, one owner thread. A valid older pair of tile receipts
+    // can still describe the wrong step. Never restore the expected snapshot.
+    static final class Progress {
+        private PoweredFurnaceBatch batch;
+        private Result last;
+        private int expectedQueue;
+        private boolean stopped;
+
+        Result advance(PoweredFurnaceBatch observed, int burned, int completed, int queued, Update update) {
+            if (stopped) return Result.BLOCKED;
+            stopped = true; // Only a verified write can allow another visit.
+            if (last != null && (!batch.equals(observed) || last.burned() != burned
+                    || last.completed() != completed || queued != expectedQueue)) return Result.BLOCKED;
+            var next = observed.next(burned, completed, queued);
+            if (next.action() == Action.BLOCKED || next.action() == Action.IDLE) return next;
+            int remaining = next.action() == Action.SMELT ? queued - 1 : queued;
+            if (!update.writeAndVerify(next, remaining)) return Result.BLOCKED;
+            batch = observed;
+            last = next;
+            expectedQueue = remaining;
+            stopped = false;
+            return next;
+        }
+    }
+
     static PoweredFurnaceBatch paid(Credit credit, SlimeworksEnergyPins.FuelReview row) {
         if (row == null || row.paidRecipe() == null) return null;
         var plan = credit.debit().plan();
@@ -62,6 +92,9 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
         }
         long available = burned * COAL_UNITS - completed * COST;
         if (available < 0 || available > COAL_UNITS || available > source.capacity()) return Result.BLOCKED;
+        // Only BURN can leave a full coal credit. It requires and preserves
+        // queued input until a smelt spends part of that credit.
+        if (available == COAL_UNITS && queued == 0) return Result.BLOCKED;
         if (queued == 0 || (available == 0 && burned == supplied))
             return new Result(Action.IDLE, burned, completed, available);
         if (available == 0) {

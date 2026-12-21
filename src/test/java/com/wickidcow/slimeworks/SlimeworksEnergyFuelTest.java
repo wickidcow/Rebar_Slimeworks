@@ -1740,6 +1740,87 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    private static PoweredFurnaceBatch closedBatch() {
+        var live = new Furnace();
+        var coal = new Input(EPOCH, GEN, 0, 7, 32, DIGEST, "slimeworks:coal", 10);
+        var before = SlimeworksEnergyTickJournal.initialize(EPOCH,
+                SlimeworksEnergyTopology.discover(Position.of(live.generator), live));
+        var debit = new Debit(new Plan(before, OP, 8, coal), 8, 31, DIGEST);
+        return new PoweredFurnaceBatch(SlimeworksEnergyFuel.Credit.forDebit(debit), live.generator,
+                live.consumer, ElectricFurnace.Recipe.GLASS, "paid");
+    }
+
+    @Test void aFullBurnWithNoRemainingInputIsNotAnIdleCheckpoint() {
+        var batch = closedBatch();
+        for (int coal = 2; coal <= 32; coal++) {
+            int completed = (coal - 1) * 2;
+            assertEquals(PoweredFurnaceBatch.Action.BURN, batch.next(coal - 1, completed, 1).action());
+            assertEquals(PoweredFurnaceBatch.Action.SMELT, batch.next(coal, completed, 1).action());
+            assertEquals(PoweredFurnaceBatch.Result.BLOCKED, batch.next(coal, completed, 0));
+            assertEquals(PoweredFurnaceBatch.Action.IDLE, batch.next(coal, completed + 1, 0).action());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fuelRollback", "outputRollback", "skip", "refill", "drain", "differentPin"})
+    void individuallyValidImagesCannotReplaceAnActiveBatch(String change) {
+        var batch = closedBatch();
+        var progress = new PoweredFurnaceBatch.Progress();
+        assertEquals(PoweredFurnaceBatch.Action.BURN,
+                progress.advance(batch, 1, 2, 6, (next, queued) -> queued == 6).action());
+        var observed = change.equals("differentPin") ? new PoweredFurnaceBatch(batch.credit(),
+                batch.source(), batch.load(), batch.recipe(), "other") : batch;
+        int burned = change.equals("fuelRollback") || change.equals("outputRollback") ? 1 : 2;
+        int completed = switch (change) {
+            case "outputRollback" -> 1;
+            case "skip" -> 3;
+            default -> 2;
+        };
+        int input = switch (change) {
+            case "refill", "outputRollback" -> 7;
+            case "drain", "skip" -> 5;
+            default -> 6;
+        };
+        assertNotEquals(PoweredFurnaceBatch.Result.BLOCKED, observed.next(burned, completed, input));
+        PoweredFurnaceBatch.Update never = (next, queued) -> fail("Wrote after " + change);
+        assertEquals(PoweredFurnaceBatch.Result.BLOCKED,
+                progress.advance(observed, burned, completed, input, never));
+        assertEquals(PoweredFurnaceBatch.Result.BLOCKED, progress.advance(batch, 2, 2, 6, never));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void uncertainReadbackStopsTheCurrentOwner(boolean threw) {
+        var batch = closedBatch();
+        var progress = new PoweredFurnaceBatch.Progress();
+        PoweredFurnaceBatch.Update uncertain = (next, queued) -> {
+            assertEquals(0, queued);
+            if (threw) throw new IllegalStateException("lost acknowledgement");
+            return false;
+        };
+        if (threw) assertThrows(IllegalStateException.class, () -> progress.advance(batch, 1, 1, 1, uncertain));
+        else assertEquals(PoweredFurnaceBatch.Result.BLOCKED, progress.advance(batch, 1, 1, 1, uncertain));
+        assertEquals(PoweredFurnaceBatch.Result.BLOCKED,
+                progress.advance(batch, 1, 1, 1, (next, queued) -> fail("Replayed uncertain smelt")));
+    }
+
+    @Test void largestClosedBatchRetainsExactCountsAcrossEveryVisit() {
+        var batch = closedBatch();
+        var progress = new PoweredFurnaceBatch.Progress();
+        int burned = 1, completed = 1;
+        for (int visit = 0; visit < 94; visit++) {
+            var step = progress.advance(batch, burned, completed, 64 - completed, (next, queued) -> {
+                assertEquals(64, queued + next.completed());
+                assertEquals(10L * next.burned(), 5L * next.completed() + next.remaining());
+                return true;
+            });
+            burned = step.burned();
+            completed = step.completed();
+        }
+        assertEquals(new PoweredFurnaceBatch.Result(PoweredFurnaceBatch.Action.IDLE, 32, 64, 0),
+                progress.advance(batch, burned, completed, 0, (next, queued) -> fail("Extra write")));
+    }
+
     @Test void invalidCountsAndUncertainUpdatesStopTheBatch() throws Exception {
         var live = new Furnace();
         var f = reserveFurnace(live, "credit");

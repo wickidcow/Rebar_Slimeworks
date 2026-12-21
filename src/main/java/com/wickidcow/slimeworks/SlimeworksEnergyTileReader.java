@@ -254,6 +254,7 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
         // Check independent ledger, canonical coal and original slot ownership.
         savedCoal(debit, slotRevision, persisted);
         byte[] marker = SlimeworksEnergyFuel.slotMarker(debit);
+        var progress = new PoweredFurnaceBatch.Progress();
         return (batch, current) -> {
             if (!current.getAsBoolean() || !credit.equals(batch.credit()) || revision() < 0)
                 return PoweredFurnaceBatch.Result.BLOCKED;
@@ -283,7 +284,7 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
                     || !current.getAsBoolean() || !accessible(source.x() >> 4, source.z() >> 4))
                 return PoweredFurnaceBatch.Result.BLOCKED;
             return PoweredTileOwnershipStore.advance(world.getBlockAt(source.x(), source.y(), source.z()),
-                    world.getBlockAt(load.x(), load.y(), load.z()), batch, marker, current);
+                    world.getBlockAt(load.x(), load.y(), load.z()), batch, marker, current, progress);
         };
     }
 

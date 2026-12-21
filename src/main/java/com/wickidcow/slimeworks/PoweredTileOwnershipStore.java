@@ -292,12 +292,15 @@ final class PoweredTileOwnershipStore {
     /** Each counter is saved with the inventory it describes. Never edit both
      * carriers, restore snapshots or infer success from update() alone. */
     static PoweredFurnaceBatch.Result advance(Block source, Block load, PoweredFurnaceBatch batch,
-            byte[] debit, java.util.function.BooleanSupplier current) {
+            byte[] debit, java.util.function.BooleanSupplier current, PoweredFurnaceBatch.Progress progress) {
         var before = stock(source, load, batch, debit);
-        var blocked = PoweredFurnaceBatch.Result.BLOCKED;
-        if (before == null || !current.getAsBoolean()) return blocked;
-        var next = batch.next(before.burned(), before.completed(), before.queued());
-        int queued = before.queued();
+        if (before == null || !current.getAsBoolean()) return PoweredFurnaceBatch.Result.BLOCKED;
+        return progress.advance(batch, before.burned(), before.completed(), before.queued(),
+                (next, queued) -> writeBatch(source, load, batch, debit, current, before, next, queued));
+    }
+
+    private static boolean writeBatch(Block source, Block load, PoweredFurnaceBatch batch, byte[] debit,
+            java.util.function.BooleanSupplier current, Stock before, PoweredFurnaceBatch.Result next, int queued) {
         Dispenser target;
         switch (next.action()) {
             case BURN -> {
@@ -317,18 +320,17 @@ final class PoweredTileOwnershipStore {
                     work.remove(ORDER);
                     work.set(SMELT, PersistentDataType.STRING, batch.receipt());
                 } else {
-                    queued--;
                     slots.setItem(QUEUE, queued == 0 ? null : ItemStack.of(furnaceMaterial(batch.recipe()), queued));
                     work.set(BATCH, PersistentDataType.STRING, batch.receipt() + "/" + next.completed() + "/" + queued);
                 }
                 slots.setItem(ElectricFurnace.SLOT, ItemStack.of(furnaceOutput(batch.recipe()), next.completed()));
             }
-            default -> { return next; }
+            default -> { return false; }
         }
-        if (!current.getAsBoolean() || !target.update(false, false) || !current.getAsBoolean()) return blocked;
+        if (!current.getAsBoolean() || !target.update(false, false) || !current.getAsBoolean()) return false;
         var after = stock(source, load, batch, debit);
         return after != null && after.burned() == next.burned() && after.completed() == next.completed()
-                && after.queued() == queued ? next : blocked;
+                && after.queued() == queued && current.getAsBoolean();
     }
 
     /** Compare and edit one fresh tile snapshot after all external authority callbacks.
