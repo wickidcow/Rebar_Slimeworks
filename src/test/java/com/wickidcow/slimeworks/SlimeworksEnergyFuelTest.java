@@ -918,20 +918,9 @@ class SlimeworksEnergyFuelTest {
         var previous = expectedPin.read();
 
         var epoch = new UUID(7, 1);
-        var image = Files.readAllBytes(root.resolve(epoch + ".swe"));
-        var state = SlimeworksEnergyCheckpoint.restore(image, epoch);
-        var input = new Input(epoch, new UUID(6, 1), 0, 5, 1, DIGEST, "slimeworks:test_fuel", 10);
         var operation = duplicate ? OP : new UUID(8, 1);
-        var plan = new Plan(state, operation, 12, input);
-        var debit = new Debit(plan, 6, 0, "");
-        var second = SlimeworksEnergyFuel.Credit.forDebit(debit);
-        var intent = SlimeworksEnergyFuel.encode(plan, image);
-        var bytes = new java.io.ByteArrayOutputStream();
-        bytes.write(intent);
-        bytes.write(SlimeworksEnergyFuel.debitTrailer(debit, intent));
-        bytes.write(SlimeworksEnergyFuel.creditTrailer(second, bytes.toByteArray()));
-        Files.write(root.resolve(epoch + ".lock"), bytes.toByteArray());
-        Files.write(root.resolve(epoch + ".pending"), bytes.toByteArray());
+        var second = recordSecondCredit(root, epoch, operation);
+        var state = second.debit().plan().before();
 
         var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit, second);
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
@@ -986,6 +975,24 @@ class SlimeworksEnergyFuelTest {
             assertTrue(index.observe(state).isEmpty());
             assertTrue(index.observe(live.start()).isEmpty());
         }
+    }
+
+    private static SlimeworksEnergyFuel.Credit recordSecondCredit(Path root, UUID epoch, UUID operation)
+            throws IOException {
+        var image = Files.readAllBytes(root.resolve(epoch + ".swe"));
+        var state = SlimeworksEnergyCheckpoint.restore(image, epoch);
+        var input = new Input(epoch, new UUID(6, 1), 0, 5, 1, DIGEST, "slimeworks:test_fuel", 10);
+        var plan = new Plan(state, operation, 12, input);
+        var debit = new Debit(plan, 6, 0, "");
+        var second = SlimeworksEnergyFuel.Credit.forDebit(debit);
+        var intent = SlimeworksEnergyFuel.encode(plan, image);
+        var bytes = new java.io.ByteArrayOutputStream();
+        bytes.write(intent);
+        bytes.write(SlimeworksEnergyFuel.debitTrailer(debit, intent));
+        bytes.write(SlimeworksEnergyFuel.creditTrailer(second, bytes.toByteArray()));
+        Files.write(root.resolve(epoch + ".lock"), bytes.toByteArray());
+        Files.write(root.resolve(epoch + ".pending"), bytes.toByteArray());
+        return second;
     }
 
     private static SlimeworksEnergyRoster stagePost(SlimeworksEnergyPins pins, SlimeworksEnergyRoster previous,
@@ -2786,6 +2793,110 @@ class SlimeworksEnergyFuelTest {
         var components = directoryImages(f.root);
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
                 () -> worker(() -> f.pins.stationaryHold(f.root, expected))).getCause());
+        assertEquals(authority, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"credit", "fullCredit"})
+    void lostChargeAcknowledgementConfirmsOnlyThePublishedDigest(String mode) throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, mode);
+        var before = f.pin.sha256();
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(f.credit);
+        settleForStartup(f, live); // discard the result as if the caller never received it
+        var owners = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        var fresh = new SlimeworksEnergyPins(f.pins.directory(), Thread.currentThread());
+        assertThrows(IllegalStateException.class, () -> fresh.confirmPublishedCharge(before, f.root, receipts, OP));
+        live.loaded = false;
+        int probes = live.probes;
+        var confirmed = worker(() -> fresh.confirmPublishedCharge(before, f.root, receipts, OP));
+        assertNotEquals(before, confirmed);
+        assertEquals(worker(fresh::current).sha256(), confirmed);
+        assertEquals(confirmed, worker(() -> fresh.confirmPublishedCharge(before, f.root, receipts, OP)));
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                fresh.finishInterruptedCharge(f.pin, f.root, receipts, OP))).getCause());
+        assertEquals(probes, live.probes);
+        assertEquals(owners, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+        live.loaded = true;
+        checkCharged(f, live);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anotherSealPreventsConfirmationEvenIfTheChargedRowStillMatches(boolean duplicate) throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "fullCredit");
+        settleForStartup(f, live);
+        var charged = worker(f.pins::current);
+        var original = charged.read().stream().filter(e -> EPOCH.equals(e.epoch())).findFirst().orElseThrow();
+        var second = recordSecondCredit(f.root, new UUID(7, 1), duplicate ? OP : new UUID(8, 1));
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(f.credit, second);
+        var changed = worker(() -> f.pins.sealFuel(charged, f.root, receipts));
+        assertTrue(changed.read().contains(original));
+        var owners = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                f.pins.confirmPublishedCharge(f.pin.sha256(), f.root, receipts, OP))).getCause());
+        assertEquals(owners, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"uncharged", "wrongTick", "wrongOperation", "wrongCredit", "debit", "duplicate",
+            "missing", "noDigest", "shortDigest", "posted", "current", "pending", "stage", "tornPin",
+            "roster", "checkpoint", "receipt", "mirror", "busy"})
+    void uncertainChargeConfirmationPreservesEveryFile(String fault) throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "credit");
+        var owners = f.pins.directory();
+        var receipts = new ArrayList<SlimeworksEnergyFuel.Evidence>();
+        receipts.add(f.credit);
+        var expected = switch (fault) {
+            case "wrongTick" -> {
+                // A valid reservation for the same operation and amounts at another tick.
+                var posted = f.pin.read().getFirst();
+                var row = new SlimeworksEnergyRoster.Entry(posted.epoch(), posted.floor(), posted.installations(),
+                        posted.floorState(), posted.fuelDigest(), posted.postedBalance(), null);
+                yield SlimeworksEnergyRoster.reservePosted(List.of(row), f.credit, 10)
+                        .install(dir.resolve("another.swr")).sha256();
+            }
+            case "noDigest" -> null;
+            case "shortDigest" -> f.pin.sha256().substring(1);
+            case "posted" -> f.sealed.sha256();
+            default -> f.pin.sha256();
+        };
+        if (!fault.equals("uncharged")) settleForStartup(f, live);
+        var digest = fault.equals("current") ? worker(f.pins::current).sha256() : expected;
+        var operation = fault.equals("wrongOperation") ? UUID.randomUUID() : OP;
+        switch (fault) {
+            case "wrongCredit" -> {
+                var plan = f.credit.debit().plan();
+                var changed = new Plan(plan.before(), OP, plan.tick() + 1, plan.input());
+                receipts.set(0, SlimeworksEnergyFuel.Credit.forDebit(new Debit(changed, 8, 3, DIGEST)));
+            }
+            case "debit" -> receipts.set(0, f.credit.debit());
+            case "duplicate" -> receipts.add(f.credit);
+            case "missing" -> receipts.clear();
+            case "pending" -> Files.copy(owners.resolve("active.pin"), owners.resolve("next.pin"));
+            case "stage" -> Files.copy(f.pin.file(), owners.resolve("next.swr"));
+            case "tornPin" -> Files.write(owners.resolve("active.pin"), new byte[31]);
+            case "roster" -> Files.write(f.pin.file(), new byte[1]);
+            case "checkpoint" -> Files.write(f.root.resolve(EPOCH + ".swe"), new byte[1]);
+            case "receipt" -> Files.delete(f.root.resolve(EPOCH + ".pending"));
+            case "mirror" -> Files.write(f.root.resolve(EPOCH + ".lock"), new byte[1]);
+        }
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        try (var channel = fault.equals("busy") ? java.nio.channels.FileChannel.open(
+                owners.resolve("owners.lock"), java.nio.file.StandardOpenOption.WRITE) : null;
+             var lock = channel == null ? null : channel.lock()) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                    f.pins.confirmPublishedCharge(digest, f.root, receipts, operation))).getCause());
+        }
         assertEquals(authority, authorityImages(f.pins));
         assertEquals(components, directoryImages(f.root));
         assertEquals(1, live.calls);

@@ -507,6 +507,9 @@ enum FuelReceiptNativeChecks {
         var review = new Class<?>[]{roster, Path.class, List.class};
         var requestType = new Class<?>[]{type("SlimeworksEnergyIndex$PostedRequest")};
         var request = new AtomicReference<Object>();
+        var reservationFile = root.resolveSibling("buffer-reservation");
+        var plan = invoke(trial.debit(), "plan", new Class<?>[0]);
+        var operation = (UUID) invoke(plan, "operation", new Class<?>[0]);
         if (!restart) {
             // The buffer worker can start before either furnace has created the shared plugin folder.
             Files.createDirectories(root.getParent());
@@ -514,22 +517,41 @@ enum FuelReceiptNativeChecks {
             var initial = invoke(pins, "provision", new Class<?>[]{List.class}, List.of(trial.ledger()));
             stage(plugin, root, trial);
             var sealed = invoke(pins, "sealFuel", review, initial, root, receipts);
-            var plan = invoke(trial.debit(), "plan", new Class<?>[0]);
             var posted = invoke(pins, "postCredit", new Class<?>[]{roster, Path.class, List.class, UUID.class},
-                    sealed, root, receipts, invoke(plan, "operation", new Class<?>[0]));
+                    sealed, root, receipts, operation);
             var index = invoke(pins, "recoverReviewedFuel", review, posted, root, receipts);
             try {
                 onOwner(plugin, () -> request.set(trial.transfer().prepare().apply(index).orElseThrow()));
-                invoke(pins, "reservePostedTransfer", requestType, request.getAndSet(null));
+                var reserved = invoke(pins, "reservePostedTransfer", requestType, request.getAndSet(null));
+                // Keep the acknowledged predecessor outside both stores before issuing a charge.
+                Files.writeString(reservationFile, (String) invoke(reserved, "sha256", new Class<?>[0]),
+                        StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
             } finally {
                 onOwner(plugin, () -> invoke(index, "close", new Class<?>[0]));
             }
+        }
+        String reservation;
+        try (var in = Files.newInputStream(reservationFile, LinkOption.NOFOLLOW_LINKS)) {
+            reservation = new String(in.readNBytes(65), StandardCharsets.US_ASCII);
         }
         for (int pass = restart ? 1 : 0; pass <= 1; pass++) {
             boolean charged = pass == 1;
             var pin = invoke(pins, "current", new Class<?>[0]);
             var hash = (String) invoke(pin, "sha256", new Class<?>[0]);
-            if (restart && !fixture.witness().endsWith("/" + hash)) throw new AssertionError("Changed charge pin");
+            if (!charged && !reservation.equals(hash)) throw new AssertionError("Changed reservation pin");
+            if (charged) {
+                var confirmed = (String) invoke(pins, "confirmPublishedCharge",
+                        new Class<?>[]{String.class, Path.class, List.class, UUID.class},
+                        reservation, root, receipts, operation);
+                if (!hash.equals(confirmed) || reservation.equals(confirmed))
+                    throw new AssertionError("Failed to confirm the published charge");
+                if (restart) {
+                    if (!fixture.witness().endsWith("/" + confirmed)) throw new AssertionError("Changed charge pin");
+                } else {
+                    Files.writeString(root.resolveSibling("buffer-witness"), confirmed, StandardOpenOption.CREATE_NEW);
+                }
+                plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_CONFIRM_PASS restart=" + restart);
+            }
             var index = invoke(pins, "recoverReviewedFuel", review, pin, root, receipts);
             try {
                 onOwner(plugin, () -> {
@@ -556,10 +578,8 @@ enum FuelReceiptNativeChecks {
                             PersistentDataType.STRING, fixture.witness() + "/" + hash);
                 });
                 if (!charged) {
-                    var result = invoke(pins, "chargeCapacitors", requestType, request.getAndSet(null));
-                    // Fixture-only expectation captured from the successful return, outside both stores.
-                    Files.writeString(root.resolveSibling("buffer-witness"),
-                            (String) invoke(result, "sha256", new Class<?>[0]), StandardOpenOption.CREATE_NEW);
+                    // Simulate losing the reply. Do not retry the request or use its return value.
+                    invoke(pins, "chargeCapacitors", requestType, request.getAndSet(null));
                 }
             } finally {
                 onOwner(plugin, () -> invoke(index, "close", new Class<?>[0]));

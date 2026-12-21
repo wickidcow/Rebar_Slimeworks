@@ -338,6 +338,38 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         });
     }
 
+    /**
+     * Offline confirmation after the final pin rename but before acknowledgement.
+     * Supply the reservation digest retained before dispatch and independent receipts.
+     * Return only a digest for review. Never finish a staged update or retry a charge.
+     */
+    String confirmPublishedCharge(String reservationDigest, Path checkpoints,
+                                  List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation) throws IOException {
+        requireWorker();
+        if (reservationDigest == null || reservationDigest.length() != 64 || checkpoints == null
+                || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS || operation == null)
+            throw new IOException("Missing or invalid charge expectation");
+        var observed = observations(receipts);
+        var credit = uniqueCredit(observed, operation);
+        var epoch = credit.debit().plan().before().componentEpoch();
+        return locked(root -> {
+            var current = readPin(root);
+            var reserved = new SlimeworksEnergyRoster(current.file(), reservationDigest);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                // Every allocation was replayed against its sealed input. Reversing just
+                // this settlement must reproduce the complete trusted reservation image.
+                reserved.verifyChargePredecessor(entries, epoch);
+                // Activation may have stopped between the rename and the directory sync.
+                forceDirectory(root);
+                if (!current.equals(readPin(root))) throw new IOException("Charge pin changed during confirmation");
+                current.read();
+                return current.sha256();
+            });
+        });
+    }
+
     private SlimeworksEnergyRoster finishCreditUpdate(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, OptionalLong transferTick) throws IOException {
         return finishInterrupted(expected, checkpoints, receipts, OFFLINE, (entries, digests, observed, reservations) ->

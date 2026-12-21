@@ -179,6 +179,7 @@ grep -F 'SLIMEWORKS_NATIVE_ENERGY_COAL_STAGED' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_DEBIT_STAGED' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_HOPPER_PASS control=1' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_UNLOAD_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_CONFIRM_PASS restart=false' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_CHARGE_PASS generator=6 capacitor=6 coal=3' server.log
 grep -E 'SLIMEWORKS_NATIVE_(POSTED_UNLOAD_PASS|ENERGY_RESERVATION_STAGED)' server.log
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_POSTED_UNLOAD_PASS' server.log)" -eq 1
@@ -283,7 +284,8 @@ test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 # The stationary network must remain protected when Paper skips move events.
 buffer=plugins/SlimeworksNativeChecks
 test "$(wc -c < "$buffer/buffer-witness")" -eq 64
-sha256sum "$buffer/buffer-witness" "$buffer"/buffer-owners/* "$buffer"/buffer-receipts/* > buffer.sha256
+test "$(wc -c < "$buffer/buffer-reservation")" -eq 64
+sha256sum "$buffer/buffer-reservation" "$buffer/buffer-witness" "$buffer"/buffer-owners/* "$buffer"/buffer-receipts/* > buffer.sha256
 cp config/paper-world-defaults.yml buffer-defaults.yml
 sed -i 's/^  disable-move-event: false$/  disable-move-event: true/' config/paper-world-defaults.yml
 grep -Fx '  disable-move-event: true' config/paper-world-defaults.yml
@@ -307,6 +309,7 @@ grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_PRELOAD_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_EARLY_HOPPER_PASS control=2' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_BEFORE_STORAGE_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_HOPPER_PASS control=2' server.log
+grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_CONFIRM_PASS restart=true' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_RESTART_PASS generator=6 capacitor=6 coal=3' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_ISOLATED_CREDIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_RESERVATION_RESTART_PASS' server.log
