@@ -107,8 +107,16 @@ final class SlimeworksEnergyFurnaceProof {
                               String reservation) throws IOException {
         boolean declared = !Files.notExists(order(authority, operation), LinkOption.NOFOLLOW_LINKS)
                 || !Files.notExists(order(proof.getParent(), operation), LinkOption.NOFOLLOW_LINKS);
-        if (declared) verifyIntent(authority, proof, operation, recipe, reservation);
-        return read(proof, operation, recipe, declared ? DECLARED : MAGIC);
+        return declared ? readDeclared(authority, proof, operation, recipe, reservation)
+                : read(proof, operation, recipe, MAGIC);
+    }
+
+    static byte[] readDeclared(Path authority, Path proof, UUID operation, ElectricFurnace.Recipe recipe,
+                               String reservation) throws IOException {
+        if (reservation == null || !reservation.matches("[0-9a-f]{64}"))
+            throw new IOException("Invalid reservation digest");
+        verifyIntent(authority, proof, operation, recipe, reservation);
+        return read(proof, operation, recipe, DECLARED);
     }
 
     // Only the caller's independent reservation pin can authenticate the returned roster.

@@ -405,29 +405,174 @@ class SlimeworksEnergyFurnaceQueueTest {
         assertTrue(Files.notExists(pair.pins.directory().resolve("next.swr")));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"active", "pinned", "unpin", "bothMissing"})
-    void interruptedDeclaredPaymentCannotFallBackToAnOlderProof(String phase) throws Exception {
+    private Pair declaredPayment(String phase) throws Exception {
         var pair = new Pair(2);
         pair.reserveTransfer();
         var idle = pair.hold(null);
         var glass = ElectricFurnace.Recipe.GLASS;
         worker(() -> { idle.declare(glass); return null; });
         var hold = pair.hold(glass);
-        var order = pair.capture();
-        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(pair.credit);
         try (var index = pair.paymentIndex()) {
             var request = index.prepareFurnace(1, pair.credit, glass, pair).orElseThrow();
             pair.paid = worker(() -> pair.pins.debitFurnace(request, root, hold)).pin();
         }
         var directory = pair.pins.directory();
         var active = directory.resolve("active.pin");
-        if (phase.equals("pinned") || phase.equals("unpin")) {
-            if (phase.equals("pinned")) Files.move(active, directory.resolve("next.pin"));
+        if (phase.equals("pinned") || phase.equals("unpin") || phase.equals("renamed")) {
+            if (!phase.equals("unpin")) Files.move(active, directory.resolve("next.pin"));
             Files.write(active, java.util.HexFormat.of().parseHex(pair.reserved.sha256()));
-            Files.move(pair.paid.file(), directory.resolve("next.swr"));
-            Files.write(pair.reserved.file(), pair.original);
+            if (!phase.equals("renamed")) {
+                Files.move(pair.paid.file(), directory.resolve("next.swr"));
+                Files.write(pair.reserved.file(), pair.original);
+            }
         }
+        return pair;
+    }
+
+    private SlimeworksEnergyPins.FurnaceHold repairHold(Pair pair) throws IOException {
+        return pair.pins.furnaceRepairHold(pair.checkpoints, pair.epoch, pair.reserved.sha256(),
+                root, ElectricFurnace.Recipe.GLASS, List.of(pair.credit));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"active", "pinned", "unpin", "renamed"})
+    void restartAllowsOnlyReconciliationUntilOwnerReceivesTheExactPayment(String phase) throws Exception {
+        var pair = declaredPayment(phase);
+        var active = pair.pins.directory().resolve("active.pin");
+        var original = Files.readAllBytes(active);
+        assertThrows(IllegalStateException.class, () -> repairHold(pair));
+        var hold = worker(() -> repairHold(pair));
+        assertArrayEquals(original, Files.readAllBytes(active));
+        var turns = new ArrayList<Integer>();
+        var replies = new ArrayList<SlimeworksEnergyRoster>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.reserve(layout(2)));
+            assertFalse(queue.enroll(pair.credit));
+            assertFalse(queue.resume(pair.credit, hold, pair.paid::sha256, pair));
+            pair.seal = null;
+            assertFalse(queue.resume(pair.credit, hold, pair.reserved::sha256, pair));
+            pair.seal = ElectricFurnace.Recipe.GLASS;
+            assertTrue(queue.resume(pair.credit, hold, pair.reserved::sha256, pair));
+            assertFalse(pair.start(queue, turns));
+            assertTrue(pair.restore(queue, replies));
+            queue.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            assertEquals(pair.paid, worker(pair.pins::current));
+            queue.observations.chunkUnavailable(world, 0, 0);
+            queue.pulse(5);
+            assertNull(replies.removeFirst());
+            assertFalse(pair.start(queue, turns));
+            assertTrue(pair.restore(queue, replies));
+            queue.pulse(10);
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(15);
+            assertEquals(List.of(pair.paid), replies);
+            assertTrue(turns.isEmpty());
+            assertTrue(Files.notExists(SlimeworksEnergyFurnaceClaim.file(pair.pins.directory(), pair.epoch)));
+            assertTrue(pair.start(queue, turns));
+            queue.pulse(20);
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(25);
+            assertEquals(List.of(2), turns);
+            worker(() -> assertThrows(IOException.class, () -> repairHold(pair)));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"proof", "declaration", "mirror"})
+    void confirmedPaymentStillRequiresBothOrdersAndProofBeforeDelivery(String missing) throws Exception {
+        var pair = declaredPayment("renamed");
+        var directory = pair.pins.directory();
+        var hold = worker(() -> repairHold(pair));
+        var replies = new ArrayList<SlimeworksEnergyRoster>();
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.reserve(layout(2)));
+            assertTrue(queue.resume(pair.credit, hold, pair.reserved::sha256, pair));
+            assertTrue(pair.restore(queue, replies));
+            queue.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(5);
+            assertEquals(List.of(pair.paid), replies);
+            assertTrue(pair.start(queue, turns));
+            queue.pulse(10);
+            Files.delete(switch (missing) {
+                case "proof" -> root.resolve(pair.operation + ".sfp");
+                case "declaration" -> SlimeworksEnergyFurnaceProof.order(directory, pair.operation);
+                case "mirror" -> SlimeworksEnergyFurnaceProof.order(root, pair.operation);
+                default -> throw new AssertionError(missing);
+            });
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(15);
+            assertEquals(Result.BLOCKED, pair.result);
+            assertTrue(turns.isEmpty());
+            assertEquals(pair.paid, worker(pair.pins::current));
+            assertTrue(Files.notExists(SlimeworksEnergyFurnaceClaim.file(directory, pair.epoch)));
+            assertTrue(Files.notExists(SlimeworksEnergyFurnaceClaim.file(pair.checkpoints, pair.epoch)));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"proof", "declaration", "proposal", "missingStage", "replacedStage", "receipt",
+            "claim", "mirrorClaim", "active", "legacy", "conflictingReservation"})
+    void mismatchedRepairEvidenceCannotPublishOrCreateAWriter(String fault) throws Exception {
+        var pair = declaredPayment("pinned");
+        var directory = pair.pins.directory();
+        var active = directory.resolve("active.pin");
+        var pending = directory.resolve("next.pin");
+        var stage = directory.resolve("next.swr");
+        var proof = root.resolve(pair.operation + ".sfp");
+        var hold = worker(() -> repairHold(pair));
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.reserve(layout(2)));
+            assertTrue(queue.resume(pair.credit, hold, pair.reserved::sha256, pair));
+            var replies = new ArrayList<SlimeworksEnergyRoster>();
+            assertTrue(pair.restore(queue, replies));
+            queue.pulse(0);
+            switch (fault) {
+                case "proof" -> Files.delete(proof);
+                case "declaration" -> Files.delete(SlimeworksEnergyFurnaceProof.order(root, pair.operation));
+                case "proposal" -> Files.write(pending, Files.readAllBytes(active));
+                case "missingStage" -> Files.delete(stage);
+                case "replacedStage" -> Files.write(stage, pair.original);
+                case "receipt" -> Files.write(pair.checkpoints.resolve(pair.epoch + ".pending"), new byte[]{1});
+                case "claim" -> Files.createFile(SlimeworksEnergyFurnaceClaim.file(directory, pair.epoch));
+                case "mirrorClaim" -> Files.createFile(SlimeworksEnergyFurnaceClaim.file(pair.checkpoints, pair.epoch));
+                case "active" -> Files.write(active, Files.readAllBytes(pending));
+                case "conflictingReservation" -> Files.write(pair.reserved.file(), new byte[]{1});
+                case "legacy" -> {
+                    Files.delete(SlimeworksEnergyFurnaceProof.order(directory, pair.operation));
+                    Files.delete(SlimeworksEnergyFurnaceProof.order(root, pair.operation));
+                    var image = Files.readAllBytes(proof);
+                    image[3] = 1;
+                    Files.write(proof, image);
+                }
+                default -> fail();
+            }
+            var before = Files.readAllBytes(active);
+            var proposed = Files.readAllBytes(pending);
+            worker(() -> assertThrows(IOException.class, () -> repairHold(pair)));
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(5);
+            assertNull(replies.removeFirst());
+            assertFalse(pair.start(queue, new ArrayList<>()));
+            assertTrue(reads.isEmpty());
+            assertArrayEquals(before, Files.readAllBytes(active));
+            assertArrayEquals(proposed, Files.readAllBytes(pending));
+            assertEquals(fault.equals("claim"), Files.exists(SlimeworksEnergyFurnaceClaim.file(directory, pair.epoch)));
+            assertEquals(fault.equals("mirrorClaim"),
+                    Files.exists(SlimeworksEnergyFurnaceClaim.file(pair.checkpoints, pair.epoch)));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"active", "pinned", "unpin", "bothMissing"})
+    void interruptedDeclaredPaymentCannotFallBackToAnOlderProof(String phase) throws Exception {
+        var pair = declaredPayment(phase);
+        var order = pair.capture();
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(pair.credit);
+        var directory = pair.pins.directory();
+        var active = directory.resolve("active.pin");
         var before = Files.readAllBytes(active);
         var mirror = SlimeworksEnergyFurnaceProof.order(root, pair.operation);
         Files.delete(mirror);

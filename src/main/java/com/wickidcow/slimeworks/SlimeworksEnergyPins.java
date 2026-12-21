@@ -71,7 +71,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         };
     }
 
-    /** Read-only evidence for a reserved, unpaid furnace. Never a payment or a writer claim. */
+    /** Read-only evidence for an unpaid reservation or an interrupted payment. Never a payment or a writer claim. */
     static final class FurnaceHold {
         private final SlimeworksEnergyPins authority;
         private final Path checkpoints;
@@ -81,10 +81,12 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         private final Path proof;
         private final SlimeworksEnergyNetwork.Node load;
         final ElectricFurnace.Recipe recipe;
+        final SlimeworksEnergyRoster expectedPayment;
 
         private FurnaceHold(SlimeworksEnergyPins authority, Path checkpoints, String digest,
                             SlimeworksEnergyFuel.Credit receipt, Path proof, SlimeworksEnergyNetwork.Node load,
-                            ElectricFurnace.Recipe recipe) {
+                            ElectricFurnace.Recipe recipe, SlimeworksEnergyRoster expectedPayment) {
+            this.expectedPayment = expectedPayment;
             this.proof = proof;
             this.load = load;
             this.recipe = recipe;
@@ -107,6 +109,38 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                 SlimeworksEnergyFurnaceProof.declare(root, proof, receipt.debit().plan().operation(), selected, digest);
                 return null;
             });
+        }
+
+        // Called on the worker under the authority and checkpoint locks, just
+        // before publication. Do not reopen the ledgers or wait for the owner.
+        boolean permitsRepair(Path proofs) {
+            if (expectedPayment == null) return true;
+            try {
+                var plan = receipt.debit().plan();
+                var root = authority.directory.toRealPath();
+                if (!proof.equals(SlimeworksEnergyFurnaceProof.file(proofs, root, checkpoints, plan.operation())))
+                    return false;
+                requireUnclaimed(root, checkpoints, plan.before().componentEpoch());
+                verifyDeclaration(root);
+                return true;
+            } catch (IOException unavailable) {
+                return false;
+            }
+        }
+
+        private void verifyDeclaration(Path root) throws IOException {
+            var plan = receipt.debit().plan();
+            var image = SlimeworksEnergyFurnaceProof.readDeclared(root, proof, plan.operation(), recipe, digest);
+            var original = new SlimeworksEnergyRoster(root.resolve("owners.swr"), digest);
+            original.readPredecessor(image);
+        }
+
+        private void verifyBatch(Path root, SlimeworksEnergyRoster current, ElectricFurnace.Recipe paid)
+                throws IOException {
+            if (recipe != null && recipe != paid) throw new IOException("Changed furnace recipe");
+            if (expectedPayment == null) return;
+            if (!expectedPayment.equals(current)) throw new IOException("Changed furnace payment");
+            verifyDeclaration(root);
         }
 
         boolean accepts(ElectricFurnace.SavedOrder order) {
@@ -156,9 +190,62 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     throw new IOException("Furnace payment already attempted");
                 SlimeworksEnergyFurnaceProof.verifyIntent(root, proof, plan.operation(), expectedRecipe, expectedDigest);
                 return new FurnaceHold(this, checkpoints.toAbsolutePath(), expectedDigest, credit,
-                        proof, load, expectedRecipe);
+                        proof, load, expectedRecipe, null);
             }
             throw new IOException("Missing furnace pair or sealed reservation");
+        });
+    }
+
+    private static void requireUnclaimed(Path root, Path checkpoints, UUID epoch) throws IOException {
+        if (!Files.notExists(SlimeworksEnergyFurnaceClaim.file(root, epoch), LinkOption.NOFOLLOW_LINKS)
+                || !Files.notExists(SlimeworksEnergyFurnaceClaim.file(checkpoints, epoch), LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Furnace repair already claimed");
+    }
+
+    // Read-only comparison before enrollment. Never publish a pin or manufacture
+    // a missing stage here. A lost reply can leave a clean, already paid roster.
+    FurnaceHold furnaceRepairHold(Path checkpoints, UUID epoch, String digest, Path proofs,
+                                  ElectricFurnace.Recipe recipe, List<SlimeworksEnergyFuel.Evidence> receipts)
+            throws IOException {
+        requireWorker();
+        var observed = observations(receipts);
+        if (recipe == null || !(observed.get(epoch) instanceof SlimeworksEnergyFuel.Credit credit))
+            throw new IOException("Missing furnace repair expectation");
+        var plan = credit.debit().plan();
+        var operation = plan.operation();
+        uniqueCredit(observed, operation);
+        // Routing hints only. locked() checks the selected layout again.
+        var layout = !Files.notExists(directory.resolve("next.pin"), LinkOption.NOFOLLOW_LINKS)
+                ? Layout.PINNED_UPDATE
+                : Files.notExists(directory.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS)
+                        ? Layout.CLEAN : Layout.UNPINNED_PAYMENT;
+        return locked(layout, root -> {
+            var active = readPin(root);
+            var reserved = new SlimeworksEnergyRoster(active.file(), digest);
+            var proof = SlimeworksEnergyFurnaceProof.file(proofs, root, checkpoints, operation);
+            var image = SlimeworksEnergyFurnaceProof.readDeclared(root, proof, operation, recipe, digest);
+            var paid = SlimeworksEnergyRoster.expectedPayment(active.file(),
+                    reserved.readPredecessor(image), epoch, recipe);
+            if (!active.equals(layout == Layout.CLEAN ? paid : reserved))
+                throw new IOException("Unexpected furnace recovery pin");
+            if (layout == Layout.PINNED_UPDATE && !paid.equals(readPin(root, root.resolve("next.pin"))))
+                throw new IOException("Different proposed payment");
+            var stage = root.resolve("next.swr");
+            var candidate = paid;
+            if (!Files.notExists(stage, LinkOption.NOFOLLOW_LINKS)) {
+                reserved.read();
+                candidate = new SlimeworksEnergyRoster(stage, paid.sha256());
+            } else if (layout == Layout.UNPINNED_PAYMENT) {
+                throw new IOException("Missing staged payment");
+            }
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                var load = PoweredFurnaceBatch.recoverableConsumer(credit, reservations.get(epoch));
+                if (load == null) throw new IOException("Invalid furnace repair");
+                requireUnclaimed(root, checkpoints, epoch);
+                return new FurnaceHold(this, checkpoints.toAbsolutePath(), digest, credit, proof, load, recipe, paid);
+            });
         });
     }
 
@@ -416,7 +503,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     throw new IOException("Furnace does not own this allocation");
                 var prepared = SlimeworksEnergyRoster.payFurnace(entries, epoch, request.recipe);
                 var proof = SlimeworksEnergyFurnaceProof.file(proofs, root, snapshot.checkpoints, plan.operation());
-                if (order != null && (!order.belongsTo(this, snapshot.checkpoints) || !order.proof.equals(proof)
+                if (order != null && (order.expectedPayment != null || !order.belongsTo(this, snapshot.checkpoints)
+                        || !order.proof.equals(proof)
                         || !order.receipt.equals(credit) || order.recipe != request.recipe
                         || !order.digest.equals(current.sha256())))
                     throw new IOException("Order does not match furnace payment");
@@ -821,9 +909,9 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                 if (claim != null) {
                     epoch = claim.credit.debit().plan().before().componentEpoch();
                     if (claim.owner != owner || !claim.credit.equals(observed.get(epoch))
-                            || PoweredFurnaceBatch.paid(claim.credit, result.get(epoch)) == null
-                            || claim.recipe != null && result.get(epoch).paidRecipe() != claim.recipe)
+                            || PoweredFurnaceBatch.paid(claim.credit, result.get(epoch)) == null)
                         throw new IOException("Missing paid furnace batch");
+                    if (claim.hold != null) claim.hold.verifyBatch(root, current, result.get(epoch).paidRecipe());
                     claimPublication(publication);
                     if (claim.acquire(root, directory, current.sha256())) progress = claim.progress;
                 }

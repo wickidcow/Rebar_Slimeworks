@@ -31,11 +31,13 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
     private static final int REVIEW_TICKS = 600;
     private final Thread owner = Thread.currentThread();
     private final Executor worker;
-    private record Enrollment(Footprint footprint, SlimeworksEnergyFurnaceClaim claim, FurnaceHold hold) {}
+    private record Enrollment(Footprint footprint, SlimeworksEnergyFurnaceClaim claim) {}
     private final Map<Credit, Enrollment> enrolled = new LinkedHashMap<>();
     private final HashSet<Layout> pending = new HashSet<>();
-    // At most one entry per enrolled pair. A replacement reader must not
-    // turn a lost physical acknowledgement into a second attempt.
+    // A sealed, paid input may request reconciliation only. A worker finishing
+    // after its watch was revoked cannot release the pair for physical work.
+    private final HashSet<Credit> repairOnly = new HashSet<>();
+    // A replacement reader must never retry a lost physical acknowledgement.
     private final HashSet<Credit> quarantined = new HashSet<>();
     private final ArrayDeque<Job> waiting = new ArrayDeque<>();
     private final ArrayDeque<Job> ready = new ArrayDeque<>();
@@ -125,8 +127,9 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
                 capturing = false;
             }
         }
-        var claim = new SlimeworksEnergyFurnaceClaim(credit, hold == null ? null : hold.recipe);
-        enrolled.put(credit, new Enrollment(new Footprint(state), claim, hold));
+        var claim = new SlimeworksEnergyFurnaceClaim(credit, hold);
+        if (hold != null && hold.expectedPayment != null) repairOnly.add(credit);
+        enrolled.put(credit, new Enrollment(new Footprint(state), claim));
         pending.remove(pair);
         return true;
     }
@@ -138,7 +141,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
 
     boolean start(SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts, Credit credit,
                   PoweredFurnaceBatch.Owner live, Consumer<Result> done) {
-        if (live == null || done == null) return false;
+        if (!canSubmit(credit) || repairOnly.contains(credit) || live == null || done == null) return false;
         return enqueue(pins, checkpoints, receipts, credit, live, done, null);
     }
 
@@ -157,7 +160,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
             PoweredFurnaceBatch.Owner live, Consumer<Result> done, Restart restart) {
         if (!canSubmit(credit) || capturing || pins == null || pins.owner() != owner || checkpoints == null
                 || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS) return false;
-        var hold = enrolled.get(credit).hold;
+        var hold = enrolled.get(credit).claim.hold;
         if (hold != null && !hold.belongsTo(pins, checkpoints)) return false;
         var immutable = List.copyOf(receipts);
         if (!immutable.contains(credit)) return false;
@@ -264,7 +267,12 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         if (job.restored != null) {
             ready.removeFirst();
             observations.discard(job.watch);
-            job.restored.accept(job.watch.revoked() ? null : job.pin);
+            var restored = job.watch.revoked() ? null : job.pin;
+            if (repairOnly.contains(job.credit)) {
+                if (job.review.claim.hold.expectedPayment.equals(restored)) repairOnly.remove(job.credit);
+                else restored = null;
+            }
+            job.restored.accept(restored);
             return;
         }
         // Keep the batch visible during physical callbacks so it cannot be re-entered.
@@ -304,6 +312,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         reading.clear();
         enrolled.clear();
         pending.clear();
+        repairOnly.clear();
         quarantined.clear();
     }
 
@@ -329,7 +338,9 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
                 if (!pending.get()) return null;
                 if (repair != null) {
                     return new Outcome(null, pins.reconcileSavedFurnace(repair.order, checkpoints, receipts,
-                            repair.proofs, () -> pending.compareAndSet(true, false)));
+                            repair.proofs, () -> pending.get()
+                                    && (claim.hold == null || claim.hold.permitsRepair(repair.proofs))
+                                    && pending.compareAndSet(true, false)));
                 }
                 return new Outcome(pins.reviewFurnaceBatch(checkpoints, receipts, claim,
                         () -> pending.compareAndSet(true, false)), null);

@@ -393,6 +393,8 @@ sha256sum "${proofs[@]}" > furnace-proofs.sha256
 # Only this disposable server's configuration is changed.
 printf 'villagers-rune:\n  enabled: true\nstorm-staff:\n  enabled: true\nanvil-talismans:\n  enabled: true\nmagician-wise-talismans:\n  enabled: true\nminer-talismans:\n  enabled: true\nremaining-talismans:\n  enabled: true\n' > plugins/Slimeworks/config.yml
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_STAGED
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_REPAIR_HOLD_PASS sand=1 admissions=1' server.log)" -eq 1
+sha256sum -c order.sha256
 grep -F 'SLIMEWORKS_NATIVE_SAVED_ORDER_PASS FIRST' server.log
 grep -F 'SLIMEWORKS_NATIVE_SAVED_ORDER_PASS SECOND' server.log
 grep -F 'SLIMEWORKS_NATIVE_REPAIR_REVOKED_PASS FIRST' server.log
