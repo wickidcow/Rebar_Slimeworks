@@ -95,6 +95,10 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         return hold != null && admit(credit, hold, () -> hold.matches(credit, chunkPin, physical));
     }
 
+    boolean resumeOutput(Credit credit, FurnaceHold hold, Supplier<String> chunkPin, PoweredFurnaceBatch.Owner physical) {
+        return hold != null && admit(credit, hold, () -> hold.matchesOutput(credit, chunkPin, physical));
+    }
+
     private boolean admit(Credit credit, FurnaceHold hold, BooleanSupplier review) {
         if (Thread.currentThread() != owner || closed || capturing || credit == null) return false;
         var plan = credit.debit().plan();
@@ -128,7 +132,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
             }
         }
         var claim = new SlimeworksEnergyFurnaceClaim(credit, hold);
-        if (hold != null && hold.expectedPayment != null) repairOnly.add(credit);
+        if (hold != null && hold.expectedPayment != null && hold.output == null) repairOnly.add(credit);
         enrolled.put(credit, new Enrollment(new Footprint(state), claim));
         pending.remove(pair);
         return true;
@@ -161,7 +165,8 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         if (!canSubmit(credit) || capturing || pins == null || pins.owner() != owner || checkpoints == null
                 || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS) return false;
         var hold = enrolled.get(credit).claim.hold;
-        if (hold != null && !hold.belongsTo(pins, checkpoints)) return false;
+        if (hold != null && (!hold.belongsTo(pins, checkpoints) || restart != null && hold.output != null))
+            return false;
         var immutable = List.copyOf(receipts);
         if (!immutable.contains(credit)) return false;
         // observe() revokes a conflicting watch. Reject duplicate starts before touching it.

@@ -33,6 +33,7 @@ final class SlimeworksEnergyFurnaceClaim {
     SlimeworksEnergyFurnaceClaim(Credit credit, SlimeworksEnergyPins.FurnaceHold hold) {
         this.hold = hold;
         this.credit = credit;
+        if (hold != null && hold.output != null && !hold.inspectOnly()) progress.delivered(hold.output);
     }
 
     static Path file(Path root, UUID epoch) {
@@ -42,6 +43,8 @@ final class SlimeworksEnergyFurnaceClaim {
     // Worker only, inside the pin and checkpoint locks. An abandoned review
     // may finish late. Never let it acquire a second set of fresh paths.
     synchronized boolean acquire(Path authority, Path checkpoints, String paidPin) throws IOException {
+        // Inspection never acquires a writer, even if both files disappear.
+        if (hold != null && hold.inspectOnly()) return false;
         var plan = credit.debit().plan();
         var epoch = plan.before().componentEpoch();
         var primary = file(authority, epoch);
@@ -56,17 +59,24 @@ final class SlimeworksEnergyFurnaceClaim {
             create(primary, bytes);
             create(mirror, bytes);
         }
+        var first = verified(primary, mirror, epoch, plan.operation(), paidPin);
+        if (candidate == null) return false;
+        if (!Arrays.equals(first, image(epoch, plan.operation(), paidPin, candidate)))
+            throw new IOException("Furnace admission changed");
+        writer = candidate;
+        return true;
+    }
+
+    // Compare only. Never construct a writer from a saved claim.
+    static byte[] verified(Path primary, Path mirror, UUID epoch, UUID operation, String paidPin) throws IOException {
         var first = read(primary);
         if (!Arrays.equals(first, read(mirror)) || Files.isSameFile(primary, mirror))
             throw new IOException("Inconsistent furnace claims");
         var buffer = ByteBuffer.wrap(first, SIZE - 16, 16);
         var recorded = new UUID(buffer.getLong(), buffer.getLong());
-        if (!Arrays.equals(first, image(epoch, plan.operation(), paidPin, recorded)))
+        if (!Arrays.equals(first, image(epoch, operation, paidPin, recorded)))
             throw new IOException("Wrong furnace payment or component");
-        if (candidate == null) return false;
-        if (!recorded.equals(candidate)) throw new IOException("Furnace admission changed");
-        writer = candidate;
-        return true;
+        return first;
     }
 
     private static byte[] image(UUID epoch, UUID operation, String paidPin, UUID id) {

@@ -347,6 +347,8 @@ cp config/paper-world-defaults.yml furnace-defaults.yml
 sed -i 's/^  disable-move-event: false$/  disable-move-event: true/' config/paper-world-defaults.yml
 grep -Fx '  disable-move-event: true' config/paper-world-defaults.yml
 run_phase SLIMEWORKS_NATIVE_FURNACE_AFTER_DONE
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_OUTPUT_HOLD_PASS glass=1 admissions=1' server.log)" -eq 1
+sha256sum -c order.sha256
 grep -F 'SLIMEWORKS_NATIVE_FUEL_CRASH_PASS saved' server.log
 grep -F 'SLIMEWORKS_NATIVE_FUEL_RESTORED coal=3 isolated=10' server.log
 mv furnace-defaults.yml config/paper-world-defaults.yml
@@ -443,6 +445,7 @@ done
 sha256sum "${claims[@]}" > furnace-claims.sha256
 # Same world, config and installation JAR; verify saved chest before any restaging.
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
+test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_OUTPUT_HOLD_PASS glass=8 admissions=1' server.log)" -eq 1
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS' server.log)" -eq 2
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS' server.log)" -eq 2
 sha256sum -c furnace-claims.sha256

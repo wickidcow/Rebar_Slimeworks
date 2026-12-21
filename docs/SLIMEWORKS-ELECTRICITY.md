@@ -432,7 +432,16 @@ The native fixture supplies the expected glass recipe and known positions. A dep
 2. On the owner thread, `resume` checks the loaded pair, chunk reservation, fuel debit and sealed input. Admission consumes one of the existing four slots and permits only reconciliation. Before publishing or confirming the pin the worker checks the declared evidence again under lock. An unload can revoke the reply even if the rename succeeded. Keep work blocked until a fresh review returns the exact expected paid pin on a valid watch.
 3. Physical work still requires a separate batch review. Recheck the pin, both declarations and payment proof before acquiring the writer claim. A claim surviving a process exit blocks this startup path. Preserve ambiguous evidence for inspection. Never recreate the input, refund the payment or retry a possible delivery.
 
-This verifies one logical transition. It cannot tell whether player and chunk saves describe the same transfer. The first native pair remains an undeclared control. The post-exchange and completed replay boots still need protection before chunk load.
+**Restart after output.** The second native pair now uses the same pre-load guard after the first exchange and after exhaustion. The first pair remains an undeclared control. The fixture knows which stop it requested. A real owner must retain that expectation independently. Never select a phase from whatever stock or files survived, or try another phase after a refusal.
+
+On the worker, pass the expected phase to `paidFurnaceHold`. Both output paths require a clean active payment, the independent reservation witness, both declarations, the payment proof and matching fuel receipts. Neither path can finish an interrupted rename or call payment reconciliation. On the owner thread, `resume` checks the chunk witness and loaded boundary, both installation IDs, debit, fuel, exact output and receipt markers. A foreign slot or queued input blocks startup. The address guard stays in place on failure.
+
+| Expected phase | Required evidence in the four-coal glass trial | Permitted work |
+| --- | --- | --- |
+| `DELIVERED` | No batch claim, three coal and one glass with the paid receipt | Record the first output as the starting count before dispatch. After the worker checks payment and acquires a new batch claim, a normal refill can continue. A return to sealed sand or a different completed count on the first visit stops the batch without another exchange. |
+| `EXHAUSTED` | Both matching batch claims, no coal, eight glass, final burn and output counters, zero SW-EU | Read-only inspection. Compare both claim images again under lock. Even losing both copies after admission cannot create a writer. A partial result cannot pass as exhausted. |
+
+Matching payment and stock cannot tell whether player and chunk saves describe the same transfer. A simultaneous rollback of all witnesses can still appear consistent. Keep ambiguous installations protected without writing, refunding or issuing a replacement item.
 
 Paper hopper lookup excludes both targets, including a redirected dispenser. This also works with `hopper.disable-move-event` enabled. The move handler covers other insertion and extraction paths. Normal inventory events use the inventory type and location without opening containers or decoding tile contents. Player opens, clicks, drags, creative block picks, redstone, break and replacement attempts are denied for the enrolled pair. An orphaned energy receipt also blocks manual crafting, including a receipt of unknown type.
 

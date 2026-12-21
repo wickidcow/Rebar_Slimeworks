@@ -290,6 +290,12 @@ final class PoweredTileOwnershipStore {
         return new Stock(generator, furnace, burned, completed, queued);
     }
 
+    static PoweredFurnaceBatch.Result inspectDelivered(Block source, Block load, PoweredFurnaceBatch batch, byte[] debit) {
+        var saved = stock(source, load, batch, debit);
+        return saved != null && saved.burned() == 1 && saved.completed() == 1 && saved.queued() == 0
+                ? batch.next(1, 1, 0) : PoweredFurnaceBatch.Result.BLOCKED;
+    }
+
     // A previous enrollment may have stopped anywhere. Only report a fully
     // exhausted pair, without constructing a write callback or modifying a tile.
     static PoweredFurnaceBatch.Result inspectExhausted(Block source, Block load, PoweredFurnaceBatch batch, byte[] debit) {

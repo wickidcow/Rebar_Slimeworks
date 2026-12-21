@@ -9,6 +9,7 @@ import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Plan;
 import com.wickidcow.slimeworks.SlimeworksEnergyFurnaceQueue.Layout;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Kind;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
+import com.wickidcow.slimeworks.SlimeworksEnergyPins.FurnaceRestart;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Probe;
 import org.junit.jupiter.api.Test;
@@ -427,6 +428,132 @@ class SlimeworksEnergyFurnaceQueueTest {
             }
         }
         return pair;
+    }
+
+    private SlimeworksEnergyPins.FurnaceHold outputHold(Pair pair, FurnaceRestart phase) throws IOException {
+        return pair.pins.paidFurnaceHold(pair.checkpoints, pair.epoch, pair.reserved.sha256(),
+                root, ElectricFurnace.Recipe.GLASS, List.of(pair.credit), phase);
+    }
+
+    private static final class OutputReader implements PoweredFurnaceBatch.Owner {
+        Result observed;
+        int inspections;
+
+        @Override public Result advance(PoweredFurnaceBatch batch, PoweredFurnaceBatch.Visit current) {
+            return fail("Output inspection reached a writer");
+        }
+
+        @Override public Result inspectDelivered(PoweredFurnaceBatch batch, BooleanSupplier current) {
+            assertTrue(current.getAsBoolean());
+            return observed;
+        }
+
+        @Override public Result inspectExhausted(PoweredFurnaceBatch batch, BooleanSupplier current) {
+            assertTrue(current.getAsBoolean());
+            inspections++;
+            return observed;
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unpin", "pinned", "renamed"})
+    void outputCannotCompleteInterruptedPublication(String layout) throws Exception {
+        var pair = declaredPayment(layout);
+        var pin = pair.pins.directory().resolve("active.pin");
+        var before = Files.readAllBytes(pin);
+        for (var phase : List.of(FurnaceRestart.DELIVERED, FurnaceRestart.EXHAUSTED))
+            worker(() -> assertThrows(IOException.class, () -> outputHold(pair, phase)));
+        assertArrayEquals(before, Files.readAllBytes(pin));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sealed", "advanced", "unchanged", "continue"})
+    void firstOutputBindsProgressBeforeTheInitialWorkerRead(String mode) throws Exception {
+        var pair = declaredPayment("active");
+        worker(() -> assertThrows(IOException.class, () -> outputHold(pair, FurnaceRestart.EXHAUSTED)));
+        var hold = worker(() -> outputHold(pair, FurnaceRestart.DELIVERED));
+        var reader = new OutputReader();
+        var writes = new ArrayList<Action>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.reserve(layout(2)));
+            assertFalse(queue.resume(pair.credit, hold, pair.reserved::sha256, pair));
+            reader.observed = Result.BLOCKED;
+            assertFalse(queue.resumeOutput(pair.credit, hold, pair.reserved::sha256, reader));
+            reader.observed = hold.output.exhausted();
+            assertFalse(queue.resumeOutput(pair.credit, hold, pair.reserved::sha256, reader));
+            reader.observed = hold.output.next(1, 1, 0);
+            assertFalse(queue.resumeOutput(pair.credit, hold, pair.paid::sha256, reader));
+            var pins = new ArrayDeque<>(List.of(pair.reserved.sha256(), pair.reserved.sha256(), "lost"));
+            assertFalse(queue.resumeOutput(pair.credit, hold, pins::removeFirst, reader));
+            assertTrue(queue.resumeOutput(pair.credit, hold, pair.reserved::sha256, reader));
+            assertFalse(pair.restore(queue, new ArrayList<>()));
+            switch (mode) {
+                case "unchanged" -> assertEquals(reader.observed, readStock(queue, pair, 0, 1, 1, 0, writes));
+                case "continue" -> {
+                    assertEquals(hold.output.exhausted(), readStock(queue, pair, 0, 1, 1, 3, writes));
+                    assertEquals(List.of(Action.SMELT, Action.BURN, Action.SMELT, Action.SMELT), writes);
+                    return;
+                }
+                default -> {
+                    int count = mode.equals("sealed") ? 0 : 2;
+                    assertEquals(Result.BLOCKED, readStock(queue, pair, 0, 1, count, 0, writes));
+                    assertFalse(queue.canSubmit(pair.credit));
+                }
+            }
+            assertTrue(writes.isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"matching", "missing", "mirror", "both", "differentWriter", "proof", "order", "partial"})
+    void completedRestartCannotAcquireOrReplaceAWriter(String fault) throws Exception {
+        var pair = declaredPayment("active");
+        var previous = new SlimeworksEnergyFurnaceClaim(pair.credit);
+        var dir = pair.pins.directory();
+        assertTrue(worker(() -> previous.acquire(dir, pair.checkpoints, pair.paid.sha256())));
+        worker(() -> assertThrows(IOException.class, () -> outputHold(pair, FurnaceRestart.DELIVERED)));
+        var hold = worker(() -> outputHold(pair, FurnaceRestart.EXHAUSTED));
+        var primary = SlimeworksEnergyFurnaceClaim.file(dir, pair.epoch);
+        var mirror = SlimeworksEnergyFurnaceClaim.file(pair.checkpoints, pair.epoch);
+        var reader = new OutputReader();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.reserve(layout(2)));
+            reader.observed = hold.output.next(1, 1, 0);
+            assertFalse(queue.resumeOutput(pair.credit, hold, pair.reserved::sha256, reader));
+            reader.observed = hold.output.exhausted();
+            assertTrue(queue.resumeOutput(pair.credit, hold, pair.reserved::sha256, reader));
+            assertFalse(pair.restore(queue, new ArrayList<>()));
+            var replies = new ArrayList<Result>();
+            assertTrue(queue.start(pair.pins, pair.checkpoints, List.of(pair.credit), pair.credit, reader, replies::add));
+            queue.pulse(0);
+            switch (fault) {
+                case "matching" -> {}
+                case "missing" -> Files.delete(primary);
+                case "mirror" -> Files.delete(mirror);
+                case "both", "differentWriter" -> {
+                    Files.delete(primary);
+                    Files.delete(mirror);
+                    if (fault.equals("differentWriter")) {
+                        var other = new SlimeworksEnergyFurnaceClaim(pair.credit);
+                        assertTrue(worker(() -> other.acquire(dir, pair.checkpoints, pair.paid.sha256())));
+                    }
+                }
+                case "proof" -> Files.delete(root.resolve(pair.operation + ".sfp"));
+                case "order" -> Files.delete(SlimeworksEnergyFurnaceProof.order(dir, pair.operation));
+                case "partial" -> reader.observed = hold.output.next(1, 1, 0);
+                default -> fail();
+            }
+            var first = Files.exists(primary) ? Files.readAllBytes(primary) : null;
+            var second = Files.exists(mirror) ? Files.readAllBytes(mirror) : null;
+            var inspection = new SlimeworksEnergyFurnaceClaim(pair.credit, hold);
+            assertFalse(worker(() -> inspection.acquire(dir, pair.checkpoints, pair.paid.sha256())));
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(5);
+            assertEquals(List.of(fault.equals("matching") ? hold.output.exhausted() : Result.BLOCKED), replies);
+            assertEquals(fault.equals("matching") || fault.equals("partial") ? 3 : 2, reader.inspections);
+            assertArrayEquals(first, Files.exists(primary) ? Files.readAllBytes(primary) : null);
+            assertArrayEquals(second, Files.exists(mirror) ? Files.readAllBytes(mirror) : null);
+        }
     }
 
     private SlimeworksEnergyPins.FurnaceHold repairHold(Pair pair) throws IOException {

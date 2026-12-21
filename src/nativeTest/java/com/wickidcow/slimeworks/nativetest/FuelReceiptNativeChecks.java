@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -245,7 +246,7 @@ enum FuelReceiptNativeChecks {
     }
 
     private static Object glass() {
-        return java.util.Arrays.stream(type("ElectricFurnace$Recipe").getEnumConstants())
+        return Arrays.stream(type("ElectricFurnace$Recipe").getEnumConstants())
                 .filter(value -> value.toString().equals("GLASS")).findFirst().orElseThrow();
     }
 
@@ -261,11 +262,13 @@ enum FuelReceiptNativeChecks {
 
     static void recoverBatch(JavaPlugin plugin, boolean replay, Completion done) {
         boolean completed = replay || Boolean.getBoolean("slimeworks.native.afterExchange");
-        var protections = completed ? null : protectBeforeLoad(plugin);
+        var protections = protectBeforeLoad(plugin);
         both(plugin, false, false, (chunks, first, second) -> {
             if (completed) {
-                FIRST.recoverPair(plugin, replay, first, null, () -> {});
-                SECOND.recoverPair(plugin, replay, second, null, () -> {});
+                SECOND.reviewOutput(plugin, replay, protections.furnace(), () -> {
+                    FIRST.recoverPair(plugin, replay, first, null, () -> {});
+                    SECOND.recoverPair(plugin, replay, second, protections.furnace(), () -> {});
+                });
             } else {
                 var beforeMove = FIRST.interruptedPayment(plugin, chunks, null);
                 var afterMove = SECOND.interruptedPayment(plugin, chunks, protections.furnace());
@@ -282,6 +285,38 @@ enum FuelReceiptNativeChecks {
                 });
             }
         }, done);
+    }
+
+    // Only the stopped-server harness knows which cut it selected. Do not
+    // choose the expected output count from the observed tile or claim files.
+    private void reviewOutput(JavaPlugin plugin, boolean replay, Object guard, Completion ready) {
+        var world = Bukkit.getWorlds().getFirst();
+        var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, true);
+        var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, true);
+        var receipts = List.of(partial.expected(), empty.expected());
+        var data = plugin.getDataFolder().toPath().toAbsolutePath();
+        var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
+                data.resolve("fuel-owners" + suffix), Thread.currentThread());
+        PoweredMachineLifecycleNativeChecks.verifyPair(guard, partial.transfer().load());
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                var witness = reservation(data);
+                var phase = type("SlimeworksEnergyPins$FurnaceRestart");
+                var expected = Arrays.stream(phase.getEnumConstants())
+                        .filter(v -> v.toString().equals(replay ? "EXHAUSTED" : "DELIVERED")).findFirst().orElseThrow();
+                var hold = invoke(pins, "paidFurnaceHold",
+                        new Class<?>[]{Path.class, UUID.class, String.class, Path.class,
+                                type("ElectricFurnace$Recipe"), List.class, phase},
+                        data.resolve("fuel-receipts" + suffix), witness.epoch(), witness.digest(), data, glass(),
+                        receipts, expected);
+                onOwner(plugin, () -> {
+                    resumePair(plugin, guard, hold, partial, replay ? Admission.EXHAUSTED : Admission.DELIVERED);
+                    ready.run();
+                });
+            } catch (Throwable failure) {
+                plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", failure);
+            }
+        });
     }
 
     private static Object savedOrder(Trial partial, String reservation, long revision) {
@@ -343,7 +378,7 @@ enum FuelReceiptNativeChecks {
                         new Class<?>[]{Path.class, UUID.class, String.class, Path.class,
                                 type("ElectricFurnace$Recipe"), List.class},
                         data.resolve("fuel-receipts" + suffix), witness.epoch(), witness.digest(), data, glass(), receipts);
-                onOwner(plugin, () -> resumePair(plugin, guard, hold, partial, true));
+                onOwner(plugin, () -> resumePair(plugin, guard, hold, partial, Admission.REPAIR));
             }
             Object paid = null;
             for (boolean revoke : new boolean[]{true, false}) {
@@ -438,9 +473,9 @@ enum FuelReceiptNativeChecks {
                     throw new AssertionError("Unloaded furnace retained owner permission");
             });
             var pending = authority.resolve("next.pin");
-            if (!java.util.Arrays.equals(claimFirst ? next : active, Files.readAllBytes(authority.resolve("active.pin")))
-                    || !java.util.Arrays.equals(roster, Files.readAllBytes(authority.resolve("owners.swr")))
-                    || !(claimFirst ? Files.notExists(pending) : java.util.Arrays.equals(next, Files.readAllBytes(pending))))
+            if (!Arrays.equals(claimFirst ? next : active, Files.readAllBytes(authority.resolve("active.pin")))
+                    || !Arrays.equals(roster, Files.readAllBytes(authority.resolve("owners.swr")))
+                    || !(claimFirst ? Files.notExists(pending) : Arrays.equals(next, Files.readAllBytes(pending))))
                 throw new AssertionError("Payment files disagree with claim order");
         } finally {
             onOwner(plugin, () -> {
@@ -495,7 +530,7 @@ enum FuelReceiptNativeChecks {
             var fresh = PoweredEmptyInstallationNativeChecks.debitFixture(SECOND, world, 4, true);
             var restored = ((Dispenser) fresh.transfer().load().getState()).getSnapshotInventory();
             if (!partial.expected().equals(fresh.expected())
-                    || !java.util.Arrays.equals(input.getContents(), restored.getContents()))
+                    || !Arrays.equals(input.getContents(), restored.getContents()))
                 throw new AssertionError("Paid furnace or inventory changed during unload");
             // Allow the control hopper to tick even if the chunk left memory immediately.
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -744,9 +779,11 @@ enum FuelReceiptNativeChecks {
         if (!restart) plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_UNLOAD_PASS");
     }
 
+    private enum Admission { RESERVED, REPAIR, DELIVERED, EXHAUSTED }
+
     // Negative cases run with both installation IDs intact. No failed probe
     // may consume the reservation, displace its listener or change stock.
-    private void resumePair(JavaPlugin plugin, Object guard, Object hold, Trial trial, boolean repair) {
+    private void resumePair(JavaPlugin plugin, Object guard, Object hold, Trial trial, Admission admission) {
         var runner = type("SlimeworksEnergyFurnaceRunner");
         var credit = trial.expected();
         if (invokeStatic(runner, "enroll", new Class<?>[]{JavaPlugin.class, credit.getClass()}, plugin, credit) != null)
@@ -772,7 +809,16 @@ enum FuelReceiptNativeChecks {
             throw new AssertionError("Inconsistent furnace save accepted");
         var furnace = ((Dispenser) load.getState()).getInventory();
         var sand = ItemStack.of(Material.SAND);
-        if (repair) {
+        if (admission == Admission.DELIVERED || admission == Admission.EXHAUSTED) {
+            int count = admission == Admission.DELIVERED ? 1 : 8;
+            var output = ItemStack.of(Material.GLASS, count);
+            if (!output.equals(furnace.getItem(4)) || resume.apply(exact) != guard
+                    || resume.apply(exact) != null || !output.equals(furnace.getItem(4)))
+                throw new AssertionError("Expected one guarded output admission");
+            plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_OUTPUT_HOLD_PASS glass=" + count + " admissions=1");
+            return;
+        }
+        if (admission == Admission.REPAIR) {
             // Never edit the paid input, even temporarily, during admission.
             if (resume.apply(exact) != guard || resume.apply(exact) != null || !sand.equals(furnace.getItem(4)))
                 throw new AssertionError("Expected one guarded repair admission with sealed input");
@@ -817,7 +863,7 @@ enum FuelReceiptNativeChecks {
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, restart);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, restart);
         if (startup == null) enroll(plugin, partial);
-        else resumePair(plugin, startup.furnaceGuard(), startup.furnaceHold(), partial, false);
+        else resumePair(plugin, startup.furnaceGuard(), startup.furnaceHold(), partial, Admission.RESERVED);
         var buffer = this == SECOND && !Boolean.getBoolean("slimeworks.native.furnaceCut")
                 ? bufferTrial(plugin, restart, startup) : null;
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {

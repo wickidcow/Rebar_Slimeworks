@@ -90,6 +90,10 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
         var guard = owner.protections.get(pair);
         if (guard == null) return null;
         try {
+            if (hold.output != null) {
+                var batch = reader.batchOwner(credit, revision, persisted);
+                return owner.queue.resumeOutput(credit, hold, chunkPin, batch) ? guard : null;
+            }
             var physical = hold.recipe == null ? reader.savedCoal(credit.debit(), revision, persisted)
                     : reader.furnace(credit, load.installation(), hold.recipe, revision, persisted);
             return owner.queue.resume(credit, hold, chunkPin, physical) ? guard : null;

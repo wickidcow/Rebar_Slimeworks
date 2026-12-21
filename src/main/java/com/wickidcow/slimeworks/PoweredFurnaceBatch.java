@@ -18,6 +18,10 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
     interface Owner {
         Result advance(PoweredFurnaceBatch batch, Visit current);
 
+        default Result inspectDelivered(PoweredFurnaceBatch batch, BooleanSupplier current) {
+            return Result.BLOCKED;
+        }
+
         default Result inspectExhausted(PoweredFurnaceBatch batch, BooleanSupplier current) {
             return Result.BLOCKED;
         }
@@ -71,6 +75,14 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
         private Result last;
         private int expectedQueue;
         private boolean stopped;
+
+        // A saved first output is already an observation. Never let a rollback
+        // between admission and the first worker reply look like a new input.
+        void delivered(PoweredFurnaceBatch observed) {
+            if (last != null || stopped) throw new IllegalStateException("Already observed furnace");
+            batch = observed;
+            last = observed.next(1, 1, 0);
+        }
 
         Result advance(PoweredFurnaceBatch observed, int burned, int completed, int queued, Update update) {
             if (stopped) return Result.BLOCKED;

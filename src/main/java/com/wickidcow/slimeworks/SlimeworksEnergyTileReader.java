@@ -292,6 +292,11 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
                         batch, marker, current);
             }
 
+            @Override public PoweredFurnaceBatch.Result inspectDelivered(PoweredFurnaceBatch batch, BooleanSupplier current) {
+                if (!allowed.test(batch, current)) return PoweredFurnaceBatch.Result.BLOCKED;
+                return PoweredTileOwnershipStore.inspectDelivered(block(batch.source()), block(batch.load()), batch, marker);
+            }
+
             @Override public PoweredFurnaceBatch.Result inspectExhausted(PoweredFurnaceBatch batch, BooleanSupplier current) {
                 if (!allowed.test(batch, current)) return PoweredFurnaceBatch.Result.BLOCKED;
                 return PoweredTileOwnershipStore.inspectExhausted(block(batch.source()), block(batch.load()), batch, marker);
