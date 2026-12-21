@@ -198,6 +198,10 @@ enum FuelReceiptNativeChecks {
                 } catch (AssertionError failure) {
                     if (!(failure.getCause() instanceof IOException)) throw failure;
                 }
+                // Lose the second site's reply after the storage claim. The
+                // normal queued retry must confirm the clean payment from scratch.
+                if (!revoke && this == SECOND) verifyRepairUnload(plugin, chunks, partial, capture, pins,
+                        data.resolve("fuel-receipts" + suffix), receipts, data, authority, true);
                 onOwner(plugin, () -> {
                     boolean accepted = (boolean) invokeStatic(type("SlimeworksEnergyFurnaceRunner"), "recover",
                             new Class<?>[]{JavaPlugin.class, pins.getClass(), Path.class, List.class,
@@ -213,7 +217,7 @@ enum FuelReceiptNativeChecks {
                     if (paid != null) throw new AssertionError("Revoked repair published a pin");
                     plugin.getLogger().info("SLIMEWORKS_NATIVE_REPAIR_REVOKED_PASS " + name());
                     if (this == SECOND) verifyRepairUnload(plugin, chunks, partial, capture, pins,
-                            data.resolve("fuel-receipts" + suffix), receipts, data, authority);
+                            data.resolve("fuel-receipts" + suffix), receipts, data, authority, false);
                 }
             }
             if (paid == null) throw new AssertionError("Interrupted payment still fenced");
@@ -227,14 +231,15 @@ enum FuelReceiptNativeChecks {
     // Pause only the disposable test worker at the final, locked publication
     // claim. No tick thread waits on storage. The runner normally uses a single CAS.
     private static void verifyRepairUnload(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, Trial partial,
-            Supplier<Object> capture, Object pins, Path checkpoints, List<?> receipts, Path data, Path authority)
-            throws Exception {
+            Supplier<Object> capture, Object pins, Path checkpoints, List<?> receipts, Path data, Path authority,
+            boolean claimFirst) throws Exception {
         var active = Files.readAllBytes(authority.resolve("active.pin"));
         var next = Files.readAllBytes(authority.resolve("next.pin"));
         var roster = Files.readAllBytes(authority.resolve("owners.swr"));
         var index = new AtomicReference<Object>();
         var monitor = new AtomicReference<Listener>();
         var order = new AtomicReference<Object>();
+        var observed = new AtomicReference<Object>();
         var gate = new AtomicReference<AtomicBoolean>();
         var absent = new CompletableFuture<Void>();
         try {
@@ -246,32 +251,41 @@ enum FuelReceiptNativeChecks {
                 monitor.set(listener);
                 Bukkit.getPluginManager().registerEvents(listener, plugin);
                 var watch = ((Optional<?>) invoke(owner, "observe", new Class<?>[]{STATE}, partial.ledger())).orElseThrow();
+                observed.set(watch);
                 order.set(capture.get());
                 gate.set((AtomicBoolean) invoke(watch, "armRepair", new Class<?>[0]));
             });
             BooleanSupplier claim = () -> {
                 if (!gate.get().get()) throw new AssertionError("Premature repair veto");
+                boolean claimed = claimFirst && gate.get().compareAndSet(true, false);
+                if (claimFirst && !claimed) throw new AssertionError("Lost publication claim");
                 Bukkit.getScheduler().runTask(plugin, () -> chunks.unload(() -> absent.complete(null)));
                 try {
                     absent.get(20, TimeUnit.SECONDS);
                 } catch (Exception failure) {
                     throw new AssertionError("Missing real unload during payment review", failure);
                 }
-                return gate.get().compareAndSet(true, false);
+                return claimed || gate.get().compareAndSet(true, false);
             };
             try {
                 invoke(pins, "finishSavedFurnace",
                         new Class<?>[]{order.get().getClass(), Path.class, List.class, Path.class, BooleanSupplier.class},
                         order.get(), checkpoints, receipts, data, claim);
-                throw new AssertionError("Unloaded furnace published its payment");
+                if (!claimFirst) throw new AssertionError("Unloaded furnace published its payment");
             } catch (AssertionError failure) {
-                if (!(failure.getCause() instanceof IOException io)
+                if (claimFirst || !(failure.getCause() instanceof IOException io)
                         || !"Furnace publication revoked".equals(io.getMessage())) throw failure;
             }
-            if (!java.util.Arrays.equals(active, Files.readAllBytes(authority.resolve("active.pin")))
-                    || !java.util.Arrays.equals(next, Files.readAllBytes(authority.resolve("next.pin")))
-                    || !java.util.Arrays.equals(roster, Files.readAllBytes(authority.resolve("owners.swr"))))
-                throw new AssertionError("Revoked review changed staged payment");
+            onOwner(plugin, () -> {
+                chunks.requireAbsent();
+                if (!(boolean) invoke(observed.get(), "revoked", new Class<?>[0]))
+                    throw new AssertionError("Unloaded furnace retained owner permission");
+            });
+            var pending = authority.resolve("next.pin");
+            if (!java.util.Arrays.equals(claimFirst ? next : active, Files.readAllBytes(authority.resolve("active.pin")))
+                    || !java.util.Arrays.equals(roster, Files.readAllBytes(authority.resolve("owners.swr")))
+                    || !(claimFirst ? Files.notExists(pending) : java.util.Arrays.equals(next, Files.readAllBytes(pending))))
+                throw new AssertionError("Payment files disagree with claim order");
         } finally {
             onOwner(plugin, () -> {
                 if (monitor.get() != null) HandlerList.unregisterAll(monitor.get());
@@ -281,7 +295,8 @@ enum FuelReceiptNativeChecks {
         var reloaded = new CompletableFuture<Void>();
         onOwner(plugin, () -> chunks.reload(() -> reloaded.complete(null)));
         reloaded.get(30, TimeUnit.SECONDS);
-        plugin.getLogger().info("SLIMEWORKS_NATIVE_REPAIR_UNLOAD_PASS");
+        plugin.getLogger().info(claimFirst ? "SLIMEWORKS_NATIVE_REPAIR_CLAIMED_UNLOAD_PASS"
+                : "SLIMEWORKS_NATIVE_REPAIR_UNLOAD_PASS");
     }
 
     @FunctionalInterface

@@ -245,6 +245,53 @@ class SlimeworksEnergyFurnaceQueueTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"unload", "timeout", "shutdown"})
+    void lostPublicationReplyCanBeConfirmedByFreshReviewOnly(String loss) throws Exception {
+        var pair = new Pair(2);
+        pair.interrupt();
+        var replies = new ArrayList<SlimeworksEnergyRoster>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(pair.credit));
+            assertTrue(pair.restore(queue, replies));
+            queue.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            assertEquals(pair.paid, worker(pair.pins::current));
+            switch (loss) {
+                case "unload" -> queue.observations.chunkUnavailable(world, 0, 0);
+                case "timeout" -> queue.pulse(600);
+                case "shutdown" -> queue.close();
+            }
+            queue.pulse(605);
+            if (loss.equals("shutdown")) assertTrue(replies.isEmpty());
+            else {
+                assertEquals(1, replies.size());
+                assertNull(replies.getFirst());
+            }
+        }
+        var active = pair.pins.directory().resolve("active.pin");
+        var pin = Files.readAllBytes(active);
+        var roster = Files.readAllBytes(pair.paid.file());
+        var proof = Files.readAllBytes(root.resolve(pair.operation + ".sfp"));
+        replies.clear();
+        try (var restart = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(restart.enroll(pair.credit));
+            assertTrue(pair.restore(restart, replies));
+            restart.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            assertTrue(replies.isEmpty());
+            restart.pulse(5);
+            assertEquals(List.of(pair.paid), replies);
+            assertTrue(restart.idle());
+            assertEquals(0, pair.completed);
+            assertNull(pair.result);
+            assertArrayEquals(pin, Files.readAllBytes(active));
+            assertArrayEquals(roster, Files.readAllBytes(pair.paid.file()));
+            assertArrayEquals(proof, Files.readAllBytes(root.resolve(pair.operation + ".sfp")));
+            assertEquals(pair.paid, worker(pair.pins::current));
+        }
+    }
+
     @Test void revokedCompletedRepairCannotContinueAndIndependentPairCanFinish() throws Exception {
         var a = new Pair(2);
         var b = new Pair(34);

@@ -1927,6 +1927,63 @@ class SlimeworksEnergyFuelTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"missingProof", "changedProof", "missingCredit", "unpaid", "differentPayment",
+            "busy", "tornStage", "tornPin", "revoked"})
+    void confirmationCannotBypassEvidenceOrStartAnotherPayment(String fault) throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        var recipe = ElectricFurnace.Recipe.GLASS;
+        var original = Files.readAllBytes(f.pin.file());
+        var proof = dir.resolve(OP + ".sfp");
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
+            worker(() -> f.pins.debitFurnace(request, dir));
+        }
+        live.sealMatches = rule -> rule == recipe;
+        var order = ElectricFurnace.capture(f.credit, LOAD, f.pin.sha256(), rule -> live);
+        assertNotNull(order);
+        var authority = f.pins.directory();
+        switch (fault) {
+            case "missingProof" -> Files.delete(proof);
+            case "changedProof" -> {
+                var bytes = Files.readAllBytes(proof);
+                bytes[bytes.length - 1] ^= 1;
+                Files.write(proof, bytes);
+            }
+            case "unpaid" -> {
+                Files.write(f.pin.file(), original);
+                Files.write(authority.resolve("active.pin"), java.util.HexFormat.of().parseHex(f.pin.sha256()));
+            }
+            case "differentPayment" -> {
+                var entries = f.pin.readPredecessor(original);
+                Files.delete(f.pin.file());
+                var other = SlimeworksEnergyRoster.payFurnace(entries, EPOCH, ElectricFurnace.Recipe.STONE)
+                        .install(f.pin.file());
+                Files.write(authority.resolve("active.pin"), java.util.HexFormat.of().parseHex(other.sha256()));
+            }
+            case "tornStage" -> Files.write(authority.resolve("next.swr"), new byte[3]);
+            case "tornPin" -> Files.write(authority.resolve("next.pin"), new byte[3]);
+        }
+        var before = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(fault.equals("missingCredit") ? f.credit.debit() : f.credit);
+        try (var channel = java.nio.channels.FileChannel.open(f.root.resolve(EPOCH + ".lock"),
+                java.nio.file.StandardOpenOption.WRITE);
+             var lock = fault.equals("busy") ? channel.lock() : null) {
+            var failure = assertThrows(ExecutionException.class, () -> worker(() ->
+                    f.pins.reconcileSavedFurnace(order, f.root, receipts, dir, () -> {
+                        assertEquals("revoked", fault);
+                        return false;
+                    })));
+            var io = assertInstanceOf(IOException.class, failure.getCause());
+            if (fault.equals("revoked")) assertEquals("Furnace publication revoked", io.getMessage());
+        }
+        assertEquals(before, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+        assertEquals(0, live.writes);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"beforePin", "beforeMove", "afterMove"})
     void unloadDuringLockedReviewVetoesPublicationWithoutLosingTheStage(String cut) throws Exception {
         var live = new Furnace();
@@ -2035,6 +2092,13 @@ class SlimeworksEnergyFuelTest {
         assertSingleWinner(finish);
         assertEquals(paid, worker(f.pins::current));
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(finish)).getCause());
+        var confirmed = authorityImages(f.pins);
+        for (var invalid : List.of(stale, mismatch, other)) {
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                    f.pins.reconcileSavedFurnace(invalid, f.root, receipts, dir, unexpected))).getCause());
+        }
+        assertEquals(paid, worker(() -> f.pins.reconcileSavedFurnace(order, f.root, receipts, dir, () -> true)));
+        assertEquals(confirmed, authorityImages(f.pins));
         assertEquals(components, directoryImages(f.root));
         assertEquals(1, live.calls);
         assertEquals(0, live.writes);

@@ -290,16 +290,60 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         if (!claim.getAsBoolean()) throw new IOException("Furnace publication revoked");
     }
 
-    /** Complete storage publication only. Physical delivery still needs a fresh owner review. */
-    SlimeworksEnergyRoster finishSavedFurnace(ElectricFurnace.SavedOrder order, Path checkpoints,
+    // A successful rename can outlive the watch or the entire process. Only
+    // reconciliation may acknowledge that result. Strict completion still
+    // rejects replay, and neither operation grants a physical delivery permit.
+    SlimeworksEnergyRoster reconcileSavedFurnace(ElectricFurnace.SavedOrder order, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, Path proofs, BooleanSupplier claim) throws IOException {
         requireWorker();
+        // Routing hint only. Never fall back to confirmation after a failed write.
+        if (!Files.notExists(directory.resolve("next.pin"), LinkOption.NOFOLLOW_LINKS)
+                || !Files.notExists(directory.resolve("next.swr"), LinkOption.NOFOLLOW_LINKS))
+            return finishSavedFurnace(order, checkpoints, receipts, proofs, claim);
+
+        var observed = savedReceipts(order, receipts, claim);
+        var plan = order.credit.debit().plan();
+        var epoch = plan.before().componentEpoch();
+        var proof = SlimeworksEnergyFurnaceProof.file(proofs, directory, checkpoints, plan.operation());
+        return locked(root -> {
+            var current = readPin(root);
+            var reserved = new SlimeworksEnergyRoster(current.file(), order.reservation);
+            return SlimeworksEnergyStore.withFuelReceipts(checkpoints, current, observed,
+                    (entries, digests, states, reservations) -> {
+                requireSealed(entries, digests);
+                if (PoweredFurnaceBatch.recoverableConsumer(order.credit, reservations.get(epoch)) == null)
+                    throw new IOException("Unrecoverable furnace reservation");
+                var image = SlimeworksEnergyFurnaceProof.read(proof, plan.operation(), order.recipe);
+                var paid = SlimeworksEnergyRoster.expectedPayment(current.file(),
+                        reserved.readPredecessor(image), epoch, order.recipe);
+                if (!paid.equals(current)) throw new IOException("Different active furnace payment");
+                // An interrupted activation may have moved the pin without syncing its directory.
+                forceDirectory(root);
+                if (!paid.equals(readPin(root))) throw new IOException("Payment changed during confirmation");
+                paid.read();
+                claimPublication(claim);
+                return paid;
+            });
+        });
+    }
+
+    private static Map<UUID, SlimeworksEnergyFuel.Evidence> savedReceipts(ElectricFurnace.SavedOrder order,
+            List<SlimeworksEnergyFuel.Evidence> receipts, BooleanSupplier claim) throws IOException {
         if (claim == null || order == null || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS)
             throw new IOException("Missing saved order or invalid receipt count");
         var observed = observations(receipts);
         var operation = order.credit.debit().plan().operation();
         if (!order.credit.equals(uniqueCredit(observed, operation)))
             throw new IOException("Saved furnace order belongs to a different credit");
+        return observed;
+    }
+
+    /** Complete storage publication only. Physical delivery still needs a fresh owner review. */
+    SlimeworksEnergyRoster finishSavedFurnace(ElectricFurnace.SavedOrder order, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, Path proofs, BooleanSupplier claim) throws IOException {
+        requireWorker();
+        var observed = savedReceipts(order, receipts, claim);
+        var operation = order.credit.debit().plan().operation();
         var expected = new SlimeworksEnergyRoster(directory.toRealPath().resolve("owners.swr"), order.reservation);
         return finishRecordedFurnace(expected, checkpoints, List.copyOf(observed.values()),
                 operation, order.recipe, proofs, claim);
