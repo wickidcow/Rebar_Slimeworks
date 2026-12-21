@@ -329,11 +329,13 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         final SlimeworksEnergyPins.FuelSnapshot snapshot;
         final UUID operation;
         final long tick;
+        final boolean charge;
 
-        private PostedRequest(SlimeworksEnergyPins.FuelSnapshot snapshot, UUID operation, long tick) {
+        private PostedRequest(SlimeworksEnergyPins.FuelSnapshot snapshot, UUID operation, long tick, boolean charge) {
             this.snapshot = snapshot;
             this.operation = operation;
             this.tick = tick;
+            this.charge = charge;
         }
 
         boolean begin() { return gate.compareAndSet(Gate.OPEN, Gate.CHECKING); }
@@ -349,11 +351,25 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
                 hold.recoveredReview.reservation() != null || transferTick <= credit.debit().plan().tick())
             return Optional.empty();
 
+        return requestTransfer(hold, credit, transferTick, false);
+    }
+
+    Optional<PostedRequest> prepareCapacitorCharge(long ownerTick, SlimeworksEnergyFuel.Credit credit,
+                                                  SlimeworksEnergyFuel.SavedOwner owner) {
+        var hold = compareSavedFuel(ownerTick, credit, owner, SavedCheck.CONTINUE);
+        if (hold == null || hold.recoveredReview.capacitorsCharged()) return Optional.empty();
+        var reservation = hold.recoveredReview.reservation();
+        if (!SlimeworksEnergyRoster.stationaryCharge(credit, reservation)) return Optional.empty();
+        return requestTransfer(hold, credit, reservation.tick(), true);
+    }
+
+    private Optional<PostedRequest> requestTransfer(Watch hold, SlimeworksEnergyFuel.Credit credit,
+                                                    long transferTick, boolean charge) {
         // Keep the generator and all footprint notifications routed until close.
         // Any refusal or lost acknowledgement requires a fresh locked recovery.
         var plan = credit.debit().plan();
         hold.generator = Position.of(plan.before().nodes().get(plan.input().generator()));
-        hold.request = new PostedRequest(snapshot, plan.operation(), transferTick);
+        hold.request = new PostedRequest(snapshot, plan.operation(), transferTick, charge);
         generators.put(hold.generator, hold);
         return Optional.of(hold.request);
     }

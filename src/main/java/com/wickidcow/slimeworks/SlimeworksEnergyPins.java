@@ -171,7 +171,17 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
     /** Offline worker only. Record a pending allocation, never an output or settlement. */
     SlimeworksEnergyRoster reservePostedTransfer(SlimeworksEnergyIndex.PostedRequest request) throws IOException {
+        return publishTransfer(request, false);
+    }
+
+    SlimeworksEnergyRoster chargeCapacitors(SlimeworksEnergyIndex.PostedRequest request) throws IOException {
+        return publishTransfer(request, true);
+    }
+
+    private SlimeworksEnergyRoster publishTransfer(SlimeworksEnergyIndex.PostedRequest request, boolean charge)
+            throws IOException {
         requireWorker();
+        if (request.charge != charge) throw new IOException("Wrong transfer stage");
         var snapshot = request.snapshot;
         if (!equals(snapshot.authority) || !request.begin()) throw new IOException("Invalid transfer request");
         return locked(root -> {
@@ -181,7 +191,11 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     (entries, digests, states, reservations) -> {
                 requireSealed(entries, digests);
                 var credit = uniqueCredit(snapshot.receipts, request.operation);
-                var prepared = SlimeworksEnergyRoster.reservePosted(entries, credit, request.tick);
+                var epoch = credit.debit().plan().before().componentEpoch();
+                if (charge && !SlimeworksEnergyRoster.stationaryCharge(credit, reservations.get(epoch)))
+                    throw new IOException("Expected a stationary capacitor reservation");
+                var prepared = charge ? SlimeworksEnergyRoster.chargeCapacitors(entries, epoch)
+                        : SlimeworksEnergyRoster.reservePosted(entries, credit, request.tick);
                 // A late notice cannot retract a disk write. The reservation stays frozen either way.
                 if (!request.claim()) throw new IOException("Revoked transfer request");
                 return publish(root, prepared.install(root.resolve("next.swr")));
@@ -274,6 +288,16 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     SlimeworksEnergyRoster finishInterruptedReservation(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, long transferTick) throws IOException {
         return finishCreditUpdate(expected, checkpoints, receipts, operation, OptionalLong.of(transferTick));
+    }
+
+    // Offline completion only. Rebuild the exact uncharged predecessor
+    // after replaying all receipts and the staged capacitor allocation.
+    SlimeworksEnergyRoster finishInterruptedCharge(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation) throws IOException {
+        return finishInterrupted(expected, checkpoints, receipts, OFFLINE, (entries, digests, observed, reservations) -> {
+            var credit = uniqueCredit(observed, operation);
+            expected.verifyChargePredecessor(entries, credit.debit().plan().before().componentEpoch());
+        });
     }
 
     private SlimeworksEnergyRoster finishCreditUpdate(SlimeworksEnergyRoster expected, Path checkpoints,
@@ -475,7 +499,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     // Diagnostic only. No writable State, new revision, permit or change to consumer rotation.
     record FuelReview(String rosterSha256, UUID operation, UUID generator, long tick, long completedTransfers,
                       long storedBefore, long isolatedUnits, long postedBalance, Map<UUID, Long> projectedBalances,
-                      SlimeworksEnergyTickJournal.Intent reservation, ElectricFurnace.Recipe paidRecipe) {
+                      SlimeworksEnergyTickJournal.Intent reservation, ElectricFurnace.Recipe paidRecipe,
+                      boolean capacitorsCharged) {
         FuelReview {
             projectedBalances = Map.copyOf(projectedBalances);
         }
@@ -553,14 +578,15 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     // A debit alone contributes zero. Always start from the bound checkpoint.
                     balances.put(generator, Math.addExact(plan.storedBefore(), isolated));
                     var paid = entry.allocation() == null ? null : entry.allocation().paid();
-                    if (paid != null) {
-                        // The posted amount remains historical. Only the remainder belongs to this generator.
+                    boolean charged = entry.allocation() != null && entry.allocation().charged();
+                    if (paid != null || charged) {
+                        // Use absolute after-balances once. The posted amount remains historical.
                         balances.clear();
                         balances.putAll(reservations.get(entry.epoch()).after());
                     }
                     result.put(entry.epoch(), new FuelReview(current.sha256(), plan.operation(), generator,
                             plan.tick(), plan.before().completedTransfers(), plan.storedBefore(),
-                            isolated, entry.postedBalance(), balances, reservations.get(entry.epoch()), paid));
+                            isolated, entry.postedBalance(), balances, reservations.get(entry.epoch()), paid, charged));
                 }
                 // Ordinary ledger snapshots never authorize physical batches, even
                 // when they were captured just before the first admission.

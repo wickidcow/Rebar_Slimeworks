@@ -330,9 +330,20 @@ final class EnergyTileNativeChecks {
 
     static FuelReceiptNativeChecks.Trial prepareDebit(Block block, UUID id, UUID epoch, UUID operation,
             Block load, UUID consumer, int count, String digest, boolean restart, boolean initialize, Runnable finish) {
+        return prepareDebit(block, id, epoch, operation, load, consumer, count, digest, restart, initialize, finish, null);
+    }
+
+    static FuelReceiptNativeChecks.Trial prepareDebit(Block block, UUID id, UUID epoch, UUID operation,
+            Block load, UUID consumer, int count, String digest, boolean restart, boolean initialize, Runnable finish,
+            UUID cable) {
         var generator = node(block, id, true, consumer == null ? 10L : 0L);
-        var nodes = consumer == null ? Map.of(id, generator)
-                : Map.of(id, generator, consumer, node(load, consumer, false));
+        Map<UUID, Object> nodes;
+        if (cable != null) {
+            nodes = Map.of(id, generator, cable, bufferNode(block.getRelative(-1, 0, 0), cable, false),
+                    consumer, bufferNode(load, consumer, true));
+        } else {
+            nodes = consumer == null ? Map.of(id, generator) : Map.of(id, generator, consumer, node(load, consumer, false));
+        }
         Object ledger = construct(STATE, new Class<?>[]{UUID.class, long.class, long.class, long.class,
                         PHASE, Map.class, type("SlimeworksEnergyTickJournal$Intent")},
                 epoch, 0L, -1L, 7L, constant(PHASE, "READY"), nodes, null);
@@ -540,6 +551,14 @@ final class EnergyTileNativeChecks {
         if ((expected == 0 ? stock != null && !stock.isEmpty() : !ItemStack.of(Material.COAL, expected).equals(stock)) ||
                 tile.getPersistentDataContainer().getKeys().size() != keys)
             throw new AssertionError("Incorrect generator stock or marker");
+    }
+
+    private static Object bufferNode(Block block, UUID id, boolean capacitor) {
+        return construct(NODE, new Class<?>[]{UUID.class, UUID.class, int.class, int.class, int.class,
+                        KIND, long.class, long.class, long.class, long.class, long.class, int.class},
+                id, block.getWorld().getUID(), block.getX(), block.getY(), block.getZ(),
+                constant(KIND, capacitor ? "CAPACITOR" : "CABLE"), capacitor ? 2L : 0L, capacitor ? 8L : 0L,
+                capacitor ? 4L : 0L, capacitor ? 3L : 0L, 0L, 0);
     }
 
     private static Object node(Block block, UUID id, boolean generator) {

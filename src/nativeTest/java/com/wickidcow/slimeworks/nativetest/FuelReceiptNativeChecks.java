@@ -362,6 +362,105 @@ enum FuelReceiptNativeChecks {
         });
     }
 
+    // Independent fixed carrier network, entirely inside the already-held first chunk.
+    private record BufferTrial(Trial trial, UUID cable, Block source, String witness, Object pins) {}
+
+    private BufferTrial bufferTrial(JavaPlugin plugin, boolean restart) {
+        var world = Bukkit.getWorlds().getFirst();
+        int z = PoweredEmptyInstallationNativeChecks.Z_RESTART;
+        if (!world.isChunkLoaded(blockX >> 4, z >> 4)) throw new AssertionError("Missing buffer chunk");
+        var source = world.getBlockAt(blockX - 5, world.getMaxHeight() - 35, z);
+        var cable = source.getRelative(-1, 0, 0);
+        var buffer = source.getRelative(-2, 0, 0);
+        var data = source.getChunk().getPersistentDataContainer();
+        var key = key("stationary_buffer");
+        String saved = data.get(key, PersistentDataType.STRING);
+        if (restart != (saved != null)) throw new AssertionError("Unexpected buffer witness");
+        if (!restart) {
+            var ids = new java.util.ArrayList<UUID>();
+            for (var block : List.of(source, cable, buffer)) {
+                if (!block.getType().isAir()) throw new AssertionError("Occupied buffer fixture");
+                block.setType(Material.DISPENSER, false);
+                ids.add(PoweredEmptyInstallationNativeChecks.newInstallation(block));
+            }
+            saved = ids.get(0) + "/" + ids.get(1) + "/" + ids.get(2) + "/" + UUID.randomUUID() + "/" + UUID.randomUUID();
+        }
+        var fields = saved.split("/");
+        if (fields.length != (restart ? 6 : 5)) throw new AssertionError("Malformed buffer witness");
+        UUID cableId = UUID.fromString(fields[1]);
+        String digest = (String) invokeStatic(type("SlimeworksEnergyFuel"), "unitDigest",
+                new Class<?>[]{byte[].class}, ItemStack.of(Material.COAL).serializeAsBytes());
+        var trial = EnergyTileNativeChecks.prepareDebit(source, UUID.fromString(fields[0]), UUID.fromString(fields[3]),
+                UUID.fromString(fields[4]), buffer, UUID.fromString(fields[2]), 4, digest, restart, !restart, () -> {}, cableId);
+        var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
+                plugin.getDataFolder().toPath().resolve("buffer-owners"), Thread.currentThread());
+        return new BufferTrial(trial, cableId, source, saved, pins);
+    }
+
+    private void checkBuffer(JavaPlugin plugin, BufferTrial fixture, boolean restart) throws Exception {
+        var root = plugin.getDataFolder().toPath().resolve("buffer-receipts");
+        var pins = fixture.pins();
+        var trial = fixture.trial();
+        var receipts = List.of(trial.expected());
+        var roster = type("SlimeworksEnergyRoster");
+        var review = new Class<?>[]{roster, Path.class, List.class};
+        var requestType = new Class<?>[]{type("SlimeworksEnergyIndex$PostedRequest")};
+        var request = new AtomicReference<Object>();
+        if (!restart) {
+            Files.createDirectory(root);
+            var initial = invoke(pins, "provision", new Class<?>[]{List.class}, List.of(trial.ledger()));
+            stage(plugin, root, trial);
+            var sealed = invoke(pins, "sealFuel", review, initial, root, receipts);
+            var plan = invoke(trial.debit(), "plan", new Class<?>[0]);
+            var posted = invoke(pins, "postCredit", new Class<?>[]{roster, Path.class, List.class, UUID.class},
+                    sealed, root, receipts, invoke(plan, "operation", new Class<?>[0]));
+            var index = invoke(pins, "recoverReviewedFuel", review, posted, root, receipts);
+            try {
+                onOwner(plugin, () -> request.set(trial.transfer().prepare().apply(index).orElseThrow()));
+                invoke(pins, "reservePostedTransfer", requestType, request.getAndSet(null));
+            } finally {
+                onOwner(plugin, () -> invoke(index, "close", new Class<?>[0]));
+            }
+        }
+        for (int pass = restart ? 1 : 0; pass <= 1; pass++) {
+            boolean charged = pass == 1;
+            var pin = invoke(pins, "current", new Class<?>[0]);
+            var hash = (String) invoke(pin, "sha256", new Class<?>[0]);
+            if (restart && !fixture.witness().endsWith("/" + hash)) throw new AssertionError("Changed charge pin");
+            var index = invoke(pins, "recoverReviewedFuel", review, pin, root, receipts);
+            try {
+                onOwner(plugin, () -> {
+                    var source = fixture.source();
+                    if (!source.getWorld().isChunkLoaded(source.getX() >> 4, source.getZ() >> 4))
+                        throw new AssertionError("Buffer unloaded");
+                    var saved = invoke(trial.transfer().reader(), "savedCoal",
+                            new Class<?>[]{trial.debit().getClass(), LongSupplier.class, Supplier.class},
+                            trial.debit(), (LongSupplier) () -> 12L, (Supplier<Object>) trial::debit);
+                    long tick = Bukkit.getCurrentTick();
+                    var row = ((Optional<?>) invoke(index, "reviewSavedFuel",
+                            new Class<?>[]{long.class, type("SlimeworksEnergyFuel$Evidence"),
+                                    type("SlimeworksEnergyFuel$SavedOwner")}, tick, trial.expected(), saved)).orElseThrow();
+                    var expected = Map.of(trial.generator(), charged ? 6L : 10L, fixture.cable(), 0L,
+                            trial.transfer().consumer(), charged ? 6L : 2L);
+                    if ((boolean) invoke(row, "capacitorsCharged", new Class<?>[0]) != charged
+                            || !expected.equals(invoke(row, "projectedBalances", new Class<?>[0])))
+                        throw new AssertionError("Incorrect fixed buffer balances");
+                    var next = (Optional<?>) invoke(index, "prepareCapacitorCharge", new Class<?>[]{long.class,
+                            trial.expected().getClass(), type("SlimeworksEnergyFuel$SavedOwner")}, tick, trial.expected(), saved);
+                    if (next.isPresent() == charged) throw new AssertionError("Missing or repeated charge");
+                    next.ifPresent(request::set);
+                    if (charged && !restart) source.getChunk().getPersistentDataContainer().set(key("stationary_buffer"),
+                            PersistentDataType.STRING, fixture.witness() + "/" + hash);
+                });
+                if (!charged) invoke(pins, "chargeCapacitors", requestType, request.getAndSet(null));
+            } finally {
+                onOwner(plugin, () -> invoke(index, "close", new Class<?>[0]));
+            }
+        }
+        plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_" + (restart ? "RESTART" : "CHARGE")
+                + "_PASS generator=6 capacitor=6 coal=3");
+    }
+
     private void stageReceipts(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, boolean restart, Completion done) {
         Path root = plugin.getDataFolder().toPath().resolve("fuel-receipts" + suffix);
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
@@ -370,10 +469,13 @@ enum FuelReceiptNativeChecks {
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, restart);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, restart);
         enroll(plugin, partial);
+        var buffer = this == FIRST && !Boolean.getBoolean("slimeworks.native.furnaceCut")
+                ? bufferTrial(plugin, restart) : null;
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             Throwable problem = null;
             try {
                 if (Bukkit.isPrimaryThread()) throw new AssertionError("Storage work on server thread");
+                if (buffer != null) checkBuffer(plugin, buffer, restart);
                 if (restart) {
                     var pinned = invoke(pins, "current", new Class<?>[0]);
                     var entries = (List<?>) invoke(pinned, "read", new Class<?>[0]);

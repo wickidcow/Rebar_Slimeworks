@@ -531,7 +531,7 @@ class SlimeworksEnergyFuelTest {
         var review = worker(() -> pins.reviewFuel(sealed, root, expected));
         long isolated = stage.equals("credit") ? 10 : 0;
         assertEquals(Map.of(EPOCH, new SlimeworksEnergyPins.FuelReview(sealed.sha256(), OP, GEN, 9, 1,
-                5, isolated, 0, Map.of(GEN, 5 + isolated, LOAD, 0L), null, null)), review);
+                5, isolated, 0, Map.of(GEN, 5 + isolated, LOAD, 0L), null, null, false)), review);
         assertThrows(UnsupportedOperationException.class, review::clear);
         assertThrows(UnsupportedOperationException.class, () -> review.get(EPOCH).projectedBalances().clear());
         assertEquals(review, worker(() -> pins.reviewFuel(sealed, root, expected)));
@@ -2561,6 +2561,201 @@ class SlimeworksEnergyFuelTest {
                     ? "link " + Files.readSymbolicLink(path) : SlimeworksEnergyFuel.unitDigest(Files.readAllBytes(path)));
         }
         return result;
+    }
+
+    // One face-connected cable crosses x=-16/-17. The two buffers have
+    // different input limits and the source can supply at most five units.
+    private static final UUID CABLE = new UUID(4, 5), SECOND = new UUID(4, 6);
+
+    private static class Charging extends Live {
+        Node cable = new Node(CABLE, WORLD, -17, 64, 0, Kind.CABLE, 0, 0, 0, 0, 0, 0);
+        Node second = new Node(SECOND, WORLD, -18, 64, 1, Kind.CAPACITOR, 1, 12, 3, 3, 0, 0);
+
+        Charging() {
+            generator = generator(0);
+            slot = input(4, 7, 10);
+            consumer = new Node(LOAD, WORLD, -18, 64, 0, Kind.CAPACITOR, 6, 8, 4, 3, 0, 0);
+        }
+
+        @Override public Probe probe(Position p) {
+            var base = super.probe(p);
+            if (!loaded) return base;
+            if (Position.of(cable).equals(p)) return Probe.node(cable);
+            if (Position.of(second).equals(p)) return Probe.node(second);
+            return base;
+        }
+    }
+
+    private Posted reserveCharge(Live live, String mode) throws Exception {
+        var f = post(live, mode);
+        try (var index = f.recover()) {
+            assertTrue(index.prepareCapacitorCharge(0, f.credit, live).isEmpty());
+            var request = index.preparePostedTransfer(1, 9, f.credit, live).orElseThrow();
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> f.pins.chargeCapacitors(request))).getCause());
+            var reserved = worker(() -> f.pins.reservePostedTransfer(request));
+            return new Posted(f.root, f.pins, f.pin, reserved, f.credit);
+        }
+    }
+
+    private void checkCharged(Posted f, Charging live) throws Exception {
+        var pins = new SlimeworksEnergyPins(f.pins.directory(), Thread.currentThread());
+        var pin = worker(pins::current);
+        var images = authorityImages(pins);
+        try (var index = worker(() -> pins.recoverReviewedFuel(pin, f.root, List.of(f.credit)))) {
+            var row = index.reviewSavedFuel(1, f.credit, live).orElseThrow();
+            assertTrue(row.capacitorsCharged());
+            assertNull(row.paidRecipe());
+            assertEquals(0L, row.completedTransfers());
+            assertEquals(10L, row.postedBalance());
+            assertEquals(9L, row.reservation().tick());
+            assertEquals(0L, row.reservation().consumedUnits());
+            assertEquals(Map.of(GEN, 10L, CABLE, 0L, LOAD, 6L, SECOND, 1L), row.reservation().before());
+            assertEquals(Map.of(GEN, 5L, CABLE, 0L, LOAD, 8L, SECOND, 4L), row.projectedBalances());
+            assertEquals(row.reservation().after(), row.projectedBalances());
+            assertEquals(List.of(new SlimeworksEnergyNetwork.Flow(GEN, LOAD, 2),
+                    new SlimeworksEnergyNetwork.Flow(GEN, SECOND, 3)), row.reservation().movements());
+            assertTrue(index.prepareCapacitorCharge(2, f.credit, live).isEmpty());
+            assertTrue(index.preparePostedTransfer(3, 10, f.credit, live).isEmpty());
+            assertTrue(index.observe(live.start()).isEmpty());
+        }
+        assertEquals(1, live.calls);
+        assertEquals(3, live.slot.count());
+        assertEquals(images, authorityImages(pins));
+    }
+
+    @Test void chargeBothBuffersOnceAcrossAChunkBoundary() throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "fullCredit");
+        var checkpoint = Files.readAllBytes(f.root.resolve(EPOCH + ".swe"));
+        try (var index = f.recover(); var stale = f.recover()) {
+            var row = index.reviewSavedFuel(0, f.credit, live).orElseThrow();
+            assertFalse(row.capacitorsCharged());
+            assertEquals(row.reservation().before(), row.projectedBalances());
+            var charge = index.prepareCapacitorCharge(1, f.credit, live).orElseThrow();
+            var rival = stale.prepareCapacitorCharge(2, f.credit, live).orElseThrow();
+            assertTrue(index.prepareCapacitorCharge(3, f.credit, live).isEmpty());
+            assertThrows(IllegalStateException.class, () -> f.pins.chargeCapacitors(charge));
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> f.pins.reservePostedTransfer(charge))).getCause());
+            assertSingleWinner(() -> f.pins.chargeCapacitors(charge));
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> worker(() -> f.pins.chargeCapacitors(rival))).getCause());
+        }
+        assertEquals(8 + 32 * 169, Files.size(f.pin.file()));
+        checkCharged(f, live);
+        assertArrayEquals(checkpoint, Files.readAllBytes(f.root.resolve(EPOCH + ".swe")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unloaded", "replacement", "during", "cable", "buffer", "chunk", "world", "close", "receipt"})
+    void capacitorChargeRequiresUnbrokenOwnership(String event) throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "credit");
+        var before = authorityImages(f.pins);
+        try (var index = f.recover()) {
+            if (event.equals("unloaded")) live.loaded = false;
+            if (event.equals("replacement"))
+                live.second = new Node(UUID.randomUUID(), WORLD, -18, 64, 1, Kind.CAPACITOR, 1, 12, 3, 3, 0, 0);
+            if (event.equals("during")) live.onSavedRead = () -> index.chunkUnavailable(WORLD, -2, 0);
+            var request = index.prepareCapacitorCharge(1, f.credit, live);
+            if (List.of("unloaded", "replacement", "during").contains(event)) {
+                assertTrue(request.isEmpty());
+            } else {
+                var charge = request.orElseThrow();
+                switch (event) {
+                    case "cable" -> index.blockChanged(Position.of(live.cable));
+                    case "buffer" -> index.inventoryChanged(Position.of(live.second));
+                    case "chunk" -> index.chunkUnavailable(WORLD, -2, 0);
+                    case "world" -> index.worldUnavailable(WORLD);
+                    case "close" -> index.close();
+                    case "receipt" -> Files.delete(f.root.resolve(EPOCH + ".pending"));
+                }
+                assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                        () -> worker(() -> f.pins.chargeCapacitors(charge))).getCause());
+            }
+        }
+        assertEquals(before, authorityImages(f.pins));
+        assertEquals(1, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"consumer", "otherGenerator", "torn", "wrongOperation", "missingPin", "changedDigest"})
+    void invalidChargeCannotBePublishedOrCompleted(String fault) throws Exception {
+        var live = new Charging();
+        if (fault.equals("consumer"))
+            live.second = new Node(SECOND, WORLD, -18, 64, 1, Kind.CONSUMER, 0, 0, 0, 0, 2, 0);
+        if (fault.equals("otherGenerator"))
+            live.second = new Node(SECOND, WORLD, -18, 64, 1, Kind.GENERATOR, 0, 10, 0, 1, 0, 0);
+        var f = reserveCharge(live, "credit");
+        if (fault.equals("consumer") || fault.equals("otherGenerator")) {
+            try (var index = f.recover()) {
+                assertTrue(index.prepareCapacitorCharge(1, f.credit, live).isEmpty());
+            }
+        }
+        var stage = SlimeworksEnergyRoster.chargeCapacitors(f.pin.read(), EPOCH)
+                .install(f.pins.directory().resolve("next.swr"));
+        var image = Files.readAllBytes(stage.file());
+        if (fault.equals("torn")) Files.write(stage.file(), Arrays.copyOf(image, image.length - 1));
+        if (fault.equals("changedDigest")) {
+            image[image.length - 2] ^= 1;
+            Files.write(stage.file(), image);
+        }
+        if (!fault.equals("missingPin")) Files.write(f.pins.directory().resolve("next.pin"),
+                java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(stage.file())));
+        var before = authorityImages(f.pins);
+        var operation = fault.equals("wrongOperation") ? UUID.randomUUID() : OP;
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                f.pins.finishInterruptedCharge(f.pin, f.root, List.of(f.credit), operation))).getCause());
+        assertEquals(before, authorityImages(f.pins));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"v6", "missing", "unknown", "unreserved", "wrongPin"})
+    void capacitorMarkerIsVersionedAndRequiresTheExactPredecessor(String fault) throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "credit");
+        var stage = SlimeworksEnergyRoster.chargeCapacitors(f.pin.read(), EPOCH)
+                .install(f.pins.directory().resolve("next.swr"));
+        var image = Files.readAllBytes(stage.file());
+        assertEquals(7, image[3]);
+        assertEquals(128, Byte.toUnsignedInt(image[image.length - 1]));
+        assertThrows(IOException.class, () -> SlimeworksEnergyRoster.payFurnace(stage.read(), EPOCH,
+                ElectricFurnace.Recipe.GLASS));
+        if (fault.equals("wrongPin")) {
+            assertThrows(IOException.class, () -> f.sealed.verifyChargePredecessor(stage.read(), EPOCH));
+            return;
+        }
+        switch (fault) {
+            case "v6" -> image[3] = 6;
+            case "missing" -> image[image.length - 1] = 0;
+            case "unknown" -> image[image.length - 1] = 127;
+            case "unreserved" -> {
+                Arrays.fill(image, image.length - 41, image.length - 33, (byte) -1);
+                Arrays.fill(image, image.length - 33, image.length - 1, (byte) 0);
+            }
+        }
+        var hash = java.security.MessageDigest.getInstance("SHA-256").digest(image);
+        var invalid = new SlimeworksEnergyRoster(stage.file(), java.util.HexFormat.of().formatHex(hash));
+        assertThrows(IOException.class, () -> invalid.readPredecessor(image));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void completeOnlyThePinnedCapacitorChargeAfterInterruption(boolean moved) throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "credit");
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(f.credit);
+        var stage = SlimeworksEnergyRoster.chargeCapacitors(f.pin.read(), EPOCH)
+                .install(f.pins.directory().resolve("next.swr"));
+        Files.write(f.pins.directory().resolve("next.pin"), java.util.HexFormat.of().parseHex(stage.sha256()));
+        if (moved) Files.move(stage.file(), f.pin.file(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, f::recover).getCause());
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
+                f.pins.finishInterruptedReservation(f.sealed, f.root, receipts, OP, 9))).getCause());
+        assertSingleWinner(() -> f.pins.finishInterruptedCharge(f.pin, f.root, receipts, OP));
+        assertEquals(stage.sha256(), worker(f.pins::current).sha256());
+        checkCharged(f, live);
     }
 
     @ParameterizedTest
