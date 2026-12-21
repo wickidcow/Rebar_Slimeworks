@@ -65,6 +65,7 @@ remaining-talismans:
 # See docs/coexistence.md. Gameplay needs Multiverse-Inventories and both switches enabled.
 coexistence:
   enabled: false
-  gameplay: false
+  # Explicit false selects the old read-only preview. For station toggles use worlds/<world>/config.yml.
+  gameplay: true
   world: slimeworks
   world-uuid: ''

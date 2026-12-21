@@ -58,13 +58,18 @@ final class CoexistencePreview implements Listener {
             var gate = new CoexistencePreview(policy, legacy);
             if (config.contains("coexistence.gameplay") && !config.isBoolean("coexistence.gameplay"))
                 throw new IllegalArgumentException("Expected boolean coexistence.gameplay");
-            if (config.getBoolean("coexistence.gameplay")) {
+            if (config.getBoolean("coexistence.gameplay", true)) {
+                var file = CoexistenceStations.prepare(plugin.getDataFolder().toPath(), policy.name());
+                var worldSettings = new YamlConfiguration();
+                worldSettings.load(file.toFile());
+                var stations = CoexistenceStations.parse(worldSettings.getValues(false));
                 var isolation = new CoexistenceInventories(plugin, gate);
                 plugin.registerWithRebar();
                 var items = new SlimeworksItems(plugin);
                 items.registerCoexistence();
                 isolation.install(plugin);
-                manager.registerEvents(new CoexistenceMachines(plugin, isolation, items, gate), plugin);
+                manager.registerEvents(new CoexistenceMachines(plugin, isolation, items, gate, stations), plugin);
+                plugin.getLogger().info("World settings " + file + " " + stations);
                 plugin.getLogger().warning("Staging gameplay armed for " + policy + ". Requires isolated MVI arrival.");
                 return true;
             }

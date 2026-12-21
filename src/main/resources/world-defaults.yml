@@ -1,0 +1,5 @@
+# Restart after editing. Turning off stations leaves inventory isolation in place.
+enabled: true
+enhanced-crafting-table: true
+compressor: true
+electric-furnace: true

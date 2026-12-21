@@ -6,17 +6,29 @@ Use a disposable copy of the server and a new world. Back up all worlds, player 
 
 1. Use Legacy with the [disabled-world multiblock fix](https://github.com/wickidcow/Slimefun-Legacy/commit/431de6ff18fc947c6e1cd3d4b99fae2be01a7de5). With the server stopped, set the first, unindented `enabled` in `plugins/Slimefun/world-settings/slimeworks.yml` to `false`. Keep all other settings. The file basename must match the actual world name exactly. Restart and copy the UUID from the line beginning `Slimefun world disabled: slimeworks`. A missing line means the exclusion still needs verification.
 2. Use Paper 26.3, Rebar 0.47.0-26.3 and this branch. For gameplay, install Multiverse-Inventories alongside Multiverse-Core. Use `/mvinv group` to create a dedicated non-default group containing only `slimeworks`, with all shares. Verify that no other group includes it. Keep `share-handling.enable-bypass-permissions` false. Test with a fresh staff account. Never repurpose an existing world or group that contains player data.
-3. Stop the server. In `plugins/Slimeworks/config.yml` add the following section, replacing the UUID. Use `gameplay: false` for a read-only Gold Pan pattern check with the permission `slimeworks.coexistence.preview`.
+3. Stop the server. In `plugins/Slimeworks/config.yml` add the following section, replacing the UUID. Gameplay defaults to on once coexistence is explicitly enabled for the named world and UUID. Older files with `gameplay: false` retain the read-only preview. Remove that line or change it to `true` to use the machines.
 
    ```yaml
    coexistence:
      enabled: true
-     gameplay: true
      world: slimeworks
      world-uuid: '<full UUID from your own Legacy log>'
    ```
 
 4. Restart fully. Expect the staging gameplay message and verify Legacy's exclusion again. Grant `slimeworks.coexistence.play` only to a tester in both the departure and test worlds. Enter from a different Multiverse world using a normal teleport with menus closed, crafting grid and cursor clear. Re-enter after reconnecting. Gameplay requires a fresh inventory group change. Do not use portals or vehicles.
+
+## World settings
+
+On first gameplay startup Slimeworks creates `plugins/Slimeworks/worlds/slimeworks/config.yml`. The directory uses the configured world name. Only the single world approved in the main config can run these stations. Creating other directories does not admit additional worlds.
+
+```yaml
+enabled: true
+enhanced-crafting-table: true
+compressor: true
+electric-furnace: true
+```
+
+Set the first line to `enabled: false` to pause all three stations or turn off just one using its own line. Keep all four keys. Restart fully after editing. The plugin reads this file once and preserves existing edits. Inventory isolation, registered item identities and placement protections remain active when stations are off. The separate Legacy world switch must stay off.
 
 ## Machines
 

@@ -28,6 +28,7 @@ final class CoexistenceMachines implements Listener {
     private final CompressorListener compressor;
     private final CoexistenceInventories isolation;
     private final CoexistencePreview gate;
+    private final CoexistenceStations stations;
     private final Logger logger;
     private final List<ItemStack> heads;
     private final Map<UUID, Integer> clicks = new HashMap<>();
@@ -37,7 +38,8 @@ final class CoexistenceMachines implements Listener {
     private boolean busy;
 
     CoexistenceMachines(SlimeworksPlugin plugin, CoexistenceInventories isolation, SlimeworksItems items,
-                        CoexistencePreview gate) {
+                        CoexistencePreview gate, CoexistenceStations stations) {
+        this.stations = stations;
         this.isolation = isolation;
         this.gate = gate;
         logger = plugin.getLogger();
@@ -66,7 +68,13 @@ final class CoexistenceMachines implements Listener {
         if (!player.isSneaking() || player.getGameMode() != GameMode.SURVIVAL
                 || player.getWorld() != top.getWorld() || top.getY() <= top.getWorld().getMinHeight()) return;
         var type = top.getType();
-        if (type != Material.CRAFTING_TABLE && type != Material.NETHER_BRICK_FENCE && type != Material.BLAST_FURNACE) return;
+        boolean active = switch (type) {
+            case CRAFTING_TABLE -> stations.table();
+            case NETHER_BRICK_FENCE -> stations.compressor();
+            case BLAST_FURNACE -> stations.furnace();
+            default -> false;
+        };
+        if (!active) return;
         int now = Bukkit.getCurrentTick();
         if (now != tick) { tick = now; actions = 0; }
         UUID id = player.getUniqueId();
