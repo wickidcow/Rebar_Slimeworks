@@ -487,6 +487,8 @@ enum FuelReceiptNativeChecks {
         var requestType = new Class<?>[]{type("SlimeworksEnergyIndex$PostedRequest")};
         var request = new AtomicReference<Object>();
         if (!restart) {
+            // The buffer worker can start before either furnace has created the shared plugin folder.
+            Files.createDirectories(root.getParent());
             Files.createDirectory(root);
             var initial = invoke(pins, "provision", new Class<?>[]{List.class}, List.of(trial.ledger()));
             stage(plugin, root, trial);
