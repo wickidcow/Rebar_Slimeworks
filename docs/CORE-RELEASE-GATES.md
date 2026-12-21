@@ -139,3 +139,7 @@ The [charged dispenser explosion check](coexistence.md#charged-dispenser-explosi
 ### Coexistence hopper checks, December 21, 2026
 
 The [hopper lookup and chunk reload trial](coexistence.md#hopper-lookup-and-chunk-reload) covers block hopper pulls and cross-chunk pushes with Paper move events enabled and suppressed. The suppressed case also checks natural unload and return of both chunks together. Keep independent chunk saves, successful portable transfers, minecarts, third-party inventory access and sustained hopper density under load open. This preview result does not qualify the Core integration build.
+
+### Coexistence hold, December 21, 2026
+
+The [two-client save-order and load tests](coexistence.md#two-client-save-order-and-load-tests) block even staff testing on AlbionMC. The charged dispenser rejected both concurrent client swaps. After discharge the peer could withdraw eight glass. Saving the player alone restored sixteen total, while saving the world alone restored zero. Preserve these negative controls. Require exact ownership after both save orders, deposits, withdrawals, repeated restarts and interrupted transfers before approving this path. Active and idle tick spikes also require a dedicated load investigation.

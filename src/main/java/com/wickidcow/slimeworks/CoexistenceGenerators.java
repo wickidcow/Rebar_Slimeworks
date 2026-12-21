@@ -64,7 +64,12 @@ final class CoexistenceGenerators implements Listener {
 
     String toggle(Player player, Block top) {
         var p = new Point(top.getX(), top.getY(), top.getZ());
-        if (active.remove(p) != null) return "Generator stopped";
+        var running = active.get(p);
+        if (running != null) {
+            if (running.owner.get() != player) return "Generator in use by another tester";
+            active.remove(p);
+            return "Generator stopped";
+        }
         if (active.size() >= 32) return "Generator limit reached";
         var grid = trace(top.getWorld(), p);
         if (grid == null || !machines.enabled(grid.machine(), player) || !grid.funded(worldId)) return "Check copper connections and chunk boundaries";
@@ -104,7 +109,9 @@ final class CoexistenceGenerators implements Listener {
             Block bottom = top.getRelative(BlockFace.DOWN);
             if (!(bottom.getState() instanceof Dispenser d) || !entry.inventory.equals(d.getInventory())) return;
             if (d.getInventory().getViewers().isEmpty()) {
-                if (!CoexistenceMachines.usable(bottom) || !entry.grid.funded(worldId)
+                // The identical immutable grid already passed the routing check at activation.
+                // GridWorkshop still reserves actual fuel and charge from a fresh snapshot.
+                if (!CoexistenceMachines.usable(bottom)
                         || !machines.automatic(bottom, entry.grid)) return;
             }
             active.put(p, new Entry(entry.owner, entry.grid, entry.inventory, now));

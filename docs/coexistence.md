@@ -1,5 +1,7 @@
 # Testing Slimeworks alongside Slimefun Legacy
 
+**AlbionMC hold, December 21, 2026.** A completed output withdrawal can still duplicate or lose items if only one side of the transfer persists. See the [two-client results](#two-client-save-order-and-load-tests). Do not grant access on a production server.
+
 Use a disposable copy of the server and a new world. Back up all worlds, player profiles and plugin databases together. Disconnect production services, shops, remote storage and economy sync. Keep non-testers out with Multiverse access permissions. Rebar and Slimefun addons still load server-wide.
 
 ## Setup
@@ -63,7 +65,7 @@ Disabled items remain registered and can be moved into storage. The checks cover
 1. Use an ordinary dispenser with a coal block directly on top. Keep it isolated from redstone, hoppers and third-party storage.
 2. Run a horizontal line of **waxed copper blocks** from the coal block. End it with one of the blocks below at the same height. Branches can feed up to four units of the same type. Keep the entire network within 24 blocks total, including the single source, cables and machines. The wiring can cross chunk boundaries. All traversed chunks and checked neighbors must already be loaded. Keep endpoint inventories empty.
 3. Load the generator dispenser with the ingredients and one coal per endpoint per batch. A furnace needs two sand or two cobblestone. For two furnaces and two batches, use four coal and eight sand. Expect eight glass. Sand takes priority when both recipes have enough input.
-4. In Survival, sneak and right-click the coal block with an empty main hand. Repeat to stop. Each endpoint costs 10 SW-EU per batch. All units must be funded together. Opening the dispenser pauses processing. Missing inputs or blocked output leave the batch unpaid. Collect output from the same dispenser. Outputs that match another recipe can be processed again on later cycles, so supply only the energy you intend to spend.
+4. In Survival, sneak and right-click the coal block with an empty main hand. Repeat to stop. Each endpoint costs 10 SW-EU per batch. All units must be funded together. Opening the dispenser pauses processing. Missing inputs or blocked output leave the batch unpaid. Collect output from the same dispenser only after the capacitor is empty. Outputs that match another recipe can be processed again on later cycles, so supply only the energy you intend to spend.
 
 | Endpoint | Powered machine | Inputs |
 |---|---|---|
@@ -82,15 +84,17 @@ A random batch rolls once for all matching endpoints after checking space for ev
 
 ### Discharge before removing a capacitor
 
-Set `capacitors: true` in the world config. Put **one** native capacitor in the bottom-right slot of the generator dispenser. Leave only plain coal in the other slots and arm a connected furnace network to charge. Each cycle consumes one coal for 10 SW-EU until full. To discharge, replace spare fuel with ingredients. Stored energy is spent first, then coal covers the balance. A full capacitor never consumes extra coal for charging. A compressor can treat coal as an ingredient, so use a furnace for dedicated charging.
+Set `capacitors: true` in the world config. Put **one** native capacitor in the bottom-right slot of the generator dispenser. Leave only plain coal in the other slots and arm a connected furnace network to charge. Each cycle consumes one coal for 10 SW-EU until full. Load only the coal you intend to spend. Leave space for ingredients and output. To discharge, use a single viewer to add ingredients to empty slots. Stored energy is spent first, then coal covers the balance. A full capacitor never consumes extra coal for charging. A compressor can treat coal as an ingredient, so use a furnace for dedicated charging.
 
-Small, Medium, Big, Large, Carbonado-Edged and Energized capacitors hold 40, 80, 160, 320, 640 and 1,280 SW-EU respectively in this preview. The lore shows the stored charge. **Leave charged capacitors installed.** Remove spare coal and process enough inputs to spend the remaining charge. When empty, the capacitor returns to its original identity. Stop the generator before removing it. Do not place it as a head. Fuel, capacitor state, ingredients and results share a single dispenser update. The network never writes another chunk's inventory.
+Small, Medium, Big, Large, Carbonado-Edged and Energized capacitors hold 40, 80, 160, 320, 640 and 1,280 SW-EU respectively in this preview. The lore shows the stored charge. **Leave charged capacitors installed.** Process enough inputs to spend the remaining charge. When empty, the capacitor returns to its original identity. Stop the generator before removing it. Do not place it as a head. Fuel, capacitor state, ingredients and results share a single dispenser update. The network never writes another chunk's inventory.
+
+While a charged or malformed capacitor remains inside, players cannot withdraw any stack from that dispenser. A sole viewer can still deposit ingredients. With multiple viewers the top inventory is read-only. Only the player who armed a running generator can stop it with the toggle. Do not overfill a charged dispenser. If production blocks and there is no room to supply the remaining inputs, stop and preserve the test data for review.
 
 A disconnected cable does not make transfers safe. In the configured world, the dispenser guard stays on after restart, disarming or switching off stations, including read-only coexistence mode. It refuses charged head swaps, drags, hopper move events, dispensing and player breaks of dispensers holding charge. A malformed charge marker also blocks movement. Paper hopper searches exclude the entire ordinary dispenser while it holds a charged or marked head, even when move events are disabled. This also stops hoppers from inserting ingredients or extracting unrelated products. A hopper holding such a head cannot feed an ordinary dispenser in this world. Block and entity explosions skip dispensers holding charge. In this preview world an oversized damage list (over 4,096 blocks or 64 dispenser entries), a foreign world target or an unloaded target cancels the entire block damage event, even if no charged item has been found. Keep hoppers and redstone away from the workshop. If charge cannot be spent, leave the dispenser intact for review. Never clear the marker or grant a replacement to resolve an ambiguous save.
 
 The generator runs only while its tester is online, eligible and within 32 blocks. Re-arm after a disconnect, world change, network change, chunk unload or restart. No elapsed cycles are replayed.
 
-A maximum of 32 generators share one queue. Each network waits at least 20 ticks. The queue processes at most one network per tick and pauses when Paper reports an average tick time of 45 ms or higher. No chunk tickets or missed-tick catch-up are used. The redstone guard applies only while the generator is armed.
+A maximum of 32 generators share one queue. Each network waits at least 20 ticks. The queue processes at most one network per tick and pauses when Paper reports an average tick time of 45 ms or higher. No chunk tickets or missed-tick catch-up are used. Dispensing is blocked while the generator is armed and while the dispenser contains a charge marker.
 
 ## Manual stations
 
@@ -188,3 +192,38 @@ The fixture moved the connected player away and confirmed both chunks were absen
 Seven boots and six forced stops passed with one headless protocol 777 client. The blocked output preserved eight sand and 40 SW-EU. After a kill at four glass and 20 SW-EU, restart recovered the saved six sand, two glass and 30 SW-EU. All three swaps were denied. The block and entity explosion checks passed. Both stale login transfers were vetoed and the gold and diamond profiles remained distinct. Paper reported 6.2, 3.8 and 15.7 ms average tick time at the player-only, world-only and flush checkpoints. These samples include startup and different trial lengths. They cannot establish a sustained TPS bound or isolate listener cost.
 
 The local Java 25 suite passed 631 tests. Python passed 23 with two optional pack tests skipped. The disposable test used loopback port 25988 instead of 25887 and a local test JAR with SHA-256 `682f0eec8eee3ad01dc0403a9ec3884dae1d7973a63049c40070c6f542df61b7`. No preview CI run or release qualification is implied. Qualify independent chunk saves, loot containers, minecarts, plugin replacements of search results, concurrent players, claims and dense hopper loads separately.
+
+## Two-client save-order and load tests
+
+December 21, 2026. **This preview is blocked for AlbionMC.** A player and a dispenser belong to different saves. After a legitimate withdrawal, a crash can leave either two owners or no owner of the same output. Do not try to fix this by clearing inventories, issuing automatic refunds or running repeated full-server saves.
+
+The [two-client fixture](../scripts/coexistence/README.md#two-client-load-and-transfer-test) used two headless protocol 777 clients on a disposable Paper 26.3 build 273 server, Java 25, Multiverse-Core 5.9.0 and Multiverse-Inventories 5.3.7. This local build used Rebar 0.47.0-26.3 with preloaded dependencies and its coroutine dependency resolved to the JVM artifact. Legacy 4.1.86 had the two world-exclusion classes from `431de6f` overlaid for the test. These are test binaries. The world was flat, view and simulation distances were three, hopper move events were disabled, and the JVM used three reported processors and a 1,500 MiB heap. The disposable Slimeworks JAR had SHA-256 `c035551923b701edd6226e23f1ce1e3946d64cb3c3acedd4d310e1ce019fb48d`.
+
+### Inventory evidence
+
+On `6415de5` two testers opened the same generator after disarming it. One tried to move the charged capacitor and the other withdrew two glass. Saving only the players restored two glass to the peer and two to the dispenser. Saving only the world restored zero glass to both. The new guard blocks withdrawals while charge remains, including ordinary products. The controller verified both denied clicks, both profiles, the unchanged capacitor with 30 SW-EU and the same six sand and two glass through player-only, world-only and full saves. It also rejected a second tester's attempt to toggle the first tester's active generator.
+
+The positive transfer control used the remaining 30 SW-EU to convert the last six sand. The peer pressed hotbar key 8 and took the entire eight-glass output. The server saved the pre-transfer checkpoint before permitting that click. The table shows the results after forcibly terminating the process following each selected post-transfer save. The independent-save checks started from copies of the loaded test checkpoint and ran the withdrawal and verification phases separately.
+
+| Persisted after withdrawal | Peer glass | Dispenser glass | Total expected | Result |
+| --- | ---: | ---: | ---: | --- |
+| Player and world | 8 | 0 | 8 | Conserved |
+| Player only | 8 | 8 | 8 | Duplicated |
+| World only | 0 | 0 | 8 | Lost |
+
+The new guard contains the charged-stock failure only. It provides no durable transaction across independent saves. The next gate is an ownership record that can distinguish the last persisted states on both sides, prevent access to an ambiguous transfer and reconcile once without speculative writes. Test deposits as well as withdrawals. Keep the independent-save assertions enabled.
+
+### Tick measurements
+
+Each run used 512 block hoppers under empty dispensers and the same two connected players. The fixture measured 480 idle-network ticks and 960 active ticks per run with Paper tick-end events. It armed networks through the internal toggle using the two actual players. The furnace inventory checks and number-key transfers used server-backed inventories. Each network occupied 24 blocks across a chunk boundary, with 19 cable blocks, one generator and four endpoints.
+
+| Run | Networks | TPS | Median ms | p95 ms | p99 ms | Max ms | Ticks over 50 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Idle | 20.00 | 2.22 | 6.43 | 63.40 | 164.82 | 6 of 480 |
+| 1 | 32 active | 20.01 | 2.60 | 7.84 | 63.20 | 139.25 | 14 of 960 |
+| 2 | Idle | 19.12 | 2.56 | 36.75 | 277.83 | 661.29 | 22 of 480 |
+| 2 | 32 active | 19.87 | 2.49 | 7.97 | 98.55 | 451.31 | 19 of 960 |
+
+Each active window counted 491,520 hopper searches and 941 network batches. Each network ran 29 or 30 times. The totals were 3,764 coal and 7,528 sand for 7,528 glass. The routing proposal runs at activation. Each cycle still compares the loaded topology with that same immutable layout and checks live fuel, charge and inventory before committing.
+
+These are short stress samples. The second idle window overlapped another local test process. Tick spikes occurred with and without active networks. No production TPS guarantee follows from these samples. Repeat on dedicated staging hardware with a longer soak, typical plugins, claims, real storage traffic and more players before qualifying a staff trial.

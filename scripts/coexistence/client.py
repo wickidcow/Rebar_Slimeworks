@@ -32,13 +32,18 @@ def number(stream):
     raise ValueError("invalid VarInt")
 
 
+PEER = "SWLabPeer"
+PEER_ID = uuid.UUID("ac53b321-a9f5-30cf-9f68-c560fbbfc429")
+
+
 def play(sock):
     def send(packet, data=b""):
         body = varint(packet) + data
         sock.sendall(varint(len(body)) + body)
 
     send(0, varint(777) + string(HOST) + struct.pack(">H", PORT) + varint(2))
-    send(0, string(PLAYER) + PLAYER_ID.bytes)
+    peer = sys.argv[2:] == ["peer"]
+    send(0, string(PEER if peer else PLAYER) + (PEER_ID if peer else PLAYER_ID).bytes)
     state = "login"
     opened = None
     with sock.makefile("rb") as stream:
@@ -75,9 +80,10 @@ def play(sock):
                 payload = io.BytesIO(body)
                 menu, revision = number(payload), number(payload)
                 if menu == opened and number(payload) == 45:
-                    # Number key 8 swaps raw slot 8 with hotbar index 7.
-                    # Expect cancellation, no changed slots and an empty cursor.
-                    send(18, varint(menu) + varint(revision) + struct.pack(">hB", 8, 7)
+                    # Peer attempts to take output while the first player takes the capacitor.
+                    slot = 1 if peer else 8
+                    # Send no predicted slot changes. The fixture checks authoritative state.
+                    send(18, varint(menu) + varint(revision) + struct.pack(">hB", slot, 7)
                          + varint(2) + varint(0) + bytes([0]))
                     opened = None  # Never repeat on resync.
             elif packet == 45:

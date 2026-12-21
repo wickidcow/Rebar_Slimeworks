@@ -41,3 +41,20 @@ Bukkit prepares the menus, marker stacks and teleports. One headless protocol 77
 5. Check both profiles and a round trip. Require `RECOVER PASS` and clean shutdown.
 
 The runner requires a stale login veto during both travel recoveries. Repeat if it misses the timing window. The save-order tests check refusal before ownership changes. They cannot certify a successful portable handoff, arbitrary storage write timing, a power cut, concurrent users or server capacity.
+
+## Two-client load and transfer test
+
+For this separate mode, add `SWLabPeer` with offline UUID `ac53b321-a9f5-30cf-9f68-c560fbbfc429` after `SWLabPlayer` in the allowlist. Prepare both accounts in the control world as above. Keep both profiles free of glass. The flat lab needs open air at x=2–30, y=88–152, z=1–12. Use an otherwise empty area. The two-client fixture places blocks throughout that volume. The run reported in the coexistence notes used Paper's `hopper.disable-move-event: true` throughout this mode. The original one-client mode still requires the normal default of false.
+
+```sh
+python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo
+python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo --save player
+python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo --save world
+```
+
+Each command uses a fresh copy. Run one at a time and capture stdout. The two extra save orders are regression checks for known failures. A conservation assertion failure blocks rollout. Never use the fixture's forced saves or server kills on a real server.
+
+1. Two clients join the control world and cross into the lab. Bukkit supplies per-player markers. The fixture uses the plugin's internal toggle with the connected players to arm 32 networks across x=15/16. Each has a generator, 19 cable blocks and four furnace endpoints. The second player tries to stop the first player's network. The fixture measures Paper tick durations for 480 ticks with 512 hoppers and idle networks, then 960 ticks with the same hoppers and active networks. It verifies fuel, input, output, scheduling fairness and the one-batch-per-tick ceiling, then flushes and terminates the process.
+2. On three more boots both clients open a separate partially discharged generator. The first tries a number-key swap on the capacitor and the second tries the same on the glass. Require both denials, unchanged stock and distinct player markers. Save only players, only the world and then both, killing the child after each save. Recheck inventory on the following boot.
+3. On the fifth boot the clients leave and return. The peer runs the remaining 30 SW-EU through the furnace. Save both owners before the transfer. The peer then withdraws eight glass using a real number-key packet. Require an empty dispenser apart from the original depleted capacitor, and eight glass in the peer's hotbar. The selected save mode controls which data reaches disk after this withdrawal and before termination.
+4. The last boot requires exactly eight glass in total and the expected recipient. Verify the empty capacitor, the other machines and both players' separate inventories, armor, offhands and ender chests after another round trip. A successful coordinated flush alone cannot qualify the independent save cases.

@@ -44,6 +44,7 @@ final class ChargedCapacitorGuard implements Listener {
     private static boolean containsCharge(Inventory inventory) {
         int size = inventory.getSize();
         if (size > 9) return true; // Unexpected replacement for a five- or nine-slot container.
+        if (inventory.isEmpty()) return false;
         for (int i = 0; i < size; i++) {
             if (carriesCharge(inventory.getItem(i))) return true;
         }
@@ -54,11 +55,25 @@ final class ChargedCapacitorGuard implements Listener {
     public void click(InventoryClickEvent event) {
         var top = event.getView().getTopInventory();
         if (!dispenser(top)) return;
+        // A charged batch and its ordinary output have the same save owner.
+        // A second viewer must not change it. A sole viewer may still supply ingredients.
+        if (containsCharge(top)) {
+            boolean topSlot = event.getRawSlot() >= 0 && event.getRawSlot() < top.getSize();
+            boolean deposit = switch (event.getAction()) {
+                case PLACE_ALL, PLACE_ONE, PLACE_SOME -> true;
+                default -> false;
+            };
+            if ((topSlot && !deposit) || event.getAction() == InventoryAction.COLLECT_TO_CURSOR
+                    || (top.getViewers().size() > 1 && (topSlot
+                    || event.getAction() == InventoryAction.MOVE_TO_OTHER_INVENTORY))) {
+                event.setCancelled(true);
+                return;
+            }
+        }
         var bag = event.getWhoClicked().getInventory();
         if (carriesCharge(event.getCurrentItem()) || carriesCharge(event.getCursor())
                 || (event.getHotbarButton() >= 0 && carriesCharge(bag.getItem(event.getHotbarButton())))
-                || (event.getClick() == ClickType.SWAP_OFFHAND && carriesCharge(bag.getItemInOffHand()))
-                || (event.getAction() == InventoryAction.COLLECT_TO_CURSOR && containsCharge(top))) {
+                || (event.getClick() == ClickType.SWAP_OFFHAND && carriesCharge(bag.getItemInOffHand()))) {
             event.setCancelled(true);
         }
     }
@@ -68,7 +83,8 @@ final class ChargedCapacitorGuard implements Listener {
         var top = event.getView().getTopInventory();
         if (!dispenser(top)) return;
         for (int i = 0; i < 9; i++) {
-            if (event.getRawSlots().contains(i) && (carriesCharge(event.getOldCursor())
+            if (event.getRawSlots().contains(i) && ((top.getViewers().size() > 1 && containsCharge(top))
+                    || carriesCharge(event.getOldCursor())
                     || carriesCharge(top.getItem(i)) || carriesCharge(event.getNewItems().get(i)))) {
                 event.setCancelled(true);
                 return;
@@ -103,7 +119,8 @@ final class ChargedCapacitorGuard implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void move(InventoryMoveItemEvent event) {
-        if ((dispenser(event.getSource()) || dispenser(event.getDestination())) && carriesCharge(event.getItem()))
+        if ((dispenser(event.getSource()) && (containsCharge(event.getSource()) || carriesCharge(event.getItem())))
+                || (dispenser(event.getDestination()) && carriesCharge(event.getItem())))
             event.setCancelled(true);
     }
 
@@ -111,7 +128,7 @@ final class ChargedCapacitorGuard implements Listener {
     public void dispense(BlockDispenseEvent event) {
         var block = event.getBlock();
         if (block.getType() == Material.DISPENSER && world.equals(block.getWorld().getUID())
-                && carriesCharge(event.getItem())) event.setCancelled(true);
+                && (carriesCharge(event.getItem()) || holdsCharge(block))) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
