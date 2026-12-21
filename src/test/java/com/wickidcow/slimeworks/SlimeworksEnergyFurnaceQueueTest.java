@@ -486,8 +486,10 @@ class SlimeworksEnergyFurnaceQueueTest {
         var gate = new CyclicBarrier(2);
         var attempts = new ArrayList<FutureTask<SlimeworksEnergyFurnaceJournal>>();
         for (var step : List.of(Phase.DELIVERING, Phase.RUNNING)) {
+            // Opening also takes a nonblocking lock. Acquire the leases sequentially
+            // so the contenders race only on the compare-and-append operation.
+            var lease = worker(() -> open(pair, Phase.PAID));
             var attempt = new FutureTask<SlimeworksEnergyFurnaceJournal>(() -> {
-                var lease = open(pair, Phase.PAID);
                 gate.await(5, TimeUnit.SECONDS);
                 try {
                     return lease.advance(pair.credit, step);
@@ -496,8 +498,8 @@ class SlimeworksEnergyFurnaceQueueTest {
                 }
             });
             attempts.add(attempt);
-            Thread.startVirtualThread(attempt);
         }
+        attempts.forEach(Thread::startVirtualThread);
         var delivery = attempts.get(0).get(10, TimeUnit.SECONDS);
         var batch = attempts.get(1).get(10, TimeUnit.SECONDS);
         assertNotEquals(delivery == null, batch == null);
