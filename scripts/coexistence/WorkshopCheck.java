@@ -1,17 +1,24 @@
 package check;
 
 import com.wickidcow.slimeworks.SlimeworksItems;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import org.bukkit.Bukkit;
+import org.bukkit.ExplosionResult;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.block.Dispenser;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.Inventory;
@@ -26,6 +33,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
     private Inventory source;
     private String phase;
     private int attempts;
+    private String blastSource;
 
     @Override public void onEnable() {
         phase = System.getProperty("sw.fixture");
@@ -162,6 +170,59 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         });
     }
 
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void blockBlast(BlockExplodeEvent event) {
+        observeBlast("block", event.blockList());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void entityBlast(EntityExplodeEvent event) {
+        observeBlast("entity", event.blockList());
+    }
+
+    private void observeBlast(String kind, List<Block> targets) {
+        if (lab != null && targets.contains(lab.getBlockAt(15, 108, 8))) blastSource = kind;
+    }
+
+    // Synthetic event boundaries only. The live world blasts below must
+    // independently include the real charged dispenser in their target lists.
+    private void checkBlastBounds(Block carrier, Block ordinary) {
+        var blocks = new ArrayList<>(Collections.nCopies(4096, ordinary));
+        blocks.set(0, carrier);
+        var limit = new BlockExplodeEvent(ordinary, ordinary.getState(), blocks, 1, ExplosionResult.DESTROY);
+        check(limit.callEvent() && blocks.size() == 4095 && !blocks.contains(carrier), "blast bound");
+        blocks.add(carrier);
+        blocks.add(ordinary);
+        var large = new BlockExplodeEvent(ordinary, ordinary.getState(), blocks, 1, ExplosionResult.DESTROY);
+        check(!large.callEvent() && blocks.size() == 4097, "oversized blast");
+        var dense = new ArrayList<>(Collections.nCopies(65, carrier));
+        var many = new EntityExplodeEvent(player, carrier.getLocation(), dense, 1, ExplosionResult.DESTROY);
+        check(!many.callEvent() && dense.size() == 65, "too many dispenser checks");
+        var remote = lab.getBlockAt(-16001, 108, 8);
+        check(!lab.isChunkLoaded(-1001, 0), "test chunk already loaded");
+        var absent = new ArrayList<>(List.of(carrier, remote));
+        var unloaded = new EntityExplodeEvent(player, carrier.getLocation(), absent, 1, ExplosionResult.DESTROY);
+        check(!unloaded.callEvent() && absent.size() == 2 && !lab.isChunkLoaded(-1001, 0), "unloaded blast");
+        getLogger().info("BLAST BOUNDS PASS");
+    }
+
+    private void checkBlast(ItemStack[] snapshot, boolean entity) {
+        var carrier = lab.getBlockAt(15, 108, 8);
+        var controlBlock = lab.getBlockAt(16, 108, 8);
+        controlBlock.setType(Material.GLASS, false);
+        if (!entity) checkBlastBounds(carrier, controlBlock);
+        blastSource = null;
+        warp(lab, 4.5);
+        check(lab.createExplosion(carrier.getLocation().add(0.5, 0.5, 0.5), 4.0f,
+                false, true, entity ? player : null), "explosion cancelled");
+        check((entity ? "entity" : "block").equals(blastSource), "carrier missing from blast " + blastSource);
+        check(controlBlock.getType().isAir(), "ordinary block protected");
+        check(carrier.getState() instanceof Dispenser saved
+                && Arrays.equals(snapshot, saved.getInventory().getContents()), "blast lost charged stock");
+        warp(lab, 14.5);
+        getLogger().info("BLAST PASS " + blastSource);
+    }
+
     private void attemptTransfer(ItemStack[] snapshot) {
         verify(Material.GOLD_INGOT);
         check(charge() > 0, "expected residual charge");
@@ -172,6 +233,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
                     && player.getInventory().getItem(7) == null && player.getItemOnCursor().isEmpty(),
                     "swap changed ownership or never arrived");
             player.closeInventory();
+            if (phase.equals("world") || phase.equals("flush")) checkBlast(snapshot, phase.equals("flush"));
             switch (phase) {
                 case "player" -> player.saveData();
                 case "world" -> lab.save();

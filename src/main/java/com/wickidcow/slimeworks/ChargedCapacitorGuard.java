@@ -1,13 +1,18 @@
 package com.wickidcow.slimeworks;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import org.bukkit.Material;
+import org.bukkit.block.Block;
 import org.bukkit.block.Dispenser;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -20,6 +25,8 @@ import static com.wickidcow.slimeworks.GridWorkshop.carriesCharge;
 
 /** Keep charge on one save owner even after disarming, disconnecting or restarting. */
 final class ChargedCapacitorGuard implements Listener {
+    private static final int MAX_BLAST_BLOCKS = 4096;
+    private static final int MAX_BLAST_DISPENSERS = 64;
     private final UUID world;
 
     ChargedCapacitorGuard(UUID world) {
@@ -81,8 +88,44 @@ final class ChargedCapacitorGuard implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void breakDispenser(BlockBreakEvent event) {
         var block = event.getBlock();
-        if (block.getType() == Material.DISPENSER && world.equals(block.getWorld().getUID())
-                && block.getState(false) instanceof Dispenser tile && tile.getLootTable() == null
-                && containsCharge(tile.getInventory())) event.setCancelled(true);
+        if (world.equals(block.getWorld().getUID()) && block.getType() == Material.DISPENSER
+                && holdsCharge(block)) event.setCancelled(true);
+    }
+
+    private static boolean holdsCharge(Block block) {
+        return block.getState(false) instanceof Dispenser tile && tile.getLootTable() == null
+                && containsCharge(tile.getInventory());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void blockExplosion(BlockExplodeEvent event) {
+        if (!world.equals(event.getBlock().getWorld().getUID())) return;
+        event.setCancelled(true);
+        if (protect(event.blockList())) event.setCancelled(false);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void entityExplosion(EntityExplodeEvent event) {
+        if (!world.equals(event.getLocation().getWorld().getUID())) return;
+        event.setCancelled(true);
+        if (protect(event.blockList())) event.setCancelled(false);
+    }
+
+    // Paper drops container contents without a player break. Examine only the
+    // supplied targets and never leave a partially reviewed blast enabled.
+    private boolean protect(List<Block> targets) {
+        if (targets.size() > MAX_BLAST_BLOCKS) return false;
+        int dispensers = 0;
+        var keep = new HashSet<Block>();
+        for (Block block : targets) {
+            var level = block.getWorld();
+            if (!world.equals(level.getUID()) || !level.isChunkLoaded(block.getX() >> 4, block.getZ() >> 4))
+                return false;
+            if (block.getType() != Material.DISPENSER) continue;
+            if (++dispensers > MAX_BLAST_DISPENSERS) return false;
+            if (holdsCharge(block)) keep.add(block);
+        }
+        if (!keep.isEmpty()) targets.removeIf(keep::contains);
+        return true;
     }
 }

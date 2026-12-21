@@ -1,10 +1,10 @@
 # Connected recovery fixture
 
-Run only in an isolated environment with no production data or connected external services. The controller starts seven Paper processes in sequence from one temporary copy. It kills its own child JVM six times and removes the copy after the run. The test plugin changes blocks, player data and inventories in that copy. Never install it on a server used by players.
+Run only in an isolated environment with no production data or connected external services. The controller starts seven Paper processes in sequence from one temporary copy. It kills its own child JVM six times and removes the copy after the run. The test plugin changes blocks, player data and inventories in that copy. It also triggers two strength-four explosions near the chunk boundary. Never install it on a server used by players.
 
 ## Prepare a disposable seed
 
-Use Java 25, Python 3, Paper 26.3 build 273 as `paper.jar`, Rebar 0.47.0-26.3, Multiverse-Core 5.9.0, Multiverse-Inventories 5.3.7 and a Legacy build with world exclusion. Use a pre-initialized server with only these plugins and Slimeworks. Complete the [coexistence setup](../../docs/coexistence.md) with a flat primary world named `slimeworks`, an isolated group for that world and a separate default group containing `slimeworks_nether`. Use all inventory shares. Disable bypass, game mode sharing and apply-playerdata-on-join. Use the default listener priorities. Keep x=10..17, y=106..112 at z=8 clear in both worlds. Leave Paper hopper move events enabled with the normal eight-tick transfer delay.
+Use Java 25, Python 3, Paper 26.3 build 273 as `paper.jar`, Rebar 0.47.0-26.3, Multiverse-Core 5.9.0, Multiverse-Inventories 5.3.7 and a Legacy build with world exclusion. Use a pre-initialized server with only these plugins and Slimeworks. Complete the [coexistence setup](../../docs/coexistence.md) with a flat primary world named `slimeworks`, an isolated group for that world and a separate default group containing `slimeworks_nether`. Use all inventory shares. Disable bypass, game mode sharing and apply-playerdata-on-join. Use the default listener priorities. Keep a clear area at least 12 blocks around x=15, y=108, z=8 in both worlds. The fixture also expects chunk (-1001, 0) to be unloaded. Leave Paper hopper move events enabled with the normal eight-tick transfer delay.
 
 Use only loopback on an isolated machine. The test client speaks protocol 777 without authentication or compression. Set the disposable seed's server properties as follows.
 
@@ -32,6 +32,7 @@ Bukkit prepares the menus, marker stacks and teleports. One headless protocol 77
 
 1. Charge to 40 SW-EU with four coal. A full dispenser must hold all eight sand and the same charge for 24 ticks. Remove the filler, save a partial batch, allow more work and kill the JVM.
 2. On the next three boots check the saved material and energy balance, an empty player destination and a disarmed generator. Disconnect the cable. Open the dispenser and try one swap from slot 8 to hotbar index 7. Require cancellation, exact source contents and an empty destination and cursor before each crash. Save the player alone, the world alone, then both in successive trials. Look for three `SWAP BLOCKED` lines. The first trial also requires `HOPPER PASS` from a separate dispenser with a plain head and a head carrying an invalid charge marker.
+   Before the world save and the full flush, the fixture triggers a Paper explosion at the dispenser. Require `BLAST PASS block` and `BLAST PASS entity`. Each check must observe the dispenser in the initial damage list, the adjacent glass block destroyed and the exact inventory still in place. `BLAST BOUNDS PASS` covers separate synthetic event lists, including an unloaded target.
 3. Recheck the flushed checkpoint, reject a changed arrival receipt and stop abruptly after leaving the test world.
 4. Verify the test profile and then the control profile. Kill Paper after a return trip from a saved control checkpoint.
 5. Check both profiles and a round trip. Require `RECOVER PASS` and clean shutdown.
