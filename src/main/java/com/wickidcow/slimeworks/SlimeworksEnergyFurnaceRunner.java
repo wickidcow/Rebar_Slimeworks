@@ -13,11 +13,13 @@ import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -67,12 +69,32 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
         if (source == null || !PoweredFurnaceBatch.pair(credit, source, load)
                 || !installed(source) || !installed(load)) return null;
         var pair = new Layout(Position.of(source), Position.of(load));
-        if (enrolled != null) {
-            var existing = enrolled.protections.get(pair);
-            // No unregister/register gap, including on failed or repeated enrollment.
-            if (existing != null) return enrolled.queue.enroll(credit) ? existing : null;
-        }
+        if (enrolled != null && enrolled.protections.containsKey(pair)) return null;
         return attach(plugin, pair, new PoweredMachineLifecycleGuard(source, load), queue -> queue.enroll(credit));
+    }
+
+    // Leave the original guard in place on every outcome. The live reader
+    // authenticates both installations, stock, permissions and the boundary.
+    static PoweredMachineLifecycleGuard resume(JavaPlugin plugin, Credit credit,
+            SlimeworksEnergyPins.FurnaceHold hold, Supplier<String> chunkPin, SlimeworksEnergyTileReader reader,
+            LongSupplier revision, Supplier<SlimeworksEnergyFuel.Debit> persisted) {
+        if (!accepts(plugin) || enrolled == null || credit == null || hold == null || reader == null) return null;
+        var plan = credit.debit().plan();
+        var nodes = plan.before().nodes();
+        if (nodes.size() != 2) return null;
+        var source = nodes.get(plan.input().generator());
+        var load = nodes.values().stream().filter(n -> n.kind() == Kind.CONSUMER).findFirst().orElse(null);
+        if (source == null || load == null) return null;
+        var pair = new Layout(Position.of(source), Position.of(load));
+        var owner = enrolled;
+        var guard = owner.protections.get(pair);
+        if (guard == null) return null;
+        try {
+            var physical = reader.savedCoal(credit.debit(), revision, persisted);
+            return owner.queue.resume(credit, hold, chunkPin, physical) ? guard : null;
+        } catch (IOException | RuntimeException unavailable) {
+            return null;
+        }
     }
 
     private static PoweredMachineLifecycleGuard attach(JavaPlugin plugin, Layout pair,

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -95,7 +96,7 @@ class SlimeworksEnergyFurnaceQueueTest {
             return ElectricFurnace.Evidence.INPUT_PRESENT;
         }
 
-        void pay() throws Exception {
+        void reserveTransfer() throws Exception {
             var before = state();
             worker(() -> pins.provision(List.of(before)));
             try (var index = new SlimeworksEnergyIndex(); var store = SlimeworksEnergyStore.create(checkpoints, before)) {
@@ -113,6 +114,15 @@ class SlimeworksEnergyFurnaceQueueTest {
                 reserved = worker(() -> pins.reservePostedTransfer(request));
                 original = Files.readAllBytes(reserved.file());
             }
+        }
+
+        void pay() throws Exception {
+            reserveTransfer();
+            finishPayment();
+        }
+
+        void finishPayment() throws Exception {
+            var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit);
             try (var index = worker(() -> pins.recoverReviewedFuel(pins.current(), checkpoints, receipts))) {
                 var request = index.prepareFurnace(1, credit, ElectricFurnace.Recipe.GLASS, this).orElseThrow();
                 paid = worker(() -> pins.debitFurnace(request, root)).pin();
@@ -165,7 +175,8 @@ class SlimeworksEnergyFurnaceQueueTest {
     @Test
     void preloadedAddressesDenyWorkAndShareTheFourPairBudget() throws Exception {
         var pair = new Pair(2);
-        pair.pay();
+        pair.reserveTransfer();
+        var hold = worker(() -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch, pair.reserved.sha256()));
         try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
             assertTrue(queue.reserve(layout(2)));
             assertFalse(queue.canSubmit(pair.credit));
@@ -185,13 +196,98 @@ class SlimeworksEnergyFurnaceQueueTest {
             assertTrue(queue.reserve(layout(11)));
             assertFalse(queue.reserve(layout(18)));
             assertFalse(queue.enroll(new Pair(18).expected()));
-            assertTrue(queue.enroll(pair.credit));
+            assertFalse(queue.enroll(pair.credit));
+            assertTrue(queue.resume(pair.credit, hold, pair.reserved::sha256, pair));
             assertTrue(queue.canSubmit(pair.credit));
             assertFalse(worker(() -> queue.canSubmit(pair.credit)));
             assertFalse(queue.enroll(pair.credit));
             assertFalse(queue.reserve(layout(18)));
+            pair.finishPayment();
             assertTrue(pair.start(queue, new ArrayList<>()));
         }
+    }
+
+    @Test
+    void onlyAnExactLiveMatchCanLiftStartupDenial() throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        var pin = pair.reserved.sha256();
+        var hold = worker(() -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch, pin));
+        var replacement = new Pair(2);
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertFalse(queue.resume(pair.credit, hold, () -> fail("Unexpected physical review"), pair));
+            assertTrue(queue.reserve(layout(2)));
+            assertFalse(worker(() -> queue.resume(pair.credit, hold, () -> pin, pair)));
+            assertFalse(queue.resume(pair.credit, null, () -> pin, pair));
+            assertFalse(queue.resume(pair.credit, hold, () -> null, pair));
+            assertFalse(queue.resume(replacement.expected(), hold, () -> pin, replacement));
+            assertFalse(queue.resume(pair.credit, hold, () -> pin, replacement));
+            var debit = pair.saved;
+            pair.saved = null;
+            assertFalse(queue.resume(pair.credit, hold, () -> pin, pair));
+            pair.saved = debit;
+            var observations = new ArrayDeque<>(List.of(pin, pin, "changed"));
+            assertFalse(queue.resume(pair.credit, hold, observations::remove, pair));
+            assertTrue(observations.isEmpty());
+            assertFalse(queue.enroll(replacement.expected()));
+            assertFalse(queue.canSubmit(pair.credit));
+            assertTrue(queue.idle());
+            assertTrue(reads.isEmpty());
+            assertTrue(queue.resume(pair.credit, hold, () -> pin, pair));
+            assertFalse(queue.resume(pair.credit, hold, () -> fail("Unexpected physical review"), pair));
+            var receipts = List.<SlimeworksEnergyFuel.Evidence>of(pair.credit);
+            assertFalse(queue.recover(pair.pins, root, receipts, pair.credit, root,
+                    () -> fail("Wrong checkpoints reached capture"), result -> fail()));
+            assertFalse(queue.recover(replacement.pins, pair.checkpoints, receipts, pair.credit, root,
+                    () -> fail("Wrong authority reached capture"), result -> fail()));
+            assertArrayEquals(pair.original, Files.readAllBytes(pair.reserved.file()));
+        }
+    }
+
+    @Test
+    void unavailableOrReentrantChecksNeverReleaseThePendingAddresses() throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        var pin = pair.reserved.sha256();
+        var hold = worker(() -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch, pin));
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.reserve(layout(2)));
+            var pins = new ArrayDeque<>(List.of(pin, pin));
+            assertFalse(queue.resume(pair.credit, hold, pins::remove, pair));
+            assertTrue(pins.isEmpty());
+            assertFalse(queue.resume(pair.credit, hold, () -> {
+                assertFalse(queue.resume(pair.credit, hold, () -> pin, pair));
+                assertFalse(queue.reserve(layout(6)));
+                return "stale";
+            }, pair));
+            assertFalse(queue.reserve(layout(2)));
+            assertFalse(queue.resume(pair.credit, hold, () -> {
+                queue.close();
+                return pin;
+            }, pair));
+            assertFalse(queue.canSubmit(pair.credit));
+            assertTrue(reads.isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pin", "epoch", "stage", "mirror", "paid"})
+    void restartRequiresTheOwnersUnpaidReservation(String fault) throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        if (fault.equals("paid")) pair.finishPayment();
+        if (fault.equals("stage")) Files.createFile(pair.pins.directory().resolve("next.swr"));
+        if (fault.equals("mirror")) Files.write(pair.checkpoints.resolve(pair.epoch + ".pending"), new byte[]{1});
+        var epoch = fault.equals("epoch") ? UUID.randomUUID() : pair.epoch;
+        var pin = switch (fault) {
+            case "paid" -> pair.paid.sha256();
+            case "pin" -> "0".repeat(64);
+            default -> pair.reserved.sha256();
+        };
+        assertThrows(IllegalStateException.class, () -> pair.pins.furnaceHold(pair.checkpoints, epoch, pin));
+        var image = Files.readAllBytes(pair.reserved.file());
+        worker(() -> assertThrows(IOException.class, () -> pair.pins.furnaceHold(pair.checkpoints, epoch, pin)));
+        assertArrayEquals(image, Files.readAllBytes(pair.reserved.file()));
     }
 
     @Test

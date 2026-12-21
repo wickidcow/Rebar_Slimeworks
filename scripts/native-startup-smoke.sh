@@ -286,7 +286,8 @@ test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 buffer=plugins/SlimeworksNativeChecks
 test "$(wc -c < "$buffer/buffer-witness")" -eq 64
 test "$(wc -c < "$buffer/buffer-reservation")" -eq 64
-sha256sum "$buffer/buffer-reservation" "$buffer/buffer-witness" "$buffer"/buffer-owners/* "$buffer"/buffer-receipts/* > buffer.sha256
+test "$(wc -c < "$buffer/furnace-reservation")" -eq 100
+sha256sum "$buffer/furnace-reservation" "$buffer/buffer-reservation" "$buffer/buffer-witness" "$buffer"/buffer-owners/* "$buffer"/buffer-receipts/* > buffer.sha256
 cp config/paper-world-defaults.yml buffer-defaults.yml
 sed -i 's/^  disable-move-event: false$/  disable-move-event: true/' config/paper-world-defaults.yml
 grep -Fx '  disable-move-event: true' config/paper-world-defaults.yml
@@ -309,6 +310,7 @@ grep -F 'SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_PRELOAD_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_EARLY_HOPPER_PASS control=2' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_BEFORE_STORAGE_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_HOLD_PASS coal=3 admissions=1' server.log
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_PRELOAD_PASS coal=3 control=2' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_STOCK_PASS carriers=3 coal=3' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_HOPPER_PASS control=2' server.log

@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -54,6 +55,81 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         });
     }
 
+    // Inspect only declared carriers and their immediate faces, even when a
+    // reader reports an unexpected connection beyond the protected footprint.
+    private static SlimeworksEnergyTopology.Reader restricted(SlimeworksEnergyFuel.SavedOwner owner,
+            Set<SlimeworksEnergyTopology.Position> sites) {
+        return new SlimeworksEnergyTopology.Reader() {
+            @Override public long revision() { return owner.revision(); }
+
+            @Override public SlimeworksEnergyTopology.Probe probe(SlimeworksEnergyTopology.Position pos) {
+                var found = owner.probe(pos);
+                if (!sites.contains(pos) && found.presence() != SlimeworksEnergyTopology.Presence.EMPTY)
+                    return SlimeworksEnergyTopology.Probe.unknown();
+                return found;
+            }
+        };
+    }
+
+    /** Read-only evidence for a reserved, still empty furnace. Never a payment or a writer claim. */
+    static final class FurnaceHold {
+        private final SlimeworksEnergyPins authority;
+        private final Path checkpoints;
+        private final String digest;
+        private final SlimeworksEnergyFuel.Credit receipt;
+        private final Set<SlimeworksEnergyTopology.Position> sites;
+
+        private FurnaceHold(SlimeworksEnergyPins authority, Path checkpoints, String digest,
+                            SlimeworksEnergyFuel.Credit receipt) {
+            this.authority = authority;
+            this.checkpoints = checkpoints;
+            this.digest = digest;
+            this.receipt = receipt;
+            sites = receipt.debit().plan().before().nodes().values().stream()
+                    .map(SlimeworksEnergyTopology.Position::of).collect(Collectors.toUnmodifiableSet());
+        }
+
+        boolean belongsTo(SlimeworksEnergyPins pins, Path directory) {
+            return authority.equals(pins) && checkpoints.equals(directory.toAbsolutePath());
+        }
+
+        boolean matches(SlimeworksEnergyFuel.Credit saved, Supplier<String> chunkPin,
+                        SlimeworksEnergyFuel.SavedOwner physical) {
+            if (Thread.currentThread() != authority.owner || !receipt.equals(saved)
+                    || chunkPin == null || physical == null) return false;
+            var debit = receipt.debit();
+            return debit.plan().matchesSaved(debit, restricted(physical, sites), physical,
+                    () -> digest.equals(chunkPin.get()));
+        }
+    }
+
+    // The owner retained this epoch and digest at reservation. Reconstruct neither
+    // from the world nor from the current pin. No admission for a staged transition.
+    FurnaceHold furnaceHold(Path checkpoints, UUID epoch, String expectedDigest) throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.sha256().equals(expectedDigest)) throw new IOException("Unexpected furnace pin");
+            var entries = current.read();
+            var target = entries.stream().filter(entry -> entry.epoch().equals(epoch)).findFirst()
+                    .orElseThrow(() -> new IOException("Unknown furnace component"));
+            if (target.allocation() == null || target.allocation().settled())
+                throw new IOException("Expected an unpaid furnace reservation");
+            var recovered = SlimeworksEnergyStore.quarantineComponents(checkpoints, current);
+            SlimeworksEnergyIndex.verifyIndependentOwners(recovered.stream()
+                    .map(component -> component.footprint().before()).toList());
+            for (var component : recovered) {
+                if (!(component.fuel() instanceof SlimeworksEnergyFuel.Credit credit)) continue;
+                var plan = credit.debit().plan();
+                if (!plan.before().componentEpoch().equals(epoch)) continue;
+                var load = ElectricFurnace.consumer(credit, target.verifyPosting(credit));
+                var source = plan.before().nodes().get(plan.input().generator());
+                if (load == null || !PoweredFurnaceBatch.pair(credit, source, load)) break;
+                return new FurnaceHold(this, checkpoints.toAbsolutePath(), expectedDigest, credit);
+            }
+            throw new IOException("Missing furnace pair or sealed reservation");
+        });
+    }
+
     /** Startup denial only. Withhold all payment and writable state, even after
      * the saved world independently corroborates the expected operation. */
     static final class StationaryHold {
@@ -78,16 +154,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                                 SlimeworksEnergyFuel.Credit saved, Function<SlimeworksEnergyStore.Chunk, String> readPin,
                                 SlimeworksEnergyFuel.SavedOwner owner) {
             if (owner == null || !matches(declared, savedPin, saved, readPin)) return false;
-            var bounded = new SlimeworksEnergyTopology.Reader() {
-                @Override public long revision() { return owner.revision(); }
-
-                @Override public SlimeworksEnergyTopology.Probe probe(SlimeworksEnergyTopology.Position pos) {
-                    var found = owner.probe(pos);
-                    if (!sites.contains(pos) && found.presence() != SlimeworksEnergyTopology.Presence.EMPTY)
-                        return SlimeworksEnergyTopology.Probe.unknown();
-                    return found;
-                }
-            };
+            var bounded = restricted(owner, sites);
             var debit = receipt.debit();
             return debit.plan().matchesSaved(debit, bounded, owner, () -> true)
                     && matches(declared, savedPin, saved, readPin);

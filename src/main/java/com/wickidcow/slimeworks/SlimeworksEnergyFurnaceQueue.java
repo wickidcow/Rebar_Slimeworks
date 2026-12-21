@@ -4,6 +4,7 @@ import com.wickidcow.slimeworks.PoweredFurnaceBatch.Action;
 import com.wickidcow.slimeworks.PoweredFurnaceBatch.Result;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Credit;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Evidence;
+import com.wickidcow.slimeworks.SlimeworksEnergyPins.FurnaceHold;
 import com.wickidcow.slimeworks.SlimeworksEnergyStore.Footprint;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -29,7 +31,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
     private static final int REVIEW_TICKS = 600;
     private final Thread owner = Thread.currentThread();
     private final Executor worker;
-    private record Enrollment(Footprint footprint, SlimeworksEnergyFurnaceClaim claim) {}
+    private record Enrollment(Footprint footprint, SlimeworksEnergyFurnaceClaim claim, FurnaceHold hold) {}
     private final Map<Credit, Enrollment> enrolled = new LinkedHashMap<>();
     private final HashSet<Layout> pending = new HashSet<>();
     // At most one entry per enrolled pair. A replacement reader must not
@@ -78,12 +80,21 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
     }
 
     boolean reserve(Layout pair) {
-        return Thread.currentThread() == owner && !closed && pair != null && pair.valid()
+        return Thread.currentThread() == owner && !closed && !capturing && pair != null && pair.valid()
                 && available(pair) && pending.add(pair);
     }
 
     boolean enroll(Credit credit) {
-        if (Thread.currentThread() != owner || closed || credit == null) return false;
+        return admit(credit, null, null);
+    }
+
+    boolean resume(Credit credit, FurnaceHold hold, Supplier<String> chunkPin,
+                   SlimeworksEnergyFuel.SavedOwner physical) {
+        return hold != null && admit(credit, hold, () -> hold.matches(credit, chunkPin, physical));
+    }
+
+    private boolean admit(Credit credit, FurnaceHold hold, BooleanSupplier review) {
+        if (Thread.currentThread() != owner || closed || capturing || credit == null) return false;
         var plan = credit.debit().plan();
         var state = plan.before();
         var source = state.nodes().get(plan.input().generator());
@@ -92,7 +103,8 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         if (load.kind() != SlimeworksEnergyNetwork.Kind.CONSUMER
                 || !PoweredFurnaceBatch.pair(credit, source, load)) return false;
         var pair = new Layout(Position.of(source), Position.of(load));
-        if (!pending.contains(pair) && !available(pair)) return false;
+        // Fresh installation cannot bypass startup review, even with identical addresses.
+        if (hold == null ? !available(pair) : !pending.contains(pair)) return false;
         for (var entry : enrolled.entrySet()) {
             var other = entry.getValue().footprint;
             if (entry.getKey().debit().plan().operation().equals(plan.operation())
@@ -101,7 +113,19 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
                 if (other.before().nodes().containsKey(node.installation())) return false;
             }
         }
-        enrolled.put(credit, new Enrollment(new Footprint(state), new SlimeworksEnergyFurnaceClaim(credit)));
+        if (hold != null) {
+            // Do not call the world for unknown or duplicate claims. The owner
+            // may shut down while checking access, but cannot reenter admission.
+            capturing = true;
+            try {
+                if (!review.getAsBoolean() || closed) return false;
+            } catch (RuntimeException unavailable) {
+                return false;
+            } finally {
+                capturing = false;
+            }
+        }
+        enrolled.put(credit, new Enrollment(new Footprint(state), new SlimeworksEnergyFurnaceClaim(credit), hold));
         pending.remove(pair);
         return true;
     }
@@ -132,6 +156,8 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
             PoweredFurnaceBatch.Owner live, Consumer<Result> done, Restart restart) {
         if (!canSubmit(credit) || capturing || pins == null || pins.owner() != owner || checkpoints == null
                 || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS) return false;
+        var hold = enrolled.get(credit).hold;
+        if (hold != null && !hold.belongsTo(pins, checkpoints)) return false;
         var immutable = List.copyOf(receipts);
         if (!immutable.contains(credit)) return false;
         // observe() revokes a conflicting watch. Reject duplicate starts before touching it.
