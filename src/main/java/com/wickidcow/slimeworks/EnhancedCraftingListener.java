@@ -129,7 +129,6 @@ public final class EnhancedCraftingListener implements Listener {
         var catalog = new java.util.ArrayList<Recipe>();
         catalog.add(new Recipe(GOLD_PAN, items.goldPan()));
         catalog.add(new Recipe(CARBON_CHUNK, items.carbonChunk()));
-        isolatedRecipes = List.copyOf(catalog);
         var nativeInputs = new java.util.LinkedHashMap<String, ItemStack>();
         var shaped = new java.util.ArrayList<>(TechnicalCraftingRecipes.catalog(items));
         shaped.addAll(CoreComponentRecipes.electrical(items));
@@ -160,6 +159,8 @@ public final class EnhancedCraftingListener implements Listener {
         }
         this.technicalIngredientIds = java.util.Set.copyOf(nativeInputs.keySet());
         this.recipes = List.copyOf(catalog);
+        var externalChest = items.outputChest();
+        isolatedRecipes = recipes.stream().filter(r -> !r.output().isSimilar(externalChest)).toList();
         var armorCatalog = new java.util.ArrayList<Recipe>();
         for (var entry : ArmorForgeRecipes.catalog(items)) {
             var recipe = entry.recipe();

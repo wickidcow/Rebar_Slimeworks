@@ -26,21 +26,53 @@ enabled: true
 enhanced-crafting-table: true
 compressor: true
 electric-furnace: true
+automatic-generators: true
+ore-washer: true
+ore-crusher: true
+grind-stone: true
+smeltery: true
+pressure-chamber: true
+juicer: true
+armor-forge: true
+magic-workbench: true
+table-saw: true
+panning-machine: true
+ancient-altar: true
 ```
 
-Set the first line to `enabled: false` to pause all three stations or turn off just one using its own line. Keep all four keys. Restart fully after editing. The plugin reads this file once and preserves existing edits. Inventory isolation, registered item identities and placement protections remain active when stations are off. The separate Legacy world switch must stay off.
+Set the first line to `enabled: false` to pause every station. The original four keys are required. New keys default to true when omitted, so older files work without rewriting them. Set individual keys to false to disable stations. Automatic operation requires both furnace and generator switches. Restart fully after editing. Inventory isolation and item registration stay in place when the stations are off. Keep Legacy disabled in this world.
 
-## Machines
+## Automatic coal generator
 
-In Survival, sneak and right-click the top block with an empty main hand. Use plain, unlocked and unnamed dispensers with no viewers. All inputs and outputs stay in the same dispenser. No external output chests or automatic cycles run.
+1. Pick a clear area inside a single chunk. Use an ordinary dispenser with a coal block directly on top. Keep all redstone and third-party storage away from the test rig.
+2. Run a horizontal line of **waxed copper blocks** from the coal block. End it with a blast furnace at the same height. Branches can feed up to four blast furnaces. Leave a one-block margin inside the chunk. Use at most 24 blocks in the network, including the source, cables and furnaces. Connect only one source per network. Keep each blast furnace's vanilla slots empty.
+3. Load the dispenser with one coal and two sand or two cobblestone per furnace per batch. For two furnaces and two batches, use four coal and eight sand. Expect eight glass. Sand takes priority when both recipes have enough input.
+4. In Survival, sneak and right-click the coal block with an empty main hand. Repeat to stop. Each furnace takes 10 SW-EU per batch and makes two items. All connected furnaces must be funded together. The dispenser receives the output. Opening its menu pauses work. Missing inputs or blocked output leave the batch unpaid.
 
-| Station | Build | Test |
+The generator runs only while its tester is online, eligible and within 32 blocks. Re-arm it after a disconnect, world change, network change, chunk unload or restart. A transient in-memory schedule cannot resume or replay a batch. Energy is allocated within the single dispenser transaction. This implementation has no remote inventory writes, persistent charge, capacitors, cross-chunk routing or general power delivery to manual machines.
+
+A maximum of 32 generators share one queue. Each network waits at least 20 ticks. The queue processes at most one network per tick and pauses when Paper reports an average tick time of 45 ms or higher. No chunk tickets or missed-tick catch-up are used. The redstone guard applies only while the generator is armed.
+
+## Manual stations
+
+Sneak and right-click the specified trigger in Survival. Use an empty hand unless the table specifies an item. Use plain, unlocked, unnamed dispensers with no open viewers. Build only one structure per trigger. Output chests, rainbow block recipes and the standalone guide stay off. Rebar item registration is server-wide. Gameplay checks use the configured world and a verified inventory group.
+
+| Station | Build and trigger | Example |
 | --- | --- | --- |
-| Enhanced Crafting Table | Crafting table above dispenser | Stone, bowl, stone on top. Three stone in the middle. Bottom row empty. Expect one Gold Pan. Also supports Carbon Chunk with eight Compressed Carbon around flint. |
-| Compressor | Nether brick fence above upward-facing dispenser with pistons on opposite sides | Eight coal yield one Carbon. Four Carbon yield one Compressed Carbon. Also supports four charcoal to coal and eight coal blocks to nine Carbon. |
-| Batch electric furnace | Blast furnace above dispenser | Put one coal and two sand or two cobblestone in the dispenser. One click allocates 10 SW-EU and spends 5 per smelt for two glass or two stone. Sand takes priority. |
-
-The blast furnace identifies the station. Keep its own vanilla inventory empty. No charge survives the click. The two-node SW-EU calculation and single inventory commit do not exercise placed energy networks, wires, capacitors or automatic furnace recovery. Four Rebar item types register globally. The guide and other unrestricted gameplay listeners stay off.
+| Enhanced Crafting Table | Crafting table above dispenser | Stone, bowl, stone on top. Three stone in the middle. Bottom row empty. Expect one Gold Pan. |
+| Compressor | Nether brick fence above upward-facing dispenser between opposite pistons | Eight coal make Carbon. |
+| Ore Crusher | Same fence above upward-facing dispenser between iron bars | Coal ore makes two coal. |
+| Grind Stone | Wooden fence above upward-facing dispenser | One amethyst block makes four shards. |
+| Juicer | Glass above nether brick fence above upward-facing dispenser | One apple makes juice. |
+| Smeltery | Nether brick fence above dispenser between nether bricks, fire underneath | Iron Dust makes an iron ingot. |
+| Ore Washer | Wooden fence between a cauldron below and dispenser above | Two sand make Salt. |
+| Pressure Chamber | Click a cauldron under glass and a downward-facing dispenser. Put pistons on opposite sides of the bottom two layers and smooth stone slabs beside the top. | Carbon Chunk makes Synthetic Diamond. |
+| Armor Forge | Anvil above upward-facing dispenser | Cactus in a boots pattern makes Cactus Boots. |
+| Magic Workbench | Crafting table between a bookshelf and dispenser, no dispenser below | Common Talisman recipe. |
+| Table Saw | Stonecutter on an iron block between smooth stone slabs | Hold an oak log for eight planks. |
+| Panning Machine | Wooden trapdoor above a cauldron | Hold gravel or soul sand. |
+| Ancient Altar | Native altar with native pedestals at the four diagonals and two blocks away in each cardinal direction | Put one ingredient in each first slot and hold the catalyst. This operation spans multiple inventories. |
+| Manual electric furnace | Blast furnace above dispenser | One coal plus two sand or cobblestone make two glass or stone. |
 
 ## Verification and rollback
 
@@ -50,8 +82,10 @@ Remove all test items and return testers to their original worlds before disabli
 
 ## Development check, December 20, 2026
 
-Local test environment used Paper 26.3 build 273, Rebar 0.47.0-26.3, Multiverse-Core 5.9.0, Multiverse-Inventories 5.3.7 and the two changed Legacy classes overlaid on a disposable 4.1.85 JAR. This was a local compatibility check, not a release build. The test world was the disposable server's primary world. The other group included its Nether.
+Local test environment used Paper 26.3 build 273, Rebar 0.47.0-26.3, Multiverse-Core 5.9.0, Multiverse-Inventories 5.3.7 and the two changed Legacy classes overlaid on a disposable 4.1.85 JAR. This compatibility check used a local build. The test world was the disposable server's primary world. The other group included its Nether.
 
 A simulated player exercised the real Multiverse world-change share handler and Slimeworks event methods with server-backed dispensers. The inventory, armor, offhand and ender chest round trip passed. The test checked a Gold Pan, Carbon, consecutive glass batches, duplicate same-tick input, full output, no fuel, stone, a clean restart and refusal after adding a second world to the group. A reused synthetic player name picked up an existing named profile despite changing the test UUID. Confirmed separate group files, then repeated with a unique name. Do not treat a new UUID alone as an empty test profile.
 
-No connected player, full event ordering, concurrent traffic, world recreation, crash or load benchmark was exercised. The local harness is separate from the 619 Java unit tests.
+Representative operations passed for all 14 manual stations. A two-furnace network processed repeated batches, stopped on a cable cut and preserved fuel and input when output was blocked. The harness armed 32 networks, checked rejection of a 33rd and simulated a redstone dispense. In 115 ticks the networks consumed 96 coal and 192 sand and produced 192 glass. Making the inventory group shared stopped further processing. After a clean restart, all 33 dispensers retained the expected counts at ticks 30 and 130.
+
+The local harness runs separately from the 627 passing Java tests. Connected players, full event ordering, concurrent traffic, world recreation, abrupt crashes and AlbionMC performance still need verification.

@@ -53,11 +53,18 @@ public final class AncientAltarSupport implements Listener {
     private record Debit(Block block, String installation, int limit, ItemStack[] before, ItemStack[] after) {}
 
     public AncientAltarSupport(SlimeworksItems items, Logger logger) {
+        this(items, logger, false);
+    }
+
+    AncientAltarSupport(SlimeworksItems items, Logger logger, boolean isolated) {
         this.altarItem = items.ancientAltar();
         this.pedestalItem = items.ancientPedestal();
         var index = new java.util.EnumMap<Material, List<AncientAltarRecipes.Ritual>>(Material.class);
-        for (var recipe : AncientAltarRecipes.catalog(items))
+        for (var recipe : AncientAltarRecipes.catalog(items)) {
+            if (isolated && java.util.Arrays.stream(RainbowFamily.values())
+                    .anyMatch(family -> family.key().getKey().equals(recipe.id()))) continue;
             index.computeIfAbsent(recipe.catalystMaterial(), ignored -> new ArrayList<>()).add(recipe);
+        }
         index.replaceAll((material, candidates) -> List.copyOf(candidates));
         this.recipes = java.util.Map.copyOf(index);
         this.logger = Objects.requireNonNull(logger);

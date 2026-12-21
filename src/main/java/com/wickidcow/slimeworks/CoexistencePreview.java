@@ -68,7 +68,9 @@ final class CoexistencePreview implements Listener {
                 var items = new SlimeworksItems(plugin);
                 items.registerCoexistence();
                 isolation.install(plugin);
-                manager.registerEvents(new CoexistenceMachines(plugin, isolation, items, gate, stations), plugin);
+                var machines = new CoexistenceMachines(plugin, isolation, items, gate, stations);
+                manager.registerEvents(machines, plugin);
+                manager.registerEvents(machines.generators, plugin);
                 plugin.getLogger().info("World settings " + file + " " + stations);
                 plugin.getLogger().warning("Staging gameplay armed for " + policy + ". Requires isolated MVI arrival.");
                 return true;

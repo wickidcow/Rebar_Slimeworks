@@ -3,3 +3,15 @@ enabled: true
 enhanced-crafting-table: true
 compressor: true
 electric-furnace: true
+automatic-generators: true
+ore-washer: true
+ore-crusher: true
+grind-stone: true
+smeltery: true
+pressure-chamber: true
+juicer: true
+armor-forge: true
+magic-workbench: true
+table-saw: true
+panning-machine: true
+ancient-altar: true

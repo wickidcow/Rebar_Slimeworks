@@ -439,14 +439,11 @@ public final class SlimeworksItems {
                 .build();
     }
 
-    void registerCoexistence() {
-        RebarItem.register(RebarItem.class, goldPan);
-        RebarItem.register(RebarItem.class, carbon);
-        RebarItem.register(RebarItem.class, compressedCarbon);
-        RebarItem.register(RebarItem.class, carbonChunk);
-    }
+    void registerCoexistence() { register(true); }
 
-    public void register() {
+    public void register() { register(false); }
+
+    private void register(boolean isolated) {
         RebarItem.register(RebarItem.class, grandmasWalkingStick);
         RebarItem.register(RebarItem.class, grandpasWalkingStick);
         RebarItem.register(RebarItem.class, bladeOfVampires);
@@ -563,7 +560,7 @@ public final class SlimeworksItems {
         RebarItem.register(RebarItem.class, enderRune);
         RebarItem.register(RebarItem.class, lightningRune);
         RebarItem.register(RebarItem.class, rainbowRune);
-        for (RainbowFamily family : RainbowFamily.values()) {
+        if (!isolated) for (RainbowFamily family : RainbowFamily.values()) {
             // Rebar 0.47 replaces the removed three-argument registration
             // overload with an explicit item-to-block schema association.
             RebarItem.register(RainbowBlockItem.class, rainbowBlocks.get(family)).withBlock(family.key());
@@ -615,7 +612,7 @@ public final class SlimeworksItems {
         refinedGold.values().forEach(item -> RebarItem.register(RebarItem.class, item));
         // Native CHEST must remain placeable in Rebar. Plain RebarItem is
         // rejected by RebarItemSchema.prePlace for vanilla block placement.
-        RebarItem.register(OutputChestItem.class, outputChest);
+        if (!isolated) RebarItem.register(OutputChestItem.class, outputChest);
         for (MetalResource metal : MetalResource.values()) {
             RebarItem.register(RebarItem.class, dusts.get(metal));
             if (metal.usesNativeIngot()) {

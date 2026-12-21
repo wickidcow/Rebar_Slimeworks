@@ -8,8 +8,14 @@ import java.util.Map;
 import java.util.Set;
 
 /** Read once at startup. A disabled station does not disable inventory safeguards. */
-record CoexistenceStations(boolean table, boolean compressor, boolean furnace) {
-    private static final Set<String> KEYS = Set.of("enabled", "enhanced-crafting-table", "compressor", "electric-furnace");
+record CoexistenceStations(boolean table, boolean compressor, boolean furnace, Set<String> disabled) {
+    private static final Set<String> BASE = Set.of("enabled", "enhanced-crafting-table", "compressor", "electric-furnace");
+
+    static final Set<String> EXTRA = Set.of("automatic-generators", "ore-washer", "ore-crusher",
+            "grind-stone", "smeltery", "pressure-chamber", "juicer", "armor-forge", "magic-workbench",
+            "table-saw", "panning-machine", "ancient-altar");
+
+    boolean active(String key) { return EXTRA.contains(key) && !disabled.contains(key); }
 
     static Path prepare(Path data, String name) throws IOException {
         if (name.isBlank() || name.equals(".") || name.equals("..") || name.contains("/")
@@ -33,11 +39,15 @@ record CoexistenceStations(boolean table, boolean compressor, boolean furnace) {
     }
 
     static CoexistenceStations parse(Map<String, ?> values) {
-        if (!values.keySet().equals(KEYS) || !values.values().stream().allMatch(Boolean.class::isInstance))
-            throw new IllegalArgumentException("Expected true or false for each world setting: " + KEYS);
+        if (!values.keySet().containsAll(BASE)
+                || values.keySet().stream().anyMatch(k -> !BASE.contains(k) && !EXTRA.contains(k))
+                || !values.values().stream().allMatch(Boolean.class::isInstance))
+            throw new IllegalArgumentException("Expected true or false for each world setting: " + BASE + " plus optional " + EXTRA);
         boolean enabled = Boolean.TRUE.equals(values.get("enabled"));
+        var off = new java.util.HashSet<String>();
+        for (String key : EXTRA) if (!enabled || Boolean.FALSE.equals(values.get(key))) off.add(key);
         return new CoexistenceStations(enabled && Boolean.TRUE.equals(values.get("enhanced-crafting-table")),
                 enabled && Boolean.TRUE.equals(values.get("compressor")),
-                enabled && Boolean.TRUE.equals(values.get("electric-furnace")));
+                enabled && Boolean.TRUE.equals(values.get("electric-furnace")), Set.copyOf(off));
     }
 }
