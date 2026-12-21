@@ -24,7 +24,7 @@ final class FurnaceHopperNativeChecks implements Listener {
     private int cableAttempts, loadPushAttempts;
     private final List<Block> fixtures;
     private int loadAttempts, fuelAttempts, insertAttempts;
-    private boolean exposed;
+    private boolean exposed, resumed;
 
     private FurnaceHopperNativeChecks(JavaPlugin plugin, Block generator, Block load, Block cable) {
         this.plugin = plugin;
@@ -48,6 +48,23 @@ final class FurnaceHopperNativeChecks implements Listener {
 
     static FurnaceHopperNativeChecks stationary(JavaPlugin plugin, Block generator, Block capacitor) {
         return new FurnaceHopperNativeChecks(plugin, generator, capacitor, generator.getRelative(BlockFace.WEST)).install();
+    }
+
+    // Observe the original saved hoppers. Never replace or refill a protected fixture.
+    static FurnaceHopperNativeChecks resume(JavaPlugin plugin, Block generator, Block capacitor) {
+        var test = new FurnaceHopperNativeChecks(plugin, generator, capacitor, generator.getRelative(BlockFace.WEST));
+        test.requireLoaded();
+        for (var block : test.fixtures) {
+            if (block.getType() != (block.equals(test.control) ? Material.DISPENSER : Material.HOPPER))
+                throw new AssertionError("Missing saved hopper fixture");
+        }
+        if (!inventory(test.control).isEmpty() || !only(inventory(test.controlPull), Material.EMERALD))
+            throw new AssertionError("Control stock changed on restart");
+        // A second control transfer must occur before any loaded enrollment check.
+        inventory(test.control).setItem(4, ItemStack.of(Material.EMERALD));
+        test.resumed = true;
+        Bukkit.getPluginManager().registerEvents(test, plugin);
+        return test;
     }
 
     private FurnaceHopperNativeChecks install() {
@@ -88,29 +105,46 @@ final class FurnaceHopperNativeChecks implements Listener {
         cableAttempts = loadPushAttempts = loadAttempts = fuelAttempts = insertAttempts = 0;
     }
 
-    void verifyAndRemove() {
-        HandlerList.unregisterAll(this);
+    void verifyBeforeEnrollment() {
+        if (!resumed) throw new AssertionError("Expected persisted hoppers");
+        verify();
+        plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_EARLY_HOPPER_PASS control=2 generatorPull=" + fuelAttempts
+                + " generatorPush=" + insertAttempts + " cablePush=" + cableAttempts
+                + " capacitorPull=" + loadAttempts + " capacitorPush=" + loadPushAttempts);
+        afterReload();
+    }
+
+    private void verify() {
         requireLoaded();
-        try {
-            if (!inventory(control).isEmpty() || !only(inventory(controlPull), Material.EMERALD))
-                throw new AssertionError("Unrelated hopper transfer did not complete");
-            if (cable != null && (cableAttempts == 0 || loadPushAttempts == 0
-                    || !only(inventory(cablePush), Material.STONE) || !only(inventory(loadPush), Material.GOLD_INGOT)
-                    || !inventory(cable).isEmpty() || !inventory(load).isEmpty()))
-                throw new AssertionError("Stationary carrier received stock or missed a hopper search");
-            if (exposed || loadAttempts == 0 || fuelAttempts == 0 || insertAttempts == 0
-                    || !inventory(loadPull).isEmpty() || !inventory(coalPull).isEmpty()
-                    || !only(inventory(coalPush), Material.DIAMOND))
-                throw new AssertionError("Protected hopper mismatch furnace=" + loadAttempts
-                        + " generator=" + fuelAttempts + " insert=" + insertAttempts + " exposed=" + exposed);
-        } finally {
+        if (!inventory(control).isEmpty() || !only(inventory(controlPull), Material.EMERALD, resumed ? 2 : 1))
+            throw new AssertionError("Unrelated hopper transfer did not complete");
+        if (cable != null && (cableAttempts == 0 || loadPushAttempts == 0
+                || !only(inventory(cablePush), Material.STONE) || !only(inventory(loadPush), Material.GOLD_INGOT)
+                || !inventory(cable).isEmpty() || !inventory(load).isEmpty()))
+            throw new AssertionError("Stationary carrier received stock or missed a hopper search");
+        if (exposed || loadAttempts == 0 || fuelAttempts == 0 || insertAttempts == 0
+                || !inventory(loadPull).isEmpty() || !inventory(coalPull).isEmpty()
+                || !only(inventory(coalPush), Material.DIAMOND))
+            throw new AssertionError("Protected hopper mismatch furnace=" + loadAttempts
+                    + " generator=" + fuelAttempts + " insert=" + insertAttempts + " exposed=" + exposed);
+    }
+
+    void verifyAndRemove() {
+        finish(true);
+    }
+
+    void finish(boolean remove) {
+        HandlerList.unregisterAll(this);
+        verify();
+        if (remove) {
             for (var block : fixtures) {
                 inventory(block).clear();
                 block.setType(Material.AIR, false);
             }
         }
         if (cable != null) {
-            plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_HOPPER_PASS control=1 generatorPull=" + fuelAttempts
+            plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_HOPPER_PASS control=" + (resumed ? 2 : 1)
+                    + " generatorPull=" + fuelAttempts
                     + " generatorPush=" + insertAttempts + " cablePush=" + cableAttempts
                     + " capacitorPull=" + loadAttempts + " capacitorPush=" + loadPushAttempts);
             return;
@@ -133,7 +167,11 @@ final class FurnaceHopperNativeChecks implements Listener {
     }
 
     private static boolean only(Inventory inventory, Material material) {
-        if (!ItemStack.of(material).equals(inventory.getItem(0))) return false;
+        return only(inventory, material, 1);
+    }
+
+    private static boolean only(Inventory inventory, Material material, int count) {
+        if (!ItemStack.of(material, count).equals(inventory.getItem(0))) return false;
         for (int i = 1; i < inventory.getSize(); i++) {
             var item = inventory.getItem(i);
             if (item != null && !item.isEmpty()) return false;

@@ -118,6 +118,14 @@ final class SlimeworksEnergyTopology {
     /** Denial addresses only. A match cannot authorize a fuel debit or charge.
      * Plan and State already bind the source, unique positions and one world. */
     static Set<Position> stationarySites(SlimeworksEnergyFuel.Plan plan, Predicate<Node> installed) {
+        var sites = stationaryDeclaration(plan);
+        if (sites.isEmpty()) return sites;
+        for (var node : plan.before().nodes().values()) if (!installed.test(node)) return Set.of();
+        return sites;
+    }
+
+    // Pure validation for a pre-load hold. Never substitute this for a tile check.
+    static Set<Position> stationaryDeclaration(SlimeworksEnergyFuel.Plan plan) {
         var nodes = plan.before().nodes();
         if (nodes.size() > MAX_STATIONARY_SITES) return Set.of();
         var source = plan.input().generator();
@@ -143,7 +151,6 @@ final class SlimeworksEnergyTopology {
             }
         }
         if (!remaining.isEmpty()) return Set.of();
-        for (var node : nodes.values()) if (!installed.test(node)) return Set.of();
         return Set.copyOf(sites);
     }
 

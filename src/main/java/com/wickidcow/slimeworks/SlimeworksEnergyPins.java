@@ -52,6 +52,45 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         });
     }
 
+    /** Startup denial only. Withhold all payment and writable state, even after
+     * the saved world independently corroborates the expected operation. */
+    static final class StationaryHold {
+        private final String digest;
+        private final SlimeworksEnergyFuel.Credit receipt;
+        private final Set<SlimeworksEnergyTopology.Position> sites;
+
+        private StationaryHold(String digest, SlimeworksEnergyFuel.Credit receipt) throws IOException {
+            this.digest = digest;
+            this.receipt = receipt;
+            sites = SlimeworksEnergyTopology.stationaryDeclaration(receipt.debit().plan());
+            if (sites.isEmpty()) throw new IOException("Invalid stationary protection footprint");
+        }
+
+        Set<SlimeworksEnergyTopology.Position> sites() { return sites; }
+
+        boolean matches(String savedPin, SlimeworksEnergyFuel.Credit saved) {
+            return digest.equals(savedPin) && receipt.equals(saved);
+        }
+    }
+
+    // Before requesting any chunk, supply the independent digest retained when
+    // the charge was acknowledged. Never infer a missing startup expectation.
+    StationaryHold stationaryHold(Path checkpoints, String expectedDigest) throws IOException {
+        return locked(root -> {
+            var current = readPin(root);
+            if (!current.sha256().equals(expectedDigest)) throw new IOException("Unexpected stationary pin");
+            var entries = current.read();
+            if (entries.size() != 1 || entries.getFirst().allocation() == null
+                    || !entries.getFirst().allocation().charged())
+                throw new IOException("Expected one settled stationary network");
+            // Recheck both receipt copies and replay the allocation under component locks.
+            var recovered = SlimeworksEnergyStore.quarantineComponents(checkpoints, current);
+            if (recovered.size() != 1 || !(recovered.getFirst().fuel() instanceof SlimeworksEnergyFuel.Credit credit))
+                throw new IOException("Missing stationary fuel receipt");
+            return new StationaryHold(expectedDigest, credit);
+        });
+    }
+
     SlimeworksEnergyIndex recover(Path checkpoints) throws IOException {
         return locked(root -> SlimeworksEnergyIndex.recoverQuarantined(checkpoints, readPin(root), owner, this));
     }

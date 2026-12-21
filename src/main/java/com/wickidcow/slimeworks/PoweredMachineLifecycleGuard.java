@@ -55,20 +55,23 @@ final class PoweredMachineLifecycleGuard implements Listener {
     private final Node source;
     private final Node load;
     private final Set<Position> sites;
+    private final SlimeworksEnergyPins.StationaryHold startup;
 
     PoweredMachineLifecycleGuard() {
-        this(null, null);
+        this(Set.of(), null);
     }
 
     PoweredMachineLifecycleGuard(Node source, Node load) {
         this.source = source;
         this.load = load;
         sites = Set.of();
+        startup = null;
     }
 
-    private PoweredMachineLifecycleGuard(Set<Position> sites) {
+    private PoweredMachineLifecycleGuard(Set<Position> sites, SlimeworksEnergyPins.StationaryHold startup) {
         source = load = null;
         this.sites = sites;
+        this.startup = startup;
     }
 
     // Supply a trusted server plan before dispatching storage work. Retain the
@@ -76,7 +79,25 @@ final class PoweredMachineLifecycleGuard implements Listener {
     static PoweredMachineLifecycleGuard stationary(SlimeworksEnergyFuel.Plan plan) {
         if (!Bukkit.isPrimaryThread() || plan == null) return null;
         var sites = SlimeworksEnergyTopology.stationarySites(plan, PoweredMachineLifecycleGuard::installed);
-        return sites.isEmpty() ? null : new PoweredMachineLifecycleGuard(sites);
+        return sites.isEmpty() ? null : new PoweredMachineLifecycleGuard(sites, null);
+    }
+
+    // Install before the first chunk request. Deny by address even when tiles
+    // are absent or have changed. Keep this same listener on failed comparison.
+    static PoweredMachineLifecycleGuard beforeLoad(SlimeworksEnergyPins.StationaryHold hold) {
+        if (!Bukkit.isPrimaryThread() || hold == null) return null;
+        for (var site : hold.sites()) {
+            var world = Bukkit.getWorld(site.world());
+            if (world == null || site.y() < world.getMinHeight() || site.y() >= world.getMaxHeight()
+                    || world.isChunkLoaded(site.x() >> 4, site.z() >> 4)) return null;
+        }
+        return new PoweredMachineLifecycleGuard(hold.sites(), hold);
+    }
+
+    boolean matchesStationary(String savedPin, SlimeworksEnergyFuel.Credit saved) {
+        if (!Bukkit.isPrimaryThread() || startup == null || !startup.matches(savedPin, saved)) return false;
+        return sites.equals(SlimeworksEnergyTopology.stationarySites(
+                saved.debit().plan(), PoweredMachineLifecycleGuard::installed));
     }
 
     static World loadedWorld(Node node) {

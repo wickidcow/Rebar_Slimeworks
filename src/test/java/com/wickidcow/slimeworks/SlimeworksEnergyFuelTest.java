@@ -2683,6 +2683,82 @@ class SlimeworksEnergyFuelTest {
         assertEquals(images, authorityImages(pins));
     }
 
+    private String settleForStartup(Posted f, Charging live) throws Exception {
+        try (var index = f.recover()) {
+            var charge = index.prepareCapacitorCharge(1, f.credit, live).orElseThrow();
+            return worker(() -> f.pins.chargeCapacitors(charge)).sha256();
+        }
+    }
+
+    @Test void startupDeniesExactSitesBeforeAnyTileReadWithoutReissuingCredit() throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "credit");
+        String pin = settleForStartup(f, live);
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        var pins = new SlimeworksEnergyPins(f.pins.directory(), Thread.currentThread());
+        assertThrows(IllegalStateException.class, () -> pins.stationaryHold(f.root, pin));
+        live.loaded = false;
+        int reads = live.probes;
+        var hold = worker(() -> pins.stationaryHold(f.root, pin));
+        assertEquals(java.util.Set.of(Position.of(live.generator), Position.of(live.cable),
+                Position.of(live.consumer), Position.of(live.second)), hold.sites());
+        assertThrows(UnsupportedOperationException.class, hold.sites()::clear);
+        assertFalse(hold.matches(f.pin.sha256(), f.credit));
+        assertFalse(hold.matches(pin, null));
+        var original = f.credit.debit().plan();
+        var other = new Plan(original.before(), UUID.randomUUID(), original.tick(), original.input());
+        var changed = SlimeworksEnergyFuel.Credit.forDebit(new Debit(other, 8, 3, DIGEST));
+        assertFalse(hold.matches(pin, changed));
+        assertTrue(hold.matches(pin, f.credit));
+        assertEquals(reads, live.probes);
+        assertEquals(authority, authorityImages(pins));
+        assertEquals(components, directoryImages(f.root));
+        live.loaded = true;
+        checkCharged(f, live);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"reserved", "stale", "empty", "null", "extra", "truncated", "pending",
+            "missingMarker", "missingReceipt", "changedReceipt", "changedMirror", "rollback", "staged"})
+    void ambiguousStartupCannotReturnPartialProtectionOrEditEvidence(String fault) throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "credit");
+        var owners = f.pins.directory();
+        var oldRoster = Files.readAllBytes(owners.resolve("owners.swr"));
+        String pin = fault.equals("reserved") ? f.pin.sha256() : settleForStartup(f, live);
+        var expected = switch (fault) {
+            case "stale" -> f.pin.sha256();
+            case "empty" -> "";
+            case "null" -> null;
+            default -> pin;
+        };
+        var receipt = f.root.resolve(EPOCH + ".pending");
+        var mirror = f.root.resolve(EPOCH + ".lock");
+        switch (fault) {
+            case "extra" -> Files.createFile(f.root.resolve("stray.swe"));
+            case "truncated" -> Files.write(f.root.resolve(EPOCH + ".swe"), new byte[1]);
+            case "pending" -> Files.createFile(owners.resolve("next.pin"));
+            case "missingMarker" -> Files.delete(mirror);
+            case "missingReceipt" -> Files.delete(receipt);
+            case "changedReceipt", "changedMirror" -> {
+                var target = fault.equals("changedMirror") ? mirror : receipt;
+                var bytes = Files.readAllBytes(target);
+                bytes[bytes.length - 1] ^= 1;
+                Files.write(target, bytes);
+            }
+            case "rollback" -> Files.write(owners.resolve("owners.swr"), oldRoster);
+            case "staged" -> Files.createFile(owners.resolve("next.swr"));
+        }
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> f.pins.stationaryHold(f.root, expected))).getCause());
+        assertEquals(authority, authorityImages(f.pins));
+        assertEquals(components, directoryImages(f.root));
+        assertEquals(1, live.calls);
+    }
+
     @Test void chargeBothBuffersOnceAcrossAChunkBoundary() throws Exception {
         var live = new Charging();
         var f = reserveCharge(live, "fullCredit");

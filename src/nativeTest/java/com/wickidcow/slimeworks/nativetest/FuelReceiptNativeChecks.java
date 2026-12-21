@@ -13,7 +13,10 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.Path;
 import java.util.EnumSet;
 import java.util.List;
@@ -107,10 +110,64 @@ enum FuelReceiptNativeChecks {
     }
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
-        both(plugin, !restart, (chunks, first, second) -> {
-            FIRST.stageReceipts(plugin, chunks, restart, first);
-            SECOND.stageReceipts(plugin, chunks, restart, second);
-        }, done);
+        if (!restart || Boolean.getBoolean("slimeworks.native.furnaceCut")) {
+            both(plugin, !restart, (chunks, first, second) -> {
+                FIRST.stageReceipts(plugin, chunks, restart, first, null);
+                SECOND.stageReceipts(plugin, chunks, restart, second, null);
+            }, done);
+            return;
+        }
+        // The disposable server controls the first request for the distant chunk.
+        // Do not trigger a load to discover the positions we need to protect.
+        SECOND.requireAbsent();
+        var data = plugin.getDataFolder().toPath();
+        var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
+                data.resolve("buffer-owners"), Thread.currentThread());
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                String digest;
+                try (var in = Files.newInputStream(data.resolve("buffer-witness"), LinkOption.NOFOLLOW_LINKS)) {
+                    digest = new String(in.readNBytes(65), StandardCharsets.US_ASCII);
+                }
+                var hold = invoke(pins, "stationaryHold", new Class<?>[]{Path.class, String.class},
+                        data.resolve("buffer-receipts"), digest);
+                onOwner(plugin, () -> {
+                    SECOND.requireAbsent();
+                    var guard = (Listener) invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
+                            new Class<?>[]{hold.getClass()}, hold);
+                    if (guard == null) throw new AssertionError("Missing stationary startup guard");
+                    Bukkit.getPluginManager().registerEvents(guard, plugin);
+                    SECOND.requireAbsent();
+                    plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_PRELOAD_PASS");
+                    both(plugin, false, (chunks, first, second) -> {
+                        if (invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
+                                new Class<?>[]{hold.getClass()}, hold) != null)
+                            throw new AssertionError("Late startup guard accepted after chunk load");
+                        var source = SECOND.bufferSource();
+                        var hoppers = FurnaceHopperNativeChecks.resume(plugin, source, source.getRelative(-2, 0, 0));
+                        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                            try {
+                                hoppers.verifyBeforeEnrollment();
+                                FIRST.stageReceipts(plugin, chunks, true, first, null);
+                                SECOND.stageReceipts(plugin, chunks, true, second, new Startup(guard, hoppers));
+                            } catch (Throwable error) {
+                                chunks.close();
+                                plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
+                            }
+                        }, 20L);
+                    }, done);
+                });
+            } catch (Throwable error) {
+                plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
+            }
+        });
+    }
+
+    private record Startup(Listener guard, FurnaceHopperNativeChecks hoppers) {}
+
+    private void requireAbsent() {
+        if (Bukkit.getWorlds().getFirst().isChunkLoaded(blockX >> 4, PoweredEmptyInstallationNativeChecks.Z_RESTART >> 4))
+            throw new AssertionError("Stationary chunk loaded before protection");
     }
 
     static void recoverBatch(JavaPlugin plugin, boolean replay, Completion done) {
@@ -366,11 +423,15 @@ enum FuelReceiptNativeChecks {
     private record BufferTrial(Trial trial, UUID cable, Block source, String witness, Object pins,
                                FurnaceHopperNativeChecks hoppers) {}
 
-    private BufferTrial bufferTrial(JavaPlugin plugin, boolean restart) {
+    private Block bufferSource() {
         var world = Bukkit.getWorlds().getFirst();
         int z = PoweredEmptyInstallationNativeChecks.Z_RESTART;
         if (!world.isChunkLoaded(blockX >> 4, z >> 4)) throw new AssertionError("Missing buffer chunk");
-        var source = world.getBlockAt(blockX - 5, world.getMaxHeight() - 35, z);
+        return world.getBlockAt(blockX - 5, world.getMaxHeight() - 35, z);
+    }
+
+    private BufferTrial bufferTrial(JavaPlugin plugin, boolean restart, Startup startup) {
+        var source = bufferSource();
         var cable = source.getRelative(-1, 0, 0);
         var buffer = source.getRelative(-2, 0, 0);
         var data = source.getChunk().getPersistentDataContainer();
@@ -395,13 +456,24 @@ enum FuelReceiptNativeChecks {
                 UUID.fromString(fields[4]), buffer, UUID.fromString(fields[2]), 4, digest, restart, !restart, () -> {}, cableId);
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 plugin.getDataFolder().toPath().resolve("buffer-owners"), Thread.currentThread());
-        var plan = invoke(trial.debit(), "plan", new Class<?>[0]);
-        var guard = (Listener) invokeStatic(type("PoweredMachineLifecycleGuard"), "stationary",
-                new Class<?>[]{plan.getClass()}, plan);
-        if (guard == null) throw new AssertionError("Unprotected stationary network");
-        Bukkit.getPluginManager().registerEvents(guard, plugin);
+        Listener guard;
+        FurnaceHopperNativeChecks hoppers;
+        if (restart) {
+            guard = startup.guard();
+            hoppers = startup.hoppers();
+            var signature = new Class<?>[]{String.class, trial.expected().getClass()};
+            if ((boolean) invoke(guard, "matchesStationary", signature, "stale", trial.expected())
+                    || !(boolean) invoke(guard, "matchesStationary", signature, fields[5], trial.expected()))
+                throw new AssertionError("Startup guard failed saved identity comparison");
+        } else {
+            var plan = invoke(trial.debit(), "plan", new Class<?>[0]);
+            guard = (Listener) invokeStatic(type("PoweredMachineLifecycleGuard"), "stationary",
+                    new Class<?>[]{plan.getClass()}, plan);
+            if (guard == null) throw new AssertionError("Unprotected stationary network");
+            Bukkit.getPluginManager().registerEvents(guard, plugin);
+            hoppers = FurnaceHopperNativeChecks.stationary(plugin, source, buffer);
+        }
         PoweredMachineLifecycleNativeChecks.verifyCarriers(guard, List.of(source, cable, buffer));
-        var hoppers = FurnaceHopperNativeChecks.stationary(plugin, source, buffer);
         return new BufferTrial(trial, cableId, source, saved, pins, hoppers);
     }
 
@@ -460,7 +532,12 @@ enum FuelReceiptNativeChecks {
                     if (charged && !restart) source.getChunk().getPersistentDataContainer().set(key("stationary_buffer"),
                             PersistentDataType.STRING, fixture.witness() + "/" + hash);
                 });
-                if (!charged) invoke(pins, "chargeCapacitors", requestType, request.getAndSet(null));
+                if (!charged) {
+                    var result = invoke(pins, "chargeCapacitors", requestType, request.getAndSet(null));
+                    // Fixture-only expectation captured from the successful return, outside both stores.
+                    Files.writeString(root.resolveSibling("buffer-witness"),
+                            (String) invoke(result, "sha256", new Class<?>[0]), StandardOpenOption.CREATE_NEW);
+                }
             } finally {
                 onOwner(plugin, () -> invoke(index, "close", new Class<?>[0]));
             }
@@ -482,7 +559,7 @@ enum FuelReceiptNativeChecks {
                 throw new AssertionError("Missing stationary chunk");
             var saved = source.getChunk().getPersistentDataContainer().get(key("stationary_buffer"), PersistentDataType.STRING);
             if (!witness.equals(saved)) throw new AssertionError("Stationary witness changed during hopper test");
-            fixture.hoppers().verifyAndRemove();
+            fixture.hoppers().finish(restart);
             var inventory = ((Dispenser) fixture.source().getState()).getInventory();
             for (int i = 0; i < inventory.getSize(); i++) {
                 var item = inventory.getItem(i);
@@ -493,7 +570,8 @@ enum FuelReceiptNativeChecks {
         if (!restart) plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_UNLOAD_PASS");
     }
 
-    private void stageReceipts(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, boolean restart, Completion done) {
+    private void stageReceipts(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, boolean restart,
+                               Completion done, Startup startup) {
         Path root = plugin.getDataFolder().toPath().resolve("fuel-receipts" + suffix);
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 root.resolveSibling("fuel-owners" + suffix), Thread.currentThread());
@@ -502,7 +580,7 @@ enum FuelReceiptNativeChecks {
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, restart);
         enroll(plugin, partial);
         var buffer = this == SECOND && !Boolean.getBoolean("slimeworks.native.furnaceCut")
-                ? bufferTrial(plugin, restart) : null;
+                ? bufferTrial(plugin, restart, startup) : null;
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             Throwable problem = null;
             try {
