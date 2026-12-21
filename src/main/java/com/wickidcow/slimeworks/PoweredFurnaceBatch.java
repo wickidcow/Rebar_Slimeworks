@@ -16,7 +16,7 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
     enum Action { RECOVER, BURN, SMELT, IDLE, BLOCKED, UNCERTAIN }
 
     interface Owner {
-        Result advance(PoweredFurnaceBatch batch, BooleanSupplier current);
+        Result advance(PoweredFurnaceBatch batch, Visit current);
 
         default Result inspectExhausted(PoweredFurnaceBatch batch, BooleanSupplier current) {
             return Result.BLOCKED;
@@ -39,8 +39,33 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
         boolean writeAndVerify(Result next, int queuedAfter);
     }
 
-    // One admission, one owner thread. A valid older pair of tile receipts
-    // can still describe the wrong step. Never restore the expected snapshot.
+    // The owner can submit stock once during this visit. Retaining the visit
+    // must not give an old reader access to a later enrollment step.
+    static final class Visit implements BooleanSupplier {
+        private final BooleanSupplier current;
+        private final PoweredFurnaceBatch batch;
+        private final Progress progress;
+        private boolean used;
+
+        Visit(BooleanSupplier current, PoweredFurnaceBatch batch, Progress progress) {
+            this.current = current;
+            this.batch = batch;
+            this.progress = progress;
+        }
+
+        @Override public boolean getAsBoolean() {
+            return current.getAsBoolean();
+        }
+
+        Result advance(int burned, int completed, int queued, Update update) {
+            if (used || !getAsBoolean()) return Result.BLOCKED;
+            used = true;
+            return progress.advance(batch, burned, completed, queued, update);
+        }
+    }
+
+    // One enrollment, one owner thread. A clean idle observation also
+    // establishes a baseline, even if this reader made no physical edit.
     static final class Progress {
         private PoweredFurnaceBatch batch;
         private Result last;
@@ -49,13 +74,25 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
 
         Result advance(PoweredFurnaceBatch observed, int burned, int completed, int queued, Update update) {
             if (stopped) return Result.BLOCKED;
-            stopped = true; // Only a verified write can allow another visit.
-            if (last != null && (!batch.equals(observed) || last.burned() != burned
-                    || last.completed() != completed || queued != expectedQueue)) return Result.BLOCKED;
+            if (last != null) {
+                // Only the first output has no sealed queue count yet.
+                boolean idle = last.action() == Action.IDLE;
+                boolean fill = idle && completed == 1 && expectedQueue == 0;
+                if (!batch.equals(observed) || last.burned() != burned || last.completed() != completed
+                        || (!fill && queued != expectedQueue)) {
+                    stopped = true;
+                    // A fresh job has no steps yet. Preserve the quarantine
+                    // even if the mismatch was its very first observation.
+                    return idle ? Result.UNCERTAIN : Result.BLOCKED;
+                }
+            }
             var next = observed.next(burned, completed, queued);
-            if (!next.advanced()) return next;
+            if (next.action() == Action.BLOCKED) return next;
             int remaining = next.action() == Action.SMELT ? queued - 1 : queued;
-            if (!update.writeAndVerify(next, remaining)) return Result.UNCERTAIN;
+            if (next.advanced()) {
+                stopped = true;
+                if (!update.writeAndVerify(next, remaining)) return Result.UNCERTAIN;
+            }
             batch = observed;
             last = next;
             expectedQueue = remaining;

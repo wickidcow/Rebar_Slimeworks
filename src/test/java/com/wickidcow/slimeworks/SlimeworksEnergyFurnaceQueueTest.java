@@ -585,7 +585,6 @@ class SlimeworksEnergyFurnaceQueueTest {
         pair.pay();
         other.pay();
         var paid = Files.readAllBytes(pair.paid.file());
-        var progress = new PoweredFurnaceBatch.Progress();
         var writes = new ArrayList<Action>();
         var turns = new ArrayList<Integer>();
         try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
@@ -598,7 +597,7 @@ class SlimeworksEnergyFurnaceQueueTest {
                     default -> 1;
                 };
                 // Rollback presents the old, internally valid stock on the second visit.
-                return progress.advance(batch, 1, completed, completed == 0 ? 0 : 1, (step, left) -> {
+                return current.advance(1, completed, completed == 0 ? 0 : 1, (step, left) -> {
                     assertTrue(current.getAsBoolean());
                     writes.add(step.action());
                     if (fault.equals("throw")) throw new IllegalStateException("lost acknowledgement");
@@ -642,6 +641,127 @@ class SlimeworksEnergyFurnaceQueueTest {
             assertEquals(new Result(Action.IDLE, 2, 4, 0), other.result);
             assertEquals(List.of(6, 6, 6, 6, 6, 6), turns);
             assertArrayEquals(paid, Files.readAllBytes(pair.paid.file()));
+        }
+    }
+
+    @Test void onlyTheEnrollingThreadCanObtainAWriteReview() throws Exception {
+        var pair = new Pair(2);
+        pair.pay();
+        var foreign = worker(() -> new SlimeworksEnergyFurnaceClaim(pair.credit));
+        var failure = assertThrows(java.util.concurrent.ExecutionException.class, () -> worker(() ->
+                pair.pins.reviewFurnaceBatch(pair.checkpoints, List.of(pair.credit), foreign, () -> true)));
+        assertInstanceOf(java.io.IOException.class, failure.getCause());
+        assertTrue(Files.notExists(pair.pins.directory().resolve(pair.epoch + ".sfq")));
+        assertTrue(Files.notExists(pair.checkpoints.resolve(pair.epoch + ".sfq")));
+    }
+
+    @Test void unusedStaleVisitAndDuplicateSubmissionCannotMoveTheBaseline() throws Exception {
+        var pair = new Pair(2);
+        pair.pay();
+        var claim = new SlimeworksEnergyFurnaceClaim(pair.credit);
+        var retained = new ArrayList<PoweredFurnaceBatch.Visit>();
+        PoweredFurnaceBatch.Update never = (step, left) -> fail("Unexpected update");
+        for (int i = 0; i < 3; i++) {
+            try (var index = worker(() -> pair.pins.reviewFurnaceBatch(pair.checkpoints, List.of(pair.credit),
+                    claim, () -> true))) {
+                int turn = i;
+                var result = index.cycleFurnace(1, pair.credit, (batch, visit) -> {
+                    if (turn == 0) {
+                        retained.add(visit);
+                        return Result.BLOCKED;
+                    }
+                    assertEquals(Result.BLOCKED, retained.getFirst().advance(1, 0, 0, never));
+                    if (turn == 2) return visit.advance(1, 0, 0, never);
+                    var idle = visit.advance(1, 1, 0, never);
+                    assertEquals(Result.BLOCKED, visit.advance(1, 1, 1, never));
+                    return idle;
+                }).orElseThrow();
+                assertEquals(switch (turn) {
+                    case 0 -> Result.BLOCKED;
+                    case 1 -> new Result(Action.IDLE, 1, 1, 5);
+                    default -> Result.UNCERTAIN;
+                }, result);
+            }
+        }
+    }
+
+    // Simulate a freshly constructed tile reader on every submission.
+    private Result readStock(SlimeworksEnergyFurnaceQueue queue, Pair pair, int tick,
+                             int burned, int completed, int queued, List<Action> writes) throws Exception {
+        int[] stock = {burned, completed, queued};
+        var outcomes = new ArrayList<Result>();
+        assertTrue(queue.start(pair.pins, pair.checkpoints, List.of(pair.credit), pair.credit,
+                (batch, current) -> current.advance(stock[0], stock[1], stock[2], (step, left) -> {
+                    assertTrue(current.getAsBoolean());
+                    writes.add(step.action());
+                    stock[0] = step.burned();
+                    stock[1] = step.completed();
+                    stock[2] = left;
+                    return true;
+                }), outcomes::add));
+        queue.pulse(tick);
+        worker(() -> { reads.remove().run(); return null; });
+        for (int turn = 1; turn <= 8 && !queue.idle(); turn++) queue.pulse(tick + turn * 5L);
+        assertTrue(queue.idle());
+        assertEquals(1, outcomes.size());
+        return outcomes.getFirst();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sealed", "smelt", "burn", "skipped", "refill", "reducedQueue", "exhausted"})
+    void freshReaderRejectsChangedStockAfterCleanIdle(String fault) throws Exception {
+        var pair = new Pair(2);
+        pair.pay();
+        var writes = new ArrayList<Action>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(pair.credit));
+            int completed = switch (fault) {
+                case "sealed", "skipped" -> 1;
+                case "exhausted", "reducedQueue" -> 4;
+                default -> 2;
+            };
+            int queued = fault.equals("reducedQueue") ? 2 : 0;
+            var idle = readStock(queue, pair, 0, completed == 4 ? 2 : 1, completed, queued, writes);
+            assertEquals(Action.IDLE, idle.action());
+            assertTrue(writes.isEmpty());
+            var observed = switch (fault) {
+                case "sealed" -> new int[]{1, 0, 0};
+                case "smelt", "exhausted" -> new int[]{1, 1, 1};
+                case "burn" -> new int[]{2, 2, 1};
+                case "skipped" -> new int[]{1, 2, 0};
+                case "refill" -> new int[]{1, 2, 2};
+                case "reducedQueue" -> new int[]{2, 4, 1};
+                default -> throw new AssertionError(fault);
+            };
+            var result = readStock(queue, pair, 50, observed[0], observed[1], observed[2], writes);
+            assertTrue(writes.isEmpty(), "Changed stock reached a physical write: " + writes);
+            assertEquals(Result.BLOCKED, result);
+            assertFalse(pair.start(queue, new ArrayList<>()));
+            assertFalse(pair.restore(queue, new ArrayList<>()));
+        }
+    }
+
+    @Test void idleRemembersWritesButAdmitsTheFirstQueueAndIndependentPairs() throws Exception {
+        var a = new Pair(2);
+        var b = new Pair(6);
+        a.pay();
+        b.pay();
+        var writes = new ArrayList<Action>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(a.credit));
+            assertTrue(queue.enroll(b.credit));
+            var first = new Result(Action.IDLE, 1, 1, 5);
+            assertEquals(first, readStock(queue, a, 0, 1, 0, 0, writes));
+            assertEquals(first, readStock(queue, a, 50, 1, 1, 0, writes));
+            var full = new Result(Action.IDLE, 2, 4, 0);
+            assertEquals(full, readStock(queue, a, 100, 1, 1, 3, writes));
+            assertEquals(full, readStock(queue, a, 150, 2, 4, 0, writes));
+            assertEquals(List.of(Action.RECOVER, Action.SMELT, Action.BURN, Action.SMELT, Action.SMELT), writes);
+            writes.clear();
+            assertEquals(Result.BLOCKED, readStock(queue, a, 200, 1, 2, 2, writes));
+            assertTrue(writes.isEmpty());
+            assertEquals(first, readStock(queue, b, 250, 1, 0, 0, writes));
+            assertEquals(List.of(Action.RECOVER), writes);
         }
     }
 
@@ -785,7 +905,7 @@ class SlimeworksEnergyFurnaceQueueTest {
 
             var inspections = new ArrayList<String>();
             var reader = new PoweredFurnaceBatch.Owner() {
-                @Override public Result advance(PoweredFurnaceBatch batch, BooleanSupplier current) {
+                @Override public Result advance(PoweredFurnaceBatch batch, PoweredFurnaceBatch.Visit current) {
                     return fail("second writer");
                 }
                 @Override public Result inspectExhausted(PoweredFurnaceBatch batch, BooleanSupplier current) {

@@ -502,7 +502,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
     static final class FuelSnapshot {
         final UUID batchEpoch;
-        final boolean writableBatch;
+        final PoweredFurnaceBatch.Progress batchProgress;
         final SlimeworksEnergyPins authority;
         final SlimeworksEnergyRoster pin;
         final Path checkpoints;
@@ -512,9 +512,9 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
         private FuelSnapshot(SlimeworksEnergyPins authority, SlimeworksEnergyRoster pin, Path checkpoints,
                              List<State> states, Map<UUID, SlimeworksEnergyFuel.Evidence> receipts,
-                             Map<UUID, FuelReview> reviews, UUID batchEpoch, boolean writableBatch) {
+                             Map<UUID, FuelReview> reviews, UUID batchEpoch, PoweredFurnaceBatch.Progress batchProgress) {
             this.batchEpoch = batchEpoch;
-            this.writableBatch = writableBatch;
+            this.batchProgress = batchProgress;
             this.authority = authority;
             this.pin = pin;
             this.checkpoints = checkpoints;
@@ -565,16 +565,16 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                 // Ordinary ledger snapshots never authorize physical batches, even
                 // when they were captured just before the first admission.
                 UUID epoch = null;
-                boolean writable = false;
+                PoweredFurnaceBatch.Progress progress = null;
                 if (claim != null) {
                     epoch = claim.credit.debit().plan().before().componentEpoch();
-                    if (!claim.credit.equals(observed.get(epoch))
+                    if (claim.owner != owner || !claim.credit.equals(observed.get(epoch))
                             || PoweredFurnaceBatch.paid(claim.credit, result.get(epoch)) == null)
                         throw new IOException("Missing paid furnace batch");
                     claimPublication(publication);
-                    writable = claim.acquire(root, directory, current.sha256());
+                    if (claim.acquire(root, directory, current.sha256())) progress = claim.progress;
                 }
-                return new FuelSnapshot(this, current, directory, states, observed, result, epoch, writable);
+                return new FuelSnapshot(this, current, directory, states, observed, result, epoch, progress);
             });
         });
     }

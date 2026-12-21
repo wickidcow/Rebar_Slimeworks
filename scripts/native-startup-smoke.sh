@@ -319,6 +319,8 @@ grep -F 'SLIMEWORKS_NATIVE_FUEL_RESTORED coal=3 isolated=10' server.log
 mv furnace-defaults.yml config/paper-world-defaults.yml
 grep -F 'SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS' server.log
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_AFTER_PASS' server.log)" -eq 2
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_IDLE_ROLLBACK_PASS FIRST' server.log
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_IDLE_ROLLBACK_PASS SECOND' server.log
 mkdir after-exchange
 mv world plugins/SlimeworksNativeChecks after-exchange/
 mv before-exchange/world .

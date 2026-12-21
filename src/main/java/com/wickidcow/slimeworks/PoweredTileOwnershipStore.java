@@ -302,10 +302,10 @@ final class PoweredTileOwnershipStore {
     /** Each counter is saved with the inventory it describes. Never edit both
      * carriers, restore snapshots or infer success from update() alone. */
     static PoweredFurnaceBatch.Result advance(Block source, Block load, PoweredFurnaceBatch batch,
-            byte[] debit, java.util.function.BooleanSupplier current, PoweredFurnaceBatch.Progress progress) {
+            byte[] debit, PoweredFurnaceBatch.Visit current) {
         var before = stock(source, load, batch, debit);
         if (before == null || !current.getAsBoolean()) return PoweredFurnaceBatch.Result.BLOCKED;
-        return progress.advance(batch, before.burned(), before.completed(), before.queued(),
+        return current.advance(before.burned(), before.completed(), before.queued(),
                 (next, queued) -> writeBatch(source, load, batch, debit, current, before, next, queued));
     }
 

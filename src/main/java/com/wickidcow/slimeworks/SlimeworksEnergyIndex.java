@@ -446,8 +446,9 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         try {
             BooleanSupplier current = () -> Thread.currentThread() == owner
                     && hold.batchVisit == visit && !hold.continuationStopped && !closed && active.getAsBoolean();
-            boolean inspect = !snapshot.writableBatch;
-            var result = inspect ? live.inspectExhausted(batch, current) : live.advance(batch, current);
+            boolean inspect = snapshot.batchProgress == null;
+            var result = inspect ? live.inspectExhausted(batch, current)
+                    : live.advance(batch, new PoweredFurnaceBatch.Visit(current, batch, snapshot.batchProgress));
             if (inspect && (!batch.exhausted().equals(result) || !current.getAsBoolean()))
                 result = PoweredFurnaceBatch.Result.BLOCKED;
             if (!hold.continuationStopped && result != null) {

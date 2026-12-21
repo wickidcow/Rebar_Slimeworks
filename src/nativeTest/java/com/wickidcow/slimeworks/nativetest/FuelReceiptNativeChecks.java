@@ -556,7 +556,7 @@ enum FuelReceiptNativeChecks {
                                 PoweredEmptyInstallationNativeChecks.checkSmelt(this, world, pin);
                                 plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_AFTER_PASS restored="
                                         + original.getType() + " glass=1 remaining=5");
-                                done.run();
+                                verifyIdleRollback(plugin, partial, empty, done);
                             } catch (Throwable error) {
                                 plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
                             }
@@ -576,6 +576,37 @@ enum FuelReceiptNativeChecks {
                 });
             });
         }
+    }
+
+    // Fault injection only in the disposable after-exchange fork. Keep the
+    // first glass and queued sand as a valid older tile image. The generator
+    // stays at three coal across this smelt. Never repair the injected state.
+    private void verifyIdleRollback(JavaPlugin plugin, Trial partial, Trial empty, Completion done) {
+        var load = partial.transfer().load();
+        ((Dispenser) load.getState()).getInventory().setItem(3, ItemStack.of(Material.SAND));
+        var earlier = (Dispenser) load.getState();
+        runBatch(plugin, partial, empty, 2, () -> {
+            var advanced = ((Dispenser) load.getState()).getSnapshotInventory();
+            if (!ItemStack.of(Material.GLASS, 2).equals(advanced.getItem(4)) || !earlier.update(false, false))
+                throw new AssertionError("Could not stage earlier idle furnace");
+            runBatch(plugin, partial, empty, 0, () -> {
+                var saved = (Dispenser) load.getState();
+                var stock = saved.getSnapshotInventory();
+                var original = earlier.getPersistentDataContainer();
+                var actual = saved.getPersistentDataContainer();
+                if (!ItemStack.of(Material.GLASS).equals(stock.getItem(4))
+                        || !ItemStack.of(Material.SAND).equals(stock.getItem(3))
+                        || !original.getKeys().equals(actual.getKeys())
+                        || original.getKeys().stream().anyMatch(key -> !original.get(key, PersistentDataType.STRING)
+                                .equals(actual.get(key, PersistentDataType.STRING)))
+                        || admission(plugin, partial, empty, result -> {
+                            throw new AssertionError("Quarantined reader received a result");
+                        }).getAsBoolean())
+                    throw new AssertionError("Idle rollback edited stock or admitted a fresh reader");
+                plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_IDLE_ROLLBACK_PASS " + name());
+                done.run();
+            });
+        });
     }
 
     private void runBatch(JavaPlugin plugin, Trial partial, Trial empty, int expected, Completion done) {
