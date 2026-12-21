@@ -1,5 +1,6 @@
 package com.wickidcow.slimeworks;
 
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -34,5 +35,27 @@ class CoexistencePolicyTest {
         assertArrayEquals(original, slots);
         slots[1] = new CraftingTransaction.Slot("foreign", 1, 64, false);
         assertEquals(CraftingTransaction.Status.PATTERN_MISMATCH, CoexistencePolicy.preview(slots));
+    }
+
+    @Test void onlySingleWorldGroupWithEveryInventoryFieldIsAdmitted() {
+        var world = Set.of("slimeworks");
+        var mixed = Set.of("slimeworks", "survival");
+        var fields = Set.of("storage", "armor", "offhand", "ender");
+        assertTrue(CoexistencePolicy.isolated("slimeworks", "lab", world, world, fields, fields));
+        assertFalse(CoexistencePolicy.isolated("slimeworks", "default", world, world, fields, fields));
+        assertFalse(CoexistencePolicy.isolated("slimeworks", "lab", mixed, world, fields, fields));
+        assertFalse(CoexistencePolicy.isolated("slimeworks", "lab", world, mixed, fields, fields));
+        for (var missing : fields) {
+            var partial = new java.util.HashSet<>(fields);
+            partial.remove(missing);
+            assertFalse(CoexistencePolicy.isolated("slimeworks", "lab", world, world, partial, fields));
+        }
+    }
+
+    @Test void singleCoalMustPayExactlyTwoSmeltsWithNoResidualCredit() {
+        assertEquals(ElectricFurnace.COAL_UNITS, ElectricFurnace.COST * CoexistencePower.BATCH);
+        for (long charge = 0; charge <= 20; charge++) {
+            assertEquals(charge == ElectricFurnace.COAL_UNITS, CoexistencePower.funded(id, 1, -64, 1, charge));
+        }
     }
 }

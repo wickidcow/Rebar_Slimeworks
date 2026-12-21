@@ -439,6 +439,13 @@ public final class SlimeworksItems {
                 .build();
     }
 
+    void registerCoexistence() {
+        RebarItem.register(RebarItem.class, goldPan);
+        RebarItem.register(RebarItem.class, carbon);
+        RebarItem.register(RebarItem.class, compressedCarbon);
+        RebarItem.register(RebarItem.class, carbonChunk);
+    }
+
     public void register() {
         RebarItem.register(RebarItem.class, grandmasWalkingStick);
         RebarItem.register(RebarItem.class, grandpasWalkingStick);

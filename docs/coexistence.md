@@ -1,21 +1,45 @@
-# Slimefun Legacy coexistence preview
+# Testing Slimeworks alongside Slimefun Legacy
 
-Use a staging copy with a new empty test world, separate databases, no production economy or inventory sync, and a restorable backup. This branch tests multiblock recognition only. Never replace a running Slimeworks installation containing registered items or blocks with this preview. Rebar still runs server-wide.
+Use a disposable copy of the server and a new world. Back up all worlds, player profiles and plugin databases together. Disconnect production services, shops, remote storage and economy sync. Keep non-testers out with Multiverse access permissions. Rebar and Slimefun addons still load server-wide.
 
-1. Use the matching Legacy build with the disabled-world multiblock fix. Stop the server and set the **top-level** switch in `plugins/Slimefun/world-settings/Slimeworks_Test.yml` to `enabled: false`. Preserve any other settings. Start Legacy and check the console for `Slimefun world disabled: Slimeworks_Test` followed by the world UUID. If absent, stop here.
-2. Stop the staging server. Install Rebar 0.47.0-26.3 and this Slimeworks branch on Paper 26.3. Set the following in `plugins/Slimeworks/config.yml`, replacing the placeholder with the UUID from the Legacy log.
+## Setup
+
+1. Use Legacy with the [disabled-world multiblock fix](https://github.com/wickidcow/Slimefun-Legacy/commit/431de6ff18fc947c6e1cd3d4b99fae2be01a7de5). With the server stopped, set the first, unindented `enabled` in `plugins/Slimefun/world-settings/slimeworks.yml` to `false`. Keep all other settings. The file basename must match the actual world name exactly. Restart and copy the UUID from the line beginning `Slimefun world disabled: slimeworks`. A missing line means the exclusion still needs verification.
+2. Use Paper 26.3, Rebar 0.47.0-26.3 and this branch. For gameplay, install Multiverse-Inventories alongside Multiverse-Core. Use `/mvinv group` to create a dedicated non-default group containing only `slimeworks`, with all shares. Verify that no other group includes it. Keep `share-handling.enable-bypass-permissions` false. Test with a fresh staff account. Never repurpose an existing world or group that contains player data.
+3. Stop the server. In `plugins/Slimeworks/config.yml` add the following section, replacing the UUID. Use `gameplay: false` for a read-only Gold Pan pattern check with the permission `slimeworks.coexistence.preview`.
 
    ```yaml
    coexistence:
      enabled: true
-     world: Slimeworks_Test
-     world-uuid: '<full world UUID>'
+     gameplay: true
+     world: slimeworks
+     world-uuid: '<full UUID from your own Legacy log>'
    ```
 
-3. Restart fully. Expect a read-only table preview message. Give only testers `slimeworks.coexistence.preview` in that world. Slimeworks refuses unrestricted startup when Slimefun is present. Preview requires the patched, running Legacy service. Each eligible click must still pass the live disabled-world check.
-4. Put a crafting table directly above an unlocked dispenser. Fill its top row with stone, bowl, stone and its middle row with three stone. Leave the bottom row empty. Use ordinary vanilla materials. Sneak and right-click the table with an empty main hand. Expect a Gold Pan READY message. The vanilla GUI may open. Verify all counts and metadata remain unchanged after repeated clicks and a restart.
-5. Repeat with a renamed bowl (mismatch), no permission, a protected interaction, another world, and a different UUID (no preview for the last four). Verify ordinary Legacy crafting still works in an enabled world using disposable inputs. Check MSPT under representative load with and without Rebar.
+4. Restart fully. Expect the staging gameplay message and verify Legacy's exclusion again. Grant `slimeworks.coexistence.play` only to a tester in both the departure and test worlds. Enter from a different Multiverse world using a normal teleport with menus closed, crafting grid and cursor clear. Re-enter after reconnecting. Gameplay requires a fresh inventory group change. Do not use portals or vehicles.
 
-No guide, native Slimeworks items, outputs, machine ticks, or inventory writes are enabled in this mode. Legacy's world switch and multiblock guard do not unload Legacy or independently scheduled addons. Keep world travel restricted. Before real crafting, verify inventory separation, portals, death and respawn, ender chests, backpacks, shops, cargo, addon listeners, Doctor, global recipes, protection integration and restart recovery.
+## Machines
 
-To revert, stop the server, remove the preview JAR, and restore the previous world settings before restarting. Do not use plugin hot reload.
+In Survival, sneak and right-click the top block with an empty main hand. Use plain, unlocked and unnamed dispensers with no viewers. All inputs and outputs stay in the same dispenser. No external output chests or automatic cycles run.
+
+| Station | Build | Test |
+| --- | --- | --- |
+| Enhanced Crafting Table | Crafting table above dispenser | Stone, bowl, stone on top. Three stone in the middle. Bottom row empty. Expect one Gold Pan. Also supports Carbon Chunk with eight Compressed Carbon around flint. |
+| Compressor | Nether brick fence above upward-facing dispenser with pistons on opposite sides | Eight coal yield one Carbon. Four Carbon yield one Compressed Carbon. Also supports four charcoal to coal and eight coal blocks to nine Carbon. |
+| Batch electric furnace | Blast furnace above dispenser | Put one coal and two sand or two cobblestone in the dispenser. One click allocates 10 SW-EU and spends 5 per smelt for two glass or two stone. Sand takes priority. |
+
+The blast furnace identifies the station. Keep its own vanilla inventory empty. No charge survives the click. The two-node SW-EU calculation and single inventory commit do not exercise placed energy networks, wires, capacitors or automatic furnace recovery. Four Rebar item types register globally. The guide and other unrestricted gameplay listeners stay off.
+
+## Verification and rollback
+
+Check production-world Legacy crafting, protected areas, both directions of travel, inventory and ender chest separation, dropped items, death, creative transitions, disconnects during travel, concurrent users, abrupt stops and MSPT under load. Reject deployment if any path shares items. Multiverse-Inventories owns persistence. Slimeworks checks the planned profile change, the world-change event and live group membership. These cannot prove a successful asynchronous save. Keep group names, plugin versions and settings stable while players are online. After any profile failure, stop testing and reconcile both profiles before reopening access.
+
+Remove all test items and return testers to their original worlds before disabling gameplay. Stop the server, restore the complete pre-test snapshot if needed and restart. Never hot reload or open a world containing unregistered items with a different build.
+
+## Development check, December 20, 2026
+
+Local test environment used Paper 26.3 build 273, Rebar 0.47.0-26.3, Multiverse-Core 5.9.0, Multiverse-Inventories 5.3.7 and the two changed Legacy classes overlaid on a disposable 4.1.85 JAR. This was a local compatibility check, not a release build. The test world was the disposable server's primary world. The other group included its Nether.
+
+A simulated player exercised the real Multiverse world-change share handler and Slimeworks event methods with server-backed dispensers. The inventory, armor, offhand and ender chest round trip passed. The test checked a Gold Pan, Carbon, consecutive glass batches, duplicate same-tick input, full output, no fuel, stone, a clean restart and refusal after adding a second world to the group. A reused synthetic player name picked up an existing named profile despite changing the test UUID. Confirmed separate group files, then repeated with a unique name. Do not treat a new UUID alone as an empty test profile.
+
+No connected player, full event ordering, concurrent traffic, world recreation, crash or load benchmark was exercised. The local harness is separate from the 619 Java unit tests.

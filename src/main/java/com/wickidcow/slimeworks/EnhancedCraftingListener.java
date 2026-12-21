@@ -74,6 +74,7 @@ public final class EnhancedCraftingListener implements Listener {
     private static final List<BlockFace> HORIZONTAL = List.of(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST);
     private final Logger logger;
     private final OutputChestSupport outputChests;
+    private final List<Recipe> isolatedRecipes;
     // Chat messages are rate-limited; action bars still show every result.
     // This is a main-thread event listener, and entries are capped to avoid growth.
     private final Map<UUID, Long> lastNotice = new HashMap<>();
@@ -128,6 +129,7 @@ public final class EnhancedCraftingListener implements Listener {
         var catalog = new java.util.ArrayList<Recipe>();
         catalog.add(new Recipe(GOLD_PAN, items.goldPan()));
         catalog.add(new Recipe(CARBON_CHUNK, items.carbonChunk()));
+        isolatedRecipes = List.copyOf(catalog);
         var nativeInputs = new java.util.LinkedHashMap<String, ItemStack>();
         var shaped = new java.util.ArrayList<>(TechnicalCraftingRecipes.catalog(items));
         shaped.addAll(CoreComponentRecipes.electrical(items));
@@ -360,6 +362,14 @@ public final class EnhancedCraftingListener implements Listener {
         if (!available(top) || top.getType() != Material.CRAFTING_TABLE) return Outcome.INVALID_STRUCTURE;
         Block bottom = top.getRelative(BlockFace.DOWN);
         return craftStation(bottom, recipes, "Enhanced Crafting Table");
+    }
+
+    Outcome craftIsolated(Block top) {
+        if (outputChests != null || !available(top) || top.getType() != Material.CRAFTING_TABLE)
+            return Outcome.INVALID_STRUCTURE;
+        return craftStation(top.getRelative(BlockFace.DOWN),
+                isolatedRecipes,
+                "Isolated Enhanced Crafting Table");
     }
 
     /** All three stations use the same transactional planner but disjoint catalogs. */

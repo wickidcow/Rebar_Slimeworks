@@ -20,9 +20,9 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
-/** This path never registers native items or starts the normal gameplay listeners. */
+/** Select either read-only preview or isolated gameplay before ordinary registration. */
 final class CoexistencePreview implements Listener {
-    private final CoexistencePolicy policy;
+    final CoexistencePolicy policy;
     private final Plugin legacy;
     private final Object settings;
     private final Method released;
@@ -49,19 +49,41 @@ final class CoexistencePreview implements Listener {
                 throw new IllegalStateException("Slimefun detected. Unrestricted Slimeworks startup refused");
             }
             if (legacy == null || !legacy.isEnabled())
-                throw new IllegalStateException("Preview requires running Slimefun Legacy");
+                throw new IllegalStateException("Coexistence requires running Slimefun Legacy");
             String uuid = config.getString("coexistence.world-uuid", "");
             UUID id = UUID.fromString(uuid);
             if (!id.toString().equalsIgnoreCase(uuid))
                 throw new IllegalArgumentException("Use the full world UUID");
             var policy = new CoexistencePolicy(config.getString("coexistence.world"), id);
-            manager.registerEvents(new CoexistencePreview(policy, legacy), plugin);
+            var gate = new CoexistencePreview(policy, legacy);
+            if (config.contains("coexistence.gameplay") && !config.isBoolean("coexistence.gameplay"))
+                throw new IllegalArgumentException("Expected boolean coexistence.gameplay");
+            if (config.getBoolean("coexistence.gameplay")) {
+                var isolation = new CoexistenceInventories(plugin, gate);
+                plugin.registerWithRebar();
+                var items = new SlimeworksItems(plugin);
+                items.registerCoexistence();
+                isolation.install(plugin);
+                manager.registerEvents(new CoexistenceMachines(plugin, isolation, items, gate), plugin);
+                plugin.getLogger().warning("Staging gameplay armed for " + policy + ". Requires isolated MVI arrival.");
+                return true;
+            }
+            manager.registerEvents(gate, plugin);
             plugin.getLogger().info("Read-only table preview for " + policy + ". No Slimeworks gameplay enabled.");
         } catch (ReflectiveOperationException | IOException | InvalidConfigurationException | RuntimeException ex) {
-            plugin.getLogger().severe("Slimeworks stopped before registration: " + ex);
+            plugin.getLogger().severe("Slimeworks startup stopped: " + ex);
             manager.disablePlugin(plugin);
         }
         return true;
+    }
+
+    boolean matches(org.bukkit.World world) {
+        return world != null && (policy.name().equalsIgnoreCase(world.getName()) || policy.id().equals(world.getUID()));
+    }
+
+    boolean allowed(org.bukkit.entity.Player player, org.bukkit.World world) {
+        return world != null && policy.admits(world.getName(), world.getUID(),
+                player.hasPermission("slimeworks.coexistence.play"), this::released);
     }
 
     private boolean released(UUID id) {
@@ -70,7 +92,7 @@ final class CoexistencePreview implements Listener {
             return Boolean.TRUE.equals(released.invoke(settings, id));
         } catch (ReflectiveOperationException | RuntimeException ex) {
             failed = true;
-            Bukkit.getLogger().severe("Slimeworks preview stopped: " + ex);
+            Bukkit.getLogger().severe("Slimeworks coexistence stopped: " + ex);
             return false;
         }
     }

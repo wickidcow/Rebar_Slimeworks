@@ -24,6 +24,7 @@ import java.util.logging.Logger;
 public final class CompressorListener implements Listener {
     private record Recipe(List<SingleInputMachine.Requirement> inputs, ItemStack output) {}
     private final List<Recipe> recipes;
+    private final List<Recipe> isolatedRecipes;
     private final OutputChestSupport chests;
     private final Logger logger;
 
@@ -33,15 +34,18 @@ public final class CompressorListener implements Listener {
         this.logger = Objects.requireNonNull(logger);
         ItemStack nineCarbon = items.carbon();
         nineCarbon.setAmount(9);
-        recipes = List.of(
+        isolatedRecipes = List.of(
                 recipe(ItemStack.of(Material.COAL_BLOCK), 8, nineCarbon),
                 recipe(ItemStack.of(Material.CHARCOAL), 4, ItemStack.of(Material.COAL)),
                 recipe(ItemStack.of(Material.COAL), 8, items.carbon()),
-                recipe(items.carbon(), 4, items.compressedCarbon()),
+                recipe(items.carbon(), 4, items.compressedCarbon()));
+        var all = new java.util.ArrayList<>(isolatedRecipes);
+        all.addAll(List.of(
                 recipe(items.steel(), 8, items.steelPlate()),
                 recipe(items.reinforcedAlloy(), 8, items.reinforcedPlate()),
                 recipe(items.stoneChunk(), 4, ItemStack.of(Material.COBBLESTONE)),
-                recipe(ItemStack.of(Material.FLINT), 8, ItemStack.of(Material.COBBLESTONE)));
+                recipe(ItemStack.of(Material.FLINT), 8, ItemStack.of(Material.COBBLESTONE))));
+        recipes = List.copyOf(all);
     }
 
     private static Recipe recipe(ItemStack input, int count, ItemStack output) {
@@ -73,6 +77,15 @@ public final class CompressorListener implements Listener {
     }
 
     public SingleInputMachine.Status compress(Block fence) {
+        return compress(fence, recipes);
+    }
+
+    SingleInputMachine.Status compressIsolated(Block fence) {
+        if (chests != null) return SingleInputMachine.Status.INVALID_INVENTORY;
+        return compress(fence, isolatedRecipes);
+    }
+
+    private SingleInputMachine.Status compress(Block fence, List<Recipe> candidates) {
         if (!hasStructure(fence)) return SingleInputMachine.Status.INVALID_INVENTORY;
         Block block = fence.getRelative(BlockFace.DOWN);
         if (!(block.getState() instanceof Dispenser dispenser)) return SingleInputMachine.Status.INVALID_INVENTORY;
@@ -82,7 +95,7 @@ public final class CompressorListener implements Listener {
                 PoweredMachineLifecycleGuard.Disposition.ORDINARY)
             return SingleInputMachine.Status.INVALID_INVENTORY;
         ItemStack[] view = dispenser.getInventory().getContents();
-        for (Recipe recipe : recipes) {
+        for (Recipe recipe : candidates) {
             if (!SingleInputMachine.hasIngredients(view, recipe.inputs())) continue;
             var status = SingleInputMachine.processIngredients(block, recipe.inputs(), recipe.output(), chests, logger);
             return status == SingleInputMachine.Status.INPUT_MISSING ? SingleInputMachine.Status.CHANGED : status;

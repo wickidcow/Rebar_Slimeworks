@@ -62,8 +62,9 @@ remaining-talismans:
   enabled: false
 
 # Staging only. When Slimefun is installed, unrestricted startup is refused.
-# See docs/coexistence.md. This mode replaces normal gameplay with a read-only check.
+# See docs/coexistence.md. Gameplay needs Multiverse-Inventories and both switches enabled.
 coexistence:
   enabled: false
-  world: Slimeworks_Test
+  gameplay: false
+  world: slimeworks
   world-uuid: ''

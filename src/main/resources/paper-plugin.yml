@@ -8,6 +8,10 @@ authors:
 website: https://github.com/wickidcow/Rebar_Slimeworks
 dependencies:
   server:
+    Multiverse-Inventories:
+      required: false
+      load: BEFORE
+      join-classpath: false
     Slimefun:
       required: false
       load: BEFORE
@@ -17,6 +21,9 @@ dependencies:
       load: BEFORE
       join-classpath: true
 permissions:
+  slimeworks.coexistence.play:
+    default: false
+    description: Enter and use the isolated staging workshop
   slimeworks.coexistence.preview:
     default: false
     description: Check a Gold Pan pattern in the dedicated read-only preview world
