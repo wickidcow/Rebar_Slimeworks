@@ -3,9 +3,7 @@ package com.wickidcow.slimeworks;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Credit;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Evidence;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Kind;
-import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
 import org.bukkit.Bukkit;
-import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
@@ -18,6 +16,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+
+import static com.wickidcow.slimeworks.PoweredMachineLifecycleGuard.installed;
+import static com.wickidcow.slimeworks.PoweredMachineLifecycleGuard.loadedWorld;
 
 /**
  * Internal, explicitly enrolled pairs only. Protection lasts for the installation,
@@ -70,25 +71,6 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
             HandlerList.unregisterAll(guard);
             if (first) owner.close();
             throw unavailable;
-        }
-    }
-
-    private static World loadedWorld(Node node) {
-        var world = Bukkit.getWorld(node.world());
-        int x = node.x() >> 4, z = node.z() >> 4;
-        if (world == null || node.y() < world.getMinHeight() || node.y() >= world.getMaxHeight()
-                || !world.isChunkLoaded(x, z) || !Bukkit.isOwnedByCurrentRegion(world, x, z)) return null;
-        return world;
-    }
-
-    private static boolean installed(Node node) {
-        var world = loadedWorld(node);
-        if (world == null) return false;
-        try {
-            return node.installation().equals(PoweredTileOwnershipStore.readInstallation(
-                    world.getBlockAt(node.x(), node.y(), node.z())));
-        } catch (IllegalStateException unavailable) {
-            return false;
         }
     }
 

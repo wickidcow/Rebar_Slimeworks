@@ -16,39 +16,56 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
 
-/** CI only. Use the fixture's retained chunk and the normal ticks of its seven queued smelts. */
+/** CI only. Real hopper ticks in an already retained test chunk. */
 final class FurnaceHopperNativeChecks implements Listener {
     private final JavaPlugin plugin;
-    private final Block furnace, generator, furnacePull, coalPull, coalPush, control, controlPull;
+    private final Block generator, load, cable, loadPull, coalPull, coalPush, control, controlPull;
+    private final Block cablePush, loadPush;
+    private int cableAttempts, loadPushAttempts;
     private final List<Block> fixtures;
-    private int furnaceAttempts, fuelAttempts, insertAttempts;
+    private int loadAttempts, fuelAttempts, insertAttempts;
     private boolean exposed;
 
-    private FurnaceHopperNativeChecks(JavaPlugin plugin, Block furnace) {
+    private FurnaceHopperNativeChecks(JavaPlugin plugin, Block generator, Block load, Block cable) {
         this.plugin = plugin;
-        this.furnace = furnace;
-        generator = furnace.getRelative(BlockFace.EAST);
-        furnacePull = furnace.getRelative(BlockFace.DOWN);
+        this.generator = generator;
+        this.load = load;
+        this.cable = cable;
+        loadPull = load.getRelative(BlockFace.DOWN);
         coalPull = generator.getRelative(BlockFace.DOWN);
         coalPush = generator.getRelative(BlockFace.UP);
-        control = furnace.getRelative(BlockFace.NORTH, 3);
+        control = load.getRelative(BlockFace.NORTH, 3);
         controlPull = control.getRelative(BlockFace.DOWN);
-        fixtures = List.of(furnacePull, coalPull, coalPush, control, controlPull);
+        cablePush = cable == null ? null : cable.getRelative(BlockFace.UP);
+        loadPush = cable == null ? null : load.getRelative(BlockFace.UP);
+        fixtures = cable == null ? List.of(loadPull, coalPull, coalPush, control, controlPull)
+                : List.of(loadPull, coalPull, coalPush, control, controlPull, cablePush, loadPush);
     }
 
     static FurnaceHopperNativeChecks install(JavaPlugin plugin, Block furnace) {
-        var test = new FurnaceHopperNativeChecks(plugin, furnace);
-        test.requireLoaded();
-        for (var block : test.fixtures) {
+        return new FurnaceHopperNativeChecks(plugin, furnace.getRelative(BlockFace.EAST), furnace, null).install();
+    }
+
+    static FurnaceHopperNativeChecks stationary(JavaPlugin plugin, Block generator, Block capacitor) {
+        return new FurnaceHopperNativeChecks(plugin, generator, capacitor, generator.getRelative(BlockFace.WEST)).install();
+    }
+
+    private FurnaceHopperNativeChecks install() {
+        requireLoaded();
+        for (var block : fixtures) {
             if (!block.getType().isAir()) throw new AssertionError("Occupied hopper fixture " + block);
         }
-        for (var block : test.fixtures) {
-            block.setType(block.equals(test.control) ? Material.DISPENSER : Material.HOPPER, false);
+        for (var block : fixtures) {
+            block.setType(block.equals(control) ? Material.DISPENSER : Material.HOPPER, false);
         }
-        inventory(test.coalPush).setItem(0, ItemStack.of(Material.DIAMOND));
-        inventory(test.control).setItem(4, ItemStack.of(Material.EMERALD));
-        Bukkit.getPluginManager().registerEvents(test, plugin);
-        return test;
+        inventory(coalPush).setItem(0, ItemStack.of(Material.DIAMOND));
+        if (cable != null) {
+            inventory(cablePush).setItem(0, ItemStack.of(Material.STONE));
+            inventory(loadPush).setItem(0, ItemStack.of(Material.GOLD_INGOT));
+        }
+        inventory(control).setItem(4, ItemStack.of(Material.EMERALD));
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+        return this;
     }
 
     // Count real searches even when a protected target never reaches InventoryMoveItemEvent.
@@ -56,11 +73,19 @@ final class FurnaceHopperNativeChecks implements Listener {
     public void onSearch(HopperInventorySearchEvent event) {
         var hopper = event.getBlock();
         var target = event.getSearchBlock();
-        if (hopper.equals(furnacePull) && target.equals(furnace)) furnaceAttempts++;
+        if (hopper.equals(loadPull) && target.equals(load)) loadAttempts++;
         else if (hopper.equals(coalPull) && target.equals(generator)) fuelAttempts++;
         else if (hopper.equals(coalPush) && target.equals(generator)) insertAttempts++;
+        else if (cable != null && hopper.equals(cablePush) && target.equals(cable)) cableAttempts++;
+        else if (cable != null && hopper.equals(loadPush) && target.equals(load)) loadPushAttempts++;
         else return;
         if (event.getInventory() != null) exposed = true;
+    }
+
+    // Ignore prior search counts. Exposure and physical stock remain cumulative.
+    void afterReload() {
+        requireLoaded();
+        cableAttempts = loadPushAttempts = loadAttempts = fuelAttempts = insertAttempts = 0;
     }
 
     void verifyAndRemove() {
@@ -69,10 +94,14 @@ final class FurnaceHopperNativeChecks implements Listener {
         try {
             if (!inventory(control).isEmpty() || !only(inventory(controlPull), Material.EMERALD))
                 throw new AssertionError("Unrelated hopper transfer did not complete");
-            if (exposed || furnaceAttempts == 0 || fuelAttempts == 0 || insertAttempts == 0
-                    || !inventory(furnacePull).isEmpty() || !inventory(coalPull).isEmpty()
+            if (cable != null && (cableAttempts == 0 || loadPushAttempts == 0
+                    || !only(inventory(cablePush), Material.STONE) || !only(inventory(loadPush), Material.GOLD_INGOT)
+                    || !inventory(cable).isEmpty() || !inventory(load).isEmpty()))
+                throw new AssertionError("Stationary carrier received stock or missed a hopper search");
+            if (exposed || loadAttempts == 0 || fuelAttempts == 0 || insertAttempts == 0
+                    || !inventory(loadPull).isEmpty() || !inventory(coalPull).isEmpty()
                     || !only(inventory(coalPush), Material.DIAMOND))
-                throw new AssertionError("Protected hopper mismatch furnace=" + furnaceAttempts
+                throw new AssertionError("Protected hopper mismatch furnace=" + loadAttempts
                         + " generator=" + fuelAttempts + " insert=" + insertAttempts + " exposed=" + exposed);
         } finally {
             for (var block : fixtures) {
@@ -80,15 +109,21 @@ final class FurnaceHopperNativeChecks implements Listener {
                 block.setType(Material.AIR, false);
             }
         }
-        plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS furnace=" + furnaceAttempts
+        if (cable != null) {
+            plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_HOPPER_PASS control=1 generatorPull=" + fuelAttempts
+                    + " generatorPush=" + insertAttempts + " cablePush=" + cableAttempts
+                    + " capacitorPull=" + loadAttempts + " capacitorPush=" + loadPushAttempts);
+            return;
+        }
+        plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS furnace=" + loadAttempts
                 + " generator=" + fuelAttempts + " insert=" + insertAttempts + " control=1");
     }
 
     private void requireLoaded() {
-        if (!Bukkit.isPrimaryThread() || !furnace.getWorld().isChunkLoaded(furnace.getX() >> 4, furnace.getZ() >> 4))
+        if (!Bukkit.isPrimaryThread() || !load.getWorld().isChunkLoaded(load.getX() >> 4, load.getZ() >> 4))
             throw new AssertionError("Missing retained hopper fixture");
         for (var block : fixtures) {
-            if ((block.getX() >> 4) != (furnace.getX() >> 4) || (block.getZ() >> 4) != (furnace.getZ() >> 4))
+            if ((block.getX() >> 4) != (load.getX() >> 4) || (block.getZ() >> 4) != (load.getZ() >> 4))
                 throw new AssertionError("Hopper fixture crosses chunk boundary");
         }
     }

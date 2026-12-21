@@ -182,9 +182,13 @@ final class PoweredMachineLifecycleNativeChecks {
     // Exercise the actual enrolled guard on both participants. Do not broadcast
     // synthetic player events to unrelated server listeners.
     static void verifyPair(Object guard, Block furnace) {
+        verifyCarriers(guard, List.of(furnace, furnace.getRelative(BlockFace.EAST)));
+    }
+
+    static void verifyCarriers(Object guard, List<Block> carriers) {
         var who = player();
         var external = org.bukkit.Bukkit.createInventory(null, 9);
-        for (var block : List.of(furnace, furnace.getRelative(BlockFace.EAST))) {
+        for (var block : carriers) {
             var carrier = inventory(block);
             var before = snapshot(carrier);
             var screen = view(carrier, who);
@@ -223,7 +227,7 @@ final class PoweredMachineLifecycleNativeChecks {
                     HopperInventorySearchEvent.ContainerType.SOURCE, other, other);
             invoke(guard, "onSearch", HopperInventorySearchEvent.class, redirect);
             require(push.isCancelled() && pull.isCancelled() && redirect.getInventory() == null
-                    && Arrays.equals(before, snapshot(carrier)), "Automation changed the pair");
+                    && Arrays.equals(before, snapshot(carrier)), "Automation changed a protected carrier");
         }
     }
 

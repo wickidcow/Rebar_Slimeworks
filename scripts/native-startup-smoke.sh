@@ -177,6 +177,8 @@ grep -F 'SLIMEWORKS_NATIVE_POWERED_INSTALLATION_STAGED' server.log
 grep -F 'SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_STAGED' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_COAL_STAGED' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_DEBIT_STAGED' server.log
+grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_HOPPER_PASS control=1' server.log
+grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_UNLOAD_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_CHARGE_PASS generator=6 capacitor=6 coal=3' server.log
 grep -E 'SLIMEWORKS_NATIVE_(POSTED_UNLOAD_PASS|ENERGY_RESERVATION_STAGED)' server.log
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_POSTED_UNLOAD_PASS' server.log)" -eq 1
@@ -278,7 +280,15 @@ grep -F 'SLIMEWORKS_NATIVE_SOULBOUND_EQUIPMENT_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_BEHEADING_CRAFT_PREFLIGHT_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_VAMPIRE_BLADE_PASS' server.log
 test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
+# The stationary network must remain protected when Paper skips move events.
+buffer=plugins/SlimeworksNativeChecks
+sha256sum "$buffer"/buffer-owners/* "$buffer"/buffer-receipts/* > buffer.sha256
+cp config/paper-world-defaults.yml buffer-defaults.yml
+sed -i 's/^  disable-move-event: false$/  disable-move-event: true/' config/paper-world-defaults.yml
+grep -Fx '  disable-move-event: true' config/paper-world-defaults.yml
 run_phase SLIMEWORKS_NATIVE_DISPENSER_PASS
+mv buffer-defaults.yml config/paper-world-defaults.yml
+sha256sum -c buffer.sha256
 grep -F 'SLIMEWORKS_NATIVE_VILLAGERS_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_STORM_DISABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_DISABLED_PASS' server.log
@@ -292,6 +302,7 @@ grep -F 'SLIMEWORKS_NATIVE_POWERED_EMPTY_WITHDRAW_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_TILE_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_COAL_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_DEBIT_RESTART_PASS' server.log
+grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_HOPPER_PASS control=1' server.log
 grep -F 'SLIMEWORKS_NATIVE_CAPACITOR_RESTART_PASS generator=6 capacitor=6 coal=3' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_ISOLATED_CREDIT_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_ENERGY_RESERVATION_RESTART_PASS' server.log

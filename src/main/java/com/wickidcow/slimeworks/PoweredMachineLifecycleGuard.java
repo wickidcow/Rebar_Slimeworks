@@ -2,11 +2,13 @@ package com.wickidcow.slimeworks;
 
 import com.destroystokyo.paper.event.block.BlockDestroyEvent;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
+import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import io.papermc.paper.event.block.BlockPreDispenseEvent;
 import io.papermc.paper.event.player.PlayerPickBlockEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.TileState;
@@ -35,11 +37,12 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.persistence.PersistentDataContainer;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * The no-argument marker reader is used only for standalone safety checks.
- * An enrolled pair is guarded by its two fixed addresses, including while
+ * Enrolled pairs and stationary networks retain fixed addresses while
  * storage is being read. Never load a chunk or read a block snapshot on the
  * hopper event path. No handler consumes or restores an item.
  */
@@ -51,17 +54,56 @@ final class PoweredMachineLifecycleGuard implements Listener {
 
     private final Node source;
     private final Node load;
+    private final Set<Position> sites;
 
     PoweredMachineLifecycleGuard() {
-        source = load = null;
+        this(null, null);
     }
 
     PoweredMachineLifecycleGuard(Node source, Node load) {
         this.source = source;
         this.load = load;
+        sites = Set.of();
+    }
+
+    private PoweredMachineLifecycleGuard(Set<Position> sites) {
+        source = load = null;
+        this.sites = sites;
+    }
+
+    // Supply a trusted server plan before dispatching storage work. Retain the
+    // listener across unloads and failed acknowledgements for the entire installation.
+    static PoweredMachineLifecycleGuard stationary(SlimeworksEnergyFuel.Plan plan) {
+        if (!Bukkit.isPrimaryThread() || plan == null) return null;
+        var sites = SlimeworksEnergyTopology.stationarySites(plan, PoweredMachineLifecycleGuard::installed);
+        return sites.isEmpty() ? null : new PoweredMachineLifecycleGuard(sites);
+    }
+
+    static World loadedWorld(Node node) {
+        var world = Bukkit.getWorld(node.world());
+        int x = node.x() >> 4, z = node.z() >> 4;
+        if (world == null || node.y() < world.getMinHeight() || node.y() >= world.getMaxHeight()
+                || !world.isChunkLoaded(x, z) || !Bukkit.isOwnedByCurrentRegion(world, x, z)) return null;
+        return world;
+    }
+
+    static boolean installed(Node node) {
+        try {
+            var world = loadedWorld(node);
+            if (world == null) return false;
+            return node.installation().equals(PoweredTileOwnershipStore.readInstallation(
+                    world.getBlockAt(node.x(), node.y(), node.z())));
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private boolean fixed() {
+        return source != null || !sites.isEmpty();
     }
 
     private boolean owns(UUID world, int x, int y, int z) {
+        if (!sites.isEmpty()) return sites.contains(new Position(world, x, y, z));
         return source.world().equals(world)
                 && (at(source, x, y, z) || at(load, x, y, z));
     }
@@ -102,7 +144,7 @@ final class PoweredMachineLifecycleGuard implements Listener {
     }
 
     private boolean guarded(Block block) {
-        if (source != null) return owns(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
+        if (fixed()) return owns(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
         return inspect(block) != Disposition.ORDINARY;
     }
 
@@ -110,7 +152,7 @@ final class PoweredMachineLifecycleGuard implements Listener {
         if (inventory == null || !Bukkit.isPrimaryThread()) return true;
         // Do not inspect or traverse other inventories, or any unloaded chunk.
         try {
-            if (source != null) {
+            if (fixed()) {
                 if (inventory.getType() != InventoryType.DISPENSER) return false;
                 var pos = inventory.getLocation();
                 // Custom, locationless GUIs do not identify a physical dispenser.
@@ -150,7 +192,7 @@ final class PoweredMachineLifecycleGuard implements Listener {
     }
 
     private boolean replaced(BlockState state) {
-        return source == null ? inspectState(state) != Disposition.ORDINARY
+        return !fixed() ? inspectState(state) != Disposition.ORDINARY
                 : owns(state.getWorld().getUID(), state.getX(), state.getY(), state.getZ());
     }
 

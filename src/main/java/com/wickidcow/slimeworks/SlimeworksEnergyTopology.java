@@ -1,11 +1,16 @@
 package com.wickidcow.slimeworks;
 
+import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Kind;
+import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Inactive, bounded discovery contract for the original Slimeworks energy network. */
 final class SlimeworksEnergyTopology {
@@ -104,6 +109,42 @@ final class SlimeworksEnergyTopology {
         } catch (RuntimeException unavailable) {
             return reject(Status.UNKNOWN, probes);
         }
+    }
+
+    // Physical enrollment reads tile snapshots on one owner turn. Refuse larger
+    // installations intact, even though the in-memory allocation limit is higher.
+    static final int MAX_STATIONARY_SITES = 16;
+
+    /** Denial addresses only. A match cannot authorize a fuel debit or charge.
+     * Plan and State already bind the source, unique positions and one world. */
+    static Set<Position> stationarySites(SlimeworksEnergyFuel.Plan plan, Predicate<Node> installed) {
+        var nodes = plan.before().nodes();
+        if (nodes.size() > MAX_STATIONARY_SITES) return Set.of();
+        var source = plan.input().generator();
+        var remaining = new HashSet<Position>();
+        boolean buffer = false;
+        for (var node : nodes.values()) {
+            if (node.installation().equals(source)) continue;
+            if (node.kind() == Kind.CAPACITOR) buffer = true;
+            else if (node.kind() != Kind.CABLE) return Set.of();
+            remaining.add(Position.of(node));
+        }
+        if (!buffer) return Set.of();
+
+        // Walk the declaration before touching any tile. Never probe neighbors in the world.
+        var sites = new HashSet<Position>();
+        var queue = new ArrayDeque<Position>();
+        queue.add(Position.of(nodes.get(source)));
+        while (!queue.isEmpty()) {
+            var site = queue.removeFirst();
+            sites.add(site);
+            for (var neighbor : site.neighbors()) {
+                if (remaining.remove(neighbor)) queue.addLast(neighbor);
+            }
+        }
+        if (!remaining.isEmpty()) return Set.of();
+        for (var node : nodes.values()) if (!installed.test(node)) return Set.of();
+        return Set.copyOf(sites);
     }
 
     private static Snapshot reject(Status status, int probes) {

@@ -2586,6 +2586,65 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    @Test void stationaryProtectionBindsAllAndOnlyTheDeclaredWorldPositions() {
+        var live = new Charging();
+        var plan = new Plan(live.start(), OP, 8, live.slot);
+        var seen = new java.util.HashSet<UUID>();
+        var sites = SlimeworksEnergyTopology.stationarySites(plan, node -> seen.add(node.installation()));
+        assertEquals(plan.before().nodes().keySet(), seen);
+        assertEquals(java.util.Set.of(Position.of(live.generator), Position.of(live.cable),
+                Position.of(live.consumer), Position.of(live.second)), sites);
+        assertFalse(sites.contains(new Position(OP, -18, 64, 1)));
+        assertFalse(sites.contains(new Position(WORLD, -18, 65, 1)));
+        assertThrows(UnsupportedOperationException.class, sites::clear);
+        assertEquals(0, live.calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"generator", "cable", "first", "second"})
+    void oneUnavailableOrReplacedCarrierPreventsPartialProtection(String missing) {
+        var live = new Charging();
+        var plan = new Plan(live.start(), OP, 8, live.slot);
+        var id = switch (missing) {
+            case "generator" -> GEN;
+            case "cable" -> CABLE;
+            case "first" -> LOAD;
+            default -> SECOND;
+        };
+        assertTrue(SlimeworksEnergyTopology.stationarySites(plan, node -> !node.installation().equals(id)).isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"noBuffer", "extraGenerator", "consumer", "gap", "diagonal", "oversized", "limit"})
+    void malformedStationaryNetworksNeverReadTiles(String shape) {
+        var live = new Charging();
+        var nodes = new java.util.HashMap<>(live.start().nodes());
+        switch (shape) {
+            case "noBuffer" -> { nodes.remove(LOAD); nodes.remove(SECOND); }
+            case "extraGenerator" -> nodes.put(SECOND,
+                    new Node(SECOND, WORLD, -18, 64, 1, Kind.GENERATOR, 0, 10, 0, 5, 0, 0));
+            case "consumer" -> nodes.put(SECOND,
+                    new Node(SECOND, WORLD, -18, 64, 1, Kind.CONSUMER, 0, 0, 0, 0, 5, 0));
+            case "gap" -> nodes.remove(CABLE);
+            case "diagonal" -> nodes.put(SECOND,
+                    new Node(SECOND, WORLD, -19, 64, 1, Kind.CAPACITOR, 0, 10, 5, 5, 0, 0));
+            default -> {
+                int count = SlimeworksEnergyTopology.MAX_STATIONARY_SITES + (shape.equals("limit") ? 0 : 1);
+                while (nodes.size() < count) {
+                    var id = new UUID(7, nodes.size());
+                    nodes.put(id, new Node(id, WORLD, -18, 64, nodes.size() - 2, Kind.CABLE, 0, 0, 0, 0, 0, 0));
+                }
+            }
+        }
+        var state = new State(EPOCH, 0, -1, 17, SlimeworksEnergyTickJournal.Phase.READY, nodes, null);
+        var reads = new ArrayList<UUID>();
+        var sites = SlimeworksEnergyTopology.stationarySites(new Plan(state, OP, 8, live.slot),
+                node -> reads.add(node.installation()));
+        int expected = shape.equals("limit") ? nodes.size() : 0;
+        assertEquals(expected, reads.size());
+        assertEquals(expected, sites.size());
+    }
+
     private Posted reserveCharge(Live live, String mode) throws Exception {
         var f = post(live, mode);
         try (var index = f.recover()) {

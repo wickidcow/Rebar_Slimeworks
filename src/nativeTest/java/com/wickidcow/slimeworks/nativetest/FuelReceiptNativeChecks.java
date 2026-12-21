@@ -362,8 +362,9 @@ enum FuelReceiptNativeChecks {
         });
     }
 
-    // Independent fixed carrier network, entirely inside the already-held first chunk.
-    private record BufferTrial(Trial trial, UUID cable, Block source, String witness, Object pins) {}
+    // Independent fixed carrier network, entirely inside the second chunk that actually unloads.
+    private record BufferTrial(Trial trial, UUID cable, Block source, String witness, Object pins,
+                               FurnaceHopperNativeChecks hoppers) {}
 
     private BufferTrial bufferTrial(JavaPlugin plugin, boolean restart) {
         var world = Bukkit.getWorlds().getFirst();
@@ -394,7 +395,14 @@ enum FuelReceiptNativeChecks {
                 UUID.fromString(fields[4]), buffer, UUID.fromString(fields[2]), 4, digest, restart, !restart, () -> {}, cableId);
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 plugin.getDataFolder().toPath().resolve("buffer-owners"), Thread.currentThread());
-        return new BufferTrial(trial, cableId, source, saved, pins);
+        var plan = invoke(trial.debit(), "plan", new Class<?>[0]);
+        var guard = (Listener) invokeStatic(type("PoweredMachineLifecycleGuard"), "stationary",
+                new Class<?>[]{plan.getClass()}, plan);
+        if (guard == null) throw new AssertionError("Unprotected stationary network");
+        Bukkit.getPluginManager().registerEvents(guard, plugin);
+        PoweredMachineLifecycleNativeChecks.verifyCarriers(guard, List.of(source, cable, buffer));
+        var hoppers = FurnaceHopperNativeChecks.stationary(plugin, source, buffer);
+        return new BufferTrial(trial, cableId, source, saved, pins, hoppers);
     }
 
     private void checkBuffer(JavaPlugin plugin, BufferTrial fixture, boolean restart) throws Exception {
@@ -461,6 +469,30 @@ enum FuelReceiptNativeChecks {
                 + "_PASS generator=6 capacitor=6 coal=3");
     }
 
+    private void verifyBufferHoppers(JavaPlugin plugin, BufferTrial fixture, boolean restart) throws Exception {
+        var pin = invoke(fixture.pins(), "current", new Class<?>[0]);
+        var hash = (String) invoke(pin, "sha256", new Class<?>[0]);
+        var witness = restart ? fixture.witness() : fixture.witness() + "/" + hash;
+        if (restart && !witness.endsWith("/" + hash)) throw new AssertionError("Pin moved during idle review");
+        if (!restart) onOwner(plugin, fixture.hoppers()::afterReload);
+        // Hold protection during idle ticks as well as the worker handoff.
+        onOwner(plugin, () -> {
+            var source = fixture.source();
+            if (!source.getWorld().isChunkLoaded(source.getX() >> 4, source.getZ() >> 4))
+                throw new AssertionError("Missing stationary chunk");
+            var saved = source.getChunk().getPersistentDataContainer().get(key("stationary_buffer"), PersistentDataType.STRING);
+            if (!witness.equals(saved)) throw new AssertionError("Stationary witness changed during hopper test");
+            fixture.hoppers().verifyAndRemove();
+            var inventory = ((Dispenser) fixture.source().getState()).getInventory();
+            for (int i = 0; i < inventory.getSize(); i++) {
+                var item = inventory.getItem(i);
+                if (i == 4 ? !ItemStack.of(Material.COAL, 3).equals(item) : item != null && !item.isEmpty())
+                    throw new AssertionError("Stationary generator changed during hopper test");
+            }
+        }, 20L);
+        if (!restart) plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_UNLOAD_PASS");
+    }
+
     private void stageReceipts(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, boolean restart, Completion done) {
         Path root = plugin.getDataFolder().toPath().resolve("fuel-receipts" + suffix);
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
@@ -469,13 +501,16 @@ enum FuelReceiptNativeChecks {
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, restart);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, restart);
         enroll(plugin, partial);
-        var buffer = this == FIRST && !Boolean.getBoolean("slimeworks.native.furnaceCut")
+        var buffer = this == SECOND && !Boolean.getBoolean("slimeworks.native.furnaceCut")
                 ? bufferTrial(plugin, restart) : null;
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             Throwable problem = null;
             try {
                 if (Bukkit.isPrimaryThread()) throw new AssertionError("Storage work on server thread");
-                if (buffer != null) checkBuffer(plugin, buffer, restart);
+                if (buffer != null) {
+                    checkBuffer(plugin, buffer, restart);
+                    if (restart) verifyBufferHoppers(plugin, buffer, true);
+                }
                 if (restart) {
                     var pinned = invoke(pins, "current", new Class<?>[0]);
                     var entries = (List<?>) invoke(pinned, "read", new Class<?>[0]);
@@ -532,7 +567,11 @@ enum FuelReceiptNativeChecks {
                             sealed, root, receipts, invoke(plan, "operation", new Class<?>[0]));
                     Supplier<Object> recover = () -> invoke(pins, "recoverReviewedFuel",
                             new Class<?>[]{initial.getClass(), Path.class, List.class}, posted, root, receipts);
-                    if (this == SECOND) verifyPostedUnload(plugin, chunks, pins, posted, recover, partial);
+                    if (this == SECOND) {
+                        verifyPostedUnload(plugin, chunks, pins, posted, recover, partial);
+                        // The charged network shared this unload. Use the original guard and hoppers.
+                        verifyBufferHoppers(plugin, buffer, false);
+                    }
                     Object index = recover.get();
                     try {
                         var request = new AtomicReference<Object>();
@@ -867,6 +906,10 @@ enum FuelReceiptNativeChecks {
 
     // Only the disposable fixture worker waits. No disk monitor spans a server callback.
     static void onOwner(JavaPlugin plugin, Completion action) throws Exception {
+        onOwner(plugin, action, 1L);
+    }
+
+    private static void onOwner(JavaPlugin plugin, Completion action, long delay) throws Exception {
         // FutureTask propagates AssertionError as well as Exception to the waiting worker.
         var task = new FutureTask<Void>(() -> {
             if (!Bukkit.isPrimaryThread()) throw new AssertionError("Wrong tile owner");
@@ -874,7 +917,7 @@ enum FuelReceiptNativeChecks {
             return null;
         });
         // Each restart trial consumes the shared four-attempt budget for its tick.
-        Bukkit.getScheduler().runTaskLater(plugin, task, 1L);
+        Bukkit.getScheduler().runTaskLater(plugin, task, delay);
         try {
             task.get(30, TimeUnit.SECONDS);
         } finally {
