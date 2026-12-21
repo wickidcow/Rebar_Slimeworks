@@ -67,6 +67,8 @@ final class CoexistencePreview implements Listener {
                 plugin.registerWithRebar();
                 var items = new SlimeworksItems(plugin);
                 items.registerCoexistence();
+                WorldItems.install(file.getParent(), id);
+                manager.registerEvents(new WorldItems(), plugin);
                 isolation.install(plugin);
                 var machines = new CoexistenceMachines(plugin, isolation, items, gate, stations);
                 manager.registerEvents(machines, plugin);

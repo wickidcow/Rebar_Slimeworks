@@ -45,10 +45,19 @@ final class CoexistenceGenerators implements Listener {
     }
 
     private static CoexistenceGrid trace(World world, Point point) {
-        return CoexistenceGrid.trace(point, p -> switch (world.getBlockAt(p.x(), p.y(), p.z()).getType()) {
+        return CoexistenceGrid.trace(point, p -> !world.isChunkLoaded(p.x() >> 4, p.z() >> 4) ? null : switch (world.getBlockAt(p.x(), p.y(), p.z()).getType()) {
             case COAL_BLOCK -> Part.SOURCE;
             case WAXED_COPPER_BLOCK -> Part.CABLE;
             case BLAST_FURNACE -> Part.LOAD;
+            case PISTON -> Part.COMPRESSOR;
+            case STICKY_PISTON -> Part.PRESS;
+            case STONECUTTER -> Part.SAW;
+            case GRINDSTONE -> Part.GRINDER;
+            case ANVIL -> Part.CRUSHER;
+            case CAULDRON -> Part.WASHER;
+            case COMPOSTER -> Part.PANNING;
+            case SMOKER -> Part.JUICER;
+            case FURNACE -> Part.SMELTERY;
             default -> Part.EMPTY;
         });
     }
@@ -58,14 +67,14 @@ final class CoexistenceGenerators implements Listener {
         if (active.remove(p) != null) return "Generator stopped";
         if (active.size() >= 32) return "Generator limit reached";
         var grid = trace(top.getWorld(), p);
-        if (grid == null || !grid.funded(worldId)) return "Check copper connections and chunk boundaries";
+        if (grid == null || !machines.enabled(grid.machine(), player) || !grid.funded(worldId)) return "Check copper connections and chunk boundaries";
         for (var other : active.values())
             if (!java.util.Collections.disjoint(grid.parts().keySet(), other.grid.parts().keySet()))
                 return "Network already in use";
         var inventory = ((Dispenser) top.getRelative(BlockFace.DOWN).getState()).getInventory();
         active.put(p, new Entry(new WeakReference<>(player), grid, inventory, Bukkit.getCurrentTick()));
         if (task == null) task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
-        return "Generator started with " + grid.loads() + " furnace(s). Click again to stop.";
+        return "Generator started with " + grid.loads() + " " + grid.machine() + " unit(s). Click again to stop.";
     }
 
     private void tick() {
@@ -86,7 +95,7 @@ final class CoexistenceGenerators implements Listener {
         try {
             Player owner = entry.owner.get();
             if (owner == null || !owner.isOnline() || owner.isDead() || owner.getGameMode() != GameMode.SURVIVAL
-                    || !worldId.equals(owner.getWorld().getUID()) || !isolation.admits(owner)) return;
+                    || !worldId.equals(owner.getWorld().getUID()) || !machines.enabled(entry.grid.machine(), owner) || !isolation.admits(owner)) return;
             World world = owner.getWorld();
             if (!world.isChunkLoaded(p.x() >> 4, p.z() >> 4)) return;
             Block top = world.getBlockAt(p.x(), p.y(), p.z());
@@ -96,7 +105,7 @@ final class CoexistenceGenerators implements Listener {
             if (!(bottom.getState() instanceof Dispenser d) || !entry.inventory.equals(d.getInventory())) return;
             if (d.getInventory().getViewers().isEmpty()) {
                 if (!CoexistenceMachines.usable(bottom) || !entry.grid.funded(worldId)
-                        || !machines.automatic(bottom, entry.grid.loads())) return;
+                        || !machines.automatic(bottom, entry.grid)) return;
             }
             active.put(p, new Entry(entry.owner, entry.grid, entry.inventory, now));
         } catch (RuntimeException ex) {
@@ -130,7 +139,7 @@ final class CoexistenceGenerators implements Listener {
     public void unload(ChunkUnloadEvent event) {
         if (!worldId.equals(event.getWorld().getUID()) || active.isEmpty()) return;
         int x = event.getChunk().getX(), z = event.getChunk().getZ();
-        active.keySet().removeIf(p -> p.x() >> 4 == x && p.z() >> 4 == z);
+        active.values().removeIf(e -> e.grid.touches(x, z));
     }
 
     private void forget(Player player) {

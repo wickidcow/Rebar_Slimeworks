@@ -11,7 +11,7 @@ import java.util.Set;
 record CoexistenceStations(boolean table, boolean compressor, boolean furnace, Set<String> disabled) {
     private static final Set<String> BASE = Set.of("enabled", "enhanced-crafting-table", "compressor", "electric-furnace");
 
-    static final Set<String> EXTRA = Set.of("automatic-generators", "ore-washer", "ore-crusher",
+    static final Set<String> EXTRA = Set.of("capacitors", "automatic-generators", "ore-washer", "ore-crusher",
             "grind-stone", "smeltery", "pressure-chamber", "juicer", "armor-forge", "magic-workbench",
             "table-saw", "panning-machine", "ancient-altar");
 

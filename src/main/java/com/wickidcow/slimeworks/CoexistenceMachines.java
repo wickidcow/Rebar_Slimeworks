@@ -47,6 +47,7 @@ final class CoexistenceMachines implements Listener {
     private final CoexistenceInventories isolation;
     private final CoexistencePreview gate;
     private final CoexistenceStations stations;
+    private final GridWorkshop workshop;
     private final Logger logger;
     private final List<ItemStack> heads;
     private final Map<UUID, Integer> clicks = new HashMap<>();
@@ -68,6 +69,7 @@ final class CoexistenceMachines implements Listener {
         crusher = new OreCrusherListener(items, null, logger);
         pressure = new PressureChamberListener(items, null, logger);
         smeltery = new SmelteryListener(items, null, logger);
+        workshop = new GridWorkshop(items, smeltery, logger);
         juicer = new JuicerListener(items, null, logger);
         grind = new GrindStoneListener(items, null, logger);
         saw = new TableSawListener(null, logger);
@@ -79,6 +81,10 @@ final class CoexistenceMachines implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void place(BlockPlaceEvent event) {
         var item = event.getItemInHand();
+        if (WorldItems.blocked(event.getBlock().getWorld(), item)) {
+            event.setCancelled(true);
+            return;
+        }
         if (!gate.matches(event.getBlock().getWorld())) {
             if ((item.getType() == Material.DISPENSER || item.getType() == Material.ENCHANTING_TABLE)
                     && RebarItem.isRebarItem(item, new org.bukkit.NamespacedKey("slimeworks",
@@ -209,7 +215,7 @@ final class CoexistenceMachines implements Listener {
         Block down = top.getRelative(BlockFace.DOWN);
         switch (top.getType()) {
             case COAL_BLOCK:
-                return stations.furnace() && stations.active("automatic-generators")
+                return stations.active("automatic-generators")
                         ? new Job(down, "coexistence.play", null) : null;
             case BLAST_FURNACE:
                 return stations.furnace() ? new Job(down, "coexistence.play", () -> smelt(down)) : null;
@@ -255,11 +261,41 @@ final class CoexistenceMachines implements Listener {
 
     boolean stopped() { return stopped; }
 
-    boolean automatic(Block bottom, int loads) {
+    boolean enabled(CoexistenceGrid.Part part, org.bukkit.entity.Player player) {
+        String permission = switch (part) {
+            case COMPRESSOR -> "compressor";
+            case PRESS -> "pressure";
+            case SAW -> "tablesaw";
+            case WASHER -> "washer";
+            case GRINDER -> "grindstone";
+            case CRUSHER -> "crusher";
+            case SMELTERY -> "smeltery";
+            case JUICER -> "juicer";
+            case PANNING -> "panning";
+            default -> null;
+        };
+        if (permission != null && !player.hasPermission("slimeworks." + permission + ".use")) return false;
+        return switch (part) {
+            case LOAD -> stations.furnace();
+            case COMPRESSOR -> stations.compressor();
+            case PRESS -> stations.active("pressure-chamber");
+            case SAW -> stations.active("table-saw");
+            case WASHER -> stations.active("ore-washer");
+            case GRINDER -> stations.active("grind-stone");
+            case CRUSHER -> stations.active("ore-crusher");
+            case SMELTERY -> stations.active("smeltery");
+            case JUICER -> stations.active("juicer");
+            case PANNING -> stations.active("panning-machine");
+            default -> false;
+        };
+    }
+
+    boolean automatic(Block bottom, CoexistenceGrid grid) {
+        int loads = grid.loads();
         if (stopped || busy || loads < 1 || loads > CoexistenceGrid.MAX_LOADS) return false;
         busy = true;
         try {
-            var status = exchange(bottom, loads);
+            var status = workshop.run(bottom, grid, stations.active("capacitors"));
             if (status == SingleInputMachine.Status.COMMIT_FAILED) stopped = true;
             return status == SingleInputMachine.Status.CRAFTED || status == SingleInputMachine.Status.OUTPUT_BLOCKED
                     || status == SingleInputMachine.Status.INPUT_MISSING;

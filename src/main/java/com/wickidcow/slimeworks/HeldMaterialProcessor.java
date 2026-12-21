@@ -52,6 +52,7 @@ public final class HeldMaterialProcessor {
 
         // Never allow selective-capacity retries to bias random results.
         for (ItemStack outcome : outcomes) {
+            if (WorldItems.blocked(outputAnchor.getWorld(), actual, outcome)) return Status.OUTPUT_BLOCKED;
             if (!OutputChestSupport.insertResult(outputBefore, outcome, outputLimit, false))
                 return Status.OUTPUT_BLOCKED;
         }

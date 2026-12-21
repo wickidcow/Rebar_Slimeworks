@@ -90,7 +90,7 @@ public final class SingleInputMachine {
      * augmenting path moves a positive integer amount. The common one-
      * ingredient case retains the original no-graph fast path for TPS.
      */
-    private static int[] reserve(ItemStack[] snapshot, List<Requirement> ingredients) {
+    static int[] reserve(ItemStack[] snapshot, List<Requirement> ingredients) {
         if (snapshot == null || snapshot.length != 9 || ingredients == null ||
                 ingredients.isEmpty() || ingredients.size() > 9) return null;
         int[] available = new int[9];
@@ -279,6 +279,9 @@ public final class SingleInputMachine {
         if (ingredients.stream().anyMatch(Objects::isNull)) return Status.INVALID_INVENTORY;
         int[] remainingBySlot = reserve(sourceBefore, ingredients);
         if (remainingBySlot == null) return Status.INPUT_MISSING;
+        if (WorldItems.blocked(dispenserBlock.getWorld(), sourceBefore)
+                || results.stream().anyMatch(r -> WorldItems.blocked(dispenserBlock.getWorld(), r)))
+            return Status.OUTPUT_BLOCKED;
         ItemStack[] sourceAfter = copy(sourceBefore);
         for (int i = 0; i < sourceAfter.length; i++) {
             if (remainingBySlot[i] == 0) sourceAfter[i] = null;
@@ -350,7 +353,7 @@ public final class SingleInputMachine {
                 ? Status.CRAFTED : Status.COMMIT_FAILED;
     }
 
-    private static ItemStack[] copy(ItemStack[] stacks) {
+    static ItemStack[] copy(ItemStack[] stacks) {
         ItemStack[] result = new ItemStack[stacks.length];
         for (int i = 0; i < stacks.length; i++) {
             result[i] = stacks[i] == null ? null : stacks[i].clone();
@@ -358,7 +361,7 @@ public final class SingleInputMachine {
         return result;
     }
 
-    private static boolean valid(ItemStack[] stacks, int inventoryLimit) {
+    static boolean valid(ItemStack[] stacks, int inventoryLimit) {
         for (ItemStack stack : stacks) {
             if (stack == null || stack.getType().isAir()) continue;
             if (stack.getAmount() < 1 || stack.getAmount() >

@@ -14,7 +14,7 @@ class CoexistenceGridTest {
     private static Point at(int x, int z) { return new Point(x, 64, z); }
     private CoexistenceGrid trace() {
         return CoexistenceGrid.trace(source, p -> {
-            assertTrue(source.sameChunk(p));
+            if (!source.sameChunk(p)) return null;
             return blocks.getOrDefault(p, Part.EMPTY);
         });
     }
@@ -66,5 +66,41 @@ class CoexistenceGridTest {
         assertNull(trace());
         blocks.keySet().removeIf(p -> p.x() > 10);
         assertTrue(trace().funded(UUID.randomUUID()));
+    }
+
+    @Test void crossChunkLoadsRequireCompleteReadsAndOneMachineFamily() {
+        for (int x : new int[]{-17, -1, 15}) {
+            Point origin = at(x, 8);
+            for (Part part : Part.values()) {
+                if (!part.load()) continue;
+                var map = new HashMap<>(Map.of(origin, Part.SOURCE, at(x+1,8), Part.CABLE, at(x+2,8), part));
+                var grid = CoexistenceGrid.trace(origin, p -> map.getOrDefault(p, Part.EMPTY));
+                assertEquals(part, grid.machine());
+                assertTrue(grid.funded(UUID.randomUUID()));
+                assertTrue(grid.touches(x >> 4, 0));
+                assertTrue(grid.touches((x+2) >> 4, 0));
+                assertNull(CoexistenceGrid.trace(origin, p -> !origin.sameChunk(p) ? null : map.getOrDefault(p, Part.EMPTY)));
+                map.put(at(x+1,9), part == Part.LOAD ? Part.SAW : Part.LOAD);
+                assertNull(CoexistenceGrid.trace(origin, p -> map.getOrDefault(p, Part.EMPTY)));
+            }
+        }
+    }
+
+    @Test void everyTierConservesEnergyAcrossMixedFuelAndDischarge() {
+        for (int capacity = 40; capacity <= 1280; capacity *= 2) {
+            for (int stored = 0; stored <= capacity; stored += 10) {
+                var bank = new GridCharge(stored, capacity);
+                for (int loads = 0; loads <= 4; loads++) {
+                    var plan = bank.plan(loads);
+                    if (loads == 0 && stored == capacity) { assertNull(plan); continue; }
+                    assertEquals(stored + 10 * plan.coal(), plan.remaining() + 10 * loads);
+                    assertTrue(plan.remaining() >= 0 && plan.remaining() <= capacity);
+                    assertTrue(plan.coal() >= 0);
+                }
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> new GridCharge(50, 40));
+        assertThrows(IllegalArgumentException.class, () -> new GridCharge(-10, 40));
+        assertThrows(IllegalArgumentException.class, () -> new GridCharge(9, 40));
     }
 }

@@ -27,6 +27,7 @@ enhanced-crafting-table: true
 compressor: true
 electric-furnace: true
 automatic-generators: true
+capacitors: true
 ore-washer: true
 ore-crusher: true
 grind-stone: true
@@ -40,16 +41,50 @@ panning-machine: true
 ancient-altar: true
 ```
 
-Set the first line to `enabled: false` to pause every station. The original four keys are required. New keys default to true when omitted, so older files work without rewriting them. Set individual keys to false to disable stations. Automatic operation requires both furnace and generator switches. Restart fully after editing. Inventory isolation and item registration stay in place when the stations are off. Keep Legacy disabled in this world.
+Set the first line to `enabled: false` to pause every station. The original four keys are required. New keys default to true when omitted, so older files work without rewriting them. Set individual keys to false to disable stations. Automatic operation requires the generator switch and the relevant station switch. Restart fully after editing. Inventory isolation and item registration stay in place when the stations are off. Keep Legacy disabled in this world.
+
+## Individual items
+
+Edit `plugins/Slimeworks/worlds/slimeworks/items.yml` with the server stopped. Slimeworks generates the file from all registered Slimeworks items on first startup. For example, these settings keep Apple Juice available and block Golden Apple Juice.
+
+```yaml
+apple_juice: true
+golden_apple_juice: false
+```
+
+Use the exact lower-case ID without the namespace. Missing items default to enabled, including new items on upgrades. Existing files are preserved. Add new IDs manually or rename the old file while stopped, restart to generate the current list, then restore your overrides while stopped before admitting testers. Unknown keys and non-boolean settings stop startup. Keep a backup of both files.
+
+Disabled items remain registered and can be moved into storage. The checks cover station input and output, placement, interaction, consumption, dispensing, crafting, mining and direct attacks. Remove disabled items from machine inventories to resume processing. Random recipes pause if any possible output is disabled. This only affects the selected coexistence world. It does not remove existing items, strip equipped armor or control third-party plugins, commands or external storage.
 
 ## Automatic coal generator
 
-1. Pick a clear area inside a single chunk. Use an ordinary dispenser with a coal block directly on top. Keep all redstone and third-party storage away from the test rig.
-2. Run a horizontal line of **waxed copper blocks** from the coal block. End it with a blast furnace at the same height. Branches can feed up to four blast furnaces. Leave a one-block margin inside the chunk. Use at most 24 blocks in the network, including the source, cables and furnaces. Connect only one source per network. Keep each blast furnace's vanilla slots empty.
-3. Load the dispenser with one coal and two sand or two cobblestone per furnace per batch. For two furnaces and two batches, use four coal and eight sand. Expect eight glass. Sand takes priority when both recipes have enough input.
-4. In Survival, sneak and right-click the coal block with an empty main hand. Repeat to stop. Each furnace takes 10 SW-EU per batch and makes two items. All connected furnaces must be funded together. The dispenser receives the output. Opening its menu pauses work. Missing inputs or blocked output leave the batch unpaid.
+1. Use an ordinary dispenser with a coal block directly on top. Keep it isolated from redstone, hoppers and third-party storage.
+2. Run a horizontal line of **waxed copper blocks** from the coal block. End it with one of the blocks below at the same height. Branches can feed up to four units of the same type. Keep the entire network within 24 blocks total, including the single source, cables and machines. The wiring can cross chunk boundaries. All traversed chunks and checked neighbors must already be loaded. Keep endpoint inventories empty.
+3. Load the generator dispenser with the ingredients and one coal per endpoint per batch. A furnace needs two sand or two cobblestone. For two furnaces and two batches, use four coal and eight sand. Expect eight glass. Sand takes priority when both recipes have enough input.
+4. In Survival, sneak and right-click the coal block with an empty main hand. Repeat to stop. Each endpoint costs 10 SW-EU per batch. All units must be funded together. Opening the dispenser pauses processing. Missing inputs or blocked output leave the batch unpaid. Collect output from the same dispenser. Outputs that match another recipe can be processed again on later cycles, so supply only the energy you intend to spend.
 
-The generator runs only while its tester is online, eligible and within 32 blocks. Re-arm it after a disconnect, world change, network change, chunk unload or restart. A transient in-memory schedule cannot resume or replay a batch. Energy is allocated within the single dispenser transaction. This implementation has no remote inventory writes, persistent charge, capacitors, cross-chunk routing or general power delivery to manual machines.
+| Endpoint | Powered machine | Inputs |
+|---|---|---|
+| Blast furnace | Electric furnace | Sand or cobblestone |
+| Furnace | Smeltery | Dusts, alloys and gold refining |
+| Piston | Compressor | Compressor ingredients, with extra coal for fuel if needed |
+| Sticky piston | Pressure chamber | Carbon Chunk or Raw Carbonado |
+| Anvil | Ore crusher | Ore crusher recipes |
+| Grindstone | Grinder | Grind Stone recipes |
+| Stonecutter | Table saw | Table Saw recipes |
+| Empty cauldron | Ore washer | Sifted Ore, two sand or Pulverized Ore |
+| Composter | Panning machine | Gravel or soul sand |
+| Smoker | Juicer | Juice ingredients |
+
+A random batch rolls once for all matching endpoints after checking space for every possible outcome. For example, two panning units consume two gravel and produce two of the same rolled result. Each machine uses its corresponding station switch and permission.
+
+### Removable capacitors
+
+Set `capacitors: true` in the world config. Put **one** native capacitor in the bottom-right slot of the generator dispenser. Leave only plain coal in the other slots and arm a connected furnace network to charge. Each cycle consumes one coal for 10 SW-EU until full. To discharge, replace spare fuel with ingredients. Stored energy is spent first, then coal covers the balance. A full capacitor never consumes extra coal for charging. A compressor can treat coal as an ingredient, so use a furnace for dedicated charging.
+
+Small, Medium, Big, Large, Carbonado-Edged and Energized capacitors hold 40, 80, 160, 320, 640 and 1,280 SW-EU respectively in this preview. The charge travels with the item and appears in its lore. Empty capacitors return to their original item identity. Disconnect before moving a capacitor. Do not place it as a head. Fuel, capacitor state, ingredients and results share a single dispenser update. The network never writes another chunk's inventory.
+
+The generator runs only while its tester is online, eligible and within 32 blocks. Re-arm after a disconnect, world change, network change, chunk unload or restart. No elapsed cycles are replayed.
 
 A maximum of 32 generators share one queue. Each network waits at least 20 ticks. The queue processes at most one network per tick and pauses when Paper reports an average tick time of 45 ms or higher. No chunk tickets or missed-tick catch-up are used. The redstone guard applies only while the generator is armed.
 
@@ -88,4 +123,6 @@ A simulated player exercised the real Multiverse world-change share handler and 
 
 Representative operations passed for all 14 manual stations. A two-furnace network processed repeated batches, stopped on a cable cut and preserved fuel and input when output was blocked. The harness armed 32 networks, checked rejection of a 33rd and simulated a redstone dispense. In 115 ticks the networks consumed 96 coal and 192 sand and produced 192 glass. Making the inventory group shared stopped further processing. After a clean restart, all 33 dispensers retained the expected counts at ticks 30 and 130.
 
-The local harness runs separately from the 627 passing Java tests. Connected players, full event ordering, concurrent traffic, world recreation, abrupt crashes and AlbionMC performance still need verification.
+Cross-chunk tests used a simulated player and endpoints across the x=15/16 boundary. Representative recipes passed for all ten powered types, including solder, random panning and washing. Disabling Golden Apple Juice preserved the apple and fuel. A Small Capacitor charged to 40, spent 10, retained 30 through a clean restart and produced six glass from the remaining charge. Its empty identity matched the original. A simulated remote chunk unload stopped processing.
+
+The local harness runs separately from the 629 passing Java tests. Connected players, full event ordering, concurrent traffic, world recreation, abrupt crashes and AlbionMC performance still need verification.

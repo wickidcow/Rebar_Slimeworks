@@ -53,6 +53,10 @@ Developed and maintained by [wickidcow](https://github.com/wickidcow).
 
 > **Development candidate — not a complete Slimefun replacement or a production-ready GitHub release.** Slimeworks is unofficial and is not endorsed by the original Slimefun developers.
 
+### Required for every new item
+
+Register a stable Slimeworks ID before the [world item settings](docs/coexistence.md#individual-items) are generated. Every new recipe, machine, passive effect and interaction must honor the selected world's item switches before consuming resources or applying effects. Verify enabled and disabled behavior, unchanged stored stacks, and isolation from other worlds. Preserve registration for disabled items.
+
 ## Current platform
 
 - Minecraft Java / Paper **26.3**, Java **25**

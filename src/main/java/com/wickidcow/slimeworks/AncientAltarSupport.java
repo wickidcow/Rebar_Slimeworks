@@ -246,6 +246,7 @@ public final class AncientAltarSupport implements Listener {
             if (old.length != 9 || !valid(old, pedestalLimit)) return Status.INVALID_INVENTORY;
             for (int j = 1; j < old.length; j++) if (old[j] != null && !old[j].getType().isAir())
                 return Status.INVALID_INVENTORY;
+            if (WorldItems.blocked(altar.getWorld(), old)) return Status.OUTPUT_BLOCKED;
             if (old[0] == null || old[0].getType().isAir()) return Status.INPUT_MISSING;
             observed[CELLS[i]] = old[0];
             ItemStack[] next = copy(old);
@@ -260,6 +261,7 @@ public final class AncientAltarSupport implements Listener {
             }
         }
         if (selected == null) return Status.INPUT_MISSING;
+        if (WorldItems.blocked(altar.getWorld(), expectedHand, selected.result())) return Status.OUTPUT_BLOCKED;
         ItemStack[] after = copy(before);
         consume(after, held);
         // Capacity is checked for the selected recipe only. Never fall through

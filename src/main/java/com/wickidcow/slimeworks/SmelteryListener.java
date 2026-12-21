@@ -39,9 +39,10 @@ public final class SmelteryListener implements Listener {
     private final List<DustRecipe> recipes;
     // firstMaterial is a necessary but never sufficient condition. Only the
     // existing full PDC/quantity matcher may authorize an actual craft.
-    private record AlloyRecipe(Material firstMaterial,
+    record AlloyRecipe(Material firstMaterial,
                                List<SingleInputMachine.Requirement> ingredients, ItemStack output) {}
     private final List<AlloyRecipe> alloys;
+    List<AlloyRecipe> alloys() { return alloys; }
     private final OutputChestSupport outputChests;
     private final Logger logger;
 

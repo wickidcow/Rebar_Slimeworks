@@ -445,6 +445,8 @@ public final class EnhancedCraftingListener implements Listener {
             break;
         }
         if (plan == null) return Outcome.PATTERN_MISMATCH;
+        if (WorldItems.blocked(bottom.getWorld(), before) || WorldItems.blocked(bottom.getWorld(), result))
+            return Outcome.OUTPUT_BLOCKED;
 
         ItemStack[] after = cloneContents(before);
         for (int i = 0; i < 9; i++) {
