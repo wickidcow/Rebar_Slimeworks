@@ -17,6 +17,10 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
 
     interface Owner {
         Result advance(PoweredFurnaceBatch batch, BooleanSupplier current);
+
+        default Result inspectExhausted(PoweredFurnaceBatch batch, BooleanSupplier current) {
+            return Result.BLOCKED;
+        }
     }
 
     record Result(Action action, int burned, int completed, long remaining) {
@@ -86,6 +90,13 @@ record PoweredFurnaceBatch(Credit credit, Node source, Node load, Recipe recipe,
                 && (source.x() >> 4) == (load.x() >> 4) && (source.z() >> 4) == (load.z() >> 4)
                 && Math.abs(source.x() - load.x()) + Math.abs(source.y() - load.y())
                    + Math.abs(source.z() - load.z()) == 1;
+    }
+
+    Result exhausted() {
+        int supplied = credit.debit().plan().input().count();
+        long total = supplied * COAL_UNITS;
+        if (total % COST != 0 || total / COST > 64) return Result.BLOCKED;
+        return new Result(Action.IDLE, supplied, (int) (total / COST), 0);
     }
 
     /** Counts include the original coal and the prepaid job. Never debit that job again. */

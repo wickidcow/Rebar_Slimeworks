@@ -494,7 +494,15 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         return SlimeworksEnergyIndex.recoverReviewed(reviewSnapshot(expected, checkpoints, receipts));
     }
 
+    SlimeworksEnergyIndex reviewFurnaceBatch(Path checkpoints, List<SlimeworksEnergyFuel.Evidence> receipts,
+            SlimeworksEnergyFurnaceClaim claim, BooleanSupplier publication) throws IOException {
+        return SlimeworksEnergyIndex.recoverReviewed(reviewSnapshot(current(), checkpoints, receipts,
+                Objects.requireNonNull(claim), publication));
+    }
+
     static final class FuelSnapshot {
+        final UUID batchEpoch;
+        final boolean writableBatch;
         final SlimeworksEnergyPins authority;
         final SlimeworksEnergyRoster pin;
         final Path checkpoints;
@@ -504,7 +512,9 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
         private FuelSnapshot(SlimeworksEnergyPins authority, SlimeworksEnergyRoster pin, Path checkpoints,
                              List<State> states, Map<UUID, SlimeworksEnergyFuel.Evidence> receipts,
-                             Map<UUID, FuelReview> reviews) {
+                             Map<UUID, FuelReview> reviews, UUID batchEpoch, boolean writableBatch) {
+            this.batchEpoch = batchEpoch;
+            this.writableBatch = writableBatch;
             this.authority = authority;
             this.pin = pin;
             this.checkpoints = checkpoints;
@@ -516,6 +526,12 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
     private FuelSnapshot reviewSnapshot(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts) throws IOException {
+        return reviewSnapshot(expected, checkpoints, receipts, null, OFFLINE);
+    }
+
+    private FuelSnapshot reviewSnapshot(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, SlimeworksEnergyFurnaceClaim claim,
+            BooleanSupplier publication) throws IOException {
         return locked(root -> {
             var current = readPin(root);
             if (!current.equals(expected)) throw new IOException("Stale energy roster pin");
@@ -546,7 +562,19 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                             plan.tick(), plan.before().completedTransfers(), plan.storedBefore(),
                             isolated, entry.postedBalance(), balances, reservations.get(entry.epoch()), paid));
                 }
-                return new FuelSnapshot(this, current, directory, states, observed, result);
+                // Ordinary ledger snapshots never authorize physical batches, even
+                // when they were captured just before the first admission.
+                UUID epoch = null;
+                boolean writable = false;
+                if (claim != null) {
+                    epoch = claim.credit.debit().plan().before().componentEpoch();
+                    if (!claim.credit.equals(observed.get(epoch))
+                            || PoweredFurnaceBatch.paid(claim.credit, result.get(epoch)) == null)
+                        throw new IOException("Missing paid furnace batch");
+                    claimPublication(publication);
+                    writable = claim.acquire(root, directory, current.sha256());
+                }
+                return new FuelSnapshot(this, current, directory, states, observed, result, epoch, writable);
             });
         });
     }

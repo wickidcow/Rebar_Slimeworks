@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -255,9 +256,9 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
         savedCoal(debit, slotRevision, persisted);
         byte[] marker = SlimeworksEnergyFuel.slotMarker(debit);
         var progress = new PoweredFurnaceBatch.Progress();
-        return (batch, current) -> {
+        BiPredicate<PoweredFurnaceBatch, BooleanSupplier> allowed = (batch, current) -> {
             if (!current.getAsBoolean() || !credit.equals(batch.credit()) || revision() < 0)
-                return PoweredFurnaceBatch.Result.BLOCKED;
+                return false;
             // Occupied members are authenticated by the paired snapshot below.
             // Preserve the idle reader's fail-closed check on every external face.
             var boundary = new SlimeworksEnergyTopology.Reader() {
@@ -282,9 +283,24 @@ final class SlimeworksEnergyTileReader implements SlimeworksEnergyTopology.Reade
                     || !current.getAsBoolean() || !debit.equals(persisted.get())
                     || slotRevision.getAsLong() != debit.revision() || boundary.revision() < 0
                     || !current.getAsBoolean() || !accessible(source.x() >> 4, source.z() >> 4))
-                return PoweredFurnaceBatch.Result.BLOCKED;
-            return PoweredTileOwnershipStore.advance(world.getBlockAt(source.x(), source.y(), source.z()),
-                    world.getBlockAt(load.x(), load.y(), load.z()), batch, marker, current, progress);
+                return false;
+            return true;
+        };
+        return new PoweredFurnaceBatch.Owner() {
+            @Override public PoweredFurnaceBatch.Result advance(PoweredFurnaceBatch batch, BooleanSupplier current) {
+                if (!allowed.test(batch, current)) return PoweredFurnaceBatch.Result.BLOCKED;
+                return PoweredTileOwnershipStore.advance(block(batch.source()), block(batch.load()),
+                        batch, marker, current, progress);
+            }
+
+            @Override public PoweredFurnaceBatch.Result inspectExhausted(PoweredFurnaceBatch batch, BooleanSupplier current) {
+                if (!allowed.test(batch, current)) return PoweredFurnaceBatch.Result.BLOCKED;
+                return PoweredTileOwnershipStore.inspectExhausted(block(batch.source()), block(batch.load()), batch, marker);
+            }
+
+            private org.bukkit.block.Block block(Node node) {
+                return world.getBlockAt(node.x(), node.y(), node.z());
+            }
         };
     }
 

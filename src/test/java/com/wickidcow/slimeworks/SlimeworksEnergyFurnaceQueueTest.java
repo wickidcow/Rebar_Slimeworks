@@ -24,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -681,6 +682,162 @@ class SlimeworksEnergyFurnaceQueueTest {
             queue.pulse(5);
             assertEquals(Result.BLOCKED, a.result);
             assertTrue(queue.idle());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"beforeCallback", "lostReply", "afterBurn", "afterSmelt"})
+    void aNewQueueCannotResumeAnInterruptedPhysicalAdmission(String cut) throws Exception {
+        var pair = new Pair(2);
+        pair.pay();
+        var paid = Files.readAllBytes(pair.paid.file());
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.enroll(pair.credit));
+            assertTrue(queue.start(pair.pins, pair.checkpoints, List.of(pair.credit), pair.credit,
+                    (batch, current) -> switch (cut) {
+                        case "afterBurn" -> batch.next(1, 2, 2);
+                        case "afterSmelt" -> batch.next(1, 1, 3);
+                        case "lostReply" -> throw new IllegalStateException("lost tile acknowledgement");
+                        default -> fail("callback before dispatch");
+                    }, result -> pair.result = result));
+            queue.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            if (!cut.equals("beforeCallback")) queue.pulse(5);
+            assertEquals(cut.equals("lostReply") ? Result.BLOCKED : null, pair.result);
+        }
+        // No state from the old queue or reader. The saved tiles could still
+        // present the sealed order from before physical work started.
+        pair.result = null;
+        var turns = new ArrayList<Integer>();
+        try (var fresh = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(fresh.enroll(pair.credit));
+            assertTrue(pair.start(fresh, turns));
+            fresh.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            fresh.pulse(5);
+            assertTrue(turns.isEmpty(), "replayed a physical exchange on restart");
+            assertEquals(Result.BLOCKED, pair.result);
+            assertTrue(fresh.idle());
+        }
+        assertArrayEquals(paid, Files.readAllBytes(pair.paid.file()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"absent", "missingMirror", "truncated", "oversize", "conflict", "alias",
+            "wrongEpoch", "wrongPayment", "symlink"})
+    void damagedClaimsNeverIssueOrRecreateAWriter(String damage) throws Exception {
+        var pair = new Pair(2);
+        pair.pay();
+        var claim = new SlimeworksEnergyFurnaceClaim(pair.credit);
+        try (var ignored = worker(() -> pair.pins.reviewFurnaceBatch(pair.checkpoints, List.of(pair.credit), claim, () -> true))) { }
+        var primary = pair.pins.directory().resolve(pair.epoch + ".sfq");
+        var mirror = pair.checkpoints.resolve(pair.epoch + ".sfq");
+        var bytes = Files.readAllBytes(primary);
+        assertEquals(84, bytes.length);
+        assertArrayEquals(bytes, Files.readAllBytes(mirror));
+        switch (damage) {
+            case "absent" -> Files.delete(primary);
+            case "missingMirror" -> Files.delete(mirror);
+            case "truncated" -> Files.write(primary, java.util.Arrays.copyOf(bytes, 83));
+            case "oversize" -> Files.write(mirror, java.util.Arrays.copyOf(bytes, 85));
+            case "conflict" -> {
+                bytes[83] ^= 1;
+                Files.write(mirror, bytes);
+            }
+            case "alias", "symlink" -> {
+                Files.delete(mirror);
+                if (damage.equals("alias")) Files.createLink(mirror, primary);
+                else Files.createSymbolicLink(mirror, primary);
+            }
+            case "wrongEpoch", "wrongPayment" -> {
+                bytes[damage.equals("wrongEpoch") ? 4 : 36] ^= 1;
+                Files.write(primary, bytes);
+                Files.write(mirror, bytes);
+            }
+            default -> fail(damage);
+        }
+        for (var candidate : List.of(claim, new SlimeworksEnergyFurnaceClaim(pair.credit))) {
+            var failure = assertThrows(java.util.concurrent.ExecutionException.class, () -> worker(() ->
+                    pair.pins.reviewFurnaceBatch(pair.checkpoints, List.of(pair.credit), candidate, () -> true)));
+            assertInstanceOf(java.io.IOException.class, failure.getCause());
+        }
+        if (damage.equals("absent")) assertFalse(Files.exists(primary));
+        if (damage.equals("missingMirror")) assertFalse(Files.exists(mirror));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"spent", "partial", "advance", "revoked"})
+    void anotherEnrollmentCanOnlyInspectExhaustedStock(String mode) throws Exception {
+        var pair = new Pair(2);
+        pair.pay();
+        var turns = new ArrayList<Integer>();
+        try (var first = new SlimeworksEnergyFurnaceQueue(reads::add);
+             var second = new SlimeworksEnergyFurnaceQueue(reads::add);
+             var earlier = worker(() -> pair.pins.recoverReviewedFuel(pair.paid, pair.checkpoints, List.of(pair.credit)))) {
+            assertTrue(first.enroll(pair.credit));
+            assertTrue(second.enroll(pair.credit));
+            assertTrue(pair.start(first, turns));
+            first.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            var primary = pair.pins.directory().resolve(pair.epoch + ".sfq");
+            var saved = Files.readAllBytes(primary);
+            assertTrue(earlier.cycleFurnace(1, pair.credit, (batch, current) -> fail("stale snapshot")).isEmpty());
+
+            var inspections = new ArrayList<String>();
+            var reader = new PoweredFurnaceBatch.Owner() {
+                @Override public Result advance(PoweredFurnaceBatch batch, BooleanSupplier current) {
+                    return fail("second writer");
+                }
+                @Override public Result inspectExhausted(PoweredFurnaceBatch batch, BooleanSupplier current) {
+                    assertTrue(current.getAsBoolean());
+                    inspections.add(batch.receipt());
+                    if (mode.equals("revoked")) second.observations.inventoryChanged(Position.of(pair.load));
+                    return switch (mode) {
+                        case "partial" -> batch.next(1, 1, 0);
+                        case "advance" -> batch.next(1, 1, 1);
+                        default -> batch.next(2, 4, 0);
+                    };
+                }
+            };
+            var replies = new ArrayList<Result>();
+            assertTrue(second.start(pair.pins, pair.checkpoints, List.of(pair.credit), pair.credit, reader, replies::add));
+            second.pulse(0);
+            worker(() -> { reads.remove().run(); return null; });
+            second.pulse(5);
+            assertEquals(1, inspections.size());
+            assertEquals(List.of(mode.equals("spent") ? new Result(Action.IDLE, 2, 4, 0) : Result.BLOCKED), replies);
+            assertTrue(second.idle());
+            assertArrayEquals(saved, Files.readAllBytes(primary));
+            first.pulse(5);
+            assertEquals(List.of(2), turns);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"shutdown", "unload", "timeout", "rejection"})
+    void abandonedWorkerCannotCreateAClaim(String reason) throws Exception {
+        var pair = new Pair(2);
+        pair.pay();
+        var turns = new ArrayList<Integer>();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(task -> {
+            reads.add(task);
+            if (reason.equals("rejection")) throw new java.util.concurrent.RejectedExecutionException();
+        })) {
+            assertTrue(queue.enroll(pair.credit));
+            assertTrue(pair.start(queue, turns));
+            queue.pulse(0);
+            switch (reason) {
+                case "shutdown" -> queue.close();
+                case "unload" -> queue.observations.chunkUnavailable(world, 0, 0);
+                case "timeout" -> queue.pulse(600);
+                case "rejection" -> assertEquals(Result.BLOCKED, pair.result);
+                default -> fail(reason);
+            }
+            worker(() -> { reads.remove().run(); return null; });
+            queue.pulse(605);
+            assertTrue(turns.isEmpty());
+            assertTrue(Files.notExists(pair.pins.directory().resolve(pair.epoch + ".sfq")));
+            assertTrue(Files.notExists(pair.checkpoints.resolve(pair.epoch + ".sfq")));
         }
     }
 

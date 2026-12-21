@@ -409,7 +409,11 @@ final class SlimeworksEnergyStore implements AutoCloseable {
             if (!inspectOnly && entry.fuelDigest() != null) throw new IOException("Pinned fuel remains quarantined");
             allowed.add(entry.epoch() + ".lock");
             allowed.add(entry.epoch() + ".swe");
-            if (inspectOnly) allowed.add(entry.epoch() + ".pending");
+            if (inspectOnly) {
+                allowed.add(entry.epoch() + ".pending");
+                if (entry.allocation() != null && entry.allocation().paid() != null)
+                    allowed.add(entry.epoch() + ".sfq");
+            }
         }
         return collectLocked(root.toRealPath(), expected, allowed, new ArrayList<>(expected.size()),
                 inspectOnly, check);
@@ -426,7 +430,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
                 return collectLocked(directory, epochs, allowed, stores, inspectOnly, check);
             }
         }
-        // Each accepted name consumes one of at most 96 entries. Unknown files
+        // Each accepted name consumes one of at most 128 entries. Unknown files
         // abort immediately. A missing optional staging file never clears a hold.
         try (var files = Files.newDirectoryStream(directory)) {
             for (var path : files) {
@@ -436,7 +440,7 @@ final class SlimeworksEnergyStore implements AutoCloseable {
         } catch (DirectoryIteratorException failed) {
             throw failed.getCause();
         }
-        if (allowed.stream().anyMatch(name -> !name.endsWith(".pending")))
+        if (allowed.stream().anyMatch(name -> !name.endsWith(".pending") && !name.endsWith(".sfq")))
             throw new IOException("Incomplete energy recovery inventory");
         return check.run(stores, epochs);
     }

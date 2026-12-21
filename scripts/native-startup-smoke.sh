@@ -390,10 +390,23 @@ grep -F 'SLIMEWORKS_NATIVE_REMAINING_TALISMANS_OPT_IN_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_REMAINING_TALISMANS_EFFECTS_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 test -f plugins/SlimeworksNativeChecks/native-storm-await-restart.marker
+# Each closed pair has one forced admission record in each independent directory.
+claims=()
+for suffix in '' _second; do
+    primary=("$fixture/fuel-owners$suffix"/*.sfq)
+    mirror=("$fixture/fuel-receipts$suffix"/*.sfq)
+    test "${#primary[@]}" -eq 1
+    test "${#mirror[@]}" -eq 1
+    test "$(wc -c < "${primary[0]}")" -eq 84
+    cmp "${primary[0]}" "${mirror[0]}"
+    claims+=("${primary[0]}" "${mirror[0]}")
+done
+sha256sum "${claims[@]}" > furnace-claims.sha256
 # Same world, config and installation JAR; verify saved chest before any restaging.
 run_phase SLIMEWORKS_NATIVE_STORM_RESTART_PASS
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS' server.log)" -eq 2
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS' server.log)" -eq 2
+sha256sum -c furnace-claims.sha256
 sha256sum -c furnace-proofs.sha256
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log

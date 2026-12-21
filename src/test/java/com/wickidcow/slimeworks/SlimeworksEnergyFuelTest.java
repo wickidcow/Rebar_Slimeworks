@@ -1623,7 +1623,7 @@ class SlimeworksEnergyFuelTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void recoverPaidOrderThenRestartAtEveryFuelAndOutputBoundary(boolean glass) throws Exception {
+    void reopenPaidLedgerAtEveryFuelAndOutputBoundaryWithinOneEnrollment(boolean glass) throws Exception {
         var live = new Furnace();
         live.slot = new Input(EPOCH, GEN, 0, 7, 4, DIGEST, "slimeworks:coal", 10);
         var f = reserveFurnace(live, "credit");
@@ -1639,12 +1639,14 @@ class SlimeworksEnergyFuelTest {
             paid = new Posted(f.root, f.pins, f.sealed, payment.pin(), f.credit);
             // Stop after payment without delivering.
         }
+        var claim = new SlimeworksEnergyFurnaceClaim(paid.credit);
+        try (var ignored = paid.batch(claim)) { }
         var files = authorityImages(f.pins);
         int burned = 1, done = 0;
         for (var step : List.of("RECOVER", "SMELT", "BURN", "SMELT", "SMELT", "BURN",
                 "SMELT", "SMELT", "BURN", "SMELT", "SMELT", "IDLE", "IDLE")) {
             int oldBurned = burned, oldDone = done;
-            try (var reopened = paid.recover()) {
+            try (var reopened = paid.batch(claim)) {
                 assertFalse(reopened.stageFurnace(0, paid.credit, recipe, live));
                 PoweredFurnaceBatch.Owner owner = (batch, current) -> {
                     assertTrue(current.getAsBoolean());
@@ -1713,7 +1715,7 @@ class SlimeworksEnergyFuelTest {
             var payment = worker(() -> f.pins.debitFurnace(request, dir));
             paid = new Posted(f.root, f.pins, f.sealed, payment.pin(), f.credit);
         }
-        try (var index = paid.recover()) {
+        try (var index = paid.batch(new SlimeworksEnergyFurnaceClaim(paid.credit))) {
             var visits = new ArrayList<BooleanSupplier>();
             PoweredFurnaceBatch.Owner owner = (batch, current) -> {
                 for (var old : visits) assertFalse(old.getAsBoolean());
@@ -1828,7 +1830,7 @@ class SlimeworksEnergyFuelTest {
             var request = index.prepareFurnace(1, f.credit, ElectricFurnace.Recipe.GLASS, live).orElseThrow();
             var payment = worker(() -> f.pins.debitFurnace(request, dir));
             var paid = new Posted(f.root, f.pins, f.sealed, payment.pin(), f.credit);
-            try (var reopened = paid.recover()) {
+            try (var reopened = paid.batch(new SlimeworksEnergyFurnaceClaim(paid.credit))) {
                 var result = reopened.cycleFurnace(1, paid.credit, (batch, current) -> {
                     for (var bad : List.of(batch.next(0, 1, 1), batch.next(2, 1, 1), batch.next(1, 3, 0),
                             batch.next(1, 1, 64), batch.next(1, 0, 1), batch.next(1, 2, -1)))
@@ -2378,6 +2380,10 @@ class SlimeworksEnergyFuelTest {
 
     private record Posted(Path root, SlimeworksEnergyPins pins, SlimeworksEnergyRoster sealed,
                           SlimeworksEnergyRoster pin, SlimeworksEnergyFuel.Credit credit) {
+        SlimeworksEnergyIndex batch(SlimeworksEnergyFurnaceClaim claim) throws Exception {
+            return worker(() -> pins.reviewFurnaceBatch(root, List.of(credit), claim, () -> true));
+        }
+
         SlimeworksEnergyIndex recover() throws Exception {
             return worker(() -> pins.recoverReviewedFuel(pin, root, List.of(credit)));
         }

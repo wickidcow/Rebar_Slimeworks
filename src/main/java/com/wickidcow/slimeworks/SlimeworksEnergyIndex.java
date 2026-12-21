@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -420,12 +421,18 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
      * fence in place, including on idle, cancellation and ambiguous acknowledgements. */
     Optional<PoweredFurnaceBatch.Result> cycleFurnace(long tick, SlimeworksEnergyFuel.Credit credit,
                                                     PoweredFurnaceBatch.Owner live) {
+        return cycleFurnace(tick, credit, live, () -> true);
+    }
+
+    Optional<PoweredFurnaceBatch.Result> cycleFurnace(long tick, SlimeworksEnergyFuel.Credit credit,
+                                                    PoweredFurnaceBatch.Owner live, BooleanSupplier active) {
         requireOwner();
         if (closed || snapshot == null || credit == null || live == null
                 || !furnaceBudget.tryAcquire(tick) || !charge(tick, tick)) return Optional.empty();
         var plan = credit.debit().plan();
         var hold = epochs.get(plan.before().componentEpoch());
-        if (hold == null || hold.batchVisit != null || hold.continuationStopped || hold.comparison != null
+        if (!plan.before().componentEpoch().equals(snapshot.batchEpoch) || hold == null
+                || hold.batchVisit != null || hold.continuationStopped || hold.comparison != null
                 || hold.request != null || hold.furnace != null || !credit.equals(hold.recoveredFuel))
             return Optional.empty();
         var batch = PoweredFurnaceBatch.paid(credit, hold.recoveredReview);
@@ -437,8 +444,12 @@ final class SlimeworksEnergyIndex implements AutoCloseable {
         hold.batchVisit = visit;
         var failure = PoweredFurnaceBatch.Result.UNCERTAIN;
         try {
-            var result = live.advance(batch, () -> Thread.currentThread() == owner
-                    && hold.batchVisit == visit && !hold.continuationStopped && !closed);
+            BooleanSupplier current = () -> Thread.currentThread() == owner
+                    && hold.batchVisit == visit && !hold.continuationStopped && !closed && active.getAsBoolean();
+            boolean inspect = !snapshot.writableBatch;
+            var result = inspect ? live.inspectExhausted(batch, current) : live.advance(batch, current);
+            if (inspect && (!batch.exhausted().equals(result) || !current.getAsBoolean()))
+                result = PoweredFurnaceBatch.Result.BLOCKED;
             if (!hold.continuationStopped && result != null) {
                 if (result.advanced() || result.action() == PoweredFurnaceBatch.Action.IDLE) return Optional.of(result);
                 if (result.action() == PoweredFurnaceBatch.Action.BLOCKED) failure = PoweredFurnaceBatch.Result.BLOCKED;

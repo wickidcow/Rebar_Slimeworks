@@ -29,7 +29,8 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
     private static final int REVIEW_TICKS = 600;
     private final Thread owner = Thread.currentThread();
     private final Executor worker;
-    private final Map<Credit, Footprint> enrolled = new LinkedHashMap<>();
+    private record Enrollment(Footprint footprint, SlimeworksEnergyFurnaceClaim claim) {}
+    private final Map<Credit, Enrollment> enrolled = new LinkedHashMap<>();
     // At most one entry per enrolled pair. A replacement reader must not
     // turn a lost physical acknowledgement into a second attempt.
     private final HashSet<Credit> quarantined = new HashSet<>();
@@ -58,7 +59,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         if (load.kind() != SlimeworksEnergyNetwork.Kind.CONSUMER
                 || !PoweredFurnaceBatch.pair(credit, source, load)) return false;
         for (var entry : enrolled.entrySet()) {
-            var other = entry.getValue();
+            var other = entry.getValue().footprint;
             if (entry.getKey().debit().plan().operation().equals(plan.operation())
                     || other.before().componentEpoch().equals(state.componentEpoch())) return false;
             for (var node : state.nodes().values()) {
@@ -66,7 +67,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
                         || other.contains(Position.of(node))) return false;
             }
         }
-        enrolled.put(credit, new Footprint(state));
+        enrolled.put(credit, new Enrollment(new Footprint(state), new SlimeworksEnergyFurnaceClaim(credit)));
         return true;
     }
 
@@ -105,7 +106,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
             try {
                 var order = restart.capture.get();
                 if (closed || watch.revoked() || order == null || !credit.equals(order.credit)) return false;
-                repair = new Repair(order, restart.proofs, watch.armRepair());
+                repair = new Repair(order, restart.proofs);
             } catch (RuntimeException unavailable) {
                 return false;
             } finally {
@@ -113,7 +114,9 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
                 if (repair == null) observations.discard(watch);
             }
         }
-        waiting.addLast(new Job(new Review(credit, pins, checkpoints, immutable, repair), watch, live, done,
+        waiting.addLast(new Job(new Review(credit, pins, checkpoints, immutable, repair, enrolled.get(credit).claim,
+                watch.armRepair()),
+                watch, live, done,
                 restart == null ? null : restart.restored));
         return true;
     }
@@ -200,8 +203,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         // Keep the batch visible during physical callbacks so it cannot be re-entered.
         Result result = Result.BLOCKED;
         if (job.index != null && !job.watch.revoked()) {
-            result = job.index.cycleFurnace(tick, job.credit, (batch, current) ->
-                    job.live.advance(batch, () -> current.getAsBoolean() && !job.watch.revoked()))
+            result = job.index.cycleFurnace(tick, job.credit, job.live, () -> !job.watch.revoked())
                     .orElse(Result.BLOCKED);
         }
         if (closed) return;
@@ -239,9 +241,10 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
 
     private record Read(Review review, CompletableFuture<Outcome> future) {}
     private record Outcome(SlimeworksEnergyIndex index, SlimeworksEnergyRoster pin) {}
-    private record Repair(ElectricFurnace.SavedOrder order, Path proofs, AtomicBoolean pending) {}
+    private record Repair(ElectricFurnace.SavedOrder order, Path proofs) {}
 
-    private record Review(Credit credit, SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts, Repair repair) {
+    private record Review(Credit credit, SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts,
+                          Repair repair, SlimeworksEnergyFurnaceClaim claim, AtomicBoolean pending) {
         boolean conflicts(Review other) {
             // No filesystem lookups on the tick thread. Storage locks still guard real paths.
             return credit.equals(other.credit)
@@ -250,17 +253,18 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         }
 
         void cancel() {
-            if (repair != null) repair.pending.set(false);
+            pending.set(false);
         }
 
         Outcome recover() {
             try {
+                if (!pending.get()) return null;
                 if (repair != null) {
-                    if (!repair.pending.get()) return null;
                     return new Outcome(null, pins.reconcileSavedFurnace(repair.order, checkpoints, receipts,
-                            repair.proofs, () -> repair.pending.compareAndSet(true, false)));
+                            repair.proofs, () -> pending.compareAndSet(true, false)));
                 }
-                return new Outcome(pins.recoverReviewedFuel(pins.current(), checkpoints, receipts), null);
+                return new Outcome(pins.reviewFurnaceBatch(checkpoints, receipts, claim,
+                        () -> pending.compareAndSet(true, false)), null);
             } catch (IOException unavailable) {
                 return null;
             }
