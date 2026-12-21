@@ -8,7 +8,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.bukkit.World;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -17,6 +20,7 @@ import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.plugin.Plugin;
@@ -24,6 +28,7 @@ import org.bukkit.plugin.Plugin;
 /** Multiverse-Inventories owns player profiles. Never copy, save, clear or restore player stacks here. */
 final class CoexistenceInventories implements Listener {
     private static final String ROOT = "org.mvplugins.multiverse.inventories.";
+    private final NamespacedKey receipt;
     private final Plugin mvi;
     private final CoexistencePreview gate;
     private final Object groups;
@@ -31,6 +36,7 @@ final class CoexistenceInventories implements Listener {
     private final Method bypass;
     private final Method forWorld;
     private final Set<Object> required;
+    private final Map<UUID, UUID> joining = new HashMap<>();
     private final Map<UUID, String> arrivals = new HashMap<>();
     private final Map<UUID, String> sessions = new HashMap<>();
     private final Class<? extends Event> change;
@@ -38,6 +44,7 @@ final class CoexistenceInventories implements Listener {
 
     CoexistenceInventories(Plugin plugin, CoexistencePreview gate) throws ReflectiveOperationException {
         this.gate = gate;
+        receipt = new NamespacedKey(plugin, "coexistence_arrival_v1");
         mvi = plugin.getServer().getPluginManager().getPlugin("Multiverse-Inventories");
         if (mvi == null || !mvi.isEnabled()) throw new IllegalStateException("Multiverse-Inventories required");
         var loader = mvi.getClass().getClassLoader();
@@ -56,6 +63,7 @@ final class CoexistenceInventories implements Listener {
     void install(Plugin plugin) {
         var manager = plugin.getServer().getPluginManager();
         manager.registerEvents(this, plugin);
+        manager.registerEvent(change, this, EventPriority.HIGHEST, (listener, event) -> recoverJoin(event), plugin, true);
         manager.registerEvent(change, this, EventPriority.MONITOR, (listener, event) -> observe(event), plugin, true);
     }
 
@@ -80,6 +88,47 @@ final class CoexistenceInventories implements Listener {
         failed = true;
         sessions.clear();
         arrivals.clear();
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void beginJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        joining.put(player.getUniqueId(), player.getWorld().getUID());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void endJoin(PlayerJoinEvent event) {
+        joining.remove(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void actualMove(PlayerChangedWorldEvent event) {
+        joining.remove(event.getPlayer().getUniqueId());
+    }
+
+    // MVI 5.3.7 may infer a move during login when its lastWorld advanced beyond the Paper save.
+    // A normal share would write the restored inventory into the opposite group before reading.
+    // Cancel only this synthetic switch. MVI still records the actual login world.
+    private void recoverJoin(Event event) {
+        if (joining.isEmpty() || !(event instanceof Cancellable switchEvent)) return;
+        try {
+            Player player = (Player) read(event, "getPlayer");
+            UUID id = player.getUniqueId();
+            World world = player.getWorld();
+            if (!world.getUID().equals(joining.get(id))) return;
+            String from = (String) read(event, "getFromWorld");
+            String to = (String) read(event, "getToWorld");
+            if (!gate.policy.loginReplay(from, to, world.getName(), world.getUID())) return;
+            String stamp = player.getPersistentDataContainer().get(receipt, PersistentDataType.STRING);
+            if (gate.matches(world) ? !safeExit(player, world) : stamp != null) return;
+            switchEvent.setCancelled(true);
+            arrivals.remove(id);
+            sessions.remove(id);
+            mvi.getLogger().warning("Slimeworks prevented a stale login inventory transfer for " + id
+                    + " from " + from + " to " + to + ". Preserved the Paper checkpoint.");
+        } catch (ReflectiveOperationException | RuntimeException ex) {
+            stop(ex);
+        }
     }
 
     // MVI emits this before switching. Require a subsequent PlayerChangedWorldEvent as well.
@@ -122,11 +171,18 @@ final class CoexistenceInventories implements Listener {
         var id = player.getUniqueId();
         sessions.remove(id);
         String group = arrivals.remove(id);
-        if (group != null && gate.allowed(player, player.getWorld())) sessions.put(id, group);
+        if (!gate.matches(event.getFrom()) && !gate.matches(player.getWorld())) return;
+        var data = player.getPersistentDataContainer();
+        data.remove(receipt);
+        if (group != null && gate.allowed(player, player.getWorld())) {
+            data.set(receipt, PersistentDataType.STRING, gate.policy.receipt(id, group));
+            sessions.put(id, group);
+        }
     }
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        joining.remove(event.getPlayer().getUniqueId());
         arrivals.remove(event.getPlayer().getUniqueId());
         sessions.remove(event.getPlayer().getUniqueId());
     }
@@ -163,16 +219,19 @@ final class CoexistenceInventories implements Listener {
         if (event instanceof PlayerPortalEvent || player.isInsideVehicle() || !player.getPassengers().isEmpty()
                 || !player.getItemOnCursor().getType().isAir() || view.getType() != InventoryType.CRAFTING
                 || !view.getTopInventory().isEmpty() || (gate.matches(to) && !ready(player, to))
-                || (gate.matches(from) && !safeExit(player.getUniqueId()))) {
+                || (gate.matches(from) && !safeExit(player, from))) {
             event.setCancelled(true);
             player.sendMessage("Slimeworks travel blocked. Clear cursor and crafting grid, close menus and check isolation.");
         }
     }
 
-    private boolean safeExit(UUID id) {
+    private boolean safeExit(Player player, World from) {
         try {
             String current = dedicatedGroup();
-            return current != null && current.equals(sessions.getOrDefault(id, current));
+            UUID id = player.getUniqueId();
+            // A fresh process has no session. Never infer the original group from current config.
+            return gate.policy.canExit(id, from.getUID(), from.getName(), current, sessions.get(id),
+                    player.getPersistentDataContainer().get(receipt, PersistentDataType.STRING));
         } catch (ReflectiveOperationException | RuntimeException ex) {
             stop(ex);
             return false;

@@ -1,0 +1,101 @@
+"""Minimal Paper 26.3 protocol 777 player for the private loopback fixture."""
+import io
+import socket
+import struct
+import time
+import uuid
+
+HOST, PORT = "127.0.0.1", 25887
+PLAYER = "SWLabPlayer"
+PLAYER_ID = uuid.UUID("1e47c8fa-bcf0-3ab7-be98-c7d99d00827b")
+
+
+def varint(n):
+    return bytes([n]) if n < 128 else bytes([128 | (n & 127)]) + varint(n >> 7)
+
+
+def string(text):
+    data = text.encode()
+    return varint(len(data)) + data
+
+
+def number(stream):
+    value = 0
+    for i in range(5):
+        b = stream.read(1)
+        if not b:
+            raise EOFError
+        value |= (b[0] & 127) << (7 * i)
+        if b[0] < 128:
+            return value
+    raise ValueError("invalid VarInt")
+
+
+def play(sock):
+    def send(packet, data=b""):
+        body = varint(packet) + data
+        sock.sendall(varint(len(body)) + body)
+
+    send(0, varint(777) + string(HOST) + struct.pack(">H", PORT) + varint(2))
+    send(0, string(PLAYER) + PLAYER_ID.bytes)
+    state = "login"
+    with sock.makefile("rb") as stream:
+        while True:
+            size = number(stream)
+            if not 0 < size < 8388608:
+                raise ValueError("bad frame length")
+            frame = io.BytesIO(stream.read(size))
+            packet = number(frame)
+            body = frame.read()
+            if state == "login":
+                if packet == 2:
+                    send(3)
+                    state = "configuration"
+                elif packet == 5:
+                    send(4, body + b"\0")
+                else:
+                    raise ValueError("unexpected login response", packet)
+            elif state == "configuration":
+                if packet == 15:
+                    send(7, b"\0")  # No cached registries
+                elif packet in (4, 5):
+                    send(packet, body)
+                elif packet == 3:
+                    send(3)
+                    state = "play"
+                elif packet == 0:
+                    send(1, body + b"\0")
+                elif packet == 2:
+                    raise ValueError(body)
+            elif packet == 45:
+                send(28, body)  # Keep alive
+            elif packet == 62:
+                send(45, body)  # Pong
+            elif packet == 11:
+                send(11, struct.pack(">f", 12))
+            elif packet == 73:
+                pos = io.BytesIO(body)
+                teleport = number(pos)
+                xyz = struct.unpack(">ddd", pos.read(24))
+                send(0, varint(teleport) + struct.pack(">dddff", *xyz, 0, 0))
+                send(44)
+                if xyz == (14.5, 110, 8.5):
+                    time.sleep(0.5)
+                    send(43, bytes([32]))  # Sneak
+                    time.sleep(0.3)
+                    block = struct.pack(">Q", 15 << 38 | 8 << 12 | 109)
+                    hit = struct.pack(">fff??", 0.5, 1, 0.5, False, False)
+                    send(66, varint(0) + block + varint(1) + hit + varint(1))
+                    print("Generator click sent", flush=True)
+            elif packet == 32:
+                if body.endswith(b"Server closed"):
+                    return
+                raise ValueError(body)
+
+
+if __name__ == "__main__":
+    with socket.create_connection((HOST, PORT), 15) as connection:
+        try:
+            play(connection)
+        except (EOFError, ConnectionResetError):
+            pass  # Controller checks server-side assertions and termination.

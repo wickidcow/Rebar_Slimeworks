@@ -15,6 +15,24 @@ record CoexistencePolicy(String name, UUID id) {
         return permitted && name.equals(worldName) && id.equals(worldId) && released.test(worldId);
     }
 
+    // A receipt is saved with the player, never with an item. It only authorizes a checked exit.
+    String receipt(UUID player, String group) {
+        return "v1/" + id + "/" + player + "/" + group;
+    }
+
+    boolean canExit(UUID player, UUID currentWorld, String worldName, String currentGroup,
+                    String liveGroup, String savedReceipt) {
+        return id.equals(currentWorld) && name.equals(worldName) && currentGroup != null && !currentGroup.isBlank()
+                && (liveGroup == null || currentGroup.equals(liveGroup))
+                && receipt(player, currentGroup).equals(savedReceipt);
+    }
+
+    boolean loginReplay(String from, String to, String restoredName, UUID restoredId) {
+        if (from == null || from.isBlank() || !restoredName.equals(to) || from.equals(to)) return false;
+        if (name.equals(to)) return id.equals(restoredId);
+        return name.equals(from) && !id.equals(restoredId) && !name.equalsIgnoreCase(to);
+    }
+
     static boolean isolated(String world, String group, Set<?> configured, Set<?> applicable,
                             Set<?> shares, Set<?> required) {
         return !group.isBlank() && !"default".equalsIgnoreCase(group)

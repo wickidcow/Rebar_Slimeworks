@@ -126,3 +126,8 @@ The [offline transfer reservation](SLIMEWORKS-ELECTRICITY.md#reserving-a-transfe
 [Offline reservation completion](SLIMEWORKS-ELECTRICITY.md#completing-an-interrupted-transfer-reservation) requires a complete pending pin, independent posted predecessor, matching operation and transfer tick, and all sealed receipts. Local process tests cover interruption on both sides of the roster rename. Completion preserves quarantine and cannot authorize an output. Production still needs independent persistence of those inputs, world-save reconciliation, power-loss tests and proof that no delivered output can be replayed or refunded.
 
 The restart fixture must read the posting and all recovery holds from one locked snapshot. It must check the roster digest and operation on the saved slot's balance row and reject missing save proof, a newer slot revision and an earlier receipt stage. This checks a clean restart with synthetic proof. Before admitting any energy, verify native saved-slot evidence across restarts and implement atomic, replay-safe publication to the same generator without advancing consumer rotation for a fuel-only operation.
+
+
+### Coexistence test evidence, December 20, 2026
+
+The [connected recovery check](coexistence.md#connected-recovery-check-december-20-2026) covers a single protocol 777 client, cross-chunk furnace operation, capacitor charge, restart without replay and both directions of interrupted inventory-group travel on a disposable Paper server. It reproduced a profile overwrite before the fix. Keep multiplayer, active item transfer, claims, other plugin stacks and production performance gates open. The preview uses a shared dispenser and has separate persistence boundaries from enrolled Core machinery.

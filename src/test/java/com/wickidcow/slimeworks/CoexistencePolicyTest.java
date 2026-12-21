@@ -58,4 +58,30 @@ class CoexistencePolicyTest {
             assertEquals(charge == ElectricFurnace.COAL_UNITS, CoexistencePower.funded(id, 1, -64, 1, charge));
         }
     }
+
+    @Test void reconnectRequiresTheSameTesterWorldAndDedicatedGroup() {
+        UUID player = UUID.randomUUID();
+        String saved = policy.receipt(player, "isolated");
+        assertTrue(policy.canExit(player, id, policy.name(), "isolated", "isolated", saved));
+        assertTrue(policy.canExit(player, id, policy.name(), "isolated", null, saved));
+        assertFalse(policy.canExit(player, id, policy.name(), "isolated", null, null));
+        assertFalse(policy.canExit(player, id, policy.name(), null, null, saved));
+        assertFalse(policy.canExit(player, id, policy.name(), "other", null, saved));
+        assertFalse(policy.canExit(player, id, policy.name(), "isolated", "other", saved));
+        assertFalse(policy.canExit(player, id, "renamed", "isolated", null, saved));
+        assertFalse(policy.canExit(player, UUID.randomUUID(), policy.name(), "isolated", null, saved));
+        assertFalse(policy.canExit(UUID.randomUUID(), id, policy.name(), "isolated", null, saved));
+    }
+
+    @Test void onlyCrossBoundaryReplayIntoRestoredWorldQualifies() {
+        UUID other = UUID.randomUUID();
+        assertTrue(policy.loginReplay("other", policy.name(), policy.name(), id));
+        assertTrue(policy.loginReplay(policy.name(), "other", "other", other));
+        assertFalse(policy.loginReplay("other", "spawn", "spawn", other));
+        assertFalse(policy.loginReplay("other", policy.name(), policy.name(), other));
+        assertFalse(policy.loginReplay(policy.name(), "other", "other", id));
+        assertFalse(policy.loginReplay(policy.name(), policy.name(), policy.name(), id));
+        assertFalse(policy.loginReplay("other", policy.name(), "spawn", id));
+        assertFalse(policy.loginReplay(null, policy.name(), policy.name(), id));
+    }
 }
