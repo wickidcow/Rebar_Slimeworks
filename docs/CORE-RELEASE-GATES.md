@@ -135,3 +135,7 @@ The [connected recovery check](coexistence.md#connected-recovery-check-december-
 The [charged capacitor save-order check](coexistence.md#charged-capacitor-save-order-check) now requires a denied number-key swap after disconnecting the cable, followed by three different save orders and restarts. A denied swap cannot qualify portable charge. Keep successful handoffs, independent chunk unloads, explosion drops, event suppression and concurrent inventory changes open.
 
 The [charged dispenser explosion check](coexistence.md#charged-dispenser-explosion-check) covers one block and one entity explosion on the disconnected test network. Both kept charged stock in place while adjacent glass broke. The preview still needs simultaneous damage and unload checks, protection plugin qualification and measured tick costs with many distinct dispensers. This evidence applies only to the coexistence branch.
+
+### Coexistence hopper checks, December 21, 2026
+
+The [hopper lookup and chunk reload trial](coexistence.md#hopper-lookup-and-chunk-reload) covers block hopper pulls and cross-chunk pushes with Paper move events enabled and suppressed. The suppressed case also checks natural unload and return of both chunks together. Keep independent chunk saves, successful portable transfers, minecarts, third-party inventory access and sustained hopper density under load open. This preview result does not qualify the Core integration build.

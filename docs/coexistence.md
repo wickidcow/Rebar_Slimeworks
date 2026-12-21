@@ -86,7 +86,7 @@ Set `capacitors: true` in the world config. Put **one** native capacitor in the 
 
 Small, Medium, Big, Large, Carbonado-Edged and Energized capacitors hold 40, 80, 160, 320, 640 and 1,280 SW-EU respectively in this preview. The lore shows the stored charge. **Leave charged capacitors installed.** Remove spare coal and process enough inputs to spend the remaining charge. When empty, the capacitor returns to its original identity. Stop the generator before removing it. Do not place it as a head. Fuel, capacitor state, ingredients and results share a single dispenser update. The network never writes another chunk's inventory.
 
-A disconnected cable does not make transfers safe. In the configured world, the dispenser guard stays on after restart, disarming or switching off stations, including read-only coexistence mode. It refuses charged head swaps, drags, hopper move events, dispensing and player breaks of dispensers holding charge. A malformed charge marker also blocks movement. Block and entity explosions skip dispensers holding charge. In this preview world an oversized damage list (over 4,096 blocks or 64 dispenser entries), a foreign world target or an unloaded target cancels the entire block damage event, even if no charged item has been found. Keep hoppers and redstone away from the workshop. If charge cannot be spent, leave the dispenser intact for review. Never clear the marker or grant a replacement to resolve an ambiguous save.
+A disconnected cable does not make transfers safe. In the configured world, the dispenser guard stays on after restart, disarming or switching off stations, including read-only coexistence mode. It refuses charged head swaps, drags, hopper move events, dispensing and player breaks of dispensers holding charge. A malformed charge marker also blocks movement. Paper hopper searches exclude the entire ordinary dispenser while it holds a charged or marked head, even when move events are disabled. This also stops hoppers from inserting ingredients or extracting unrelated products. A hopper holding such a head cannot feed an ordinary dispenser in this world. Block and entity explosions skip dispensers holding charge. In this preview world an oversized damage list (over 4,096 blocks or 64 dispenser entries), a foreign world target or an unloaded target cancels the entire block damage event, even if no charged item has been found. Keep hoppers and redstone away from the workshop. If charge cannot be spent, leave the dispenser intact for review. Never clear the marker or grant a replacement to resolve an ambiguous save.
 
 The generator runs only while its tester is online, eligible and within 32 blocks. Re-arm after a disconnect, world change, network change, chunk unload or restart. No elapsed cycles are replayed.
 
@@ -170,3 +170,21 @@ The updated [connected fixture](../scripts/coexistence/README.md) triggered two 
 Separate synthetic events checked that 4,096 entries could be filtered, while 4,097 entries, 65 dispenser entries or an unloaded target cancelled the operation without partial filtering. Chunk (-1001, 0) stayed unloaded. The synthetic lists reused positions. Qualify dense real explosions, simultaneous chunk unloads, protection plugins and sustained server load separately.
 
 All seven boots and six forced JVM stops completed, including the blocked output, hopper and both cross-world login checks. The Java 25 suite passed 631 tests. Python passed 23 with two optional pack-input tests skipped. The preview branch has no automatic push workflow.
+
+### Hopper lookup and chunk reload
+
+December 21, 2026. With Paper's `hopper.disable-move-event` enabled, the previous [8462e7c](https://github.com/wickidcow/Rebar_Slimeworks/commit/8462e7c0a4b7fb3df09133f3bae5e20276b5cfe1) fixture failed its hopper isolation check. The move listener alone could no longer keep a malformed charge marker in the dispenser.
+
+The [connected fixture](../scripts/coexistence/README.md) used Java 25, Paper 26.3 build 273, Rebar 0.47.0-26.3, Multiverse-Core 5.9.0 and Multiverse-Inventories 5.3.7 on loopback. A block hopper below the charged dispenser tried to pull stock while another pushed stone from x=16 into x=15. In separate controls an ordinary head transferred and malformed markers stayed in place in both directions.
+
+| Trial | Ordinary move callbacks | Denied pull searches | Denied push searches |
+| --- | ---: | ---: | ---: |
+| Player save, normal events, 40 ticks | 1 | 40 | 40 |
+| World save, move events suppressed, 40 ticks | 0 | 40 | 40 |
+| Same world trial, 40 ticks after return | No control repeated | 36 | 36 |
+
+The fixture moved the connected player away and confirmed both chunks were absent after 300 ticks. On return, fresh inventory reads showed the exact dispenser contents, an empty lower hopper and only the original stone in the sending hopper. This exercises a normal unload before the world-only save. It does not simulate a crash during a chunk write.
+
+Seven boots and six forced stops passed with one headless protocol 777 client. The blocked output preserved eight sand and 40 SW-EU. After a kill at four glass and 20 SW-EU, restart recovered the saved six sand, two glass and 30 SW-EU. All three swaps were denied. The block and entity explosion checks passed. Both stale login transfers were vetoed and the gold and diamond profiles remained distinct. Paper reported 6.2, 3.8 and 15.7 ms average tick time at the player-only, world-only and flush checkpoints. These samples include startup and different trial lengths. They cannot establish a sustained TPS bound or isolate listener cost.
+
+The local Java 25 suite passed 631 tests. Python passed 23 with two optional pack tests skipped. The disposable test used loopback port 25988 instead of 25887 and a local test JAR with SHA-256 `682f0eec8eee3ad01dc0403a9ec3884dae1d7973a63049c40070c6f542df61b7`. No preview CI run or release qualification is implied. Qualify independent chunk saves, loot containers, minecarts, plugin replacements of search results, concurrent players, claims and dense hopper loads separately.

@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.Dispenser;
+import org.bukkit.block.Hopper;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -14,6 +15,7 @@ import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.HopperInventorySearchEvent;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -40,7 +42,9 @@ final class ChargedCapacitorGuard implements Listener {
     }
 
     private static boolean containsCharge(Inventory inventory) {
-        for (int i = 0; i < 9; i++) {
+        int size = inventory.getSize();
+        if (size > 9) return true; // Unexpected replacement for a five- or nine-slot container.
+        for (int i = 0; i < size; i++) {
             if (carriesCharge(inventory.getItem(i))) return true;
         }
         return false;
@@ -70,6 +74,31 @@ final class ChargedCapacitorGuard implements Listener {
                 return;
             }
         }
+    }
+
+    // Paper may skip InventoryMoveItemEvent. A search cannot deny an individual
+    // slot, so keep the whole charged dispenser out of both lookup directions.
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void search(HopperInventorySearchEvent event) {
+        var candidate = event.getInventory();
+        if (candidate == null || candidate.getType() != InventoryType.DISPENSER) return;
+        var location = candidate.getLocation();
+        if (location == null || location.getWorld() == null || !world.equals(location.getWorld().getUID())) return;
+        if (!location.isChunkLoaded()) {
+            event.setInventory(null);
+            return;
+        }
+        if (!(candidate.getHolder(false) instanceof Dispenser tile) || tile.getLootTable() != null) return;
+        if (containsCharge(candidate)) {
+            event.setInventory(null);
+            return;
+        }
+        if (event.getContainerType() != HopperInventorySearchEvent.ContainerType.DESTINATION) return;
+        // A previously displaced charge must not enter a second dispenser.
+        var block = event.getBlock();
+        if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)
+                || (block.getState(false) instanceof Hopper hopper && hopper.getLootTable() == null
+                && containsCharge(hopper.getInventory()))) event.setInventory(null);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

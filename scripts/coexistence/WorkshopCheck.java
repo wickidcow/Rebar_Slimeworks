@@ -12,14 +12,18 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.Dispenser;
+import org.bukkit.block.Hopper;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.inventory.HopperInventorySearchEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -34,6 +38,8 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
     private String phase;
     private int attempts;
     private String blastSource;
+    private Inventory controlTray;
+    private int controlMoves, deniedPulls, deniedPushes;
 
     @Override public void onEnable() {
         phase = System.getProperty("sw.fixture");
@@ -124,8 +130,8 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
             check(player.getInventory().getItem(7) == null && player.getItemOnCursor().isEmpty(),
                     "unexpected player capacitor after restart");
             if (phase.equals("player") || phase.equals("world") || phase.equals("flush")) {
-                if (phase.equals("player")) checkHopper(() -> attemptTransfer(snapshot));
-                else attemptTransfer(snapshot);
+                if (phase.equals("flush")) attemptTransfer(snapshot);
+                else checkHopper(snapshot, () -> attemptTransfer(snapshot));
             } else if (phase.equals("travel")) crashOnExit();
             else if (phase.equals("reverse")) {
                 verify(Material.GOLD_INGOT);
@@ -148,26 +154,111 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         check(event.isCancelled(), "charged capacitor swap accepted");
     }
 
-    private void checkHopper(Runnable next) {
-        var above = lab.getBlockAt(12, 108, 8);
-        var below = lab.getBlockAt(12, 107, 8);
-        above.setType(Material.DISPENSER, false);
-        below.setType(Material.HOPPER, false);
-        var tray = ((Dispenser) above.getState()).getInventory();
-        var hopper = ((org.bukkit.block.Hopper) below.getState()).getInventory();
-        check(tray.isEmpty() && hopper.isEmpty(), "hopper setup");
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void move(InventoryMoveItemEvent event) {
+        if (controlTray != null && controlTray.equals(event.getSource())) controlMoves++;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void lookup(HopperInventorySearchEvent event) {
+        if (lab == null || event.getInventory() != null) return;
+        Block target = event.getSearchBlock();
+        if (target.getX() != 15 || target.getY() != 108 || target.getZ() != 8 || target.getWorld() != lab) return;
+        if (event.getContainerType() == HopperInventorySearchEvent.ContainerType.SOURCE) deniedPulls++;
+        else deniedPushes++;
+    }
+
+    private Inventory hopper(Block block, BlockFace facing) {
+        var data = (org.bukkit.block.data.type.Hopper) Material.HOPPER.createBlockData();
+        data.setFacing(facing);
+        block.setBlockData(data, false);
+        var inventory = ((Hopper) block.getState()).getInventory();
+        check(inventory.isEmpty(), "hopper setup");
+        return inventory;
+    }
+
+    private Inventory tray(int x, int z) {
+        var block = lab.getBlockAt(x, 108, z);
+        block.setType(Material.DISPENSER, false);
+        var inventory = ((Dispenser) block.getState()).getInventory();
+        check(inventory.isEmpty(), "dispenser setup");
+        return inventory;
+    }
+
+    private static boolean only(Inventory inventory, int slot, ItemStack item) {
+        var expected = new ItemStack[inventory.getSize()];
+        expected[slot] = item;
+        return Arrays.equals(expected, inventory.getContents());
+    }
+
+    private void checkHopper(ItemStack[] snapshot, Runnable next) {
+        boolean suppressed = phase.equals("world");
+        int z = suppressed ? 10 : 8;
+        controlTray = tray(12, z);
+        var receiver = hopper(lab.getBlockAt(12, 107, z), BlockFace.DOWN);
         var plain = ItemStack.of(Material.PLAYER_HEAD);
+        controlTray.setItem(0, plain.clone());
+
         var malformed = plain.clone();
         malformed.editPersistentDataContainer(p -> p.set(new NamespacedKey("slimeworks", "grid_charge_v1"),
                 PersistentDataType.STRING, "invalid"));
-        tray.setItem(0, plain.clone());
-        tray.setItem(8, malformed.clone());
+        var marked = tray(11, z);
+        var sink = hopper(lab.getBlockAt(11, 107, z), BlockFace.DOWN);
+        marked.setItem(8, malformed.clone());
+        var empty = tray(10, z);
+        var sender = hopper(lab.getBlockAt(10, 109, z), BlockFace.DOWN);
+        sender.setItem(0, malformed.clone());
+
+        var below = lab.getBlockAt(15, 107, 8);
+        var across = lab.getBlockAt(16, 108, 8);
+        var pull = hopper(below, BlockFace.DOWN);
+        var push = hopper(across, BlockFace.WEST);
+        var stone = ItemStack.of(Material.STONE);
+        push.setItem(0, stone.clone());
+        deniedPushes = deniedPulls = 0;
         later(40, () -> {
-            check(tray.getItem(0) == null && malformed.equals(tray.getItem(8))
-                    && plain.equals(hopper.getItem(0)) && hopper.getItem(1) == null, "hopper isolation");
-            getLogger().info("HOPPER PASS");
-            next.run();
+            check(controlTray.isEmpty() && only(receiver, 0, plain)
+                    && controlMoves == (suppressed ? 0 : 1), "hopper control or Paper setting");
+            check(only(marked, 8, malformed) && sink.isEmpty()
+                    && only(sender, 0, malformed) && empty.isEmpty(), "malformed charge moved");
+            check(deniedPulls > 0 && deniedPushes > 0 && pull.isEmpty() && only(push, 0, stone)
+                    && Arrays.equals(snapshot, source.getContents()), "charged stock exposed to hopper");
+            getLogger().info("HOPPER PASS controlMoves=" + controlMoves + " pulls=" + deniedPulls
+                    + " pushes=" + deniedPushes);
+            controlTray = null;
+            if (suppressed) reloadHoppers(snapshot, next);
+            else finishHoppers(next);
         });
+    }
+
+    private void reloadHoppers(ItemStack[] snapshot, Runnable next) {
+        // Move the sole player away without requesting an unload or adding tickets.
+        source = null;
+        warp(lab, 208.5);
+        later(300, () -> {
+            check(!lab.isChunkLoaded(0, 0) && !lab.isChunkLoaded(1, 0), "hopper chunks still resident");
+            deniedPushes = deniedPulls = 0;
+            warp(lab, 14.5);
+            later(40, () -> {
+                check(lab.isChunkLoaded(0, 0) && lab.isChunkLoaded(1, 0), "player did not reload network");
+                source = ((Dispenser) lab.getBlockAt(15, 108, 8).getState()).getInventory();
+                var pull = ((Hopper) lab.getBlockAt(15, 107, 8).getState()).getInventory();
+                var push = ((Hopper) lab.getBlockAt(16, 108, 8).getState()).getInventory();
+                check(deniedPulls > 0 && deniedPushes > 0 && pull.isEmpty()
+                        && only(push, 0, ItemStack.of(Material.STONE))
+                        && Arrays.equals(snapshot, source.getContents()), "hopper stock changed after reload");
+                getLogger().info("HOPPER RELOAD PASS pulls=" + deniedPulls + " pushes=" + deniedPushes);
+                finishHoppers(next);
+            });
+        });
+    }
+
+    private void finishHoppers(Runnable next) {
+        var across = lab.getBlockAt(16, 108, 8);
+        ((Hopper) across.getState()).getInventory().clear();
+        across.setType(Material.AIR, false);
+        lab.getBlockAt(15, 107, 8).setType(Material.AIR, false);
+        next.run();
     }
 
     @EventHandler(priority = EventPriority.LOWEST)

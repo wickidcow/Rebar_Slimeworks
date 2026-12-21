@@ -84,7 +84,20 @@ def run(seed, plugin, classpath):
                         HERE / "WorkshopCheck.java"], check=True)
         subprocess.run(["jar", "cf", root / "plugins/WorkshopCheck.jar", "-C", classes, "."], check=True)
         for name in ("machine", "player", "world", "flush", "travel", "reverse", "verify"):
-            phase(root, name)
+            if name != "world":
+                phase(root, name)
+                continue
+            # Suppress move notifications only on the disposable world-save boot.
+            defaults = root / "config" / "paper-world-defaults.yml"
+            original = defaults.read_bytes()
+            flag = b"disable-move-event: false"
+            if original.count(flag) != 1:
+                raise ValueError("Expected Paper's default hopper move setting")
+            defaults.write_bytes(original.replace(flag, b"disable-move-event: true"))
+            try:
+                phase(root, name)
+            finally:
+                defaults.write_bytes(original)
 
 
 if __name__ == "__main__":
