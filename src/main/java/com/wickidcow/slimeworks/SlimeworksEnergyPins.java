@@ -66,15 +66,14 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             if (sites.isEmpty()) throw new IOException("Invalid stationary protection footprint");
         }
 
-        Set<SlimeworksEnergyTopology.Position> sites() { return sites; }
-
-        boolean matches(String savedPin, SlimeworksEnergyFuel.Credit saved) {
-            return digest.equals(savedPin) && receipt.equals(saved);
+        boolean matches(Set<SlimeworksEnergyTopology.Position> declared, String savedPin,
+                        SlimeworksEnergyFuel.Credit saved) {
+            return sites.equals(declared) && digest.equals(savedPin) && receipt.equals(saved);
         }
     }
 
-    // Before requesting any chunk, supply the independent digest retained when
-    // the charge was acknowledged. Never infer a missing startup expectation.
+    // Keep the independently declared addresses protected throughout this read.
+    // Supply the digest retained at acknowledgement. Never infer it from the store.
     StationaryHold stationaryHold(Path checkpoints, String expectedDigest) throws IOException {
         return locked(root -> {
             var current = readPin(root);

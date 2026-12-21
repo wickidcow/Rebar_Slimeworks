@@ -2690,6 +2690,39 @@ class SlimeworksEnergyFuelTest {
         }
     }
 
+    @Test void lateProofMustMatchTheIndependentFootprintWithoutChangingProtection() throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "credit");
+        String pin = settleForStartup(f, live);
+        var files = directoryImages(f.root);
+        var authority = authorityImages(f.pins);
+        var declared = new ArrayList<>(List.of(Position.of(live.generator), Position.of(live.cable),
+                Position.of(live.consumer), Position.of(live.second)));
+        var exact = SlimeworksEnergyTopology.stationaryFootprint(declared);
+        var partial = SlimeworksEnergyTopology.stationaryFootprint(declared.subList(0, 3));
+        declared.set(3, new Position(WORLD, -18, 65, 0));
+        var shifted = SlimeworksEnergyTopology.stationaryFootprint(declared);
+        declared.add(Position.of(live.second));
+        var extra = SlimeworksEnergyTopology.stationaryFootprint(declared);
+        declared.clear();
+        int reads = live.probes;
+        live.loaded = false;
+        assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                () -> worker(() -> f.pins.stationaryHold(f.root, f.pin.sha256()))).getCause());
+        live.loaded = true;
+        var hold = worker(() -> f.pins.stationaryHold(f.root, pin));
+        for (var wrong : List.of(partial, shifted, extra)) {
+            assertFalse(wrong.isEmpty());
+            assertFalse(hold.matches(wrong, pin, f.credit));
+        }
+        assertTrue(hold.matches(exact, pin, f.credit));
+        assertEquals(4, exact.size());
+        assertEquals(reads, live.probes);
+        assertEquals(files, directoryImages(f.root));
+        assertEquals(authority, authorityImages(f.pins));
+        checkCharged(f, live);
+    }
+
     @Test void startupDeniesExactSitesBeforeAnyTileReadWithoutReissuingCredit() throws Exception {
         var live = new Charging();
         var f = reserveCharge(live, "credit");
@@ -2701,16 +2734,15 @@ class SlimeworksEnergyFuelTest {
         live.loaded = false;
         int reads = live.probes;
         var hold = worker(() -> pins.stationaryHold(f.root, pin));
-        assertEquals(java.util.Set.of(Position.of(live.generator), Position.of(live.cable),
-                Position.of(live.consumer), Position.of(live.second)), hold.sites());
-        assertThrows(UnsupportedOperationException.class, hold.sites()::clear);
-        assertFalse(hold.matches(f.pin.sha256(), f.credit));
-        assertFalse(hold.matches(pin, null));
+        var expected = java.util.Set.of(Position.of(live.generator), Position.of(live.cable),
+                Position.of(live.consumer), Position.of(live.second));
+        assertFalse(hold.matches(expected, f.pin.sha256(), f.credit));
+        assertFalse(hold.matches(expected, pin, null));
         var original = f.credit.debit().plan();
         var other = new Plan(original.before(), UUID.randomUUID(), original.tick(), original.input());
         var changed = SlimeworksEnergyFuel.Credit.forDebit(new Debit(other, 8, 3, DIGEST));
-        assertFalse(hold.matches(pin, changed));
-        assertTrue(hold.matches(pin, f.credit));
+        assertFalse(hold.matches(expected, pin, changed));
+        assertTrue(hold.matches(expected, pin, f.credit));
         assertEquals(reads, live.probes);
         assertEquals(authority, authorityImages(pins));
         assertEquals(components, directoryImages(f.root));

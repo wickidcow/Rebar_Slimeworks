@@ -1,8 +1,10 @@
 package com.wickidcow.slimeworks;
 
 import org.junit.jupiter.api.Test;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -11,6 +13,57 @@ class SlimeworksEnergyTopologyTest {
     private static SlimeworksEnergyTopology.Position pos(int x, int y, int z) {
         return new SlimeworksEnergyTopology.Position(WORLD, x, y, z);
     }
+
+    @Test void startupCopiesTheWholeComponentAcrossNegativeChunkBoundaries() {
+        var declared = new ArrayList<SlimeworksEnergyTopology.Position>();
+        for (int i = 0; i < SlimeworksEnergyTopology.MAX_STATIONARY_SITES; i++)
+            declared.add(pos(-17 + i, 64, -1));
+        var sites = SlimeworksEnergyTopology.stationaryFootprint(declared.reversed());
+        assertEquals(new HashSet<>(declared), sites);
+        declared.add(pos(-1, 64, -1));
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(declared).isEmpty());
+        declared.clear();
+        assertEquals(16, sites.size());
+        assertTrue(sites.contains(pos(-17, 64, -1)));
+        assertFalse(sites.contains(pos(-1, 64, -1)));
+        assertThrows(UnsupportedOperationException.class, sites::clear);
+    }
+
+    @Test void startupRefusesAnOversizedListBeforeVisitingAnyAddress() {
+        var oversized = new java.util.AbstractList<SlimeworksEnergyTopology.Position>() {
+            public int size() { return Integer.MAX_VALUE; }
+            public SlimeworksEnergyTopology.Position get(int index) { throw new AssertionError("Unbounded read"); }
+        };
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(oversized).isEmpty());
+    }
+
+    @Test void startupRejectsPartialDuplicateOrMissingAddresses() {
+        var a = pos(0, 64, 0);
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(null).isEmpty());
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(List.of()).isEmpty());
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(List.of(a)).isEmpty());
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(List.of(a, pos(1, 64, 0), a)).isEmpty());
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(java.util.Arrays.asList(a, null)).isEmpty());
+    }
+
+    @Test void startupRejectsDisconnectedAndForeignSitesWithoutKeepingAValidSubset() {
+        var a = pos(0, 64, 0);
+        var b = pos(0, 65, 0);
+        var other = new SlimeworksEnergyTopology.Position(new UUID(0, 2), 0, 66, 0);
+        for (var extra : List.of(other, pos(1, 65, 1), pos(0, 67, 0)))
+            assertTrue(SlimeworksEnergyTopology.stationaryFootprint(List.of(a, b, extra)).isEmpty());
+        assertEquals(2, SlimeworksEnergyTopology.stationaryFootprint(List.of(a, b)).size());
+    }
+
+    @Test void startupRejectsOutOfBoundsEvenWithFaceContact() {
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(
+                List.of(pos(30_000_000, 0, 0), pos(30_000_001, 0, 0))).isEmpty());
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(
+                List.of(pos(0, 0, -30_000_000), pos(0, 0, -30_000_001))).isEmpty());
+        assertTrue(SlimeworksEnergyTopology.stationaryFootprint(
+                List.of(pos(0, 4096, 0), pos(0, 4097, 0))).isEmpty());
+    }
+
     private static SlimeworksEnergyNetwork.Node cable(int x, int y, int z, long id) {
         return new SlimeworksEnergyNetwork.Node(new UUID(1, id), WORLD, x, y, z,
                 SlimeworksEnergyNetwork.Kind.CABLE, 0, 0, 0, 0, 0, 0);

@@ -129,20 +129,34 @@ final class SlimeworksEnergyTopology {
         var nodes = plan.before().nodes();
         if (nodes.size() > MAX_STATIONARY_SITES) return Set.of();
         var source = plan.input().generator();
-        var remaining = new HashSet<Position>();
+        var positions = new ArrayList<Position>(nodes.size());
         boolean buffer = false;
         for (var node : nodes.values()) {
+            positions.add(Position.of(node));
             if (node.installation().equals(source)) continue;
             if (node.kind() == Kind.CAPACITOR) buffer = true;
             else if (node.kind() != Kind.CABLE) return Set.of();
-            remaining.add(Position.of(node));
         }
-        if (!buffer) return Set.of();
+        return buffer ? stationaryFootprint(positions) : Set.of();
+    }
 
-        // Walk the declaration before touching any tile. Never probe neighbors in the world.
+    // The owner can reserve denial addresses before the storage worker starts.
+    // Accept only one bounded, face-connected component, including across chunks.
+    static Set<Position> stationaryFootprint(List<Position> positions) {
+        if (positions == null) return Set.of();
+        int count = positions.size();
+        if (count < 2 || count > MAX_STATIONARY_SITES) return Set.of();
+        var remaining = new HashSet<Position>();
+        for (int i = 0; i < count; i++) {
+            var site = positions.get(i);
+            if (site == null || !site.validSeed() || !remaining.add(site)) return Set.of();
+        }
+
         var sites = new HashSet<Position>();
         var queue = new ArrayDeque<Position>();
-        queue.add(Position.of(nodes.get(source)));
+        var first = remaining.iterator().next();
+        remaining.remove(first);
+        queue.add(first);
         while (!queue.isEmpty()) {
             var site = queue.removeFirst();
             sites.add(site);

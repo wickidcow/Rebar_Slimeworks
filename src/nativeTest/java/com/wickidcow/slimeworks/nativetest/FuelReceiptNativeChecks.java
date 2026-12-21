@@ -117,9 +117,49 @@ enum FuelReceiptNativeChecks {
             }, done);
             return;
         }
-        // The disposable server controls the first request for the distant chunk.
-        // Do not trigger a load to discover the positions we need to protect.
+        // These test addresses are known before reading the witness, pin or world tiles.
+        // Let the chunk tick with its saved hoppers before the worker can return a hold.
         SECOND.requireAbsent();
+        var declared = SECOND.bufferSites();
+        var guard = (Listener) invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
+                new Class<?>[]{List.class}, declared);
+        if (guard == null) throw new AssertionError("Missing stationary startup guard");
+        Bukkit.getPluginManager().registerEvents(guard, plugin);
+        SECOND.requireAbsent();
+        plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_PRELOAD_PASS");
+        both(plugin, false, (chunks, first, second) -> {
+            if (invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
+                    new Class<?>[]{List.class}, declared) != null)
+                throw new AssertionError("Late startup guard accepted after chunk load");
+            var source = SECOND.bufferSource();
+            var hoppers = FurnaceHopperNativeChecks.resume(plugin, source, source.getRelative(-2, 0, 0));
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                try {
+                    hoppers.verifyBeforeEnrollment();
+                    plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_BEFORE_STORAGE_PASS");
+                    readStartup(plugin, chunks, first, second, guard, hoppers);
+                } catch (Throwable error) {
+                    chunks.close();
+                    plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
+                }
+            }, 20L);
+        }, done);
+    }
+
+    private List<Object> bufferSites() {
+        var world = Bukkit.getWorlds().getFirst();
+        var sites = new java.util.ArrayList<Object>();
+        for (int offset = 5; offset <= 7; offset++) {
+            sites.add(construct(type("SlimeworksEnergyTopology$Position"),
+                    new Class<?>[]{UUID.class, int.class, int.class, int.class},
+                    world.getUID(), blockX - offset, world.getMaxHeight() - 35,
+                    PoweredEmptyInstallationNativeChecks.Z_RESTART));
+        }
+        return List.copyOf(sites);
+    }
+
+    private static void readStartup(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, Completion first,
+                                    Completion second, Listener guard, FurnaceHopperNativeChecks hoppers) {
         var data = plugin.getDataFolder().toPath();
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 data.resolve("buffer-owners"), Thread.currentThread());
@@ -132,38 +172,17 @@ enum FuelReceiptNativeChecks {
                 var hold = invoke(pins, "stationaryHold", new Class<?>[]{Path.class, String.class},
                         data.resolve("buffer-receipts"), digest);
                 onOwner(plugin, () -> {
-                    SECOND.requireAbsent();
-                    var guard = (Listener) invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
-                            new Class<?>[]{hold.getClass()}, hold);
-                    if (guard == null) throw new AssertionError("Missing stationary startup guard");
-                    Bukkit.getPluginManager().registerEvents(guard, plugin);
-                    SECOND.requireAbsent();
-                    plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_PRELOAD_PASS");
-                    both(plugin, false, (chunks, first, second) -> {
-                        if (invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
-                                new Class<?>[]{hold.getClass()}, hold) != null)
-                            throw new AssertionError("Late startup guard accepted after chunk load");
-                        var source = SECOND.bufferSource();
-                        var hoppers = FurnaceHopperNativeChecks.resume(plugin, source, source.getRelative(-2, 0, 0));
-                        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                            try {
-                                hoppers.verifyBeforeEnrollment();
-                                FIRST.stageReceipts(plugin, chunks, true, first, null);
-                                SECOND.stageReceipts(plugin, chunks, true, second, new Startup(guard, hoppers));
-                            } catch (Throwable error) {
-                                chunks.close();
-                                plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
-                            }
-                        }, 20L);
-                    }, done);
+                    FIRST.stageReceipts(plugin, chunks, true, first, null);
+                    SECOND.stageReceipts(plugin, chunks, true, second, new Startup(guard, hoppers, hold));
                 });
             } catch (Throwable error) {
+                Bukkit.getScheduler().runTask(plugin, chunks::close);
                 plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
             }
         });
     }
 
-    private record Startup(Listener guard, FurnaceHopperNativeChecks hoppers) {}
+    private record Startup(Listener guard, FurnaceHopperNativeChecks hoppers, Object hold) {}
 
     private void requireAbsent() {
         if (Bukkit.getWorlds().getFirst().isChunkLoaded(blockX >> 4, PoweredEmptyInstallationNativeChecks.Z_RESTART >> 4))
@@ -461,9 +480,11 @@ enum FuelReceiptNativeChecks {
         if (restart) {
             guard = startup.guard();
             hoppers = startup.hoppers();
-            var signature = new Class<?>[]{String.class, trial.expected().getClass()};
-            if ((boolean) invoke(guard, "matchesStationary", signature, "stale", trial.expected())
-                    || !(boolean) invoke(guard, "matchesStationary", signature, fields[5], trial.expected()))
+            var hold = startup.hold();
+            var signature = new Class<?>[]{hold.getClass(), String.class, trial.expected().getClass()};
+            if ((boolean) invoke(guard, "matchesStationary", signature, null, fields[5], trial.expected())
+                    || (boolean) invoke(guard, "matchesStationary", signature, hold, "stale", trial.expected())
+                    || !(boolean) invoke(guard, "matchesStationary", signature, hold, fields[5], trial.expected()))
                 throw new AssertionError("Startup guard failed saved identity comparison");
         } else {
             var plan = invoke(trial.debit(), "plan", new Class<?>[0]);

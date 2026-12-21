@@ -55,20 +55,20 @@ final class PoweredMachineLifecycleGuard implements Listener {
     private final Node source;
     private final Node load;
     private final Set<Position> sites;
-    private final SlimeworksEnergyPins.StationaryHold startup;
+    private final boolean startup;
 
     PoweredMachineLifecycleGuard() {
-        this(Set.of(), null);
+        this(Set.of(), false);
     }
 
     PoweredMachineLifecycleGuard(Node source, Node load) {
         this.source = source;
         this.load = load;
         sites = Set.of();
-        startup = null;
+        startup = false;
     }
 
-    private PoweredMachineLifecycleGuard(Set<Position> sites, SlimeworksEnergyPins.StationaryHold startup) {
+    private PoweredMachineLifecycleGuard(Set<Position> sites, boolean startup) {
         source = load = null;
         this.sites = sites;
         this.startup = startup;
@@ -79,23 +79,27 @@ final class PoweredMachineLifecycleGuard implements Listener {
     static PoweredMachineLifecycleGuard stationary(SlimeworksEnergyFuel.Plan plan) {
         if (!Bukkit.isPrimaryThread() || plan == null) return null;
         var sites = SlimeworksEnergyTopology.stationarySites(plan, PoweredMachineLifecycleGuard::installed);
-        return sites.isEmpty() ? null : new PoweredMachineLifecycleGuard(sites, null);
+        return sites.isEmpty() ? null : new PoweredMachineLifecycleGuard(sites, false);
     }
 
-    // Install before the first chunk request. Deny by address even when tiles
-    // are absent or have changed. Keep this same listener on failed comparison.
-    static PoweredMachineLifecycleGuard beforeLoad(SlimeworksEnergyPins.StationaryHold hold) {
-        if (!Bukkit.isPrimaryThread() || hold == null) return null;
-        for (var site : hold.sites()) {
+    // Register from independent owner configuration before dispatching any
+    // storage work. A failed or late read must never narrow the protected set.
+    static PoweredMachineLifecycleGuard beforeLoad(List<Position> declared) {
+        if (!Bukkit.isPrimaryThread()) return null;
+        var sites = SlimeworksEnergyTopology.stationaryFootprint(declared);
+        if (sites.isEmpty()) return null;
+        for (var site : sites) {
             var world = Bukkit.getWorld(site.world());
             if (world == null || site.y() < world.getMinHeight() || site.y() >= world.getMaxHeight()
                     || world.isChunkLoaded(site.x() >> 4, site.z() >> 4)) return null;
         }
-        return new PoweredMachineLifecycleGuard(hold.sites(), hold);
+        return new PoweredMachineLifecycleGuard(sites, true);
     }
 
-    boolean matchesStationary(String savedPin, SlimeworksEnergyFuel.Credit saved) {
-        if (!Bukkit.isPrimaryThread() || startup == null || !startup.matches(savedPin, saved)) return false;
+    boolean matchesStationary(SlimeworksEnergyPins.StationaryHold hold, String savedPin,
+                              SlimeworksEnergyFuel.Credit saved) {
+        if (!Bukkit.isPrimaryThread() || !startup || hold == null || !hold.matches(sites, savedPin, saved))
+            return false;
         return sites.equals(SlimeworksEnergyTopology.stationarySites(
                 saved.debit().plan(), PoweredMachineLifecycleGuard::installed));
     }
