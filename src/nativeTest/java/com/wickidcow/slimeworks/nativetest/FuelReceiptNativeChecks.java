@@ -110,10 +110,10 @@ enum FuelReceiptNativeChecks {
     }
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
-        if (!restart || Boolean.getBoolean("slimeworks.native.furnaceCut")) {
-            both(plugin, !restart, !Boolean.getBoolean("slimeworks.native.furnaceCut"), (chunks, first, second) -> {
-                FIRST.stageReceipts(plugin, chunks, restart, first, null);
-                SECOND.stageReceipts(plugin, chunks, restart, second, null);
+        if (!restart) {
+            both(plugin, true, true, (chunks, first, second) -> {
+                FIRST.stageReceipts(plugin, chunks, false, first, null);
+                SECOND.stageReceipts(plugin, chunks, false, second, null);
             }, done);
             return;
         }
@@ -129,6 +129,11 @@ enum FuelReceiptNativeChecks {
         if (guard == null) throw new AssertionError("Missing stationary startup guard");
         Bukkit.getPluginManager().registerEvents(guard, plugin);
         SECOND.requireAbsent();
+        if (Boolean.getBoolean("slimeworks.native.furnaceCut")) {
+            both(plugin, false, false, (chunks, first, second) ->
+                    readStartup(plugin, chunks, first, second, guard, null, furnaceGuard, glass()), done);
+            return;
+        }
         plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_PRELOAD_PASS");
         both(plugin, false, true, (chunks, first, second) -> {
             if (invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
@@ -145,7 +150,7 @@ enum FuelReceiptNativeChecks {
                     furnaceHoppers.verifyAndRemove();
                     hoppers.verifyBeforeEnrollment();
                     plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_BEFORE_STORAGE_PASS");
-                    readStartup(plugin, chunks, first, second, guard, hoppers, furnaceGuard);
+                    readStartup(plugin, chunks, first, second, guard, hoppers, furnaceGuard, null);
                 } catch (Throwable error) {
                     chunks.close();
                     plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
@@ -185,7 +190,7 @@ enum FuelReceiptNativeChecks {
 
     private static void readStartup(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, Completion first,
                                     Completion second, Listener guard, FurnaceHopperNativeChecks hoppers,
-                                    Object furnaceGuard) {
+                                    Object furnaceGuard, Object expectedRecipe) {
         var data = plugin.getDataFolder().toPath();
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 data.resolve("buffer-owners"), Thread.currentThread());
@@ -193,12 +198,8 @@ enum FuelReceiptNativeChecks {
                 data.resolve("fuel-owners" + SECOND.suffix), Thread.currentThread());
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
-                String digest;
-                try (var in = Files.newInputStream(data.resolve("buffer-witness"), LinkOption.NOFOLLOW_LINKS)) {
-                    digest = new String(in.readNBytes(65), StandardCharsets.US_ASCII);
-                }
-                var hold = invoke(pins, "stationaryHold", new Class<?>[]{Path.class, String.class},
-                        data.resolve("buffer-receipts"), digest);
+                var hold = hoppers == null ? null : bufferHold(data, pins);
+                var recipe = type("ElectricFurnace$Recipe");
                 // Compare a separately retained reservation with the active roster
                 // before consulting the saved chunk or either physical installation.
                 String witness;
@@ -207,9 +208,9 @@ enum FuelReceiptNativeChecks {
                 }
                 if (witness.length() != 100) throw new AssertionError("Bad furnace witness length");
                 var furnaceHold = invoke(furnacePins, "furnaceHold",
-                        new Class<?>[]{Path.class, UUID.class, String.class},
+                        new Class<?>[]{Path.class, UUID.class, String.class, Path.class, recipe},
                         data.resolve("fuel-receipts" + SECOND.suffix),
-                        UUID.fromString(witness.substring(0, 36)), witness.substring(36));
+                        UUID.fromString(witness.substring(0, 36)), witness.substring(36), data, expectedRecipe);
                 onOwner(plugin, () -> {
                     FIRST.stageReceipts(plugin, chunks, true, first, null);
                     SECOND.stageReceipts(plugin, chunks, true, second, new Startup(guard, hoppers, hold, furnaceGuard, furnaceHold));
@@ -219,6 +220,20 @@ enum FuelReceiptNativeChecks {
                 plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
             }
         });
+    }
+
+    private static Object bufferHold(Path data, Object pins) throws IOException {
+        String digest;
+        try (var in = Files.newInputStream(data.resolve("buffer-witness"), LinkOption.NOFOLLOW_LINKS)) {
+            digest = new String(in.readNBytes(65), StandardCharsets.US_ASCII);
+        }
+        return invoke(pins, "stationaryHold", new Class<?>[]{Path.class, String.class},
+                data.resolve("buffer-receipts"), digest);
+    }
+
+    private static Object glass() {
+        return java.util.Arrays.stream(type("ElectricFurnace$Recipe").getEnumConstants())
+                .filter(value -> value.toString().equals("GLASS")).findFirst().orElseThrow();
     }
 
     private record Startup(Listener guard, FurnaceHopperNativeChecks hoppers, Object hold,
@@ -734,7 +749,16 @@ enum FuelReceiptNativeChecks {
                 || resume.apply(new Check(pin, 12L, null)) != null)
             throw new AssertionError("Inconsistent furnace save accepted");
         var furnace = ((Dispenser) load.getState()).getInventory();
-        if (!furnace.isEmpty()) throw new AssertionError("Unexpected furnace inventory");
+        boolean ordered = Boolean.getBoolean("slimeworks.native.furnaceCut");
+        var sand = ItemStack.of(Material.SAND);
+        if (ordered) {
+            if (!sand.equals(furnace.getItem(4)) || furnace.getItem(0) != null)
+                throw new AssertionError("Missing staged sand or occupied slot");
+            furnace.setItem(4, null);
+            if (resume.apply(exact) != null || !furnace.isEmpty())
+                throw new AssertionError("Missing input accepted or recreated");
+            furnace.setItem(4, sand);
+        } else if (!furnace.isEmpty()) throw new AssertionError("Unexpected furnace inventory");
         var item = ItemStack.of(Material.DIAMOND, 64);
         furnace.setItem(0, item);
         if (resume.apply(exact) != null || !item.equals(furnace.getItem(0)))
@@ -750,7 +774,9 @@ enum FuelReceiptNativeChecks {
         fuel.setItem(4, original);
         if (resume.apply(exact) != startup.furnaceGuard() || resume.apply(exact) != null)
             throw new AssertionError("Expected one admission retaining the startup guard");
-        plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_HOLD_PASS coal=3 admissions=1");
+        if (ordered && !sand.equals(furnace.getItem(4))) throw new AssertionError("Lost input");
+        plugin.getLogger().info(ordered ? "SLIMEWORKS_NATIVE_FURNACE_ORDER_HOLD_PASS coal=3 sand=1 admissions=1"
+                : "SLIMEWORKS_NATIVE_FURNACE_HOLD_PASS coal=3 admissions=1");
     }
 
     private void stageReceipts(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, boolean restart,
@@ -806,7 +832,8 @@ enum FuelReceiptNativeChecks {
                                 new Class<?>[]{pinned.getClass(), Path.class, List.class},
                                 pinned, root, List.of(partial.expected(), empty.expected()));
                         try {
-                            smelt(plugin, pins, root, fresh, partial, empty);
+                            smelt(plugin, pins, root, fresh, partial, empty,
+                                    startup == null ? null : startup.furnaceHold());
                         } finally {
                             onOwner(plugin, () -> invoke(fresh, "close", new Class<?>[0]));
                         }
@@ -1055,24 +1082,23 @@ enum FuelReceiptNativeChecks {
                 plugin, pins, root, List.of(partial.expected(), empty.expected()), partial.expected(), owner, check);
     }
 
-    private void smelt(JavaPlugin plugin, Object pins, Path root, Object index, Trial partial, Trial empty)
-            throws Exception {
+    private void smelt(JavaPlugin plugin, Object pins, Path root, Object index, Trial partial, Trial empty,
+                       Object furnaceHold) throws Exception {
         var listener = (Listener) construct(type("SlimeworksEnergyLifecycle"), new Class<?>[]{index.getClass()}, index);
         onOwner(plugin, () -> Bukkit.getPluginManager().registerEvents(listener, plugin));
         try {
-            testPayment(plugin, pins, root, index, partial, empty);
+            testPayment(plugin, pins, root, index, partial, empty, furnaceHold);
         } finally {
             onOwner(plugin, () -> HandlerList.unregisterAll(listener));
         }
     }
 
-    private void testPayment(JavaPlugin plugin, Object pins, Path root, Object index, Trial partial, Trial empty)
-            throws Exception {
+    private void testPayment(JavaPlugin plugin, Object pins, Path root, Object index, Trial partial, Trial empty,
+                             Object furnaceHold) throws Exception {
         var transfer = partial.transfer();
         var request = new AtomicReference<Object>();
         var rule = type("ElectricFurnace$Recipe");
-        Object glass = java.util.Arrays.stream(rule.getEnumConstants())
-                .filter(value -> value.toString().equals("GLASS")).findFirst().orElseThrow();
+        Object glass = glass();
         Supplier<Object> owner = () -> invoke(transfer.reader(), "furnace",
                     new Class<?>[]{partial.expected().getClass(), UUID.class, rule, LongSupplier.class, Supplier.class},
                     partial.expected(), transfer.consumer(), glass, (LongSupplier) () -> 12L,
@@ -1105,6 +1131,8 @@ enum FuelReceiptNativeChecks {
                     throw new AssertionError("Shared furnace slot was accepted or modified");
                 inventory.setItem(8, null);
             });
+            if (furnaceHold != null)
+                invoke(furnaceHold, "declare", new Class<?>[]{rule}, glass);
             onOwner(plugin, () -> {
                 if (savedOrder(partial, "ab".repeat(32), 12L) != null)
                     throw new AssertionError("Plain sand without an order seal accepted");
@@ -1118,8 +1146,8 @@ enum FuelReceiptNativeChecks {
         }
         onOwner(plugin, () -> request.set(admit.get().orElseThrow()));
 
-        Object payment = invoke(pins, "debitFurnace", new Class<?>[]{type("ElectricFurnace$Request"), Path.class},
-                request.get(), root.getParent());
+        Object payment = invoke(pins, "debitFurnace", new Class<?>[]{type("ElectricFurnace$Request"), Path.class,
+                type("SlimeworksEnergyPins$FurnaceHold")}, request.get(), root.getParent(), furnaceHold);
         Object paid = invoke(payment, "pin", new Class<?>[0]);
         Object reviews = invoke(pins, "reviewFuel", new Class<?>[]{paid.getClass(), Path.class, List.class},
                 paid, root, List.of(partial.expected(), empty.expected()));

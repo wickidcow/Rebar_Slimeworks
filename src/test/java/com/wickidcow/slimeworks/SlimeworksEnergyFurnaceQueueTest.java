@@ -48,6 +48,7 @@ class SlimeworksEnergyFurnaceQueueTest {
         final Input coal;
         final Path checkpoints;
         final SlimeworksEnergyPins pins;
+        ElectricFurnace.Recipe seal = ElectricFurnace.Recipe.GLASS;
         Debit saved;
         Credit credit;
         SlimeworksEnergyRoster reserved, paid;
@@ -89,7 +90,7 @@ class SlimeworksEnergyFurnaceQueueTest {
         @Override public boolean ready(Node n, ElectricFurnace.Recipe recipe) { return load.equals(n); }
         @Override public boolean seal(Node n, ElectricFurnace.Recipe recipe) { return ready(n, recipe); }
         @Override public boolean sealed(Node n, ElectricFurnace.Recipe recipe) {
-            return recipe == ElectricFurnace.Recipe.GLASS && ready(n, recipe);
+            return recipe == seal && ready(n, recipe);
         }
         @Override public boolean exchange(ElectricFurnace.Permit permit) { return fail("Premature exchange"); }
         @Override public ElectricFurnace.Evidence inspect(Node n, ElectricFurnace.Recipe recipe, String marker) {
@@ -121,9 +122,16 @@ class SlimeworksEnergyFurnaceQueueTest {
             finishPayment();
         }
 
+        SlimeworksEnergyPins.FurnaceHold hold(ElectricFurnace.Recipe recipe) throws Exception {
+            return worker(() -> pins.furnaceHold(checkpoints, epoch, reserved.sha256(), root, recipe));
+        }
+
+        SlimeworksEnergyIndex paymentIndex() throws Exception {
+            return worker(() -> pins.recoverReviewedFuel(pins.current(), checkpoints, List.of(credit)));
+        }
+
         void finishPayment() throws Exception {
-            var receipts = List.<SlimeworksEnergyFuel.Evidence>of(credit);
-            try (var index = worker(() -> pins.recoverReviewedFuel(pins.current(), checkpoints, receipts))) {
+            try (var index = paymentIndex()) {
                 var request = index.prepareFurnace(1, credit, ElectricFurnace.Recipe.GLASS, this).orElseThrow();
                 paid = worker(() -> pins.debitFurnace(request, root)).pin();
             }
@@ -176,7 +184,7 @@ class SlimeworksEnergyFurnaceQueueTest {
     void preloadedAddressesDenyWorkAndShareTheFourPairBudget() throws Exception {
         var pair = new Pair(2);
         pair.reserveTransfer();
-        var hold = worker(() -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch, pair.reserved.sha256()));
+        var hold = worker(() -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch, pair.reserved.sha256(), root, null));
         try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
             assertTrue(queue.reserve(layout(2)));
             assertFalse(queue.canSubmit(pair.credit));
@@ -212,7 +220,7 @@ class SlimeworksEnergyFurnaceQueueTest {
         var pair = new Pair(2);
         pair.reserveTransfer();
         var pin = pair.reserved.sha256();
-        var hold = worker(() -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch, pin));
+        var hold = worker(() -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch, pin, root, null));
         var replacement = new Pair(2);
         try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
             assertFalse(queue.resume(pair.credit, hold, () -> fail("Unexpected physical review"), pair));
@@ -249,7 +257,7 @@ class SlimeworksEnergyFurnaceQueueTest {
         var pair = new Pair(2);
         pair.reserveTransfer();
         var pin = pair.reserved.sha256();
-        var hold = worker(() -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch, pin));
+        var hold = worker(() -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch, pin, root, null));
         try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
             assertTrue(queue.reserve(layout(2)));
             var pins = new ArrayDeque<>(List.of(pin, pin));
@@ -284,10 +292,152 @@ class SlimeworksEnergyFurnaceQueueTest {
             case "pin" -> "0".repeat(64);
             default -> pair.reserved.sha256();
         };
-        assertThrows(IllegalStateException.class, () -> pair.pins.furnaceHold(pair.checkpoints, epoch, pin));
+        assertThrows(IllegalStateException.class, () -> pair.pins.furnaceHold(pair.checkpoints, epoch, pin, root, null));
         var image = Files.readAllBytes(pair.reserved.file());
-        worker(() -> assertThrows(IOException.class, () -> pair.pins.furnaceHold(pair.checkpoints, epoch, pin)));
+        worker(() -> assertThrows(IOException.class, () -> pair.pins.furnaceHold(pair.checkpoints, epoch, pin, root, null)));
         assertArrayEquals(image, Files.readAllBytes(pair.reserved.file()));
+    }
+
+    @Test
+    void declaredOrderRequiresMatchingSealThroughoutReviewAndCannotBeSpentTwice() throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        var idle = pair.hold(null);
+        var glass = ElectricFurnace.Recipe.GLASS;
+        assertThrows(IllegalStateException.class, () -> idle.declare(glass));
+        worker(() -> {
+            idle.declare(glass);
+            assertThrows(IOException.class, () -> idle.declare(glass));
+            return null;
+        });
+        var hold = pair.hold(glass);
+        var pin = pair.reserved.sha256();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.reserve(layout(2)));
+            pair.seal = null;
+            assertFalse(queue.resume(pair.credit, hold, () -> pin, pair));
+            pair.seal = ElectricFurnace.Recipe.STONE;
+            assertFalse(queue.resume(pair.credit, hold, () -> pin, pair));
+            pair.seal = glass;
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            assertFalse(queue.resume(pair.credit, hold, () -> {
+                if (calls.incrementAndGet() == 3) pair.seal = null;
+                return pin;
+            }, pair));
+            assertEquals(3, calls.get());
+            assertFalse(queue.canSubmit(pair.credit));
+            assertTrue(reads.isEmpty());
+            assertArrayEquals(pair.original, Files.readAllBytes(pair.reserved.file()));
+            pair.seal = glass;
+            assertTrue(queue.resume(pair.credit, hold, () -> pin, pair));
+            assertFalse(queue.resume(pair.credit, hold, () -> pin, pair));
+            pair.seal = ElectricFurnace.Recipe.STONE;
+            assertFalse(pair.restore(queue, new ArrayList<>()));
+            pair.seal = glass;
+            try (var index = pair.paymentIndex()) {
+                var request = index.prepareFurnace(1, pair.credit, glass, pair).orElseThrow();
+                var payment = worker(() -> pair.pins.debitFurnace(request, root, hold));
+                assertEquals(5, payment.units());
+                worker(() -> assertThrows(IOException.class, () -> pair.pins.debitFurnace(request, root, hold)));
+                assertEquals(payment.pin(), worker(pair.pins::current));
+            }
+            assertTrue(pair.start(queue, new ArrayList<>()));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "truncated", "extra", "changed", "alias", "link", "pin",
+            "recipe", "empty", "proof", "directory", "bypass"})
+    void damagedOrUnboundIntentCannotAuthorizePayment(String fault) throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        var idle = pair.hold(null);
+        var glass = ElectricFurnace.Recipe.GLASS;
+        worker(() -> { idle.declare(glass); return null; });
+        var hold = pair.hold(glass);
+        var first = SlimeworksEnergyFurnaceProof.order(pair.pins.directory(), pair.operation);
+        var second = SlimeworksEnergyFurnaceProof.order(root, pair.operation);
+        assertArrayEquals(Files.readAllBytes(first), Files.readAllBytes(second));
+        var proof = root.resolve(pair.operation + ".sfp");
+        var pin = pair.reserved.sha256();
+        var proofs = fault.equals("directory") || fault.equals("bypass") ? Files.createDirectory(root.resolve("other")) : root;
+        switch (fault) {
+            case "missing" -> Files.delete(first);
+            case "truncated" -> Files.write(second, new byte[]{1});
+            case "extra" -> Files.write(first, new byte[]{0}, java.nio.file.StandardOpenOption.APPEND);
+            case "changed" -> {
+                var bytes = Files.readAllBytes(first);
+                bytes[4] ^= 1;
+                Files.write(first, bytes);
+                Files.write(second, bytes);
+            }
+            case "alias", "link" -> {
+                Files.delete(second);
+                if (fault.equals("link")) Files.createSymbolicLink(second, first);
+                else Files.createLink(second, first);
+            }
+            case "proof" -> Files.createFile(proof);
+            case "recipe", "empty", "pin", "directory", "bypass" -> { }
+            default -> fail();
+        }
+        var expected = switch (fault) {
+            case "recipe" -> ElectricFurnace.Recipe.STONE;
+            case "empty", "bypass" -> null;
+            default -> glass;
+        };
+        worker(() -> assertThrows(IOException.class, () -> pair.pins.furnaceHold(pair.checkpoints, pair.epoch,
+                fault.equals("pin") ? "0".repeat(64) : pin, proofs, expected)));
+        try (var index = pair.paymentIndex()) {
+            if (fault.equals("recipe")) pair.seal = ElectricFurnace.Recipe.STONE;
+            var request = index.prepareFurnace(1, pair.credit, pair.seal, pair).orElseThrow();
+            var supplied = switch (fault) {
+                case "empty", "bypass" -> null;
+                case "pin" -> idle;
+                default -> hold;
+            };
+            worker(() -> assertThrows(IOException.class, () -> pair.pins.debitFurnace(request, proofs, supplied)));
+            assertFalse(request.open());
+        }
+        assertArrayEquals(pair.original, Files.readAllBytes(pair.reserved.file()));
+        assertEquals(pair.reserved, worker(pair.pins::current));
+        if (fault.equals("proof")) assertEquals(0, Files.size(proof));
+        else assertTrue(Files.notExists(proof));
+        assertTrue(Files.notExists(pair.pins.directory().resolve("next.swr")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"active", "pinned", "unpin", "bothMissing"})
+    void interruptedDeclaredPaymentCannotFallBackToAnOlderProof(String phase) throws Exception {
+        var pair = new Pair(2);
+        pair.reserveTransfer();
+        var idle = pair.hold(null);
+        var glass = ElectricFurnace.Recipe.GLASS;
+        worker(() -> { idle.declare(glass); return null; });
+        var hold = pair.hold(glass);
+        var order = pair.capture();
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(pair.credit);
+        try (var index = pair.paymentIndex()) {
+            var request = index.prepareFurnace(1, pair.credit, glass, pair).orElseThrow();
+            pair.paid = worker(() -> pair.pins.debitFurnace(request, root, hold)).pin();
+        }
+        var directory = pair.pins.directory();
+        var active = directory.resolve("active.pin");
+        if (phase.equals("pinned") || phase.equals("unpin")) {
+            if (phase.equals("pinned")) Files.move(active, directory.resolve("next.pin"));
+            Files.write(active, java.util.HexFormat.of().parseHex(pair.reserved.sha256()));
+            Files.move(pair.paid.file(), directory.resolve("next.swr"));
+            Files.write(pair.reserved.file(), pair.original);
+        }
+        var before = Files.readAllBytes(active);
+        var mirror = SlimeworksEnergyFurnaceProof.order(root, pair.operation);
+        Files.delete(mirror);
+        if (phase.equals("bothMissing"))
+            Files.delete(SlimeworksEnergyFurnaceProof.order(directory, pair.operation));
+        worker(() -> assertThrows(IOException.class, () -> pair.pins.reconcileSavedFurnace(order, pair.checkpoints,
+                receipts, root, () -> fail("Attempted publication"))));
+        assertArrayEquals(before, Files.readAllBytes(active));
+        assertTrue(Files.notExists(mirror));
+        assertTrue(Files.notExists(SlimeworksEnergyFurnaceClaim.file(directory, pair.epoch)));
     }
 
     @Test

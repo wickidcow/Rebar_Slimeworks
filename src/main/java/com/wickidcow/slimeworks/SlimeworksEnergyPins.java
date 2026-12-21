@@ -71,22 +71,47 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         };
     }
 
-    /** Read-only evidence for a reserved, still empty furnace. Never a payment or a writer claim. */
+    /** Read-only evidence for a reserved, unpaid furnace. Never a payment or a writer claim. */
     static final class FurnaceHold {
         private final SlimeworksEnergyPins authority;
         private final Path checkpoints;
         private final String digest;
         private final SlimeworksEnergyFuel.Credit receipt;
         private final Set<SlimeworksEnergyTopology.Position> sites;
+        private final Path proof;
+        private final SlimeworksEnergyNetwork.Node load;
+        final ElectricFurnace.Recipe recipe;
 
         private FurnaceHold(SlimeworksEnergyPins authority, Path checkpoints, String digest,
-                            SlimeworksEnergyFuel.Credit receipt) {
+                            SlimeworksEnergyFuel.Credit receipt, Path proof, SlimeworksEnergyNetwork.Node load,
+                            ElectricFurnace.Recipe recipe) {
+            this.proof = proof;
+            this.load = load;
+            this.recipe = recipe;
             this.authority = authority;
             this.checkpoints = checkpoints;
             this.digest = digest;
             this.receipt = receipt;
             sites = receipt.debit().plan().before().nodes().values().stream()
                     .map(SlimeworksEnergyTopology.Position::of).collect(Collectors.toUnmodifiableSet());
+        }
+
+        // Worker only. A crash between declaration and sealing leaves the pair blocked.
+        void declare(ElectricFurnace.Recipe selected) throws IOException {
+            if (recipe != null || selected == null) throw new IOException("Invalid order declaration");
+            authority.locked(root -> {
+                var current = readPin(root);
+                if (!digest.equals(current.sha256()) || !Files.notExists(proof, LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("Furnace reservation changed");
+                current.read();
+                SlimeworksEnergyFurnaceProof.declare(root, proof, receipt.debit().plan().operation(), selected, digest);
+                return null;
+            });
+        }
+
+        boolean accepts(ElectricFurnace.SavedOrder order) {
+            return digest.equals(order.reservation) && receipt.equals(order.credit)
+                    && (recipe == null || recipe == order.recipe);
         }
 
         boolean belongsTo(SlimeworksEnergyPins pins, Path directory) {
@@ -99,13 +124,15 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     || chunkPin == null || physical == null) return false;
             var debit = receipt.debit();
             return debit.plan().matchesSaved(debit, restricted(physical, sites), physical,
-                    () -> digest.equals(chunkPin.get()));
+                    () -> digest.equals(chunkPin.get()) && (recipe == null
+                            || physical instanceof ElectricFurnace.Owner furnace && furnace.sealed(load, recipe)));
         }
     }
 
     // The owner retained this epoch and digest at reservation. Reconstruct neither
     // from the world nor from the current pin. No admission for a staged transition.
-    FurnaceHold furnaceHold(Path checkpoints, UUID epoch, String expectedDigest) throws IOException {
+    FurnaceHold furnaceHold(Path checkpoints, UUID epoch, String expectedDigest, Path proofs,
+                            ElectricFurnace.Recipe expectedRecipe) throws IOException {
         return locked(root -> {
             var current = readPin(root);
             if (!current.sha256().equals(expectedDigest)) throw new IOException("Unexpected furnace pin");
@@ -124,7 +151,12 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                 var load = ElectricFurnace.consumer(credit, target.verifyPosting(credit));
                 var source = plan.before().nodes().get(plan.input().generator());
                 if (load == null || !PoweredFurnaceBatch.pair(credit, source, load)) break;
-                return new FurnaceHold(this, checkpoints.toAbsolutePath(), expectedDigest, credit);
+                var proof = SlimeworksEnergyFurnaceProof.file(proofs, root, checkpoints, plan.operation());
+                if (!Files.notExists(proof, LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("Furnace payment already attempted");
+                SlimeworksEnergyFurnaceProof.verifyIntent(root, proof, plan.operation(), expectedRecipe, expectedDigest);
+                return new FurnaceHold(this, checkpoints.toAbsolutePath(), expectedDigest, credit,
+                        proof, load, expectedRecipe);
             }
             throw new IOException("Missing furnace pair or sealed reservation");
         });
@@ -361,6 +393,10 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     }
 
     Payment debitFurnace(ElectricFurnace.Request request, Path proofs) throws IOException {
+        return debitFurnace(request, proofs, null);
+    }
+
+    Payment debitFurnace(ElectricFurnace.Request request, Path proofs, FurnaceHold order) throws IOException {
         requireWorker();
         var snapshot = request.snapshot;
         if (!equals(snapshot.authority) || !request.begin()) throw new IOException("Invalid furnace request");
@@ -380,9 +416,15 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     throw new IOException("Furnace does not own this allocation");
                 var prepared = SlimeworksEnergyRoster.payFurnace(entries, epoch, request.recipe);
                 var proof = SlimeworksEnergyFurnaceProof.file(proofs, root, snapshot.checkpoints, plan.operation());
+                if (order != null && (!order.belongsTo(this, snapshot.checkpoints) || !order.proof.equals(proof)
+                        || !order.receipt.equals(credit) || order.recipe != request.recipe
+                        || !order.digest.equals(current.sha256())))
+                    throw new IOException("Order does not match furnace payment");
+                SlimeworksEnergyFurnaceProof.verifyIntent(root, proof, plan.operation(),
+                        order == null ? null : order.recipe, current.sha256());
                 var image = current.reservationImage(entries);
                 if (!request.commit()) throw new IOException("Furnace request revoked");
-                SlimeworksEnergyFurnaceProof.retain(proof, plan.operation(), request.recipe, image);
+                SlimeworksEnergyFurnaceProof.retain(proof, plan.operation(), request.recipe, image, order != null);
                 if (!current.equals(readPin(root))) throw new IOException("Reservation changed during proof write");
                 current.read();
                 var pin = publish(root, prepared.install(root.resolve("next.swr")));
@@ -509,7 +551,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                 requireSealed(entries, digests);
                 if (PoweredFurnaceBatch.recoverableConsumer(order.credit, reservations.get(epoch)) == null)
                     throw new IOException("Unrecoverable furnace reservation");
-                var image = SlimeworksEnergyFurnaceProof.read(proof, plan.operation(), order.recipe);
+                var image = SlimeworksEnergyFurnaceProof.readPayment(root, proof, plan.operation(),
+                        order.recipe, order.reservation);
                 var paid = SlimeworksEnergyRoster.expectedPayment(current.file(),
                         reserved.readPredecessor(image), epoch, order.recipe);
                 if (!paid.equals(current)) throw new IOException("Different active furnace payment");
@@ -569,7 +612,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     var epoch = credit.debit().plan().before().componentEpoch();
                     if (PoweredFurnaceBatch.recoverableConsumer(credit, reservations.get(epoch)) == null)
                         throw new IOException("Unrecoverable furnace reservation");
-                    var retained = SlimeworksEnergyFurnaceProof.read(proof, operation, recipe);
+                    var retained = SlimeworksEnergyFurnaceProof.readPayment(root, proof, operation,
+                            recipe, expected.sha256());
                     if (!java.util.Arrays.equals(retained, expected.reservationImage(entries)))
                         throw new IOException("Furnace proof differs from active reservation");
                     var stage = SlimeworksEnergyRoster.expectedPayment(root.resolve("next.swr"), entries, epoch, recipe);
@@ -586,25 +630,35 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             });
         }
         return finishInterruptedFurnace(expected, checkpoints, receipts, operation, recipe,
-                SlimeworksEnergyFurnaceProof.read(proof, operation, recipe), claim);
+                () -> SlimeworksEnergyFurnaceProof.readPayment(directory, proof, operation, recipe, expected.sha256()),
+                claim);
     }
 
     /** Offline only. Finish a complete staged debit without returning a delivery permit. */
     SlimeworksEnergyRoster finishInterruptedFurnace(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, ElectricFurnace.Recipe recipe,
             byte[] predecessor) throws IOException {
-        return finishInterruptedFurnace(expected, checkpoints, receipts, operation, recipe, predecessor, OFFLINE);
+        return finishInterruptedFurnace(expected, checkpoints, receipts, operation, recipe, () -> {
+            if (!Files.notExists(SlimeworksEnergyFurnaceProof.order(directory, operation), LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Declared order requires the stored payment proof");
+            return predecessor;
+        }, OFFLINE);
+    }
+
+    @FunctionalInterface
+    private interface Predecessor {
+        byte[] read() throws IOException;
     }
 
     private SlimeworksEnergyRoster finishInterruptedFurnace(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, ElectricFurnace.Recipe recipe,
-            byte[] predecessor, BooleanSupplier claim) throws IOException {
+            Predecessor predecessor, BooleanSupplier claim) throws IOException {
         return finishInterrupted(expected, checkpoints, receipts, claim, (entries, digests, observed, reservations) -> {
             var credit = uniqueCredit(observed, operation);
             var epoch = credit.debit().plan().before().componentEpoch();
             if (PoweredFurnaceBatch.recoverableConsumer(credit, reservations.get(epoch)) == null)
                 throw new IOException("Unrecoverable furnace reservation");
-            expected.verifyFurnaceDebit(predecessor, entries, epoch, recipe);
+            expected.verifyFurnaceDebit(predecessor.read(), entries, epoch, recipe);
         });
     }
 
@@ -767,7 +821,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                 if (claim != null) {
                     epoch = claim.credit.debit().plan().before().componentEpoch();
                     if (claim.owner != owner || !claim.credit.equals(observed.get(epoch))
-                            || PoweredFurnaceBatch.paid(claim.credit, result.get(epoch)) == null)
+                            || PoweredFurnaceBatch.paid(claim.credit, result.get(epoch)) == null
+                            || claim.recipe != null && result.get(epoch).paidRecipe() != claim.recipe)
                         throw new IOException("Missing paid furnace batch");
                     claimPublication(publication);
                     if (claim.acquire(root, directory, current.sha256())) progress = claim.progress;

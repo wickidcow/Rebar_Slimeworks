@@ -18,6 +18,7 @@ final class SlimeworksEnergyFurnaceClaim {
     private static final int MAGIC = 0x53465101; // SFQ v1
     private static final int SIZE = Integer.BYTES + 3 * 16 + 32;
     final Credit credit;
+    final ElectricFurnace.Recipe recipe;
     // A worker may pass the reference to a reviewed index. Only the
     // enrolling thread uses the counters. No world or tile is retained.
     final Thread owner = Thread.currentThread();
@@ -26,6 +27,11 @@ final class SlimeworksEnergyFurnaceClaim {
     private UUID writer;
 
     SlimeworksEnergyFurnaceClaim(Credit credit) {
+        this(credit, null);
+    }
+
+    SlimeworksEnergyFurnaceClaim(Credit credit, ElectricFurnace.Recipe recipe) {
+        this.recipe = recipe;
         this.credit = credit;
     }
 

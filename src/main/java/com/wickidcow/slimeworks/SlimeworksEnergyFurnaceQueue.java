@@ -125,7 +125,8 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
                 capturing = false;
             }
         }
-        enrolled.put(credit, new Enrollment(new Footprint(state), new SlimeworksEnergyFurnaceClaim(credit), hold));
+        var claim = new SlimeworksEnergyFurnaceClaim(credit, hold == null ? null : hold.recipe);
+        enrolled.put(credit, new Enrollment(new Footprint(state), claim, hold));
         pending.remove(pair);
         return true;
     }
@@ -170,7 +171,8 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
             capturing = true;
             try {
                 var order = restart.capture.get();
-                if (closed || watch.revoked() || order == null || !credit.equals(order.credit)) return false;
+                if (closed || watch.revoked() || order == null || !credit.equals(order.credit)
+                        || hold != null && !hold.accepts(order)) return false;
                 repair = new Repair(order, restart.proofs);
             } catch (RuntimeException unavailable) {
                 return false;

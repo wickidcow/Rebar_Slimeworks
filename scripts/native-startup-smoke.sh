@@ -330,9 +330,16 @@ grep -F 'SLIMEWORKS_NATIVE_RAINBOW_RESTART_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_RAINBOW_SHAPES_RESTART_PASS' server.log
 test ! -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 # Fork the stopped, unpaid fixture so each crash gets its own world and ledger.
+orders=("$buffer"/*.sfo "$buffer"/fuel-owners_second/*.sfo)
+test "${#orders[@]}" -eq 2
+cmp "${orders[0]}" "${orders[1]}"
+test "$(wc -c < "${orders[0]}")" -eq 53
+sha256sum "${orders[@]}" > order.sha256
 mkdir before-exchange
 cp -a world plugins/SlimeworksNativeChecks before-exchange/
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_ORDER_HOLD_PASS coal=3 sand=1 admissions=1' server.log
+sha256sum -c order.sha256
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_PASS coal=1 produced=10 spent=5 left=5 glass=1' server.log)" -eq 2
 # Test idle protection when Paper skips InventoryMoveItemEvent. Restore the
 # disposable defaults before testing active burns with normal event delivery.
@@ -358,6 +365,8 @@ cp "$fixture/fuel-owners/owners.swr" unpaid/first.swr
 cp "$fixture/fuel-owners/active.pin" unpaid/first.pin
 cp "$fixture/fuel-owners_second/active.pin" unpaid/second.pin
 run_phase SLIMEWORKS_NATIVE_FURNACE_CUT_READY true
+grep -F 'SLIMEWORKS_NATIVE_FURNACE_ORDER_HOLD_PASS coal=3 sand=1 admissions=1' server.log
+sha256sum -c order.sha256
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_PAID_UNDELIVERED' server.log)" -eq 2
 # Paper is stopped. Reconstruct complete staged payments from the actual paid
 # bytes, before pin creation at the first site and after roster rename at the second.
@@ -436,6 +445,7 @@ test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_HANDOFF_PASS' server.log)" -eq 2
 test "$(grep -Fc 'SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS' server.log)" -eq 2
 sha256sum -c furnace-claims.sha256
 sha256sum -c furnace-proofs.sha256
+sha256sum -c order.sha256
 grep -F 'SLIMEWORKS_NATIVE_ANVIL_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MAGICIAN_WISE_ENABLED_PASS' server.log
 grep -F 'SLIMEWORKS_NATIVE_MINER_ENABLED_PASS' server.log
