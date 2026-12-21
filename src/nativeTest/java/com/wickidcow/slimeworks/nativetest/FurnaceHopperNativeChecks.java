@@ -16,7 +16,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
 
-/** CI only. Real hopper ticks in an already retained test chunk. */
+/** CI only. Real hopper ticks in already retained test chunks. */
 final class FurnaceHopperNativeChecks implements Listener {
     private final JavaPlugin plugin;
     private final Block generator, load, cable, loadPull, coalPull, coalPush, control, controlPull;
@@ -157,8 +157,11 @@ final class FurnaceHopperNativeChecks implements Listener {
         if (!Bukkit.isPrimaryThread() || !load.getWorld().isChunkLoaded(load.getX() >> 4, load.getZ() >> 4))
             throw new AssertionError("Missing retained hopper fixture");
         for (var block : fixtures) {
-            if ((block.getX() >> 4) != (load.getX() >> 4) || (block.getZ() >> 4) != (load.getZ() >> 4))
-                throw new AssertionError("Hopper fixture crosses chunk boundary");
+            int x = block.getX() >> 4, z = block.getZ() >> 4;
+            if (block.getWorld() != load.getWorld() || z != (load.getZ() >> 4)
+                    || (x != (load.getX() >> 4) && (cable == null || x != (generator.getX() >> 4)))
+                    || !block.getWorld().isChunkLoaded(x, z))
+                throw new AssertionError("Hopper fixture outside retained chunks");
         }
     }
 

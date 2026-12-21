@@ -17,6 +17,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Inactive, storage-worker-only authority for one quiescent checkpoint set.
@@ -58,17 +60,29 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
         private final String digest;
         private final SlimeworksEnergyFuel.Credit receipt;
         private final Set<SlimeworksEnergyTopology.Position> sites;
+        private final Set<SlimeworksEnergyStore.Chunk> chunks;
 
         private StationaryHold(String digest, SlimeworksEnergyFuel.Credit receipt) throws IOException {
             this.digest = digest;
             this.receipt = receipt;
             sites = SlimeworksEnergyTopology.stationaryDeclaration(receipt.debit().plan());
             if (sites.isEmpty()) throw new IOException("Invalid stationary protection footprint");
+            // Only the occupied chunks persist charge evidence. Empty boundary probes do not.
+            chunks = sites.stream().map(site -> new SlimeworksEnergyStore.Chunk(
+                    site.world(), site.x() >> 4, site.z() >> 4)).collect(Collectors.toUnmodifiableSet());
         }
 
         boolean matches(Set<SlimeworksEnergyTopology.Position> declared, String savedPin,
-                        SlimeworksEnergyFuel.Credit saved) {
-            return sites.equals(declared) && digest.equals(savedPin) && receipt.equals(saved);
+                        SlimeworksEnergyFuel.Credit saved, Function<SlimeworksEnergyStore.Chunk, String> readPin) {
+            if (!sites.equals(declared) || !digest.equals(savedPin) || !receipt.equals(saved)) return false;
+            try {
+                for (var chunk : chunks) {
+                    if (!digest.equals(readPin.apply(chunk))) return false;
+                }
+                return true;
+            } catch (RuntimeException unavailable) {
+                return false;
+            }
         }
     }
 

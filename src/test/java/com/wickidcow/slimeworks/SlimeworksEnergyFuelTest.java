@@ -2720,11 +2720,42 @@ class SlimeworksEnergyFuelTest {
         var hold = worker(() -> f.pins.stationaryHold(f.root, pin));
         for (var wrong : List.of(partial, shifted, extra)) {
             assertFalse(wrong.isEmpty());
-            assertFalse(hold.matches(wrong, pin, f.credit));
+            assertFalse(hold.matches(wrong, pin, f.credit, ignored -> fail("Premature chunk read")));
         }
-        assertTrue(hold.matches(exact, pin, f.credit));
+        assertTrue(hold.matches(exact, pin, f.credit, ignored -> pin));
         assertEquals(4, exact.size());
         assertEquals(reads, live.probes);
+        assertEquals(files, directoryImages(f.root));
+        assertEquals(authority, authorityImages(f.pins));
+        checkCharged(f, live);
+    }
+
+    @Test void eachOccupiedChunkMustReportTheSameSettledPinWithoutReplayingFuel() throws Exception {
+        var live = new Charging();
+        var f = reserveCharge(live, "credit");
+        String pin = settleForStartup(f, live);
+        var authority = authorityImages(f.pins);
+        var files = directoryImages(f.root);
+        var hold = worker(() -> f.pins.stationaryHold(f.root, pin));
+        var sites = java.util.Set.of(Position.of(live.generator), Position.of(live.cable),
+                Position.of(live.consumer), Position.of(live.second));
+        var occupied = java.util.Set.of(new SlimeworksEnergyStore.Chunk(WORLD, -1, 0),
+                new SlimeworksEnergyStore.Chunk(WORLD, -2, 0));
+        var seen = new java.util.HashSet<SlimeworksEnergyStore.Chunk>();
+        assertTrue(hold.matches(sites, pin, f.credit, chunk -> {
+            assertTrue(seen.add(chunk), "Duplicate chunk probe");
+            return pin;
+        }));
+        assertEquals(occupied, seen);
+        for (var behind : occupied) {
+            assertFalse(hold.matches(sites, pin, f.credit, chunk -> behind.equals(chunk) ? null : pin));
+            assertFalse(hold.matches(sites, pin, f.credit, chunk -> behind.equals(chunk) ? f.pin.sha256() : pin));
+            assertFalse(hold.matches(sites, pin, f.credit, chunk -> {
+                if (behind.equals(chunk)) throw new IllegalStateException("Chunk unavailable");
+                return pin;
+            }));
+        }
+        assertTrue(hold.matches(sites, pin, f.credit, ignored -> pin));
         assertEquals(files, directoryImages(f.root));
         assertEquals(authority, authorityImages(f.pins));
         checkCharged(f, live);
@@ -2743,13 +2774,13 @@ class SlimeworksEnergyFuelTest {
         var hold = worker(() -> pins.stationaryHold(f.root, pin));
         var expected = java.util.Set.of(Position.of(live.generator), Position.of(live.cable),
                 Position.of(live.consumer), Position.of(live.second));
-        assertFalse(hold.matches(expected, f.pin.sha256(), f.credit));
-        assertFalse(hold.matches(expected, pin, null));
+        assertFalse(hold.matches(expected, f.pin.sha256(), f.credit, ignored -> fail("Premature chunk read")));
+        assertFalse(hold.matches(expected, pin, null, ignored -> fail("Premature chunk read")));
         var original = f.credit.debit().plan();
         var other = new Plan(original.before(), UUID.randomUUID(), original.tick(), original.input());
         var changed = SlimeworksEnergyFuel.Credit.forDebit(new Debit(other, 8, 3, DIGEST));
-        assertFalse(hold.matches(expected, pin, changed));
-        assertTrue(hold.matches(expected, pin, f.credit));
+        assertFalse(hold.matches(expected, pin, changed, ignored -> fail("Premature chunk read")));
+        assertTrue(hold.matches(expected, pin, f.credit, ignored -> pin));
         assertEquals(reads, live.probes);
         assertEquals(authority, authorityImages(pins));
         assertEquals(components, directoryImages(f.root));

@@ -35,6 +35,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.BlockInventoryHolder;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 
 import java.util.List;
 import java.util.Set;
@@ -96,10 +97,21 @@ final class PoweredMachineLifecycleGuard implements Listener {
         return new PoweredMachineLifecycleGuard(sites, true);
     }
 
+    static NamespacedKey stationaryKey(UUID componentEpoch) {
+        return new NamespacedKey("slimeworks", "stationary_charge_v1/" + componentEpoch);
+    }
+
     boolean matchesStationary(SlimeworksEnergyPins.StationaryHold hold, String savedPin,
                               SlimeworksEnergyFuel.Credit saved) {
-        if (!Bukkit.isPrimaryThread() || !startup || hold == null || !hold.matches(sites, savedPin, saved))
-            return false;
+        if (!Bukkit.isPrimaryThread() || !startup || hold == null || saved == null) return false;
+        var key = stationaryKey(saved.debit().plan().before().componentEpoch());
+        if (!hold.matches(sites, savedPin, saved, chunk -> {
+            var world = Bukkit.getWorld(chunk.world());
+            if (world == null || !world.isChunkLoaded(chunk.x(), chunk.z())
+                    || !Bukkit.isOwnedByCurrentRegion(world, chunk.x(), chunk.z())) return null;
+            return world.getChunkAt(chunk.x(), chunk.z(), false).getPersistentDataContainer()
+                    .get(key, PersistentDataType.STRING);
+        })) return false;
         return sites.equals(SlimeworksEnergyTopology.stationarySites(
                 saved.debit().plan(), PoweredMachineLifecycleGuard::installed));
     }

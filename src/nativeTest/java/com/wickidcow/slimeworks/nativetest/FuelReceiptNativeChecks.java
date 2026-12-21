@@ -111,7 +111,7 @@ enum FuelReceiptNativeChecks {
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
         if (!restart || Boolean.getBoolean("slimeworks.native.furnaceCut")) {
-            both(plugin, !restart, (chunks, first, second) -> {
+            both(plugin, !restart, !Boolean.getBoolean("slimeworks.native.furnaceCut"), (chunks, first, second) -> {
                 FIRST.stageReceipts(plugin, chunks, restart, first, null);
                 SECOND.stageReceipts(plugin, chunks, restart, second, null);
             }, done);
@@ -127,7 +127,7 @@ enum FuelReceiptNativeChecks {
         Bukkit.getPluginManager().registerEvents(guard, plugin);
         SECOND.requireAbsent();
         plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_PRELOAD_PASS");
-        both(plugin, false, (chunks, first, second) -> {
+        both(plugin, false, true, (chunks, first, second) -> {
             if (invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
                     new Class<?>[]{List.class}, declared) != null)
                 throw new AssertionError("Late startup guard accepted after chunk load");
@@ -146,13 +146,18 @@ enum FuelReceiptNativeChecks {
         }, done);
     }
 
+    // The west-facing cable ends on the chunk edge. Only the capacitor crosses it.
+    private int bufferX() {
+        return (blockX & ~15) + 1;
+    }
+
     private List<Object> bufferSites() {
         var world = Bukkit.getWorlds().getFirst();
         var sites = new java.util.ArrayList<Object>();
-        for (int offset = 5; offset <= 7; offset++) {
+        for (int offset = 0; offset <= 2; offset++) {
             sites.add(construct(type("SlimeworksEnergyTopology$Position"),
                     new Class<?>[]{UUID.class, int.class, int.class, int.class},
-                    world.getUID(), blockX - offset, world.getMaxHeight() - 35,
+                    world.getUID(), bufferX() - offset, world.getMaxHeight() - 35,
                     PoweredEmptyInstallationNativeChecks.Z_RESTART));
         }
         return List.copyOf(sites);
@@ -185,12 +190,14 @@ enum FuelReceiptNativeChecks {
     private record Startup(Listener guard, FurnaceHopperNativeChecks hoppers, Object hold) {}
 
     private void requireAbsent() {
-        if (Bukkit.getWorlds().getFirst().isChunkLoaded(blockX >> 4, PoweredEmptyInstallationNativeChecks.Z_RESTART >> 4))
+        var world = Bukkit.getWorlds().getFirst();
+        int z = PoweredEmptyInstallationNativeChecks.Z_RESTART >> 4;
+        if (world.isChunkLoaded(bufferX() >> 4, z) || world.isChunkLoaded((bufferX() - 2) >> 4, z))
             throw new AssertionError("Stationary chunk loaded before protection");
     }
 
     static void recoverBatch(JavaPlugin plugin, boolean replay, Completion done) {
-        both(plugin, false, (chunks, first, second) -> {
+        both(plugin, false, false, (chunks, first, second) -> {
             if (replay || Boolean.getBoolean("slimeworks.native.afterExchange")) {
                 FIRST.recoverPair(plugin, replay, first, null, () -> {});
                 SECOND.recoverPair(plugin, replay, second, null, () -> {});
@@ -380,9 +387,9 @@ enum FuelReceiptNativeChecks {
         void run(FurnaceChunkNativeChecks chunks, Completion first, Completion second);
     }
 
-    private static void both(JavaPlugin plugin, boolean seed, Start start, Completion done) {
+    private static void both(JavaPlugin plugin, boolean seed, boolean withBuffer, Start start, Completion done) {
         PoweredEmptyInstallationNativeChecks.whenDebitChunkReady(plugin, () -> {
-            var chunks = new FurnaceChunkNativeChecks(plugin);
+            var chunks = new FurnaceChunkNativeChecks(plugin, withBuffer);
             var completed = EnumSet.noneOf(FuelReceiptNativeChecks.class);
             Function<FuelReceiptNativeChecks, Completion> finish = site -> () -> {
                 if (!Bukkit.isPrimaryThread() || !completed.add(site))
@@ -445,14 +452,21 @@ enum FuelReceiptNativeChecks {
     private Block bufferSource() {
         var world = Bukkit.getWorlds().getFirst();
         int z = PoweredEmptyInstallationNativeChecks.Z_RESTART;
-        if (!world.isChunkLoaded(blockX >> 4, z >> 4)) throw new AssertionError("Missing buffer chunk");
-        return world.getBlockAt(blockX - 5, world.getMaxHeight() - 35, z);
+        if (!world.isChunkLoaded(bufferX() >> 4, z >> 4) || !world.isChunkLoaded((bufferX() - 2) >> 4, z >> 4))
+            throw new AssertionError("Missing buffer chunk");
+        return world.getBlockAt(bufferX(), world.getMaxHeight() - 35, z);
+    }
+
+    private static NamespacedKey chargeKey(Trial trial) {
+        return (NamespacedKey) invokeStatic(type("PoweredMachineLifecycleGuard"), "stationaryKey",
+                new Class<?>[]{UUID.class}, trial.epoch());
     }
 
     private BufferTrial bufferTrial(JavaPlugin plugin, boolean restart, Startup startup) {
         var source = bufferSource();
         var cable = source.getRelative(-1, 0, 0);
         var buffer = source.getRelative(-2, 0, 0);
+        if ((buffer.getX() >> 4) == (source.getX() >> 4)) throw new AssertionError("Expected two charge chunks");
         var data = source.getChunk().getPersistentDataContainer();
         var key = key("stationary_buffer");
         String saved = data.get(key, PersistentDataType.STRING);
@@ -555,9 +569,7 @@ enum FuelReceiptNativeChecks {
             var index = invoke(pins, "recoverReviewedFuel", review, pin, root, receipts);
             try {
                 onOwner(plugin, () -> {
-                    var source = fixture.source();
-                    if (!source.getWorld().isChunkLoaded(source.getX() >> 4, source.getZ() >> 4))
-                        throw new AssertionError("Buffer unloaded");
+                    var source = bufferSource();
                     var saved = invoke(trial.transfer().reader(), "savedCoal",
                             new Class<?>[]{trial.debit().getClass(), LongSupplier.class, Supplier.class},
                             trial.debit(), (LongSupplier) () -> 12L, (Supplier<Object>) trial::debit);
@@ -574,8 +586,16 @@ enum FuelReceiptNativeChecks {
                             trial.expected().getClass(), type("SlimeworksEnergyFuel$SavedOwner")}, tick, trial.expected(), saved);
                     if (next.isPresent() == charged) throw new AssertionError("Missing or repeated charge");
                     next.ifPresent(request::set);
-                    if (charged && !restart) source.getChunk().getPersistentDataContainer().set(key("stationary_buffer"),
-                            PersistentDataType.STRING, fixture.witness() + "/" + hash);
+                    if (charged && !restart) {
+                        var key = chargeKey(trial);
+                        for (var carrier : List.of(source, trial.transfer().load())) {
+                            var data = carrier.getChunk().getPersistentDataContainer();
+                            if (data.has(key)) throw new AssertionError("Existing charge pin");
+                            data.set(key, PersistentDataType.STRING, hash);
+                        }
+                        source.getChunk().getPersistentDataContainer().set(key("stationary_buffer"),
+                                PersistentDataType.STRING, fixture.witness() + "/" + hash);
+                    }
                 });
                 if (!charged) {
                     // Simulate losing the reply. Do not retry the request or use its return value.
@@ -597,9 +617,12 @@ enum FuelReceiptNativeChecks {
         if (!restart) onOwner(plugin, fixture.hoppers()::afterReload);
         // Hold protection during idle ticks as well as the worker handoff.
         onOwner(plugin, () -> {
-            var source = fixture.source();
-            if (!source.getWorld().isChunkLoaded(source.getX() >> 4, source.getZ() >> 4))
-                throw new AssertionError("Missing stationary chunk");
+            var source = bufferSource();
+            for (var carrier : List.of(source, fixture.trial().transfer().load())) {
+                var data = carrier.getChunk().getPersistentDataContainer();
+                if (!hash.equals(data.get(chargeKey(fixture.trial()), PersistentDataType.STRING)))
+                    throw new AssertionError("Missing or stale chunk charge pin");
+            }
             var saved = source.getChunk().getPersistentDataContainer().get(key("stationary_buffer"), PersistentDataType.STRING);
             if (!witness.equals(saved)) throw new AssertionError("Stationary witness changed during hopper test");
             fixture.hoppers().finish(restart);
@@ -610,6 +633,7 @@ enum FuelReceiptNativeChecks {
                     throw new AssertionError("Stationary generator changed during hopper test");
             }
         }, 20L);
+        plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_CROSS_CHUNK_PASS restart=" + restart);
         if (!restart) plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_UNLOAD_PASS");
     }
 
