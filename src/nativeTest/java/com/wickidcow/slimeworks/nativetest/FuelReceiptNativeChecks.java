@@ -23,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -118,8 +119,8 @@ enum FuelReceiptNativeChecks {
                 FIRST.recoverPair(plugin, replay, first, null, () -> {});
                 SECOND.recoverPair(plugin, replay, second, null, () -> {});
             } else {
-                var beforeMove = FIRST.interruptedPayment(plugin);
-                var afterMove = SECOND.interruptedPayment(plugin);
+                var beforeMove = FIRST.interruptedPayment(plugin, chunks);
+                var afterMove = SECOND.interruptedPayment(plugin, chunks);
                 Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                     try {
                         beforeMove.task().run();
@@ -159,7 +160,7 @@ enum FuelReceiptNativeChecks {
 
     // The smoke script simulates interruption before pin creation and after roster replacement while Paper is stopped.
     // Capture only the independent world evidence here. The worker never reads tiles.
-    private Restart interruptedPayment(JavaPlugin plugin) {
+    private Restart interruptedPayment(JavaPlugin plugin, FurnaceChunkNativeChecks chunks) {
         var world = Bukkit.getWorlds().getFirst();
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, true);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, true);
@@ -177,9 +178,12 @@ enum FuelReceiptNativeChecks {
             var original = load.getChunk().getPersistentDataContainer()
                     .get(key("reserved_roster_v5"), PersistentDataType.STRING);
             if (original == null) throw new AssertionError("Missing independent reservation pin");
-            if (savedOrder(partial, original, 13L) != null)
+            var fresh = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, true);
+            if (!fresh.expected().equals(partial.expected()))
+                throw new AssertionError("Generator changed across recovery attempts");
+            if (savedOrder(fresh, original, 13L) != null)
                 throw new AssertionError("Stale generator revision accepted");
-            var order = savedOrder(partial, original, 12L);
+            var order = savedOrder(fresh, original, 12L);
             if (order == null) throw new AssertionError("Saved furnace order missing");
             plugin.getLogger().info("SLIMEWORKS_NATIVE_SAVED_ORDER_PASS " + name());
             return order;
@@ -208,6 +212,8 @@ enum FuelReceiptNativeChecks {
                 if (revoke) {
                     if (paid != null) throw new AssertionError("Revoked repair published a pin");
                     plugin.getLogger().info("SLIMEWORKS_NATIVE_REPAIR_REVOKED_PASS " + name());
+                    if (this == SECOND) verifyRepairUnload(plugin, chunks, partial, capture, pins,
+                            data.resolve("fuel-receipts" + suffix), receipts, data, authority);
                 }
             }
             if (paid == null) throw new AssertionError("Interrupted payment still fenced");
@@ -216,6 +222,66 @@ enum FuelReceiptNativeChecks {
                 throw new AssertionError("Recovered furnace debit differs from original payment");
             plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PIN_PASS " + name());
         });
+    }
+
+    // Pause only the disposable test worker at the final, locked publication
+    // claim. No tick thread waits on storage. The runner normally uses a single CAS.
+    private static void verifyRepairUnload(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, Trial partial,
+            Supplier<Object> capture, Object pins, Path checkpoints, List<?> receipts, Path data, Path authority)
+            throws Exception {
+        var active = Files.readAllBytes(authority.resolve("active.pin"));
+        var next = Files.readAllBytes(authority.resolve("next.pin"));
+        var roster = Files.readAllBytes(authority.resolve("owners.swr"));
+        var index = new AtomicReference<Object>();
+        var monitor = new AtomicReference<Listener>();
+        var order = new AtomicReference<Object>();
+        var gate = new AtomicReference<AtomicBoolean>();
+        var absent = new CompletableFuture<Void>();
+        try {
+            onOwner(plugin, () -> {
+                var owner = construct(type("SlimeworksEnergyIndex"), new Class<?>[0]);
+                index.set(owner);
+                var listener = (Listener) construct(type("SlimeworksEnergyLifecycle"),
+                        new Class<?>[]{owner.getClass()}, owner);
+                monitor.set(listener);
+                Bukkit.getPluginManager().registerEvents(listener, plugin);
+                var watch = ((Optional<?>) invoke(owner, "observe", new Class<?>[]{STATE}, partial.ledger())).orElseThrow();
+                order.set(capture.get());
+                gate.set((AtomicBoolean) invoke(watch, "armRepair", new Class<?>[0]));
+            });
+            BooleanSupplier claim = () -> {
+                if (!gate.get().get()) throw new AssertionError("Premature repair veto");
+                Bukkit.getScheduler().runTask(plugin, () -> chunks.unload(() -> absent.complete(null)));
+                try {
+                    absent.get(20, TimeUnit.SECONDS);
+                } catch (Exception failure) {
+                    throw new AssertionError("Missing real unload during payment review", failure);
+                }
+                return gate.get().compareAndSet(true, false);
+            };
+            try {
+                invoke(pins, "finishSavedFurnace",
+                        new Class<?>[]{order.get().getClass(), Path.class, List.class, Path.class, BooleanSupplier.class},
+                        order.get(), checkpoints, receipts, data, claim);
+                throw new AssertionError("Unloaded furnace published its payment");
+            } catch (AssertionError failure) {
+                if (!(failure.getCause() instanceof IOException io)
+                        || !"Furnace publication revoked".equals(io.getMessage())) throw failure;
+            }
+            if (!java.util.Arrays.equals(active, Files.readAllBytes(authority.resolve("active.pin")))
+                    || !java.util.Arrays.equals(next, Files.readAllBytes(authority.resolve("next.pin")))
+                    || !java.util.Arrays.equals(roster, Files.readAllBytes(authority.resolve("owners.swr"))))
+                throw new AssertionError("Revoked review changed staged payment");
+        } finally {
+            onOwner(plugin, () -> {
+                if (monitor.get() != null) HandlerList.unregisterAll(monitor.get());
+                if (index.get() != null) invoke(index.get(), "close", new Class<?>[0]);
+            });
+        }
+        var reloaded = new CompletableFuture<Void>();
+        onOwner(plugin, () -> chunks.reload(() -> reloaded.complete(null)));
+        reloaded.get(30, TimeUnit.SECONDS);
+        plugin.getLogger().info("SLIMEWORKS_NATIVE_REPAIR_UNLOAD_PASS");
     }
 
     @FunctionalInterface

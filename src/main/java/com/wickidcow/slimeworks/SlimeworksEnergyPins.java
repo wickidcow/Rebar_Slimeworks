@@ -16,6 +16,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 /**
  * Inactive, storage-worker-only authority for one quiescent checkpoint set.
@@ -23,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * detects mismatches, not a coordinated restore of both files.
  */
 record SlimeworksEnergyPins(Path directory, Thread owner) {
+    // Explicit offline callers have exclusive control and no live watch.
+    private static final BooleanSupplier OFFLINE = () -> true;
     private static final Set<Path> OPEN = ConcurrentHashMap.newKeySet();
     private static final HexFormat HEX = HexFormat.of();
 
@@ -84,7 +87,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     // original pin. Matching the proposed final balances alone cannot prove it.
     SlimeworksEnergyRoster finishInterruptedAdvance(SlimeworksEnergyRoster expected, Path checkpoints,
             List<State> owners, byte[] predecessor) throws IOException {
-        return finishInterrupted(expected, (candidate, finish) -> {
+        return finishInterrupted(expected, OFFLINE, (candidate, finish) -> {
             var entries = expected.readPredecessor(predecessor);
             var snapshot = checkedAdvance(entries, owners);
             candidate.verifyAdvance(snapshot);
@@ -253,7 +256,7 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
      */
     SlimeworksEnergyRoster finishInterruptedSeal(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, byte[] predecessor) throws IOException {
-        return finishInterrupted(expected, checkpoints, receipts,
+        return finishInterrupted(expected, checkpoints, receipts, OFFLINE,
                 (entries, digests, observed, reservations) -> expected.verifySeal(predecessor, entries, digests));
     }
 
@@ -275,16 +278,23 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
 
     private SlimeworksEnergyRoster finishCreditUpdate(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, OptionalLong transferTick) throws IOException {
-        return finishInterrupted(expected, checkpoints, receipts, (entries, digests, observed, reservations) ->
+        return finishInterrupted(expected, checkpoints, receipts, OFFLINE, (entries, digests, observed, reservations) ->
                 SlimeworksEnergyRoster.verifyFuelPredecessor(expected.sha256(), entries,
                         uniqueCredit(observed, operation), transferTick));
     }
 
+    // The claim runs once under the owner and component locks, after the last
+    // validation and before the first publication write. Never wait for the
+    // tick thread here. A claimed repair still cannot authorize delivery.
+    private static void claimPublication(BooleanSupplier claim) throws IOException {
+        if (!claim.getAsBoolean()) throw new IOException("Furnace publication revoked");
+    }
+
     /** Complete storage publication only. Physical delivery still needs a fresh owner review. */
     SlimeworksEnergyRoster finishSavedFurnace(ElectricFurnace.SavedOrder order, Path checkpoints,
-            List<SlimeworksEnergyFuel.Evidence> receipts, Path proofs) throws IOException {
+            List<SlimeworksEnergyFuel.Evidence> receipts, Path proofs, BooleanSupplier claim) throws IOException {
         requireWorker();
-        if (order == null || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS)
+        if (claim == null || order == null || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS)
             throw new IOException("Missing saved order or invalid receipt count");
         var observed = observations(receipts);
         var operation = order.credit.debit().plan().operation();
@@ -292,13 +302,19 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
             throw new IOException("Saved furnace order belongs to a different credit");
         var expected = new SlimeworksEnergyRoster(directory.toRealPath().resolve("owners.swr"), order.reservation);
         return finishRecordedFurnace(expected, checkpoints, List.copyOf(observed.values()),
-                operation, order.recipe, proofs);
+                operation, order.recipe, proofs, claim);
     }
 
     /** Read the worker's retained reservation. The caller must independently supply the pin and order. */
     SlimeworksEnergyRoster finishRecordedFurnace(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, ElectricFurnace.Recipe recipe,
             Path proofs) throws IOException {
+        return finishRecordedFurnace(expected, checkpoints, receipts, operation, recipe, proofs, OFFLINE);
+    }
+
+    private SlimeworksEnergyRoster finishRecordedFurnace(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, ElectricFurnace.Recipe recipe,
+            Path proofs, BooleanSupplier claim) throws IOException {
         requireWorker();
         var proof = SlimeworksEnergyFurnaceProof.file(proofs, directory, checkpoints, operation);
         // This is only a routing hint. Check the layout again under exclusive ownership.
@@ -323,20 +339,27 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     if (!readPin(root).equals(expected)) throw new IOException("Reservation changed during review");
                     expected.read();
                     stage.read();
+                    claimPublication(claim);
                     // CREATE_NEW refuses any intervening pin. No tile permit is issued.
                     return publish(root, stage);
                 });
             });
         }
         return finishInterruptedFurnace(expected, checkpoints, receipts, operation, recipe,
-                SlimeworksEnergyFurnaceProof.read(proof, operation, recipe));
+                SlimeworksEnergyFurnaceProof.read(proof, operation, recipe), claim);
     }
 
     /** Offline only. Finish a complete staged debit without returning a delivery permit. */
     SlimeworksEnergyRoster finishInterruptedFurnace(SlimeworksEnergyRoster expected, Path checkpoints,
             List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, ElectricFurnace.Recipe recipe,
             byte[] predecessor) throws IOException {
-        return finishInterrupted(expected, checkpoints, receipts, (entries, digests, observed, reservations) -> {
+        return finishInterruptedFurnace(expected, checkpoints, receipts, operation, recipe, predecessor, OFFLINE);
+    }
+
+    private SlimeworksEnergyRoster finishInterruptedFurnace(SlimeworksEnergyRoster expected, Path checkpoints,
+            List<SlimeworksEnergyFuel.Evidence> receipts, UUID operation, ElectricFurnace.Recipe recipe,
+            byte[] predecessor, BooleanSupplier claim) throws IOException {
+        return finishInterrupted(expected, checkpoints, receipts, claim, (entries, digests, observed, reservations) -> {
             var credit = uniqueCredit(observed, operation);
             var epoch = credit.debit().plan().before().componentEpoch();
             if (PoweredFurnaceBatch.recoverableConsumer(credit, reservations.get(epoch)) == null)
@@ -352,8 +375,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     }
 
     private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, Path checkpoints,
-            List<SlimeworksEnergyFuel.Evidence> receipts, Transition transition) throws IOException {
-        return finishInterrupted(expected, (candidate, finish) -> {
+            List<SlimeworksEnergyFuel.Evidence> receipts, BooleanSupplier claim, Transition transition) throws IOException {
+        return finishInterrupted(expected, claim, (candidate, finish) -> {
             var observed = observations(receipts);
             return SlimeworksEnergyStore.withFuelReceipts(checkpoints, candidate, observed,
                     (entries, digests, states, reservations) -> {
@@ -371,8 +394,8 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
     }
 
     // The caller invokes finish only while holding every verified component lock.
-    private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, InterruptedUpdate update)
-            throws IOException {
+    private SlimeworksEnergyRoster finishInterrupted(SlimeworksEnergyRoster expected, BooleanSupplier claim,
+            InterruptedUpdate update) throws IOException {
         return locked(Layout.PINNED_UPDATE, root -> {
             if (!readPin(root).equals(expected)) throw new IOException("Stale predecessor pin");
             var pending = root.resolve("next.pin");
@@ -394,10 +417,12 @@ record SlimeworksEnergyPins(Path directory, Thread owner) {
                     // Never overwrite an absent or conflicting predecessor, even
                     // when the staged bytes describe the correct transition.
                     expected.read();
+                    claimPublication(claim);
                     return replaceRoster(root, pending, candidate);
                 }
                 if (!Files.notExists(stage, LinkOption.NOFOLLOW_LINKS))
                     throw new IOException("Unexpected staged energy roster");
+                claimPublication(claim);
                 return activate(root, pending, candidate);
             });
         });

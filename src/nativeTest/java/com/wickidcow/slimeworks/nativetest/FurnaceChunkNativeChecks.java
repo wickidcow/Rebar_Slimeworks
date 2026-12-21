@@ -53,6 +53,10 @@ final class FurnaceChunkNativeChecks implements Listener, AutoCloseable {
     }
 
     void unload(Runnable absent) {
+        if (!retained || closed) throw new AssertionError("Unload without a retained furnace");
+        // Each round needs its own event after the previous explicit reload.
+        unloads = 0;
+        reloaded = false;
         Bukkit.getPluginManager().registerEvents(this, plugin);
         releaseSecond();
         if (!world.unloadChunkRequest(x, z)) throw new AssertionError("Unload request refused");

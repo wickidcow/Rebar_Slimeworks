@@ -235,8 +235,9 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         Outcome recover() {
             try {
                 if (repair != null) {
-                    if (!repair.pending.compareAndSet(true, false)) return null;
-                    return new Outcome(null, pins.finishSavedFurnace(repair.order, checkpoints, receipts, repair.proofs));
+                    if (!repair.pending.get()) return null;
+                    return new Outcome(null, pins.finishSavedFurnace(repair.order, checkpoints, receipts,
+                            repair.proofs, () -> repair.pending.compareAndSet(true, false)));
                 }
                 return new Outcome(pins.recoverReviewedFuel(pins.current(), checkpoints, receipts), null);
             } catch (IOException unavailable) {

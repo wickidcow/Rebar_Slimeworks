@@ -1927,6 +1927,67 @@ class SlimeworksEnergyFuelTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"beforePin", "beforeMove", "afterMove"})
+    void unloadDuringLockedReviewVetoesPublicationWithoutLosingTheStage(String cut) throws Exception {
+        var live = new Furnace();
+        var f = reserveFurnace(live, "credit");
+        var original = Files.readAllBytes(f.pin.file());
+        var recipe = ElectricFurnace.Recipe.GLASS;
+        var receipts = List.<SlimeworksEnergyFuel.Evidence>of(f.credit);
+        SlimeworksEnergyRoster paid;
+        try (var index = f.recover()) {
+            var request = index.prepareFurnace(1, f.credit, recipe, live).orElseThrow();
+            paid = worker(() -> f.pins.debitFurnace(request, dir)).pin();
+        }
+        interruptSeal(f.pins, f.pin, original, cut.equals("afterMove"));
+        if (cut.equals("beforePin")) Files.delete(f.pins.directory().resolve("next.pin"));
+        var authority = authorityImages(f.pins);
+        var components = directoryImages(f.root);
+        var proof = Files.readAllBytes(dir.resolve(OP + ".sfp"));
+        live.sealMatches = rule -> rule == recipe;
+        var order = ElectricFurnace.capture(f.credit, LOAD, f.pin.sha256(), rule -> live);
+        assertNotNull(order);
+        try (var watches = new SlimeworksEnergyIndex()) {
+            var before = f.credit.debit().plan().before();
+            var watch = watches.observe(before).orElseThrow();
+            var pending = watch.armRepair();
+            var reviewing = new CountDownLatch(1);
+            var resume = new CountDownLatch(1);
+            var task = new FutureTask<>(() -> f.pins.finishSavedFurnace(order, f.root, receipts, dir, () -> {
+                reviewing.countDown();
+                try {
+                    assertTrue(resume.await(10, TimeUnit.SECONDS));
+                } catch (InterruptedException stopped) {
+                    throw new AssertionError(stopped);
+                }
+                return pending.compareAndSet(true, false);
+            }));
+            Thread.startVirtualThread(task);
+            try {
+                assertTrue(reviewing.await(10, TimeUnit.SECONDS));
+                var load = before.nodes().get(LOAD);
+                watches.chunkUnavailable(load.world(), load.x() >> 4, load.z() >> 4);
+                assertFalse(pending.get());
+            } finally {
+                resume.countDown();
+            }
+            var failure = assertThrows(ExecutionException.class, () -> task.get(10, TimeUnit.SECONDS));
+            assertEquals("Furnace publication revoked", assertInstanceOf(IOException.class, failure.getCause()).getMessage());
+            assertEquals(authority, authorityImages(f.pins));
+            assertEquals(components, directoryImages(f.root));
+            assertArrayEquals(proof, Files.readAllBytes(dir.resolve(OP + ".sfp")));
+            watches.discard(watch);
+            var retry = watches.observe(before).orElseThrow().armRepair();
+            var fresh = ElectricFurnace.capture(f.credit, LOAD, f.pin.sha256(), rule -> live);
+            assertEquals(paid, worker(() -> f.pins.finishSavedFurnace(fresh, f.root, receipts, dir,
+                    () -> retry.compareAndSet(true, false))));
+            assertFalse(retry.get());
+            assertEquals(paid, worker(f.pins::current));
+            assertEquals(0, live.writes);
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"GLASS,false", "GLASS,true", "STONE,false", "STONE,true"})
     void savedOrderBindsRecipeCreditAndReservationBeforePublication(ElectricFurnace.Recipe recipe, boolean moved)
             throws Exception {
@@ -1961,15 +2022,16 @@ class SlimeworksEnergyFuelTest {
         var order = ElectricFurnace.capture(f.credit, LOAD, f.pin.sha256(), rule -> live);
         assertNotNull(order);
         assertEquals(recipe, order.recipe);
-        assertThrows(IllegalStateException.class, () -> f.pins.finishSavedFurnace(order, f.root, receipts, dir));
+        assertThrows(IllegalStateException.class, () -> f.pins.finishSavedFurnace(order, f.root, receipts, dir, () -> true));
+        BooleanSupplier unexpected = () -> fail("Claim requested before validation");
         for (var invalid : List.of(stale, mismatch, other)) {
             assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
-                    f.pins.finishSavedFurnace(invalid, f.root, receipts, dir))).getCause());
+                    f.pins.finishSavedFurnace(invalid, f.root, receipts, dir, unexpected))).getCause());
         }
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(() ->
-                f.pins.finishSavedFurnace(order, f.root, List.of(f.credit.debit()), dir))).getCause());
+                f.pins.finishSavedFurnace(order, f.root, List.of(f.credit.debit()), dir, unexpected))).getCause());
         assertEquals(authority, authorityImages(f.pins));
-        Callable<SlimeworksEnergyRoster> finish = () -> f.pins.finishSavedFurnace(order, f.root, receipts, dir);
+        Callable<SlimeworksEnergyRoster> finish = () -> f.pins.finishSavedFurnace(order, f.root, receipts, dir, () -> true);
         assertSingleWinner(finish);
         assertEquals(paid, worker(f.pins::current));
         assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, () -> worker(finish)).getCause());
