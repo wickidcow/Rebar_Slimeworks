@@ -143,3 +143,9 @@ The [hopper lookup and chunk reload trial](coexistence.md#hopper-lookup-and-chun
 ### Coexistence hold, December 21, 2026
 
 The [two-client save-order and load tests](coexistence.md#two-client-save-order-and-load-tests) block even staff testing on AlbionMC. The charged dispenser rejected both concurrent client swaps. After discharge the peer could withdraw eight glass. Saving the player alone restored sixteen total, while saving the world alone restored zero. Preserve these negative controls. Require exact ownership after both save orders, deposits, withdrawals, repeated restarts and interrupted transfers before approving this path. Active and idle tick spikes also require a dedicated load investigation.
+
+### Coexistence transfer evidence, December 21, 2026
+
+The [ordinary stock handoff](coexistence.md#ordinary-stock-handoff) on the coexistence branch passed six confirmed two-client transfers and six interruption controls on disposable Paper 26.3 build 273. The saved player determined ownership. Reconciliation changed only the dispenser when both stamps and stock were conclusive. Unconfirmed transactions stayed quarantined. Java 25 passed 638 tests. Python passed 23 with two optional skips. The full two-client fixture compiled.
+
+Keep the staff deployment gate closed. The reduced lab did not run the candidate with Rebar, Multiverse-Inventories, Legacy or claims. The adapter runs only in the fixture. Live protection, interrupted transfers, profile separation both ways, actual capacitor movements and sustained load still require independent results. [Draft Core PR #2](https://github.com/wickidcow/Rebar_Slimeworks/pull/2) at `e7a088a` passed [native](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/50917188090) and [preview](https://github.com/wickidcow/Rebar_Slimeworks/actions/runs/50917188127) CI on a separate branch. Those runs do not validate this candidate.

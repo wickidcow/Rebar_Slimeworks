@@ -227,3 +227,26 @@ Each run used 512 block hoppers under empty dispensers and the same two connecte
 Each active window counted 491,520 hopper searches and 941 network batches. Each network ran 29 or 30 times. The totals were 3,764 coal and 7,528 sand for 7,528 glass. The routing proposal runs at activation. Each cycle still compares the loaded topology with that same immutable layout and checks live fuel, charge and inventory before committing.
 
 These are short stress samples. The second idle window overlapped another local test process. Tick spikes occurred with and without active networks. No production TPS guarantee follows from these samples. Repeat on dedicated staging hardware with a longer soak, typical plugins, claims, real storage traffic and more players before qualifying a staff trial.
+
+### Ordinary stock handoff
+
+December 21, 2026. **AlbionMC testing remains blocked.** The [ordinary stock regression](../scripts/coexistence/README.md#isolated-ordinary-stock-regression) reproduced the two independent-save failures with real number-key packets. The new [ownership check](SLIMEWORKS-ELECTRICITY.md#independent-save-ownership-in-the-coexistence-lab) resolved confirmed transfers in an isolated lab. The live preview still lacks this custody mechanism.
+
+The final matrix used Java 25, Paper 26.3 build 273 and two simultaneous protocol 777 loopback clients. Each of the twelve runs began with a fresh flat world and fresh players. Six completed swaps used three boots each. Six interrupted swaps used two boots each. Together these exercised 30 boots and 18 forced JVM stops.
+
+The table counts physical glass in the peer hotbar and dispenser. The independent controller commitment, the two ownership stamps and the exact stack bytes determined the decision. The requested save mode was an assertion only. The peer's inventory was never rewritten during recovery. The second player could not open the reserved dispenser and the peer could not open the ender chest while awaiting review.
+
+| Completed swap | Saved | Raw peer / dispenser | After second restart | Dispenser action on first restart |
+| --- | --- | --- | --- | --- |
+| Withdraw | Player | 8 / 8 | 8 / 0 | Remove stale copy |
+| Withdraw | World | 0 / 0 | 0 / 8 | Restore escrow to original slot |
+| Withdraw | Both | 8 / 0 | 8 / 0 | None |
+| Deposit | Player | 0 / 0 | 0 / 8 | Place escrow in destination |
+| Deposit | World | 8 / 8 | 8 / 0 | Remove stale copy |
+| Deposit | Both | 0 / 8 | 0 / 8 | None |
+
+All six completed swaps retained exactly eight glass after another world save, ten ticks and a forced stop. No second correction was required. World-only persistence kept the player's original ownership. It did not complete the requested move.
+
+The six interruption controls stopped after the vanilla exchange but before the fixture wrote either confirmation. Both viewers were denied access to the dispenser on restart and the conflicting images stayed untouched. This included both coordinated saves with an apparently correct count. Duplicate or missing stock in these controls remains **unresolved**. Quarantine protects evidence and cannot count as a successful transfer.
+
+The reduced tests used the repository source directly. The full two-client harness compiled, including the new depleted-capacitor and deposit options. This workspace lacked a prepared isolated Multiverse and Legacy seed, so the candidate still needs the full six-boot runs with both inventory groups, real generator output, empty capacitors and charged-stock denials. The fixture assumes a single controlled transfer and a surviving controller. Live custody before login, hostile or external inventory edits, claim plugins, independent power loss and sustained representative MSPT/TPS remain open.

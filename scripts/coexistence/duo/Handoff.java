@@ -1,0 +1,247 @@
+package check;
+
+import com.wickidcow.slimeworks.CoexistenceTransfer;
+import com.wickidcow.slimeworks.CoexistenceTransfer.Result;
+import java.util.Arrays;
+import java.util.UUID;
+import org.bukkit.*;
+import org.bukkit.block.Dispenser;
+import org.bukkit.entity.Player;
+import org.bukkit.event.*;
+import org.bukkit.event.inventory.*;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+
+/** Single-use custody for the private loopback lab only. No live server registration. */
+final class Handoff implements Listener {
+    private static final NamespacedKey STAMP = new NamespacedKey("workshopcheck", "owner");
+    private static final NamespacedKey ESCROW = new NamespacedKey("workshopcheck", "escrow");
+    private static final NamespacedKey ARRIVAL = new NamespacedKey("slimeworks", "coexistence_arrival_v1");
+    private final JavaPlugin plugin;
+    private final boolean stockOnly;
+    private final UUID operation = UUID.fromString(System.getProperty("sw.operation"));
+    private final boolean deposit = Boolean.getBoolean("sw.deposit");
+    private final int slot = Boolean.getBoolean("sw.capacitor") ? 8 : 1;
+    private static final UUID PEER = UUID.fromString("ac53b321-a9f5-30cf-9f68-c560fbbfc429");
+    private boolean settled;
+    private Player peer;
+    private boolean locked, accepting, clicked;
+    private String expected = System.getProperty("sw.commitment");
+
+    Handoff(JavaPlugin plugin, boolean stockOnly) {
+        this.plugin = plugin;
+        this.stockOnly = stockOnly;
+        locked = "verify".equals(System.getProperty("sw.fixture")) || "reconcile".equals(System.getProperty("sw.fixture"));
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+    }
+
+    private static void require(boolean ok, String why) {
+        if (!ok) throw new AssertionError("Handoff quarantined: " + why);
+    }
+
+    // Match the UUID even before both clients have rejoined. A player-side copy can be stale too.
+    private boolean pending(org.bukkit.entity.Entity actor) {
+        return locked && !settled && PEER.equals(actor.getUniqueId());
+    }
+
+    @EventHandler public void drop(PlayerDropItemEvent e) {
+        if (pending(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler public void pickup(EntityPickupItemEvent e) {
+        if (pending(e.getEntity())) e.setCancelled(true);
+    }
+
+    @EventHandler public void swap(PlayerSwapHandItemsEvent e) {
+        if (pending(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler public void use(PlayerInteractEvent e) {
+        if (pending(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler public void travel(PlayerTeleportEvent e) {
+        if (pending(e.getPlayer()) && e.getTo() != null && e.getFrom().getWorld() != e.getTo().getWorld())
+            e.setCancelled(true);
+    }
+
+    private boolean target(Inventory inventory) {
+        if (!locked || inventory == null || inventory.getType() != InventoryType.DISPENSER) return false;
+        var p = inventory.getLocation();
+        return p != null && p.getWorld().getName().equals("slimeworks")
+                && p.getBlockX() == 15 && p.getBlockY() == 108 && p.getBlockZ() == 8;
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void search(HopperInventorySearchEvent e) {
+        if (target(e.getInventory())) e.setInventory(null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void move(InventoryMoveItemEvent e) {
+        if (target(e.getSource()) || target(e.getDestination())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void open(InventoryOpenEvent e) {
+        if (target(e.getInventory()) ? (!accepting || e.getPlayer() != peer) : pending(e.getPlayer()))
+            e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void drag(InventoryDragEvent e) {
+        if (target(e.getInventory()) || pending(e.getWhoClicked())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void click(InventoryClickEvent e) {
+        if (!target(e.getInventory())) {
+            if (pending(e.getWhoClicked())) e.setCancelled(true);
+            return;
+        }
+        if (!accepting || e.getWhoClicked() != peer || e.getClick() != ClickType.NUMBER_KEY
+                || e.getHotbarButton() != 7 || e.getRawSlot() != slot || e.getInventory().getViewers().size() != 1) {
+            e.setCancelled(true);
+            return;
+        }
+        accepting = false;
+        e.setCancelled(true);
+        require(observe() == Result.UNCHANGED, "changed checkpoint");
+        clicked = true;
+        e.setCancelled(false);
+    }
+
+    private Dispenser tile() {
+        var w = Bukkit.getWorld("slimeworks");
+        require(Bukkit.isPrimaryThread() && w != null && w.isChunkLoaded(0, 0)
+                && peer.isOnline() && peer.getWorld() == w && peer.getItemOnCursor().isEmpty()
+                && peer.getUniqueId().equals(PEER), "owner unavailable");
+        var dispenser = (Dispenser) w.getBlockAt(15,108,8).getState(false);
+        require(dispenser.getLootTable() == null && !dispenser.isLocked(), "unavailable dispenser");
+        return dispenser;
+    }
+
+    private static byte[] bytes(ItemStack item) {
+        return item == null || item.isEmpty() ? null : item.serializeAsBytes();
+    }
+
+    private CoexistenceTransfer read(Dispenser tile) {
+        var arrival = stockOnly ? "local-stock-only" :
+                peer.getPersistentDataContainer().get(ARRIVAL, PersistentDataType.STRING);
+        var route = new CoexistenceTransfer.Route(operation, tile.getWorld().getUID(), tile.getX(), tile.getY(),
+                tile.getZ(), slot, peer.getUniqueId(), 7, arrival, deposit);
+        var bag = peer.getInventory().getContents();
+        var chest = peer.getEnderChest().getContents();
+        var profile = Arrays.copyOf(bag, bag.length + chest.length);
+        profile[7] = null;
+        System.arraycopy(chest, 0, profile, bag.length, chest.length);
+        var contents = tile.getInventory().getContents();
+        contents[slot] = null;
+        return new CoexistenceTransfer(route, tile.getPersistentDataContainer().get(ESCROW, PersistentDataType.BYTE_ARRAY),
+                ItemStack.serializeItemsAsBytes(profile), ItemStack.serializeItemsAsBytes(contents));
+    }
+
+    private Result observe() {
+        var d = tile();
+        return read(d).review(expected, peer.getPersistentDataContainer().get(STAMP, PersistentDataType.STRING),
+                bytes(peer.getInventory().getItem(7)), d.getPersistentDataContainer().get(STAMP, PersistentDataType.STRING),
+                bytes(d.getInventory().getItem(slot)));
+    }
+
+    private void stamp(Dispenser d, CoexistenceTransfer transfer, boolean after) {
+        peer.getPersistentDataContainer().set(STAMP, PersistentDataType.STRING, transfer.stamp(true, after));
+        d.getPersistentDataContainer().set(STAMP, PersistentDataType.STRING, transfer.stamp(false, after));
+        require(d.update(false, false), "mark tile");
+    }
+
+    void begin(Player player, ItemStack original, Runnable done) {
+        peer = player;
+        var d = tile();
+        var source = d.getInventory();
+        require(!locked && expected == null && source.getViewers().isEmpty()
+                && original.equals(source.getItem(slot)) && peer.getInventory().getItem(7) == null
+                && !peer.getPersistentDataContainer().has(STAMP) && !d.getPersistentDataContainer().has(STAMP)
+                && !d.getPersistentDataContainer().has(ESCROW)
+                && !original.getPersistentDataContainer().has(new NamespacedKey("slimeworks","grid_charge_v1")), "initial stock");
+        locked = true;
+        // Set up the inverse trial from the same already produced stack, before the checkpoint.
+        if (deposit) {
+            source.clear(slot);
+            peer.getInventory().setItem(7, original.clone());
+        }
+        d.getPersistentDataContainer().set(ESCROW, PersistentDataType.BYTE_ARRAY, original.serializeAsBytes());
+        var transfer = read(d);
+        expected = transfer.commitment();
+        stamp(d, transfer, false);
+        require(observe() == Result.UNCHANGED, "before");
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush");
+        plugin.getLogger().info("HANDOFF " + expected);
+        accepting = true;
+        peer.openInventory(source);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            require(clicked && !accepting, "no click");
+            peer.closeInventory();
+            var current = tile();
+            require(transfer.review(expected, transfer.stamp(true, true), bytes(peer.getInventory().getItem(7)),
+                    transfer.stamp(false, true), bytes(current.getInventory().getItem(slot))) == Result.COMMITTED
+                    && read(current).commitment().equals(expected), "vanilla swap");
+            if (stockOnly && Boolean.getBoolean("sw.interrupt")) {
+                // Vanilla has moved the stack but neither post-transfer stamp exists.
+                require(observe() == Result.QUARANTINE, "unconfirmed movement");
+                done.run();
+                return;
+            }
+            stamp(current, transfer, true);
+            require(observe() == Result.COMMITTED, "after");
+            done.run();
+        },24);
+    }
+
+    Result inspect(Player player) {
+        peer = player;
+        require(locked && tile().getInventory().getViewers().isEmpty(), "observer");
+        return observe();
+    }
+
+    // Assert the actual cut separately. Recovery must never consult the requested save mode.
+    void requireCut(Player player, boolean verifying) {
+        Result required = switch (System.getProperty("sw.save")) {
+            case "player" -> verifying ? Result.COMMITTED : deposit ? Result.RETURN_ESCROW : Result.CLEAR_STALE_SLOT;
+            case "world" -> verifying ? Result.UNCHANGED : deposit ? Result.CLEAR_STALE_SLOT : Result.RETURN_ESCROW;
+            case "both" -> Result.COMMITTED;
+            default -> throw new AssertionError("unknown cut");
+        };
+        require(inspect(player) == required, "unexpected save cut");
+    }
+
+    boolean recover(Player player) {
+        peer = player;
+        var d = tile();
+        require(locked && d.getInventory().getViewers().isEmpty(), "exclusive access");
+        var decision = observe();
+        plugin.getLogger().info("HANDOFF review " + decision);
+        require(decision != Result.QUARANTINE, "conflict");
+        if (decision == Result.CLEAR_STALE_SLOT || decision == Result.RETURN_ESCROW) {
+            var data = d.getPersistentDataContainer();
+            var transfer = read(d);
+            var item = decision == Result.RETURN_ESCROW
+                    ? ItemStack.deserializeBytes(data.get(ESCROW, PersistentDataType.BYTE_ARRAY)) : null;
+            require(observe() == decision, "stale review");
+            d.getInventory().setItem(slot, item);
+            boolean after = transfer.stamp(true, true).equals(peer.getPersistentDataContainer().get(STAMP, PersistentDataType.STRING));
+            data.set(STAMP, PersistentDataType.STRING, transfer.stamp(false, after));
+            require(d.update(false, false), "settlement");
+        }
+        var result = observe();
+        require((result == Result.UNCHANGED || result == Result.COMMITTED) && observe() == result, "repeat review");
+        settled = true;
+        return (result == Result.COMMITTED) != deposit;
+    }
+}

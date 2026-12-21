@@ -52,9 +52,26 @@ python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo --
 python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo --save world
 ```
 
-Each command uses a fresh copy. Run one at a time and capture stdout. The two extra save orders are regression checks for known failures. A conservation assertion failure blocks rollout. Never use the fixture's forced saves or server kills on a real server.
+Each command uses a fresh copy. Run one at a time and capture stdout. The two extra save orders challenge independent saves. Repeat each command with `--deposit` to move the stack in the opposite direction. Add `--capacitor` to either direction to test the depleted capacitor instead of the glass. Charged transfers must still be denied. A conservation assertion failure blocks rollout. Never use the fixture's forced saves or server kills on a real server.
 
 1. Two clients join the control world and cross into the lab. Bukkit supplies per-player markers. The fixture uses the plugin's internal toggle with the connected players to arm 32 networks across x=15/16. Each has a generator, 19 cable blocks and four furnace endpoints. The second player tries to stop the first player's network. The fixture measures Paper tick durations for 480 ticks with 512 hoppers and idle networks, then 960 ticks with the same hoppers and active networks. It verifies fuel, input, output, scheduling fairness and the one-batch-per-tick ceiling, then flushes and terminates the process.
 2. On three more boots both clients open a separate partially discharged generator. The first tries a number-key swap on the capacitor and the second tries the same on the glass. Require both denials, unchanged stock and distinct player markers. Save only players, only the world and then both, killing the child after each save. Recheck inventory on the following boot.
-3. On the fifth boot the clients leave and return. The peer runs the remaining 30 SW-EU through the furnace. Save both owners before the transfer. The peer then withdraws eight glass using a real number-key packet. Require an empty dispenser apart from the original depleted capacitor, and eight glass in the peer's hotbar. The selected save mode controls which data reaches disk after this withdrawal and before termination.
-4. The last boot requires exactly eight glass in total and the expected recipient. Verify the empty capacitor, the other machines and both players' separate inventories, armor, offhands and ender chests after another round trip. A successful coordinated flush alone cannot qualify the independent save cases.
+3. On the fifth boot the clients leave and return. The peer runs the remaining 30 SW-EU through the furnace. The fixture checkpoints eight glass in slot 1 and a depleted capacitor in slot 8. For a deposit, the fixture first puts the selected stack in the empty peer hotbar slot instead. The peer uses a real number-key packet. Require a successful swap with the selected stack in only one location. The controller retains a commitment independently of Paper. The selected save mode controls which owner is saved after this swap.
+4. The last boot checks the two receipts and inventory images before any settlement. With player-only or joint persistence, require the new ownership. With world-only persistence, require the original ownership. Require exactly eight glass and the original empty capacitor. Recheck the other machines and both profiles including armor, offhands and ender chests after another round trip.
+
+## Isolated ordinary stock regression
+
+This shorter path uses the same controller, two protocol clients, receipt comparison and dispenser adapter. Use a **different fresh seed** containing only Paper, its local dependencies, the lab server properties above with flat terrain, the two-client whitelist and the accepted lab EULA. No existing worlds, profiles or plugins. Use an empty plugins directory. The classpath needs the Paper API and dependencies. The controller compiles the ownership class directly from this checkout. The dash occupies the unused plugin argument.
+
+```sh
+for save in player world both; do
+    python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save "$save"
+    python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save "$save" --deposit
+done
+```
+
+There are three boots and two abrupt stops per run. The first exercises an actual whole-stack move. The next checks the **raw split before reconciliation**, rejects a second viewer and verifies the resulting stock. It saves the world and stops abruptly again. Final verification requires the saved result without a second correction. The controller rejects an unexpected cut even when it happens to conserve the total.
+
+For the negative control add `--interrupt`. Stop before the fixture confirms the vanilla swap. The next boot must print `QUARANTINE PASS`, refuse both opens and preserve the conflicting images without settlement. This is a two-boot test of refusal only. Never count a quarantine as a recovered transfer.
+
+The fixture uses forced checkpoints only for fault injection in the disposable copy. The receipt comparison does no disk I/O. This path does not load Slimeworks gameplay, Rebar, Legacy or Multiverse. It cannot qualify a machine, profile switch, charged capacitor or staff deployment.

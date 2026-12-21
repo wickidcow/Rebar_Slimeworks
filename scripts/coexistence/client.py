@@ -42,7 +42,7 @@ def play(sock):
         sock.sendall(varint(len(body)) + body)
 
     send(0, varint(777) + string(HOST) + struct.pack(">H", PORT) + varint(2))
-    peer = sys.argv[2:] == ["peer"]
+    peer = sys.argv[2:] in (["peer"], ["cap"])
     send(0, string(PEER if peer else PLAYER) + (PEER_ID if peer else PLAYER_ID).bytes)
     state = "login"
     opened = None
@@ -81,7 +81,7 @@ def play(sock):
                 menu, revision = number(payload), number(payload)
                 if menu == opened and number(payload) == 45:
                     # Peer attempts to take output while the first player takes the capacitor.
-                    slot = 1 if peer else 8
+                    slot = 1 if sys.argv[2:] == ["peer"] else 8
                     # Send no predicted slot changes. The fixture checks authoritative state.
                     send(18, varint(menu) + varint(revision) + struct.pack(">hB", slot, 7)
                          + varint(2) + varint(0) + bytes([0]))

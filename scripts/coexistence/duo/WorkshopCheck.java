@@ -29,6 +29,9 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
     private String phase;
     private Inventory source;
     private Object generators;
+    private Handoff handoff;
+    private boolean held;
+    private final boolean capacitor = Boolean.getBoolean("sw.capacitor");
     private java.lang.reflect.Method toggle;
 
     @Override public void onEnable() {
@@ -36,6 +39,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         check(phase != null && Bukkit.getPort() == 25887 && "127.0.0.1".equals(Bukkit.getIp())
                 && !Bukkit.getOnlineMode() && Bukkit.hasWhitelist(), "fixture only");
         Bukkit.getPluginManager().registerEvents(this, this);
+        handoff = new Handoff(this, false);
     }
 
     private void later(int ticks, Runnable job) {
@@ -75,9 +79,9 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
                 bag.setItemInOffHand(item.asQuantity(i + 1));
                 p.getEnderChest().setItem(7, item.asQuantity(i + 5));
             }
-            var glass = inside && phase.equals("verify") && i == 1 ? ItemStack.of(Material.GLASS, 8) : null;
-            check(java.util.Objects.equals(bag.getItem(7), glass)
-                    && count(bag, Material.GLASS) == (glass == null ? 0 : 8), "output destination " + i);
+            var cargo = inside && phase.equals("verify") && held && i == 1 ? cargo() : null;
+            check(java.util.Objects.equals(bag.getItem(7), cargo)
+                    && count(bag, Material.GLASS) == (cargo == null || capacitor ? 0 : 8), "output destination " + i);
             check(item.equals(bag.getItem(4)) && helmet.equals(bag.getHelmet())
                     && item.asQuantity(i + 1).equals(bag.getItemInOffHand())
                     && item.asQuantity(i + 5).equals(p.getEnderChest().getItem(7))
@@ -104,6 +108,10 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
             return;
         }
         if (phase.equals("verify")) {
+            handoff.requireCut(users[1], false);
+            held = handoff.recover(users[1]);
+            check(held == (!"world".equals(System.getProperty("sw.save")) != Boolean.getBoolean("sw.deposit")),
+                    "wrong persisted owner");
             int bag = count(users[1].getInventory(), Material.GLASS);
             int tray = count(inventory(15,108,8), Material.GLASS);
             getLogger().info("Recovered glass player=" + bag + " dispenser=" + tray);
@@ -111,7 +119,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         }
         profiles(false, true);
         source = inventory(15,108,8);
-        if (phase.equals("verify")) verifyEmpty();
+        if (phase.equals("verify")) verifySettlement();
         else verifySource();
         if (phase.equals("withdraw")) {
             warp(control);
@@ -130,7 +138,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
                 warp(world);
                 later(30, () -> {
                     profiles(false, true);
-                    verifyEmpty();
+                    verifySettlement();
                     getLogger().info("RECOVER PASS");
                     Bukkit.shutdown();
                 });
@@ -192,11 +200,20 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         });
     }
 
-    private void verifyEmpty() {
-        var plugin = (JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks");
+    private ItemStack emptyCapacitor() {
+        return new SlimeworksItems((JavaPlugin) Bukkit.getPluginManager().getPlugin("Slimeworks")).smallCapacitor();
+    }
+
+    private ItemStack cargo() {
+        return capacitor ? emptyCapacitor() : ItemStack.of(Material.GLASS, 8);
+    }
+
+    private void verifySettlement() {
         var expected = new ItemStack[9];
-        expected[8] = new SlimeworksItems(plugin).smallCapacitor();
-        check(Arrays.equals(expected, source.getContents()), "empty capacitor and no leftover output");
+        if (!held || !capacitor) expected[8] = emptyCapacitor();
+        if (!held || capacitor) expected[1] = ItemStack.of(Material.GLASS, 8);
+        check(Arrays.equals(expected, source.getContents()), "unexpected stock after transfer");
+        check(java.util.Objects.equals(users[1].getInventory().getItem(7), held ? cargo() : null), "recipient stock");
     }
 
     private void withdraw() {
@@ -208,13 +225,10 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         later(75, () -> {
             check(arm(users[1], top).contains("stopped"), "stop after discharge");
             check(ItemStack.of(Material.GLASS, 8).equals(source.getItem(1)), "completed batch");
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush");
-            users[1].openInventory(source);
-            later(24, () -> {
+            handoff.begin(users[1], cargo(), () -> {
                 check(attempts.equals(Set.of(users[1])), "no positive transfer");
-                users[1].closeInventory();
-                verifyEmpty();
-                check(ItemStack.of(Material.GLASS,8).equals(users[1].getInventory().getItem(7)), "paid output");
+                held = !Boolean.getBoolean("sw.deposit");
+                verifySettlement();
                 switch (System.getProperty("sw.save", "both")) {
                     case "player" -> users[1].saveData();
                     case "world" -> world.save();
@@ -320,7 +334,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         if (!event.getView().getTopInventory().equals(source)) return;
         boolean paid = phase.equals("withdraw");
         check(event.getView().getTopInventory().getViewers().size() == (paid ? 1 : 2), "viewer count");
-        int slot = event.getWhoClicked() == users[0] ? 8 : 1;
+        int slot = event.getWhoClicked() == users[0] || (paid && capacitor) ? 8 : 1;
         check(event.getRawSlot() == slot && event.getHotbarButton() == 7, "swap");
         check(event.isCancelled() != paid, "unexpected decision on slot " + slot);
         attempts.add((Player) event.getWhoClicked());
