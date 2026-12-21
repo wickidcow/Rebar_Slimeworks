@@ -2,7 +2,9 @@ package com.wickidcow.slimeworks;
 
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Credit;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Evidence;
+import com.wickidcow.slimeworks.SlimeworksEnergyFurnaceQueue.Layout;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Kind;
+import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
 import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
@@ -12,9 +14,11 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import static com.wickidcow.slimeworks.PoweredMachineLifecycleGuard.installed;
@@ -27,7 +31,7 @@ import static com.wickidcow.slimeworks.PoweredMachineLifecycleGuard.loadedWorld;
 final class SlimeworksEnergyFurnaceRunner implements Listener {
     private static SlimeworksEnergyFurnaceRunner enrolled;
     private final JavaPlugin plugin;
-    private final List<PoweredMachineLifecycleGuard> protections = new ArrayList<>();
+    private final Map<Layout, PoweredMachineLifecycleGuard> protections = new LinkedHashMap<>();
     private final SlimeworksEnergyFurnaceQueue queue;
     private final SlimeworksEnergyLifecycle lifecycle;
     private BukkitTask timer;
@@ -38,20 +42,43 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
         lifecycle = new SlimeworksEnergyLifecycle(queue.observations);
     }
 
-    /** Server-side expectation, supplied before dispatching even the first storage job.
-     * Only a fresh physical match may protect addresses. No payment authority is issued. */
+    private static boolean accepts(JavaPlugin plugin) {
+        return Bukkit.isPrimaryThread() && plugin != null && plugin.isEnabled()
+                && (enrolled == null || enrolled.plugin == plugin);
+    }
+
+    /** Register known addresses before their chunk can tick. Never load it to inspect IDs. */
+    static PoweredMachineLifecycleGuard beforeLoad(JavaPlugin plugin, Position generator, Position furnace) {
+        if (!accepts(plugin)) return null;
+        var pair = new Layout(generator, furnace);
+        if (!pair.valid()) return null;
+        var guard = PoweredMachineLifecycleGuard.beforeLoad(List.of(generator, furnace));
+        return guard == null ? null : attach(plugin, pair, guard, queue -> queue.reserve(pair));
+    }
+
+    /** Fresh physical authentication is mandatory even for an already guarded pair. */
     static PoweredMachineLifecycleGuard enroll(JavaPlugin plugin, Credit credit) {
-        if (!Bukkit.isPrimaryThread() || !plugin.isEnabled() || credit == null || (enrolled != null && enrolled.plugin != plugin))
-            return null;
+        if (!accepts(plugin) || credit == null) return null;
         var plan = credit.debit().plan();
         var nodes = plan.before().nodes();
         if (nodes.size() != 2) return null;
         var source = nodes.get(plan.input().generator());
         var load = nodes.values().stream().filter(n -> n.kind() == Kind.CONSUMER).findFirst().orElse(null);
-        if (!PoweredFurnaceBatch.pair(credit, source, load) || !installed(source) || !installed(load)) return null;
+        if (source == null || !PoweredFurnaceBatch.pair(credit, source, load)
+                || !installed(source) || !installed(load)) return null;
+        var pair = new Layout(Position.of(source), Position.of(load));
+        if (enrolled != null) {
+            var existing = enrolled.protections.get(pair);
+            // No unregister/register gap, including on failed or repeated enrollment.
+            if (existing != null) return enrolled.queue.enroll(credit) ? existing : null;
+        }
+        return attach(plugin, pair, new PoweredMachineLifecycleGuard(source, load), queue -> queue.enroll(credit));
+    }
+
+    private static PoweredMachineLifecycleGuard attach(JavaPlugin plugin, Layout pair,
+            PoweredMachineLifecycleGuard guard, Predicate<SlimeworksEnergyFurnaceQueue> admission) {
         boolean first = enrolled == null;
         var owner = first ? new SlimeworksEnergyFurnaceRunner(plugin) : enrolled;
-        var guard = new PoweredMachineLifecycleGuard(source, load);
         var events = Bukkit.getPluginManager();
         try {
             if (first) {
@@ -59,12 +86,12 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
                 events.registerEvents(owner, plugin);
             }
             events.registerEvents(guard, plugin);
-            if (!owner.queue.enroll(credit)) {
+            if (!admission.test(owner.queue)) {
                 HandlerList.unregisterAll(guard);
                 if (first) owner.close();
                 return null;
             }
-            owner.protections.add(guard);
+            owner.protections.put(pair, guard);
             enrolled = owner;
             return guard;
         } catch (RuntimeException unavailable) {
@@ -83,7 +110,7 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
         stopTimer();
         queue.close();
         HandlerList.unregisterAll(lifecycle);
-        for (var guard : protections) HandlerList.unregisterAll(guard);
+        for (var guard : protections.values()) HandlerList.unregisterAll(guard);
         protections.clear();
         HandlerList.unregisterAll(this);
         if (enrolled == this) enrolled = null;
@@ -102,10 +129,8 @@ final class SlimeworksEnergyFurnaceRunner implements Listener {
     }
 
     private static boolean submit(JavaPlugin plugin, Credit credit,
-            java.util.function.Predicate<SlimeworksEnergyFurnaceQueue> admission) {
-        if (!Bukkit.isPrimaryThread() || !plugin.isEnabled() || credit == null
-                || enrolled == null || enrolled.plugin != plugin)
-            return false;
+            Predicate<SlimeworksEnergyFurnaceQueue> admission) {
+        if (!accepts(plugin) || enrolled == null || !enrolled.queue.canSubmit(credit)) return false;
         // Enrollment requires both carriers in one chunk and survives unload. Refuse
         // offline retries before allocating a timer, watch or storage slot. The
         // live owner must still recheck both installations at the physical step.

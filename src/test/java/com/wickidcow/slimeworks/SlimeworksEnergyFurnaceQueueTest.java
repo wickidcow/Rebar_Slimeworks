@@ -6,6 +6,7 @@ import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Credit;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Debit;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Input;
 import com.wickidcow.slimeworks.SlimeworksEnergyFuel.Plan;
+import com.wickidcow.slimeworks.SlimeworksEnergyFurnaceQueue.Layout;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Kind;
 import com.wickidcow.slimeworks.SlimeworksEnergyNetwork.Node;
 import com.wickidcow.slimeworks.SlimeworksEnergyTopology.Position;
@@ -155,6 +156,64 @@ class SlimeworksEnergyFurnaceQueueTest {
                 result = outcome;
             });
         }
+    }
+
+    private Layout layout(int x) {
+        return new Layout(new Position(world, x, 64, 4), new Position(world, x + 1, 64, 4));
+    }
+
+    @Test
+    void preloadedAddressesDenyWorkAndShareTheFourPairBudget() throws Exception {
+        var pair = new Pair(2);
+        pair.pay();
+        try (var queue = new SlimeworksEnergyFurnaceQueue(reads::add)) {
+            assertTrue(queue.reserve(layout(2)));
+            assertFalse(queue.canSubmit(pair.credit));
+            assertFalse(pair.start(queue, new ArrayList<>()));
+            assertFalse(pair.restore(queue, new ArrayList<>()));
+            queue.pulse(0);
+            assertTrue(reads.isEmpty());
+            assertTrue(queue.idle());
+            assertFalse(queue.reserve(layout(2)));
+            assertFalse(queue.reserve(new Layout(Position.of(pair.load), Position.of(pair.source))));
+            assertFalse(queue.reserve(layout(1)));
+            assertFalse(queue.reserve(layout(4)));
+            assertFalse(queue.enroll(new Pair(4).expected()));
+            assertTrue(queue.enroll(new Pair(5).expected()));
+            assertFalse(queue.reserve(layout(7)));
+            assertTrue(queue.reserve(layout(8)));
+            assertTrue(queue.reserve(layout(11)));
+            assertFalse(queue.reserve(layout(18)));
+            assertFalse(queue.enroll(new Pair(18).expected()));
+            assertTrue(queue.enroll(pair.credit));
+            assertTrue(queue.canSubmit(pair.credit));
+            assertFalse(worker(() -> queue.canSubmit(pair.credit)));
+            assertFalse(queue.enroll(pair.credit));
+            assertFalse(queue.reserve(layout(18)));
+            assertTrue(pair.start(queue, new ArrayList<>()));
+        }
+    }
+
+    @Test
+    void rejectInvalidLateOrReversedDeclarationsWithoutLosingTheGuard() throws Exception {
+        var pair = new Pair(2);
+        var queue = new SlimeworksEnergyFurnaceQueue(reads::add);
+        var source = Position.of(pair.source);
+        assertFalse(worker(() -> queue.reserve(layout(2))));
+        assertFalse(queue.reserve(null));
+        assertFalse(queue.reserve(new Layout(null, source)));
+        assertFalse(queue.reserve(new Layout(source, source)));
+        assertFalse(queue.reserve(new Layout(source, new Position(UUID.randomUUID(), 3, 64, 4))));
+        assertFalse(queue.reserve(new Layout(source, new Position(world, 3, 65, 4))));
+        assertFalse(queue.reserve(layout(15)));
+        assertFalse(queue.reserve(layout(-1)));
+        assertFalse(queue.reserve(layout(30_000_000)));
+        assertTrue(queue.reserve(new Layout(Position.of(pair.load), source)));
+        assertFalse(queue.enroll(pair.expected()));
+        assertFalse(queue.reserve(layout(2)));
+        queue.close();
+        assertFalse(queue.reserve(layout(8)));
+        assertFalse(queue.enroll(pair.expected()));
     }
 
     @ParameterizedTest

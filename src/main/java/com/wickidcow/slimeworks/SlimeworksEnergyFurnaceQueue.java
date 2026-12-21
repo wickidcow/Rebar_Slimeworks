@@ -31,6 +31,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
     private final Executor worker;
     private record Enrollment(Footprint footprint, SlimeworksEnergyFurnaceClaim claim) {}
     private final Map<Credit, Enrollment> enrolled = new LinkedHashMap<>();
+    private final HashSet<Layout> pending = new HashSet<>();
     // At most one entry per enrolled pair. A replacement reader must not
     // turn a lost physical acknowledgement into a second attempt.
     private final HashSet<Credit> quarantined = new HashSet<>();
@@ -47,28 +48,67 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         this.worker = worker;
     }
 
-    // Keep addresses reserved through idle and quarantine. Two pairs may share an
-    // empty face, but neither can put a carrier on the other's observed boundary.
+    // Ordered owner configuration can only deny access. It does not identify an
+    // installation or grant a storage watch, a fuel credit or a worker slot.
+    record Layout(Position generator, Position furnace) {
+        boolean valid() {
+            return generator != null && furnace != null
+                    && (generator.x() >> 4) == (furnace.x() >> 4)
+                    && (generator.z() >> 4) == (furnace.z() >> 4)
+                    && !SlimeworksEnergyTopology.stationaryFootprint(List.of(generator, furnace)).isEmpty();
+        }
+
+        boolean touches(Position site) {
+            return generator.equals(site) || furnace.equals(site)
+                    || generator.neighbors().contains(site) || furnace.neighbors().contains(site);
+        }
+    }
+
+    // Share the installed-pair budget, including while a read fails or stalls.
+    // Two pairs may share an empty face but cannot occupy each other's boundary.
+    private boolean available(Layout pair) {
+        if (pending.size() + enrolled.size() >= LIMIT) return false;
+        for (var other : pending) {
+            if (other.touches(pair.generator) || other.touches(pair.furnace)) return false;
+        }
+        for (var other : enrolled.values()) {
+            if (other.footprint.contains(pair.generator) || other.footprint.contains(pair.furnace)) return false;
+        }
+        return true;
+    }
+
+    boolean reserve(Layout pair) {
+        return Thread.currentThread() == owner && !closed && pair != null && pair.valid()
+                && available(pair) && pending.add(pair);
+    }
+
     boolean enroll(Credit credit) {
-        if (Thread.currentThread() != owner || closed || enrolled.size() == LIMIT || credit == null) return false;
+        if (Thread.currentThread() != owner || closed || credit == null) return false;
         var plan = credit.debit().plan();
         var state = plan.before();
         var source = state.nodes().get(plan.input().generator());
-        if (state.nodes().size() != 2) return false;
+        if (source == null || state.nodes().size() != 2) return false;
         var load = state.nodes().values().stream().filter(n -> n != source).findFirst().orElseThrow();
         if (load.kind() != SlimeworksEnergyNetwork.Kind.CONSUMER
                 || !PoweredFurnaceBatch.pair(credit, source, load)) return false;
+        var pair = new Layout(Position.of(source), Position.of(load));
+        if (!pending.contains(pair) && !available(pair)) return false;
         for (var entry : enrolled.entrySet()) {
             var other = entry.getValue().footprint;
             if (entry.getKey().debit().plan().operation().equals(plan.operation())
                     || other.before().componentEpoch().equals(state.componentEpoch())) return false;
             for (var node : state.nodes().values()) {
-                if (other.before().nodes().containsKey(node.installation())
-                        || other.contains(Position.of(node))) return false;
+                if (other.before().nodes().containsKey(node.installation())) return false;
             }
         }
         enrolled.put(credit, new Enrollment(new Footprint(state), new SlimeworksEnergyFurnaceClaim(credit)));
+        pending.remove(pair);
         return true;
+    }
+
+    boolean canSubmit(Credit credit) {
+        return Thread.currentThread() == owner && !closed && enrolled.containsKey(credit)
+                && !quarantined.contains(credit);
     }
 
     boolean start(SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts, Credit credit,
@@ -90,8 +130,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
 
     private boolean enqueue(SlimeworksEnergyPins pins, Path checkpoints, List<Evidence> receipts, Credit credit,
             PoweredFurnaceBatch.Owner live, Consumer<Result> done, Restart restart) {
-        if (Thread.currentThread() != owner || closed || capturing || pins == null || pins.owner() != owner
-                || checkpoints == null || !enrolled.containsKey(credit) || quarantined.contains(credit)
+        if (!canSubmit(credit) || capturing || pins == null || pins.owner() != owner || checkpoints == null
                 || receipts == null || receipts.size() > SlimeworksEnergyIndex.MAX_RESERVATIONS) return false;
         var immutable = List.copyOf(receipts);
         if (!immutable.contains(credit)) return false;
@@ -236,6 +275,7 @@ final class SlimeworksEnergyFurnaceQueue implements AutoCloseable {
         // A claimed repair may complete on disk. It cannot deliver or call back after shutdown.
         reading.clear();
         enrolled.clear();
+        pending.clear();
         quarantined.clear();
     }
 

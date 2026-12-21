@@ -53,6 +53,14 @@ final class FurnaceHopperNativeChecks implements Listener {
     // Observe the original saved hoppers. Never replace or refill a protected fixture.
     static FurnaceHopperNativeChecks resume(JavaPlugin plugin, Block generator, Block capacitor) {
         var test = new FurnaceHopperNativeChecks(plugin, generator, capacitor, generator.getRelative(BlockFace.WEST));
+        return resume(test);
+    }
+
+    static FurnaceHopperNativeChecks resumePair(JavaPlugin plugin, Block furnace) {
+        return resume(new FurnaceHopperNativeChecks(plugin, furnace.getRelative(BlockFace.EAST), furnace, null));
+    }
+
+    private static FurnaceHopperNativeChecks resume(FurnaceHopperNativeChecks test) {
         test.requireLoaded();
         for (var block : test.fixtures) {
             if (block.getType() != (block.equals(test.control) ? Material.DISPENSER : Material.HOPPER))
@@ -63,7 +71,7 @@ final class FurnaceHopperNativeChecks implements Listener {
         // A second control transfer must occur before any loaded enrollment check.
         inventory(test.control).setItem(4, ItemStack.of(Material.EMERALD));
         test.resumed = true;
-        Bukkit.getPluginManager().registerEvents(test, plugin);
+        Bukkit.getPluginManager().registerEvents(test, test.plugin);
         return test;
     }
 
@@ -136,6 +144,10 @@ final class FurnaceHopperNativeChecks implements Listener {
     void finish(boolean remove) {
         HandlerList.unregisterAll(this);
         verify();
+        if (cable == null && (resumed || !remove)) {
+            if (!inventory(load).isEmpty() || !only(inventory(generator), Material.COAL, 3, 4))
+                throw new AssertionError("Reserved furnace stock changed before admission");
+        }
         if (remove) {
             for (var block : fixtures) {
                 inventory(block).clear();
@@ -147,6 +159,11 @@ final class FurnaceHopperNativeChecks implements Listener {
                     + " generatorPull=" + fuelAttempts
                     + " generatorPush=" + insertAttempts + " cablePush=" + cableAttempts
                     + " capacitorPull=" + loadAttempts + " capacitorPush=" + loadPushAttempts);
+            return;
+        }
+        if (resumed) {
+            plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_PRELOAD_PASS coal=3 control=2 furnacePull=" + loadAttempts
+                    + " generatorPull=" + fuelAttempts + " generatorPush=" + insertAttempts);
             return;
         }
         plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_HOPPER_PASS furnace=" + loadAttempts
@@ -174,8 +191,13 @@ final class FurnaceHopperNativeChecks implements Listener {
     }
 
     private static boolean only(Inventory inventory, Material material, int count) {
-        if (!ItemStack.of(material, count).equals(inventory.getItem(0))) return false;
-        for (int i = 1; i < inventory.getSize(); i++) {
+        return only(inventory, material, count, 0);
+    }
+
+    private static boolean only(Inventory inventory, Material material, int count, int slot) {
+        if (!ItemStack.of(material, count).equals(inventory.getItem(slot))) return false;
+        for (int i = 0; i < inventory.getSize(); i++) {
+            if (i == slot) continue;
             var item = inventory.getItem(i);
             if (item != null && !item.isEmpty()) return false;
         }

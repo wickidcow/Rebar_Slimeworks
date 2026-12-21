@@ -120,6 +120,9 @@ enum FuelReceiptNativeChecks {
         // These test addresses are known before reading the witness, pin or world tiles.
         // Let the chunk tick with its saved hoppers before the worker can return a hold.
         SECOND.requireAbsent();
+        var furnaceGuard = SECOND.protectPair(plugin, false);
+        if (furnaceGuard == null || SECOND.protectPair(plugin, false) != null || SECOND.protectPair(plugin, true) != null)
+            throw new AssertionError("Expected a single ordered furnace guard");
         var declared = SECOND.bufferSites();
         var guard = (Listener) invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
                 new Class<?>[]{List.class}, declared);
@@ -129,21 +132,38 @@ enum FuelReceiptNativeChecks {
         plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_PRELOAD_PASS");
         both(plugin, false, true, (chunks, first, second) -> {
             if (invokeStatic(type("PoweredMachineLifecycleGuard"), "beforeLoad",
-                    new Class<?>[]{List.class}, declared) != null)
+                    new Class<?>[]{List.class}, declared) != null || FIRST.protectPair(plugin, false) != null)
                 throw new AssertionError("Late startup guard accepted after chunk load");
+            var world = Bukkit.getWorlds().getFirst();
+            var furnace = world.getBlockAt(SECOND.blockX - 6, world.getMaxHeight() - 25,
+                    PoweredEmptyInstallationNativeChecks.Z_RESTART);
+            var furnaceHoppers = FurnaceHopperNativeChecks.resumePair(plugin, furnace);
             var source = SECOND.bufferSource();
             var hoppers = FurnaceHopperNativeChecks.resume(plugin, source, source.getRelative(-2, 0, 0));
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 try {
+                    furnaceHoppers.verifyAndRemove();
                     hoppers.verifyBeforeEnrollment();
                     plugin.getLogger().info("SLIMEWORKS_NATIVE_CAPACITOR_BEFORE_STORAGE_PASS");
-                    readStartup(plugin, chunks, first, second, guard, hoppers);
+                    readStartup(plugin, chunks, first, second, guard, hoppers, furnaceGuard);
                 } catch (Throwable error) {
                     chunks.close();
                     plugin.getLogger().log(Level.SEVERE, "SLIMEWORKS_NATIVE_DISPENSER_FAIL", error);
                 }
             }, 20L);
         }, done);
+    }
+
+    private Object protectPair(JavaPlugin plugin, boolean reverse) {
+        var world = Bukkit.getWorlds().getFirst();
+        var position = type("SlimeworksEnergyTopology$Position");
+        var signature = new Class<?>[]{UUID.class, int.class, int.class, int.class};
+        int y = world.getMaxHeight() - 25, z = PoweredEmptyInstallationNativeChecks.Z_RESTART;
+        var generator = construct(position, signature, world.getUID(), blockX - 5, y, z);
+        var furnace = construct(position, signature, world.getUID(), blockX - 6, y, z);
+        return invokeStatic(type("SlimeworksEnergyFurnaceRunner"), "beforeLoad",
+                new Class<?>[]{JavaPlugin.class, position, position}, plugin,
+                reverse ? furnace : generator, reverse ? generator : furnace);
     }
 
     // The west-facing cable ends on the chunk edge. Only the capacitor crosses it.
@@ -164,7 +184,8 @@ enum FuelReceiptNativeChecks {
     }
 
     private static void readStartup(JavaPlugin plugin, FurnaceChunkNativeChecks chunks, Completion first,
-                                    Completion second, Listener guard, FurnaceHopperNativeChecks hoppers) {
+                                    Completion second, Listener guard, FurnaceHopperNativeChecks hoppers,
+                                    Object furnaceGuard) {
         var data = plugin.getDataFolder().toPath();
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 data.resolve("buffer-owners"), Thread.currentThread());
@@ -178,7 +199,7 @@ enum FuelReceiptNativeChecks {
                         data.resolve("buffer-receipts"), digest);
                 onOwner(plugin, () -> {
                     FIRST.stageReceipts(plugin, chunks, true, first, null);
-                    SECOND.stageReceipts(plugin, chunks, true, second, new Startup(guard, hoppers, hold));
+                    SECOND.stageReceipts(plugin, chunks, true, second, new Startup(guard, hoppers, hold, furnaceGuard));
                 });
             } catch (Throwable error) {
                 Bukkit.getScheduler().runTask(plugin, chunks::close);
@@ -187,7 +208,7 @@ enum FuelReceiptNativeChecks {
         });
     }
 
-    private record Startup(Listener guard, FurnaceHopperNativeChecks hoppers, Object hold) {}
+    private record Startup(Listener guard, FurnaceHopperNativeChecks hoppers, Object hold, Object furnaceGuard) {}
 
     private void requireAbsent() {
         var world = Bukkit.getWorlds().getFirst();
@@ -679,7 +700,9 @@ enum FuelReceiptNativeChecks {
         var world = Bukkit.getWorlds().getFirst();
         var partial = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 4, restart);
         var empty = PoweredEmptyInstallationNativeChecks.debitFixture(this, world, 1, restart);
-        enroll(plugin, partial);
+        var active = enroll(plugin, partial);
+        if (startup != null && active != startup.furnaceGuard())
+            throw new AssertionError("Restart replaced furnace protection");
         var buffer = this == SECOND && !Boolean.getBoolean("slimeworks.native.furnaceCut")
                 ? bufferTrial(plugin, restart, startup) : null;
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
@@ -749,7 +772,10 @@ enum FuelReceiptNativeChecks {
                     if (this == SECOND) {
                         verifyPostedUnload(plugin, chunks, pins, posted, recover, partial);
                         // The charged network shared this unload. Use the original guard and hoppers.
+                        var hoppers = new AtomicReference<FurnaceHopperNativeChecks>();
+                        onOwner(plugin, () -> hoppers.set(FurnaceHopperNativeChecks.install(plugin, partial.transfer().load())));
                         verifyBufferHoppers(plugin, buffer, false);
+                        onOwner(plugin, () -> hoppers.get().finish(false));
                     }
                     Object index = recover.get();
                     try {
