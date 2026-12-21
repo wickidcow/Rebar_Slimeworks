@@ -195,7 +195,7 @@ enum FuelReceiptNativeChecks {
                 generator, furnace);
     }
 
-    // One disposable order per JVM. The fixture declares addresses and the
+    // One disposable order per site. The fixture declares addresses and the
     // intended cut independently. Require both owner records before chunk tickets.
     private static final Class<?> JOURNAL = type("SlimeworksEnergyFurnaceJournal");
     private static final Class<?> PHASE = type("SlimeworksEnergyFurnaceJournal$Phase");
@@ -215,26 +215,40 @@ enum FuelReceiptNativeChecks {
         });
     }
 
+    private Path journalRoot(Path data) {
+        return this == FIRST ? data.resolve("first-order") : data;
+    }
+
     private static void journalBeforeLoad(JavaPlugin plugin, String expected, Completion ready) {
         var data = plugin.getDataFolder().toPath().toAbsolutePath();
-        var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
-                data.resolve("fuel-owners" + SECOND.suffix), Thread.currentThread());
-        var layout = SECOND.layout();
+        var owner = Thread.currentThread();
+        var layouts = List.of(FIRST.layout(), SECOND.layout());
         storage(plugin, () -> {
-            var witness = reservation(data);
-            SECOND.journal = invokeStatic(JOURNAL, "open", new Class<?>[]{pins.getClass(), Path.class,
-                    layout.getClass(), UUID.class, String.class, glass().getClass(), PHASE},
-                    pins, data, layout, witness.epoch(), witness.digest(), glass(), phase(expected));
+            var orders = new java.util.ArrayList<>();
+            for (var site : values()) {
+                var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
+                        data.resolve("fuel-owners" + site.suffix), owner);
+                var layout = layouts.get(site.ordinal());
+                var root = site.journalRoot(data);
+                var witness = reservation(root);
+                orders.add(construct(type("SlimeworksEnergyFurnaceJournal$Expected"),
+                        new Class<?>[]{pins.getClass(), Path.class, layout.getClass(), UUID.class, String.class,
+                                glass().getClass(), PHASE},
+                        pins, root, layout, witness.epoch(), witness.digest(), glass(), phase(expected)));
+            }
+            var journals = (List<?>) invokeStatic(JOURNAL, "openAll", new Class<?>[]{List.class}, orders);
+            if (journals.size() != 2) throw new AssertionError("Missing furnace owner");
             onOwner(plugin, () -> {
                 SECOND.requireAbsent();
-                plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_JOURNAL_PASS " + expected);
+                for (var site : values()) site.journal = journals.get(site.ordinal());
+                plugin.getLogger().info("SLIMEWORKS_NATIVE_FURNACE_JOURNAL_PASS " + expected + " pairs=2");
                 ready.run();
             });
         });
     }
 
     private void advance(Trial trial, String next) {
-        if (this == SECOND) journal = invoke(journal, "advance",
+        journal = invoke(journal, "advance",
                 new Class<?>[]{trial.expected().getClass(), PHASE}, trial.expected(), phase(next));
     }
 
@@ -361,6 +375,7 @@ enum FuelReceiptNativeChecks {
         var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
                 data.resolve("fuel-owners" + suffix), Thread.currentThread());
         PoweredMachineLifecycleNativeChecks.verifyPair(guard, partial.transfer().load());
+        var control = PoweredEmptyInstallationNativeChecks.debitFixture(FIRST, world, 4, true);
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
                 var witness = reservation(data);
@@ -372,8 +387,13 @@ enum FuelReceiptNativeChecks {
                                 type("ElectricFurnace$Recipe"), List.class, phase},
                         data.resolve("fuel-receipts" + suffix), witness.epoch(), witness.digest(), data, glass(),
                         receipts, expected);
-                if (replay) invoke(journal, "verify", new Class<?>[]{partial.expected().getClass()}, partial.expected());
-                else advance(partial, "CONTINUING");
+                if (replay) {
+                    invoke(FIRST.journal, "verify", new Class<?>[]{control.expected().getClass()}, control.expected());
+                    invoke(journal, "verify", new Class<?>[]{partial.expected().getClass()}, partial.expected());
+                } else {
+                    FIRST.advance(control, "CONTINUING");
+                    advance(partial, "CONTINUING");
+                }
                 onOwner(plugin, () -> {
                     resumePair(plugin, guard, hold, partial, replay ? Admission.EXHAUSTED : Admission.DELIVERED);
                     ready.run();
@@ -437,7 +457,9 @@ enum FuelReceiptNativeChecks {
             return order;
         };
         return new Restart(guard, () -> {
-            if (preload != null) {
+            if (preload == null) {
+                advance(partial, "RUNNING");
+            } else {
                 var witness = reservation(data);
                 var hold = invoke(pins, "furnaceRepairHold",
                         new Class<?>[]{Path.class, UUID.class, String.class, Path.class,
@@ -1012,13 +1034,13 @@ enum FuelReceiptNativeChecks {
                         Object reserved = invoke(pins, "reservePostedTransfer",
                                 new Class<?>[]{type("SlimeworksEnergyIndex$PostedRequest")}, request.get());
                         String digest = (String) invoke(reserved, "sha256", new Class<?>[0]);
-                        if (this == SECOND) {
-                            journal = invokeStatic(JOURNAL, "create", new Class<?>[]{pins.getClass(), Path.class,
-                                    partial.expected().getClass(), String.class, glass().getClass()},
-                                    pins, root.getParent(), partial.expected(), digest, glass());
-                            Files.writeString(root.resolveSibling("furnace-reservation"), partial.epoch().toString() + digest,
-                                    StandardCharsets.US_ASCII, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
-                        }
+                        var directory = journalRoot(root.getParent());
+                        if (this == FIRST) Files.createDirectory(directory);
+                        journal = invokeStatic(JOURNAL, "create", new Class<?>[]{pins.getClass(), Path.class,
+                                partial.expected().getClass(), String.class, glass().getClass()},
+                                pins, directory, partial.expected(), digest, glass());
+                        Files.writeString(directory.resolve("furnace-reservation"), partial.epoch().toString() + digest,
+                                StandardCharsets.US_ASCII, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
                         onOwner(plugin, () -> PoweredEmptyInstallationNativeChecks.reservationWitness(this, world, digest, false));
                     } finally {
                         onOwner(plugin, () -> invoke(index, "close", new Class<?>[0]));
@@ -1106,7 +1128,7 @@ enum FuelReceiptNativeChecks {
             PoweredEmptyInstallationNativeChecks.completedBatch(this, world, replay);
             plugin.getLogger().info(replay ? "SLIMEWORKS_NATIVE_FURNACE_REPLAY_PASS"
                     : "SLIMEWORKS_NATIVE_FURNACE_CYCLES_PASS coal=4 produced=40 spent=40 left=0 glass=8");
-            if (this == SECOND && !replay) {
+            if (!replay) {
                 storage(plugin, () -> {
                     advance(partial, "EXHAUSTED");
                     onOwner(plugin, done);

@@ -10,8 +10,11 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -69,6 +72,38 @@ final class SlimeworksEnergyFurnaceJournal {
                 recipe, Phase.RESERVED, image);
         journal.access(null, true);
         return journal;
+    }
+
+    record Expected(SlimeworksEnergyPins pins, Path directory, Layout layout, UUID epoch,
+                    String reservation, Recipe recipe, Phase phase) {}
+
+    // No partial result. The owner still has to compare each lease at use time.
+    static List<SlimeworksEnergyFurnaceJournal> openAll(List<Expected> orders) throws IOException {
+        if (orders == null || orders.isEmpty() || orders.size() > SlimeworksEnergyFurnaceQueue.LIMIT)
+            throw new IOException("Invalid furnace startup count");
+        var leases = new ArrayList<SlimeworksEnergyFurnaceJournal>();
+        var layouts = new ArrayList<Layout>();
+        var identities = new HashSet<UUID>();
+        for (var order : orders) {
+            if (order == null || order.pins == null || order.directory == null || order.layout == null
+                    || !order.layout.valid() || !identities.add(order.epoch))
+                throw new IOException("Invalid or duplicate furnace declaration");
+            for (var other : layouts) {
+                if (other.touches(order.layout.generator()) || other.touches(order.layout.furnace()))
+                    throw new IOException("Overlapping furnace declarations");
+            }
+            layouts.add(order.layout);
+            var lease = open(order.pins, order.directory, order.layout, order.epoch,
+                    order.reservation, order.recipe, order.phase);
+            // After the address and reservation come the operation and two installation UUIDs.
+            var ids = ByteBuffer.wrap(lease.image).position(HEADER - 3 * 16 - 32);
+            for (int i = 0; i < 3; i++) {
+                if (!identities.add(new UUID(ids.getLong(), ids.getLong())))
+                    throw new IOException("Shared furnace operation or installation");
+            }
+            leases.add(lease);
+        }
+        return List.copyOf(leases);
     }
 
     // Known addresses are already denied by the caller. Compare them before loading
@@ -154,29 +189,51 @@ final class SlimeworksEnergyFurnaceJournal {
         return ByteBuffer.allocate(before.length + STEP).put(step).put(SlimeworksEnergyFuel.digest(step)).array();
     }
 
+    // Independent write-ahead expectation. The digest binds the full initial owner
+    // declaration. Each subsequent byte states which transition must be present.
+    private static byte[] expectation(byte[] journal) throws IOException {
+        if (journal.length < HEADER + STEP || journal.length > MAX || (journal.length - HEADER) % STEP != 0)
+            throw new IOException("Incomplete furnace history");
+        var record = ByteBuffer.allocate(4 + 32 + (journal.length - HEADER) / STEP);
+        record.putInt(0x53464501).put(SlimeworksEnergyFuel.digest(Arrays.copyOf(journal, HEADER)));
+        for (int offset = HEADER; offset < journal.length; offset += STEP) record.put(journal[offset]);
+        return record.array();
+    }
+
     private byte[] access(byte[] update, boolean create) throws IOException {
         var primary = directory.resolve("furnace.sfj");
         var mirror = pins.directory().toRealPath().resolve("furnace.sfj");
+        var intent = directory.resolve("furnace.sfe");
         if (primary.equals(mirror) || !BUSY.add(primary)) throw new IOException("Busy or shared journal");
         try {
             if (!BUSY.add(mirror)) throw new IOException("Busy journal mirror");
             try {
                 if (create) {
-                    if (!Files.notExists(mirror, NOFOLLOW_LINKS)) throw new IOException("Existing journal mirror");
-                    initialize(primary);
-                    initialize(mirror);
+                    if (!Files.notExists(mirror, NOFOLLOW_LINKS) || !Files.notExists(primary, NOFOLLOW_LINKS))
+                        throw new IOException("Existing furnace journal");
+                    initialize(intent, expectation(image));
+                    initialize(primary, image);
+                    initialize(mirror, image);
                 }
                 if (!Files.isRegularFile(primary, NOFOLLOW_LINKS) || !Files.isRegularFile(mirror, NOFOLLOW_LINKS)
-                        || Files.isSameFile(primary, mirror)) throw new IOException("Missing or aliased furnace journal");
+                        || !Files.isRegularFile(intent, NOFOLLOW_LINKS) || Files.isSameFile(intent, primary)
+                        || Files.isSameFile(intent, mirror) || Files.isSameFile(primary, mirror)) throw new IOException("Missing or aliased furnace journal");
                 try (var first = FileChannel.open(primary, READ, WRITE, NOFOLLOW_LINKS);
                      var lock = first.tryLock();
                      var second = FileChannel.open(mirror, READ, WRITE, NOFOLLOW_LINKS);
-                     var other = second.tryLock()) {
-                    if (lock == null || other == null) throw new IOException("Busy furnace journal");
+                     var other = second.tryLock();
+                     var anchor = FileChannel.open(intent, READ, WRITE, NOFOLLOW_LINKS);
+                     var ownerLock = anchor.tryLock()) {
+                    if (lock == null || other == null || ownerLock == null) throw new IOException("Busy furnace journal");
                     var saved = read(first);
                     if (!Arrays.equals(saved, read(second)) || image != null && !Arrays.equals(image, saved))
                         throw new IOException("Stale or inconsistent furnace journal");
+                    var before = expectation(saved);
+                    checkExpectation(anchor, before);
                     if (update != null) {
+                        var after = expectation(update);
+                        write(anchor, after, before.length);
+                        checkExpectation(anchor, after);
                         write(first, update, saved.length);
                         write(second, update, saved.length);
                         if (!Arrays.equals(update, read(first)) || !Arrays.equals(update, read(second)))
@@ -194,7 +251,12 @@ final class SlimeworksEnergyFurnaceJournal {
         }
     }
 
-    private void initialize(Path path) throws IOException {
+    private static void checkExpectation(FileChannel anchor, byte[] expected) throws IOException {
+        if (anchor.size() != expected.length || !Arrays.equals(expected, readExact(anchor, expected.length)))
+            throw new IOException("Unexpected furnace intent");
+    }
+
+    private static void initialize(Path path, byte[] image) throws IOException {
         try (var channel = FileChannel.open(path, CREATE_NEW, WRITE)) {
             write(channel, image, 0);
         }
@@ -206,7 +268,11 @@ final class SlimeworksEnergyFurnaceJournal {
     private static byte[] read(FileChannel channel) throws IOException {
         long size = channel.size();
         if (size < HEADER + STEP || size > MAX) throw new IOException("Invalid furnace journal size");
-        var bytes = ByteBuffer.allocate((int) size);
+        return readExact(channel, (int) size);
+    }
+
+    private static byte[] readExact(FileChannel channel, int size) throws IOException {
+        var bytes = ByteBuffer.allocate(size);
         channel.position(0);
         while (bytes.hasRemaining()) if (channel.read(bytes) <= 0) throw new IOException("Short furnace journal");
         if (channel.size() != size) throw new IOException("Changed furnace journal size");
