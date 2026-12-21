@@ -284,8 +284,12 @@ grep -F 'SLIMEWORKS_NATIVE_VAMPIRE_BLADE_PASS' server.log
 test -f plugins/SlimeworksNativeChecks/native-await-restart.marker
 # The stationary network must remain protected when Paper skips move events.
 buffer=plugins/SlimeworksNativeChecks
+# SFI v1 has a 21-byte prefix, two 40-byte ordered layouts and two SHA-256 digests.
+test "$(wc -c < "$buffer/furnace-sites.sfi")" -eq 165
+sha256sum "$buffer/furnace-sites.sfi" > furnace-sites.sha256
 check_journal() {
     local root
+    sha256sum -c furnace-sites.sha256
     cmp "$buffer/first-order/furnace.sfj" "$buffer/fuel-owners/furnace.sfj"
     cmp "$buffer/furnace.sfj" "$buffer/fuel-owners_second/furnace.sfj"
     for root in "$buffer" "$buffer/first-order"; do

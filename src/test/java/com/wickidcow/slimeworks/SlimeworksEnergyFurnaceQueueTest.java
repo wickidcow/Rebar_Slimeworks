@@ -496,32 +496,181 @@ class SlimeworksEnergyFurnaceQueueTest {
         return new Expected(pair.pins, directory, layout(x), pair.epoch, pair.reserved.sha256(), recipe, phase);
     }
 
+    private final Thread siteOwner = Thread.currentThread();
+
+    private SlimeworksEnergyFurnaceSites declare(List<Expected> orders) throws IOException {
+        return SlimeworksEnergyFurnaceSites.declare(root, siteOwner, orders.stream().map(Expected::layout).toList());
+    }
+
+    private SlimeworksEnergyFurnaceSites provisionGroup(List<Expected> orders) throws IOException {
+        var declaration = declare(orders);
+        SlimeworksEnergyFurnaceJournal.sealSites(declaration, orders);
+        return SlimeworksEnergyFurnaceSites.read(root, siteOwner);
+    }
+
     @Test
     void startupValidatesAllDeclaredOrdersBeforeReturningAnyLease() throws Exception {
         var a = new Pair(2);
         var b = new Pair(5);
         var first = provisionOrder(a, 2, Phase.RESERVED);
-        var second = provisionOrder(b, 5, Phase.SEALED);
+        var second = provisionOrder(b, 5, Phase.RESERVED);
         var third = provisionOrder(new Pair(8), 8, Phase.RESERVED);
-        var fourth = provisionOrder(new Pair(11), 11, Phase.SEALED);
+        var fourth = provisionOrder(new Pair(11), 11, Phase.RESERVED);
         var fifth = provisionOrder(new Pair(16), 16, Phase.RESERVED);
-        var neighbor = provisionOrder(new Pair(4), 4, Phase.SEALED);
+        var neighbor = provisionOrder(new Pair(4), 4, Phase.RESERVED);
         var orders = List.of(second, first, third, fourth);
-        assertThrows(IllegalStateException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(orders));
+        assertThrows(IllegalStateException.class, () -> declare(orders));
+        assertThrows(IllegalStateException.class, () -> SlimeworksEnergyFurnaceSites.read(root, siteOwner));
+        var sites = worker(() -> {
+            assertThrows(IOException.class, () -> declare(List.of()));
+            assertThrows(IOException.class, () -> declare(List.of(first, first)));
+            assertThrows(IOException.class, () -> declare(List.of(first, neighbor)));
+            assertThrows(IOException.class, () -> declare(List.of(first, second, third, fourth, fifth)));
+            return provisionGroup(orders);
+        });
+        assertThrows(IllegalStateException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, orders));
         worker(() -> {
-            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(List.of()));
-            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(List.of(first, first)));
-            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(List.of(first, neighbor)));
-            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(
-                    List.of(first, second, third, fourth, fifth)));
-            var group = SlimeworksEnergyFurnaceJournal.openAll(orders);
+            assertThrows(IOException.class, () -> declare(orders));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, orders.reversed()));
+            var group = SlimeworksEnergyFurnaceJournal.openAll(sites, orders);
             group.get(0).verify(b.credit);
-            group.get(1).verify(a.credit);
-            group.get(1).advance(a.credit, Phase.SEALING);
-            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(orders));
-            group.get(0).verify(b.credit);
+            group.get(1).advance(a.credit, Phase.SEALING).advance(a.credit, Phase.SEALED);
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, orders));
+            var sealed = new Expected(a.pins, first.directory(), first.layout(), a.epoch,
+                    first.reservation(), first.recipe(), Phase.SEALED);
+            var reopened = SlimeworksEnergyFurnaceJournal.openAll(sites, List.of(second, sealed, third, fourth));
+            reopened.get(1).verify(a.credit);
+            reopened.get(0).verify(b.credit);
             return null;
         });
+    }
+
+    @Test
+    void losingAnEntireOrderCannotShrinkTheCohort() throws Exception {
+        var a = new Pair(2);
+        var first = provisionOrder(a, 2, Phase.RESERVED);
+        var second = provisionOrder(new Pair(18), 18, Phase.RESERVED);
+        var orders = List.of(first, second);
+        worker(() -> provisionGroup(orders));
+        // Remove the order, authority and checkpoints from this temporary test installation.
+        for (var folder : List.of(first.directory(), a.pins.directory(), a.checkpoints)) {
+            try (var files = Files.walk(folder)) {
+                for (var file : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(file);
+            }
+        }
+        worker(() -> {
+            var sites = SlimeworksEnergyFurnaceSites.read(root, siteOwner);
+            assertEquals(List.of(layout(2), layout(18)), sites.layouts());
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, List.of(second)));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, orders));
+            assertThrows(IOException.class, () -> declare(List.of(second)));
+            assertFalse(Files.exists(first.directory()));
+            return null;
+        });
+    }
+
+    @Test
+    void replacementAtTheSameCoordinatesCannotInheritTheOriginalSeal() throws Exception {
+        var first = provisionOrder(new Pair(2), 2, Phase.RESERVED);
+        var replacement = provisionOrder(new Pair(2), 2, Phase.RESERVED);
+        worker(() -> {
+            var sites = provisionGroup(List.of(first));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, List.of(replacement)));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.sealSites(sites, List.of(first)));
+            assertEquals(1, SlimeworksEnergyFurnaceJournal.openAll(sites, List.of(first)).size());
+            return null;
+        });
+    }
+
+    @Test
+    void interruptedProvisioningKeepsDenialAddressesButCannotResumeOrReseal() throws Exception {
+        var order = provisionOrder(new Pair(2), 2, Phase.RESERVED);
+        var orders = List.of(order);
+        worker(() -> {
+            var fresh = declare(orders);
+            var reopened = SlimeworksEnergyFurnaceSites.read(root, siteOwner);
+            assertEquals(List.of(layout(2)), reopened.layouts());
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(reopened, orders));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.sealSites(reopened, orders));
+            SlimeworksEnergyFurnaceJournal.sealSites(fresh, orders);
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.sealSites(fresh, orders));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(reopened, orders));
+            return null;
+        });
+    }
+
+    @Test
+    void provisioningCannotAdoptAnAlreadyAdvancedOrder() throws Exception {
+        var orders = List.of(provisionOrder(new Pair(2), 2, Phase.SEALED));
+        worker(() -> {
+            var fresh = declare(orders);
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.sealSites(fresh, orders));
+            var reopened = SlimeworksEnergyFurnaceSites.read(root, siteOwner);
+            assertEquals(List.of(layout(2)), reopened.layouts());
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(reopened, orders));
+            return null;
+        });
+    }
+
+    @Test
+    void busyDeclarationConsumesTheSealAttemptWithoutWriting() throws Exception {
+        var orders = List.of(provisionOrder(new Pair(2), 2, Phase.RESERVED));
+        var fresh = worker(() -> declare(orders));
+        var file = root.resolve("furnace-sites.sfi");
+        var before = Files.readAllBytes(file);
+        try (var channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE);
+             var lock = channel.lock()) {
+            worker(() -> assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.sealSites(fresh, orders)));
+        }
+        worker(() -> assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.sealSites(fresh, orders)));
+        assertArrayEquals(before, Files.readAllBytes(file));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "count", "address", "seal", "torn", "long", "link", "other"})
+    void siteLossOrSubstitutionRevokesEvenAnAdvancedLease(String damage) throws Exception {
+        var a = new Pair(2);
+        var orders = List.of(provisionOrder(a, 2, Phase.RESERVED));
+        var sites = worker(() -> provisionGroup(orders));
+        var lease = worker(() -> SlimeworksEnergyFurnaceJournal.openAll(sites, orders).getFirst()
+                .advance(a.credit, Phase.SEALING).advance(a.credit, Phase.SEALED));
+        var original = orders.getFirst();
+        var sealed = new Expected(a.pins, original.directory(), original.layout(), a.epoch,
+                original.reservation(), original.recipe(), Phase.SEALED);
+        var path = root.resolve("furnace-sites.sfi");
+        var bytes = Files.readAllBytes(path);
+        switch (damage) {
+            case "missing" -> Files.delete(path);
+            case "link" -> {
+                var target = Files.move(path, root.resolve("moved"));
+                Files.createSymbolicLink(path, target);
+            }
+            case "other" -> {
+                Files.move(path, root.resolve("old"));
+                worker(() -> declare(orders));
+            }
+            case "long" -> Files.write(path, new byte[4096]);
+            case "count" -> {
+                bytes[20] = (byte) 255;
+                Files.write(path, bytes);
+            }
+            case "torn" -> Files.write(path, java.util.Arrays.copyOf(bytes, bytes.length - 1));
+            default -> {
+                bytes[damage.equals("address") ? 40 : bytes.length - 1] ^= 1;
+                Files.write(path, bytes);
+            }
+        }
+        var intent = original.directory().resolve("furnace.sfe");
+        var before = Files.readAllBytes(intent);
+        worker(() -> {
+            assertThrows(IOException.class, () -> lease.verify(a.credit));
+            assertThrows(IOException.class, () -> lease.advance(a.credit, Phase.PAYING));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, List.of(sealed)));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(
+                    SlimeworksEnergyFurnaceSites.read(root, siteOwner), List.of(sealed)));
+            return null;
+        });
+        assertArrayEquals(before, Files.readAllBytes(intent));
     }
 
     @ParameterizedTest
@@ -537,10 +686,13 @@ class SlimeworksEnergyFurnaceQueueTest {
         var first = provisionOrder(a, 2, Phase.RESERVED);
         var second = provisionOrder(b, 18, Phase.RESERVED);
         worker(() -> {
-            SlimeworksEnergyFurnaceJournal.openAll(List.of(first)).getFirst().verify(a.credit);
-            SlimeworksEnergyFurnaceJournal.openAll(List.of(second)).getFirst().verify(b.credit);
-            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(List.of(first, second)));
-            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(List.of(second, first)));
+            for (var order : List.of(first, second)) {
+                SlimeworksEnergyFurnaceJournal.open(order.pins(), order.directory(), order.layout(), order.epoch(),
+                        order.reservation(), order.recipe(), order.phase()).verify(order == first ? a.credit : b.credit);
+            }
+            var sites = declare(List.of(first, second));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.sealSites(sites, List.of(first, second)));
+            assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, List.of(first, second)));
             return null;
         });
     }
@@ -556,7 +708,8 @@ class SlimeworksEnergyFurnaceQueueTest {
         var mirror = pair.pins.directory().resolve("furnace.sfj");
         var reserved = Files.readAllBytes(primary);
         var intent = Files.readAllBytes(file);
-        var owner = worker(() -> SlimeworksEnergyFurnaceJournal.openAll(List.of(first, other)).getFirst());
+        var sites = worker(() -> provisionGroup(List.of(first, other)));
+        var owner = worker(() -> SlimeworksEnergyFurnaceJournal.openAll(sites, List.of(first, other)).getFirst());
         var current = worker(() -> owner.advance(pair.credit, Phase.SEALING).advance(pair.credit, Phase.SEALED));
         var sealed = new Expected(pair.pins, first.directory(), first.layout(), pair.epoch,
                 first.reservation(), first.recipe(), Phase.SEALED);
@@ -589,8 +742,8 @@ class SlimeworksEnergyFurnaceQueueTest {
                 java.nio.file.StandardOpenOption.WRITE) : null;
              var lock = channel == null ? null : channel.lock()) {
             worker(() -> {
-                assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(List.of(other, sealed)));
-                assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(List.of(other, first)));
+                assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, List.of(sealed, other)));
+                assertThrows(IOException.class, () -> SlimeworksEnergyFurnaceJournal.openAll(sites, List.of(first, other)));
                 assertThrows(IOException.class, () -> current.advance(pair.credit, Phase.PAYING));
                 assertThrows(IOException.class, () -> owner.advance(pair.credit, Phase.SEALING));
                 return null;

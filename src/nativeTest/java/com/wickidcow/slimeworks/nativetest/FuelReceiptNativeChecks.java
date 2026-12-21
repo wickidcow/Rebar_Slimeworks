@@ -112,10 +112,22 @@ enum FuelReceiptNativeChecks {
 
     static void schedule(JavaPlugin plugin, boolean restart, Completion done) {
         if (!restart) {
-            both(plugin, true, true, (chunks, first, second) -> {
-                FIRST.stageReceipts(plugin, chunks, false, first, null);
-                SECOND.stageReceipts(plugin, chunks, false, second, null);
-            }, done);
+            var data = plugin.getDataFolder().toPath().toAbsolutePath();
+            var owner = Thread.currentThread();
+            var layouts = List.of(FIRST.layout(), SECOND.layout());
+            storage(plugin, () -> {
+                Files.createDirectories(data);
+                var sites = invokeStatic(SITES, "declare", new Class<?>[]{Path.class, Thread.class, List.class},
+                        data, owner, layouts);
+                onOwner(plugin, () -> both(plugin, true, true, (chunks, first, second) -> {
+                    FIRST.stageReceipts(plugin, chunks, false, first, null);
+                    SECOND.stageReceipts(plugin, chunks, false, second, null);
+                }, () -> storage(plugin, () -> {
+                    invokeStatic(JOURNAL, "sealSites", new Class<?>[]{SITES, List.class},
+                            sites, orders(data, owner, layouts, "RESERVED"));
+                    onOwner(plugin, done);
+                })));
+            });
             return;
         }
         var protections = protectBeforeLoad(plugin);
@@ -197,6 +209,7 @@ enum FuelReceiptNativeChecks {
 
     // One disposable order per site. The fixture declares addresses and the
     // intended cut independently. Require both owner records before chunk tickets.
+    private static final Class<?> SITES = type("SlimeworksEnergyFurnaceSites");
     private static final Class<?> JOURNAL = type("SlimeworksEnergyFurnaceJournal");
     private static final Class<?> PHASE = type("SlimeworksEnergyFurnaceJournal$Phase");
     private volatile Object journal;
@@ -219,24 +232,32 @@ enum FuelReceiptNativeChecks {
         return this == FIRST ? data.resolve("first-order") : data;
     }
 
+    private static List<Object> orders(Path data, Thread owner, List<?> layouts, String expected) throws IOException {
+        var orders = new java.util.ArrayList<>();
+        for (var site : values()) {
+            var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
+                    data.resolve("fuel-owners" + site.suffix), owner);
+            var layout = layouts.get(site.ordinal());
+            var root = site.journalRoot(data);
+            var witness = reservation(root);
+            orders.add(construct(type("SlimeworksEnergyFurnaceJournal$Expected"),
+                    new Class<?>[]{pins.getClass(), Path.class, layout.getClass(), UUID.class, String.class,
+                            glass().getClass(), PHASE},
+                    pins, root, layout, witness.epoch(), witness.digest(), glass(), phase(expected)));
+        }
+        return orders;
+    }
+
     private static void journalBeforeLoad(JavaPlugin plugin, String expected, Completion ready) {
         var data = plugin.getDataFolder().toPath().toAbsolutePath();
         var owner = Thread.currentThread();
         var layouts = List.of(FIRST.layout(), SECOND.layout());
         storage(plugin, () -> {
-            var orders = new java.util.ArrayList<>();
-            for (var site : values()) {
-                var pins = construct(type("SlimeworksEnergyPins"), new Class<?>[]{Path.class, Thread.class},
-                        data.resolve("fuel-owners" + site.suffix), owner);
-                var layout = layouts.get(site.ordinal());
-                var root = site.journalRoot(data);
-                var witness = reservation(root);
-                orders.add(construct(type("SlimeworksEnergyFurnaceJournal$Expected"),
-                        new Class<?>[]{pins.getClass(), Path.class, layout.getClass(), UUID.class, String.class,
-                                glass().getClass(), PHASE},
-                        pins, root, layout, witness.epoch(), witness.digest(), glass(), phase(expected)));
-            }
-            var journals = (List<?>) invokeStatic(JOURNAL, "openAll", new Class<?>[]{List.class}, orders);
+            var sites = invokeStatic(SITES, "read", new Class<?>[]{Path.class, Thread.class}, data, owner);
+            if (!layouts.equals(invoke(sites, "layouts", new Class<?>[0])))
+                throw new AssertionError("Changed furnace site list");
+            var journals = (List<?>) invokeStatic(JOURNAL, "openAll", new Class<?>[]{SITES, List.class},
+                    sites, orders(data, owner, layouts, expected));
             if (journals.size() != 2) throw new AssertionError("Missing furnace owner");
             onOwner(plugin, () -> {
                 SECOND.requireAbsent();

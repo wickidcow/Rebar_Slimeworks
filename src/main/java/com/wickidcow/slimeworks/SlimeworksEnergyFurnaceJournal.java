@@ -53,9 +53,12 @@ final class SlimeworksEnergyFurnaceJournal {
     private final Recipe recipe;
     private final Phase phase;
     private final byte[] image;
+    private final SlimeworksEnergyFurnaceSites sites;
 
     private SlimeworksEnergyFurnaceJournal(SlimeworksEnergyPins pins, Path directory, String reservation,
-                                          Recipe recipe, Phase phase, byte[] image) {
+                                          Recipe recipe, Phase phase, byte[] image,
+                                          SlimeworksEnergyFurnaceSites sites) {
+        this.sites = sites;
         this.pins = pins;
         this.directory = directory;
         this.reservation = reservation;
@@ -69,7 +72,7 @@ final class SlimeworksEnergyFurnaceJournal {
         worker(pins);
         var image = append(header(credit, reservation, recipe), Phase.RESERVED);
         var journal = new SlimeworksEnergyFurnaceJournal(pins, directory.toRealPath(), reservation,
-                recipe, Phase.RESERVED, image);
+                recipe, Phase.RESERVED, image, null);
         journal.access(null, true);
         return journal;
     }
@@ -77,32 +80,46 @@ final class SlimeworksEnergyFurnaceJournal {
     record Expected(SlimeworksEnergyPins pins, Path directory, Layout layout, UUID epoch,
                     String reservation, Recipe recipe, Phase phase) {}
 
+    static void sealSites(SlimeworksEnergyFurnaceSites sites, List<Expected> orders) throws IOException {
+        review(sites, orders, true);
+    }
+
     // No partial result. The owner still has to compare each lease at use time.
-    static List<SlimeworksEnergyFurnaceJournal> openAll(List<Expected> orders) throws IOException {
-        if (orders == null || orders.isEmpty() || orders.size() > SlimeworksEnergyFurnaceQueue.LIMIT)
-            throw new IOException("Invalid furnace startup count");
+    static List<SlimeworksEnergyFurnaceJournal> openAll(SlimeworksEnergyFurnaceSites sites, List<Expected> orders)
+            throws IOException {
+        return review(sites, orders, false);
+    }
+
+    private static List<SlimeworksEnergyFurnaceJournal> review(SlimeworksEnergyFurnaceSites sites,
+            List<Expected> orders, boolean provisioning) throws IOException {
+        if (sites == null || orders == null || orders.size() != sites.layouts().size())
+            throw new IOException("Incomplete furnace startup inventory");
         var leases = new ArrayList<SlimeworksEnergyFurnaceJournal>();
-        var layouts = new ArrayList<Layout>();
+        var headers = ByteBuffer.allocate(HEADER * sites.layouts().size());
         var identities = new HashSet<UUID>();
-        for (var order : orders) {
-            if (order == null || order.pins == null || order.directory == null || order.layout == null
-                    || !order.layout.valid() || !identities.add(order.epoch))
-                throw new IOException("Invalid or duplicate furnace declaration");
-            for (var other : layouts) {
-                if (other.touches(order.layout.generator()) || other.touches(order.layout.furnace()))
-                    throw new IOException("Overlapping furnace declarations");
-            }
-            layouts.add(order.layout);
+        for (int i = 0; i < sites.layouts().size(); i++) {
+            var order = orders.get(i);
+            if (order == null || order.pins == null || order.directory == null
+                    || !sites.layouts().get(i).equals(order.layout) || !identities.add(order.epoch)
+                    || provisioning && order.phase != Phase.RESERVED)
+                throw new IOException("Unexpected or duplicate furnace declaration");
             var lease = open(order.pins, order.directory, order.layout, order.epoch,
                     order.reservation, order.recipe, order.phase);
+            headers.put(lease.image, 0, HEADER);
             // After the address and reservation come the operation and two installation UUIDs.
             var ids = ByteBuffer.wrap(lease.image).position(HEADER - 3 * 16 - 32);
-            for (int i = 0; i < 3; i++) {
+            for (int field = 0; field < 3; field++) {
                 if (!identities.add(new UUID(ids.getLong(), ids.getLong())))
                     throw new IOException("Shared furnace operation or installation");
             }
-            leases.add(lease);
+            leases.add(new SlimeworksEnergyFurnaceJournal(lease.pins, lease.directory, lease.reservation,
+                    lease.recipe, lease.phase, lease.image, sites));
         }
+        if (provisioning) {
+            sites.finish(headers.array());
+            return List.of();
+        }
+        sites.requireSeal(headers.array());
         return List.copyOf(leases);
     }
 
@@ -114,12 +131,12 @@ final class SlimeworksEnergyFurnaceJournal {
         worker(pins);
         if (phase == null || !phase.restart) throw new IOException("Unconfirmed furnace transition");
         var prefix = prefix(expected, epoch, reservation, recipe);
-        var reader = new SlimeworksEnergyFurnaceJournal(pins, directory.toRealPath(), reservation, recipe, phase, null);
+        var reader = new SlimeworksEnergyFurnaceJournal(pins, directory.toRealPath(), reservation, recipe, phase, null, null);
         var saved = reader.access(null, false);
         if (saved.length < HEADER || !Arrays.equals(prefix.array(), 0, prefix.position(), saved, 0, prefix.position())
                 || !Arrays.equals(saved, history(Arrays.copyOf(saved, HEADER), phase)))
             throw new IOException("Unexpected furnace owner or phase");
-        return new SlimeworksEnergyFurnaceJournal(pins, reader.directory, reservation, recipe, phase, saved);
+        return new SlimeworksEnergyFurnaceJournal(pins, reader.directory, reservation, recipe, phase, saved, null);
     }
 
     void verify(Credit credit) throws IOException {
@@ -132,7 +149,7 @@ final class SlimeworksEnergyFurnaceJournal {
         if (next == null || next.previous != phase) throw new IOException("Invalid furnace transition");
         var updated = append(image, next);
         access(updated, false);
-        return new SlimeworksEnergyFurnaceJournal(pins, directory, reservation, recipe, next, updated);
+        return new SlimeworksEnergyFurnaceJournal(pins, directory, reservation, recipe, next, updated, sites);
     }
 
     private static void worker(SlimeworksEnergyPins pins) {
@@ -230,6 +247,7 @@ final class SlimeworksEnergyFurnaceJournal {
                         throw new IOException("Stale or inconsistent furnace journal");
                     var before = expectation(saved);
                     checkExpectation(anchor, before);
+                    if (sites != null) sites.check();
                     if (update != null) {
                         var after = expectation(update);
                         write(anchor, after, before.length);
