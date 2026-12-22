@@ -11,6 +11,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
@@ -54,6 +55,27 @@ public final class CoexistenceTransferJournal {
     public UUID operation() { return operation; }
     public String commitment() { return commitment; }
     public boolean decided() { return image.length == DECIDED; }
+
+    public boolean deposit() { return deposit; }
+
+    /**
+     * Resolve the two supported workshop slots using the original commitment.
+     * Each candidate excludes only its own tray slot and the peer's hotbar slot.
+     * This identifies the route even on a zero/zero split. It grants no writes.
+     */
+    public OptionalInt resolveSlot(CoexistenceTransfer output, CoexistenceTransfer hardware) {
+        if (Thread.currentThread() != owner || output == null || hardware == null
+                || output.slot() != 1 || hardware.slot() != 8
+                || !sameOperation(output) || !sameOperation(hardware)) return OptionalInt.empty();
+        boolean first = commitment.equals(output.commitment());
+        boolean last = commitment.equals(hardware.commitment());
+        if (first == last) return OptionalInt.empty();
+        return OptionalInt.of(first ? output.slot() : hardware.slot());
+    }
+
+    private boolean sameOperation(CoexistenceTransfer transfer) {
+        return operation.equals(transfer.operation()) && deposit == transfer.deposit();
+    }
 
     private static void worker(Thread owner) {
         if (Objects.requireNonNull(owner) == Thread.currentThread())
@@ -147,7 +169,7 @@ public final class CoexistenceTransferJournal {
         var action = correction;
         correction = null;
         if (action == null || Thread.currentThread() != owner || current == null
-                || current.deposit() != deposit || !operation.equals(current.operation())
+                || !sameOperation(current)
                 || current.review(commitment, playerStamp, held, tileStamp, slot) != action)
             return Result.QUARANTINE;
         return action;

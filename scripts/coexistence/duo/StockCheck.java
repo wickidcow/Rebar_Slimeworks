@@ -197,7 +197,7 @@ public final class StockCheck extends JavaPlugin implements Listener {
             dropper.getInventory().clear();
             for (var fixture : new Block[]{below, across, above, control, sender, receiver})
                 fixture.setType(Material.AIR, false);
-            handoff.restore(this::test);
+            handoff.restore(peer, this::test);
         }, 24);
     }
 
@@ -206,7 +206,7 @@ public final class StockCheck extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void veto(InventoryClickEvent event) {
         if (!Boolean.getBoolean("sw.cancelClick") || event.getWhoClicked() != peer) return;
-        check(event.getRawSlot() == 1 && event.getHotbarButton() == 7);
+        check(event.getRawSlot() == handoff.slot() && event.getHotbarButton() == 7);
         event.setCancelled(true);
         getLogger().info("HANDOFF veto");
     }
@@ -221,7 +221,7 @@ public final class StockCheck extends JavaPlugin implements Listener {
         for (var inv : new Inventory[]{bag, chest, tray}) {
             int length = inv.getStorageContents().length;
             for (int i = 0; i < length; i++) {
-                if ((inv == bag && i == 7) || (inv == tray && i == 1)) continue;
+                if ((inv == bag && i == 7) || (inv == tray && i == handoff.slot())) continue;
                 if (!full) {
                     check(inv.getItem(i) == null);
                     continue;
@@ -265,40 +265,36 @@ public final class StockCheck extends JavaPlugin implements Listener {
             }
         }
         var tray = ((Dispenser) block.getState()).getInventory();
+        int slot = handoff.slot();
         var glass = ItemStack.of(Material.GLASS,8);
         surrounding(tray, start);
         if (!start) {
-            getLogger().info("Before review player=" + peer.getInventory().getItem(7) + " tray=" + tray.getItem(1));
+            getLogger().info("Before review player=" + peer.getInventory().getItem(7) + " tray=" + tray.getItem(slot));
             check(observer.openInventory(tray) == null);
             // No transfer into another inventory while player and container may disagree.
             check(peer.openInventory(peer.getEnderChest()) == null);
             boolean verifying = "verify".equals(System.getProperty("sw.fixture"));
-            boolean deposit = Boolean.getBoolean("sw.deposit");
             boolean cutDuringReview = Boolean.getBoolean("sw.stopAfterClaim") || Boolean.getBoolean("sw.stopAfterWrite");
             boolean interfere = Boolean.getBoolean("sw.interfere");
-            boolean splitGlass = deposit != "player".equals(System.getProperty("sw.save"));
+            boolean splitGlass = glass.equals(peer.getInventory().getItem(7));
             if (Boolean.getBoolean("sw.interrupt") || (verifying && (cutDuringReview || interfere))) {
-                var save = System.getProperty("sw.save");
-                boolean playerGlass = deposit == save.equals("world");
-                boolean trayGlass = deposit != save.equals("player");
+                boolean trayGlass = glass.equals(tray.getItem(slot)) || (interfere && competing(true).equals(tray.getItem(slot)));
                 check(handoff.inspect(peer) == Result.QUARANTINE);
                 check(peer.openInventory(tray) == null && observer.openInventory(tray) == null);
-                check(java.util.Objects.equals(playerGlass ? glass : null, peer.getInventory().getItem(7)));
+                check(java.util.Objects.equals(splitGlass ? glass : null, peer.getInventory().getItem(7)));
                 var expected = interfere ? competing(trayGlass) : trayGlass ? glass : null;
-                check(java.util.Objects.equals(expected, tray.getItem(1)));
+                check(java.util.Objects.equals(expected, tray.getItem(slot)));
                 check(handoff.inspect(peer) == Result.QUARANTINE);
+                getLogger().info("STOCK quarantine held=" + splitGlass + " tray=" + trayGlass);
                 getLogger().info("QUARANTINE PASS");
                 Bukkit.shutdown();
                 return;
             }
-            handoff.requireCut(peer, verifying);
             handoff.recover(peer, held -> {
-                boolean completed = !Boolean.getBoolean("sw.cancelClick") && !"world".equals(System.getProperty("sw.save"));
-                check(held == (completed != deposit));
                 var current = ((Dispenser) block.getState()).getInventory();
                 check(!interfere);
                 check(java.util.Objects.equals(held ? glass : null, peer.getInventory().getItem(7)));
-                check(java.util.Objects.equals(held ? null : glass, current.getItem(1)));
+                check(java.util.Objects.equals(held ? null : glass, current.getItem(slot)));
                 surrounding(current, false);
                 check(observer.isOnline() && observer.getInventory().isEmpty() && observer.getItemOnCursor().isEmpty());
                 if (!verifying) {
@@ -321,10 +317,10 @@ public final class StockCheck extends JavaPlugin implements Listener {
                 Bukkit.shutdown();
             }, () -> {
                 if (!interfere) return;
-                check(!verifying && java.util.Objects.equals(splitGlass ? glass : null, tray.getItem(1)));
-                tray.setItem(1, competing(splitGlass));
+                check(!verifying && java.util.Objects.equals(splitGlass ? glass : null, tray.getItem(slot)));
+                tray.setItem(slot, competing(splitGlass));
             }, () -> {
-                check(interfere && !verifying && competing(splitGlass).equals(tray.getItem(1)));
+                check(interfere && !verifying && competing(splitGlass).equals(tray.getItem(slot)));
                 check(java.util.Objects.equals(splitGlass ? glass : null, peer.getInventory().getItem(7)));
                 check(handoff.inspect(peer) == Result.QUARANTINE && observer.openInventory(tray) == null);
                 surrounding(tray, false);
@@ -334,7 +330,7 @@ public final class StockCheck extends JavaPlugin implements Listener {
             });
             return;
         }
-        tray.setItem(1, glass);
+        tray.setItem(slot, glass);
         Bukkit.getScheduler().runTaskLater(this, () -> handoff.begin(peer, glass, () -> {
             check(observer.isOnline() && observer.openInventory(tray) == null && observer.getInventory().isEmpty());
             switch (System.getProperty("sw.save")) {

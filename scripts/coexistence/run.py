@@ -9,12 +9,17 @@ import sys
 import tempfile
 import time
 
-from client import HOST, PORT, PLAYER, PLAYER_ID, PEER, PEER_ID
+if __package__:
+    from .client import HOST, PORT, PLAYER, PLAYER_ID, PEER, PEER_ID
+else:
+    from client import HOST, PORT, PLAYER, PLAYER_ID, PEER, PEER_ID
 
 HERE = Path(__file__).resolve().parent
 
 
-def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, interrupt=False, stop_after_claim=False, stop_after_write=False, cancel_click=False, full=False, interfere=False, *, frames=False):
+def phase(root, name, *, duo=False, save="both", deposit=False, slot=1, interrupt=False,
+          stop_after_claim=False, stop_after_write=False, cancel_click=False, full=False,
+          interfere=False, frames=False):
     target = "RECOVER PASS" if name == "verify" else "CRASH-LAB " + name
     if cancel_click and name == "verify":
         target = "VETO PASS"
@@ -28,13 +33,14 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
     with log.open("wb") as output:
         options = []
         if duo:
-            options = [f"-Dsw.deposit={str(deposit).lower()}", f"-Dsw.capacitor={str(capacitor).lower()}",
-                       f"-Dsw.interrupt={str(interrupt).lower()}", f"-Dsw.stopAfterClaim={str(stop_after_claim).lower()}",
+            options = [f"-Dsw.interrupt={str(interrupt).lower()}", f"-Dsw.stopAfterClaim={str(stop_after_claim).lower()}",
                        f"-Dsw.stopAfterWrite={str(stop_after_write).lower()}",
                        f"-Dsw.full={str(full).lower()}", f"-Dsw.interfere={str(interfere).lower()}",
                        f"-Dsw.cancelClick={str(cancel_click).lower()}"]
+            if name == "withdraw":
+                options.extend([f"-Dsw.deposit={str(deposit).lower()}", f"-Dsw.slot={slot}", "-Dsw.save=" + save])
         server = subprocess.Popen(["java", "-XX:ActiveProcessorCount=3", "-Xmx1500M",
-                                   "-Dsw.fixture=" + name, "-Dsw.save=" + save, "-Dterminal.jline=false",
+                                   "-Dsw.fixture=" + name, "-Dterminal.jline=false",
                                    "-Dterminal.ansi=false", *options, "-jar", "paper.jar", "nogui"],
                                   cwd=root, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
         try:
@@ -53,7 +59,7 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
                         probe = ["--frames"] if frames and name in ("reconcile", "verify") else []
                         client = subprocess.Popen([sys.executable, HERE / "client.py", name, *probe])
                         if duo:
-                            role = "cap" if capacitor and name == "withdraw" else "peer"
+                            role = "slot8" if slot == 8 and name == "withdraw" else "peer"
                             peer = subprocess.Popen([sys.executable, HERE / "client.py", name, role, *probe])
                     if "Slimeworks prevented a stale login inventory transfer" in line:
                         replay_observed = True
@@ -81,7 +87,38 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
                     child.wait()
 
 
-def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacitor=False, stock_only=False, interrupt=False, stop_after_claim=False, stop_after_write=False, cancel_click=False, full=False, interfere=False):
+def check_recovery(lines, name, save, deposit, slot, *, cancelled=False, interrupted=False,
+                   stopped_claim=False, stopped_write=False, conflict=False):
+    """Compare the stopped child's evidence without supplying its expected outcome."""
+    actual = []
+    for line in lines:
+        message = line.partition("[WorkshopCheck] ")[2].strip()
+        if message.startswith(("HANDOFF restored ", "HANDOFF settled ", "STOCK quarantine ")):
+            actual.append(message)
+    verifying = name == "verify"
+    quarantined = interrupted or (verifying and (stopped_claim or stopped_write or conflict))
+    held = (save != "world" and not cancelled) != deposit
+    if quarantined:
+        state = "QUARANTINE"
+    elif cancelled or (verifying and save == "world"):
+        state = "UNCHANGED"
+    elif verifying or save == "both":
+        state = "COMMITTED"
+    else:
+        state = "CLEAR_STALE_SLOT" if held else "RETURN_ESCROW"
+    expected = [f"HANDOFF restored slot={slot} deposit={str(deposit).lower()} state={state}"]
+    if quarantined:
+        tray = (save == "player") != deposit
+        expected.append(f"STOCK quarantine held={str(held).lower()} tray={str(tray).lower()}")
+    elif not (stopped_claim or conflict):
+        expected.append(f"HANDOFF settled held={str(held).lower()}")
+    if actual != expected:
+        raise RuntimeError(f"Unexpected {name} ownership evidence: {actual}, expected {expected}")
+
+
+def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacitor=False,
+        stock_only=False, interrupt=False, stop_after_claim=False, stop_after_write=False,
+        cancel_click=False, full=False, interfere=False, *, stock_slot=None):
     expected = {"server-ip": HOST, "server-port": str(PORT), "white-list": "true",
                 "online-mode": "false", "network-compression-threshold": "-1", "level-name": "slimeworks"}
     properties = dict(line.split("=", 1) for line in (seed / "server.properties").read_text().splitlines()
@@ -118,6 +155,7 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
         subprocess.run(["javac", "-proc:none", "-cp", classpath, "-d", classes, *sources], check=True)
         subprocess.run(["jar", "cf", root / "plugins/WorkshopCheck.jar", "-C", classes, "."], check=True)
         if duo:
+            slot = 8 if capacitor else (stock_slot or 1)
             sequence = ("load", "player", "world", "flush", "withdraw", "reconcile", "verify")
             if stock_only:
                 sequence = ("withdraw", "verify") if interrupt else ("withdraw", "reconcile", "verify")
@@ -126,13 +164,20 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
             original = decided = None
             for name in sequence:
                 with suppressed_moves(root) if stock_only and name == "verify" else nullcontext():
-                    phase(root, name, True, save, deposit, capacitor, interrupt, stop_after_claim, stop_after_write, cancel_click, full, interfere, frames=stock_only)
+                    phase(root, name, duo=True, save=save, deposit=deposit, slot=slot,
+                          interrupt=interrupt, stop_after_claim=stop_after_claim,
+                          stop_after_write=stop_after_write, cancel_click=cancel_click,
+                          full=full, interfere=interfere, frames=stock_only)
                 # Observe the stopped server only. Never supply recovery inputs to a later boot.
                 if name == "withdraw":
                     original = intent.read_bytes()
                     if len(original) != 85 or claim.exists():
                         raise RuntimeError("Expected a pending server receipt")
                 elif name in ("reconcile", "verify"):
+                    with (root / (name + ".log")).open(errors="replace") as lines:
+                        check_recovery(lines, name, save, deposit, slot, cancelled=cancel_click,
+                                       interrupted=interrupt, stopped_claim=stop_after_claim,
+                                       stopped_write=stop_after_write, conflict=interfere)
                     image = intent.read_bytes()
                     if interrupt:
                         if image != original or claim.exists():
@@ -176,6 +221,7 @@ if __name__ == "__main__":
     parser.add_argument("--deposit", action="store_true")
     parser.add_argument("--capacitor", action="store_true")
     parser.add_argument("--stock-only", action="store_true")
+    parser.add_argument("--stock-slot", type=int, choices=(1, 8))
     parser.add_argument("--full", action="store_true")
     stop = parser.add_mutually_exclusive_group()
     stop.add_argument("--interfere", action="store_true")
@@ -184,6 +230,8 @@ if __name__ == "__main__":
     stop.add_argument("--stop-after-claim", action="store_true")
     stop.add_argument("--stop-after-write", action="store_true")
     args = parser.parse_args()
+    if args.stock_slot is not None and not args.stock_only:
+        parser.error("--stock-slot needs --stock-only")
     if args.full and not args.stock_only:
         parser.error("--full needs --stock-only")
     if (args.interfere or args.stop_after_claim or args.stop_after_write) and (args.interrupt or not args.stock_only or args.save == "both"):
@@ -198,4 +246,4 @@ if __name__ == "__main__":
         parser.error("capacitor requires the full fixture")
     if not args.duo and args.save != "both":
         parser.error("--save requires --duo")
-    run(args.seed, args.plugin, args.classpath, args.duo, args.save, args.deposit, args.capacitor, args.stock_only, args.interrupt, args.stop_after_claim, args.stop_after_write, args.cancel_click, args.full, args.interfere)
+    run(**vars(args))

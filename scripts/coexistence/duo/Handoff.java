@@ -32,8 +32,8 @@ final class Handoff implements Listener {
     private final Path directory;
     private CoexistenceTransferJournal journal;
     private UUID operation;
-    private final boolean deposit = Boolean.getBoolean("sw.deposit");
-    private final int slot = Boolean.getBoolean("sw.capacitor") ? 8 : 1;
+    private boolean deposit;
+    private int slot = -1;
     private static final UUID PEER = UUID.fromString("ac53b321-a9f5-30cf-9f68-c560fbbfc429");
     private boolean restoredDecision, settled;
     private Player peer;
@@ -53,6 +53,11 @@ final class Handoff implements Listener {
         this.stockOnly = stockOnly;
         if ("verify".equals(System.getProperty("sw.fixture")) || "reconcile".equals(System.getProperty("sw.fixture")))
             reserve();
+        else if ("withdraw".equals(System.getProperty("sw.fixture"))) {
+            deposit = Boolean.getBoolean("sw.deposit");
+            slot = Integer.getInteger("sw.slot", -1);
+            require(slot == 1 || slot == 8, "unsupported slot");
+        }
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
@@ -76,13 +81,28 @@ final class Handoff implements Listener {
         });
     }
 
-    void restore(Runnable ready) {
+    int slot() {
+        require(slot == 1 || slot == 8, "route unresolved");
+        return slot;
+    }
+
+    void restore(Player player, Runnable ready) {
         require(guard != null && journal == null, "unexpected restore");
+        require(System.getProperty("sw.deposit") == null && System.getProperty("sw.slot") == null
+                && System.getProperty("sw.save") == null && System.getProperty("sw.capacitor") == null, "route hint");
         storage(() -> CoexistenceTransferJournal.open(directory, owner), saved -> {
             journal = saved;
             restoredDecision = saved.decided();
             operation = saved.operation();
             expected = saved.commitment();
+            deposit = saved.deposit();
+            peer = player;
+            var d = tile();
+            require(d.getInventory().getViewers().isEmpty(), "active viewer");
+            slot = saved.resolveSlot(read(d, 1), read(d, 8))
+                    .orElseThrow(() -> new AssertionError("Handoff quarantined: unmatched route"));
+            plugin.getLogger().info("HANDOFF restored slot=" + slot + " deposit=" + deposit
+                    + " state=" + inspect(player));
             ready.run();
         });
     }
@@ -199,17 +219,21 @@ final class Handoff implements Listener {
     }
 
     private CoexistenceTransfer read(Dispenser tile) {
+        return read(tile, slot());
+    }
+
+    private CoexistenceTransfer read(Dispenser tile, int candidateSlot) {
         var arrival = stockOnly ? "local-stock-only" :
                 peer.getPersistentDataContainer().get(ARRIVAL, PersistentDataType.STRING);
         var route = new CoexistenceTransfer.Route(operation, tile.getWorld().getUID(), tile.getX(), tile.getY(),
-                tile.getZ(), slot, peer.getUniqueId(), 7, arrival, deposit);
+                tile.getZ(), candidateSlot, peer.getUniqueId(), 7, arrival, deposit);
         var bag = peer.getInventory().getContents();
         var chest = peer.getEnderChest().getContents();
         var profile = Arrays.copyOf(bag, bag.length + chest.length);
         profile[7] = null;
         System.arraycopy(chest, 0, profile, bag.length, chest.length);
         var contents = tile.getInventory().getContents();
-        contents[slot] = null;
+        contents[candidateSlot] = null;
         return new CoexistenceTransfer(route, tile.getPersistentDataContainer().get(ESCROW, PersistentDataType.BYTE_ARRAY),
                 ItemStack.serializeItemsAsBytes(profile), ItemStack.serializeItemsAsBytes(contents));
     }
@@ -284,21 +308,6 @@ final class Handoff implements Listener {
         return journal.allow(observe());
     }
 
-    // Assert the actual cut separately. Recovery must never consult the requested save mode.
-    void requireCut(Player player, boolean verifying) {
-        if (stockOnly && Boolean.getBoolean("sw.cancelClick")) {
-            require(inspect(player) == Result.UNCHANGED, "cancelled exchange moved stock");
-            return;
-        }
-        Result required = switch (System.getProperty("sw.save")) {
-            case "player" -> verifying ? Result.COMMITTED : deposit ? Result.RETURN_ESCROW : Result.CLEAR_STALE_SLOT;
-            case "world" -> verifying ? Result.UNCHANGED : deposit ? Result.CLEAR_STALE_SLOT : Result.RETURN_ESCROW;
-            case "both" -> Result.COMMITTED;
-            default -> throw new AssertionError("unknown cut");
-        };
-        require(inspect(player) == required, "unexpected save cut");
-    }
-
     void recover(Player player, Consumer<Boolean> done) {
         recover(player, done, () -> {}, () -> { throw new AssertionError("Handoff quarantined: stale claim"); });
     }
@@ -361,6 +370,8 @@ final class Handoff implements Listener {
         // A claim proves exclusive authority, not persistence of a correction.
         // Keep the player isolated until a subsequent boot sees the aligned result.
         settled = restoredDecision;
-        return (result == Result.COMMITTED) != deposit;
+        boolean held = (result == Result.COMMITTED) != deposit;
+        plugin.getLogger().info("HANDOFF settled held=" + held);
+        return held;
     }
 }

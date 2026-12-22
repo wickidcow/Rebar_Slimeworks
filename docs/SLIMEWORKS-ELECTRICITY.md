@@ -612,3 +612,11 @@ A dispenser lock alone cannot prevent spending stock that reappeared in the play
 The [lab adapter](../scripts/coexistence/duo/Handoff.java) reserves the peer by UUID with the dispenser before the recovery login. It keeps that reservation through the first correction. Only a later boot validating the aligned pair against a previous durable decision releases the player. The dispenser remains reserved for the rest of the test. These checks run on events without polling storage or retaining a player session in the guard.
 
 The [connected frame test](coexistence.md#item-frame-use-before-reconciliation) covers a specific path for spending a stale copy. It does not certify other plugins' inventory writes, player death, arbitrary entity behavior or live deployment. Enrollment remains confined to the disposable fixture.
+
+### Identifying a transfer after restart
+
+The [journal](../src/main/java/com/wickidcow/slimeworks/CoexistenceTransferJournal.java) already stores the operation, direction and a commitment covering the player, world, block, both slot indices, arrival marker, escrow and surrounding inventories. The lab previously supplied the direction and slot again on restart. It now reads the direction from the intent and tests exactly two candidates, output slot 1 and hardware slot 8, on the owning thread. Only the matching candidate can identify the route. Both views must be present with the required indices, operation and direction. This keeps the original receipt format.
+
+The [adapter](../scripts/coexistence/duo/Handoff.java) still reserves a known player and site before login. It checks the loaded dispenser and player availability before constructing the candidates. It never searches chunks or disk for matching items. A missing or ambiguous match leaves both reservations in place before any claim. Identifying the slot confers no credit. The stamps, actual slots, durable decision and one-use correction checks still govern settlement.
+
+The [controller](../scripts/coexistence/run.py) supplies the save order only for fault injection on the exchange boot. It compares the recovery evidence after each child exits. See [the connected route trials](coexistence.md#recovering-the-transfer-slot-from-the-receipt) for coverage and limitations.

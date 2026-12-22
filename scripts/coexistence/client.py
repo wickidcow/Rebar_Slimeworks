@@ -45,7 +45,7 @@ def play(sock):
     send(0, varint(777) + string(HOST) + struct.pack(">H", PORT) + varint(2))
     frames = sys.argv[-1] == "--frames"
     role = sys.argv[2:-1] if frames else sys.argv[2:]
-    peer = role in (["peer"], ["cap"])
+    peer = role in (["peer"], ["cap"], ["slot8"])
     send(0, string(PEER if peer else PLAYER) + (PEER_ID if peer else PLAYER_ID).bytes)
     state = "login"
     opened = None

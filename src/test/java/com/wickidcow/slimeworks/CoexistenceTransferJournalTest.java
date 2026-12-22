@@ -49,6 +49,65 @@ class CoexistenceTransferJournalTest {
     private Path intent() { return folder.resolve("transfer.intent"); }
     private Path claim() { return folder.resolve("transfer.claim"); }
 
+    private record Site(UUID operation, UUID world, UUID player) {
+        CoexistenceTransfer view(int slot, boolean deposit, String arrival) {
+            var route = new Route(operation, world, 15, 108, 8, slot, player, 7, arrival, deposit);
+            // Both target slots look empty. Only the slot bound by the intent can match.
+            return new CoexistenceTransfer(route, new byte[]{8, 11}, new byte[]{1}, new byte[]{2});
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void identifiesEitherSlotFromTheIntentEvenWhenBothOwnersAreEmpty(boolean deposit) throws Exception {
+        for (int slot : new int[]{1, 8}) {
+            var site = new Site(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+            var root = Files.createDirectory(folder.resolve("slot-" + slot));
+            worker(() -> CoexistenceTransferJournal.prepare(root, owner, site.view(slot, deposit, "dedicated")));
+            var saved = worker(() -> CoexistenceTransferJournal.open(root, owner));
+            assertEquals(deposit, saved.deposit());
+            var first = site.view(1, saved.deposit(), "dedicated");
+            var last = site.view(8, saved.deposit(), "dedicated");
+            assertEquals(slot, saved.resolveSlot(first, last).orElseThrow());
+            assertFalse(saved.decided());
+            assertFalse(Files.exists(root.resolve("transfer.claim")));
+            var current = slot == 1 ? first : last;
+            assertEquals(RETURN_ESCROW, current.review(saved.commitment(),
+                    current.stamp(true, deposit), null, current.stamp(false, !deposit), null));
+            worker(() -> saved.claim(RETURN_ESCROW));
+            var decided = worker(() -> CoexistenceTransferJournal.open(root, owner));
+            assertEquals(slot, decided.resolveSlot(first, last).orElseThrow());
+            assertEquals(QUARANTINE, decided.allow(RETURN_ESCROW));
+            assertEquals(QUARANTINE, consume(decided, current, RETURN_ESCROW));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectsIncompleteOrUnrelatedViewsWithoutSpendingTheIntent(boolean deposit) throws Exception {
+        var site = new Site(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        var first = site.view(1, deposit, "dedicated");
+        var last = site.view(8, deposit, "dedicated");
+        var saved = worker(() -> CoexistenceTransferJournal.prepare(folder, owner, first));
+        byte[] original = Files.readAllBytes(intent());
+        assertTrue(worker(() -> saved.resolveSlot(first, last)).isEmpty());
+        assertTrue(saved.resolveSlot(first, null).isEmpty());
+        assertTrue(saved.resolveSlot(null, last).isEmpty());
+        assertTrue(saved.resolveSlot(last, first).isEmpty());
+        assertTrue(saved.resolveSlot(first, first).isEmpty());
+        var unrelated = new Site(UUID.randomUUID(), site.world(), site.player());
+        assertTrue(saved.resolveSlot(first, unrelated.view(8, deposit, "dedicated")).isEmpty());
+        assertTrue(saved.resolveSlot(first, site.view(8, !deposit, "dedicated")).isEmpty());
+        assertTrue(saved.resolveSlot(site.view(1, deposit, "other profile"), last).isEmpty());
+        var moved = new Site(site.operation(), UUID.randomUUID(), site.player());
+        assertTrue(saved.resolveSlot(moved.view(1, deposit, "dedicated"), moved.view(8, deposit, "dedicated")).isEmpty());
+        var stranger = new Site(site.operation(), site.world(), UUID.randomUUID());
+        assertTrue(saved.resolveSlot(stranger.view(1, deposit, "dedicated"), last).isEmpty());
+        assertTrue(saved.resolveSlot(first, site.view(6, deposit, "dedicated")).isEmpty());
+        assertArrayEquals(original, Files.readAllBytes(intent()));
+        assertFalse(Files.exists(claim()));
+    }
+
     @Test
     void diskOperationsRejectTheOwnerThread() throws Exception {
         assertThrows(IllegalStateException.class, this::prepare);

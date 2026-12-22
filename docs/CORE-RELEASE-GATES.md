@@ -179,3 +179,9 @@ Java 25 compiled the plugin and both two-client adapters. All 658 JUnit tests pa
 The [two-client frame regression](coexistence.md#item-frame-use-before-reconciliation) reproduced a glass transfer out of a pending inventory on the previous guard. The updated guard preserved the peer inventory on all 19 recovery boots while the other client successfully used its own frame. Six ordinary transfers conserved eight glass across both restarts. Three quarantines and one cancelled transfer are separate controls.
 
 All 658 JUnit tests passed. Python passed 26 tests with two optional pack checks skipped. Java 25 compiled the stock and full two-client adapters. Only the isolated stock fixture ran on Paper. An isolated Multiverse and Legacy test seed was unavailable. The post-discharge and capacitor cases, profile isolation, actual claims and sustained MSPT/TPS remain required. No live registration, staff deployment or publication.
+
+### Transfer recovery without startup hints, December 21, 2026
+
+The [connected route tests](coexistence.md#recovering-the-transfer-slot-from-the-receipt) restored the expected transfer slot and direction on 33 recovery boots without passing the requested save order or route into the recovery JVM. Twelve ordinary exchanges conserved eight glass after two restarts. One veto preserved ownership and four interrupted or conflicting transfers remained quarantined.
+
+Java 25 compiled both adapters. All 662 JUnit tests passed. Python passed 29 tests and skipped two optional pack checks. Slot 8 held ordinary glass for this test. The full isolated Multiverse and Legacy seed was unavailable. The original powered discharge, actual capacitor transfers, profile isolation, claims and representative sustained MSPT/TPS still require full-candidate testing. No staff deployment or publication.

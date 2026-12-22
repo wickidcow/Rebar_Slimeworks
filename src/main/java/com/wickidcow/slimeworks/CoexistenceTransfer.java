@@ -29,6 +29,7 @@ public final class CoexistenceTransfer {
 
     private final UUID player;
     private final int hotbar;
+    private final int slot;
     private final boolean deposit;
     private final UUID operation;
     private final String commitment;
@@ -41,6 +42,7 @@ public final class CoexistenceTransfer {
         escrow = stack.clone();
         player = route.player;
         hotbar = route.hotbar;
+        slot = route.slot;
         deposit = route.deposit;
         operation = route.operation;
         try {
@@ -68,6 +70,7 @@ public final class CoexistenceTransfer {
     }
 
     UUID operation() { return operation; }
+    int slot() { return slot; }
     boolean deposit() { return deposit; }
     public String commitment() { return commitment; }
 

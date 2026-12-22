@@ -1,4 +1,4 @@
-"""Check the isolated frame challenge without opening any connections."""
+"""Check the isolated protocol client and stopped-server evidence without a connection."""
 import io
 import struct
 import sys
@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from coexistence import client
+from coexistence import client, run
 
 
 def packet(code, payload=b""):
@@ -35,7 +35,7 @@ class FrameClientTests(unittest.TestCase):
                 packet(54, b"\x00\x07"), packet(26, b"\xac\x02\x00\x00\x00")])
 
     def test_non_stock_clients_ignore_the_probe(self):
-        for args in ([], ["peer"], ["cap"]):
+        for args in ([], ["peer"], ["cap"], ["slot8"]):
             self.assertEqual(self.exchange(args, cue(b"sw-frame-7")), self.exchange(args, b""))
 
     def test_malformed_cues_do_not_spend_the_attempt(self):
@@ -45,3 +45,32 @@ class FrameClientTests(unittest.TestCase):
         self.assertEqual(self.exchange(args, invalid), self.exchange(args, b""))
         valid = cue(b"sw-frame-8")
         self.assertEqual(self.exchange(args, invalid + valid), self.exchange(args, valid))
+
+    def test_stock_slot_eight_keeps_the_peer_identity_and_hotbar(self):
+        incoming = packet(60, bytes([4])) + packet(18, bytes([4, 2, 45]))
+        for role, slot in (("peer", 1), ("slot8", 8), ("cap", 8)):
+            sent = self.exchange([role], incoming)
+            self.assertIn(client.string(client.PEER), sent[1])
+            self.assertEqual(sent[4:], [packet(18, bytes([4, 2, 0, slot, 7, 2, 0, 0]))])
+
+
+class RecoveryEvidenceTests(unittest.TestCase):
+    def test_zero_split_requires_correct_direction_slot_and_actual_settlement(self):
+        lines = ["[WorkshopCheck] HANDOFF restored slot=8 deposit=true state=RETURN_ESCROW",
+                 "[WorkshopCheck] HANDOFF settled held=false"]
+        run.check_recovery(lines, "reconcile", "player", True, 8)
+        for save, deposit, slot in (("player", False, 8), ("world", True, 8), ("player", True, 1)):
+            with self.assertRaises(RuntimeError):
+                run.check_recovery(lines, "reconcile", save, deposit, slot)
+        for bad in (lines[:1], lines * 2, lines[::-1], [lines[0], lines[1].replace("false", "true")]):
+            with self.assertRaises(RuntimeError):
+                run.check_recovery(bad, "reconcile", "player", True, 8)
+
+    def test_quarantine_requires_exact_unsettled_counts(self):
+        lines = ["[WorkshopCheck] HANDOFF restored slot=1 deposit=false state=QUARANTINE",
+                 "[WorkshopCheck] STOCK quarantine held=true tray=true"]
+        run.check_recovery(lines, "verify", "player", False, 1, stopped_write=True)
+        with self.assertRaises(RuntimeError):
+            run.check_recovery(lines, "verify", "world", False, 1, stopped_write=True)
+        with self.assertRaises(RuntimeError):
+            run.check_recovery(lines, "verify", "player", False, 1)

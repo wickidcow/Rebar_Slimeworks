@@ -341,3 +341,19 @@ After adding [player custody](SLIMEWORKS-ELECTRICITY.md#player-custody-during-a-
 These ten trials used 29 boots and 19 forced stops. The guard denied all 19 peer interactions, including 13 with eight glass and six with an empty slot. Every peer frame stayed empty, every peer inventory matched its original bytes and every observer moved one stone into the control frame. The six ordinary trials and the veto restored ender chest access after validation on the final boot. The three quarantines remain unresolved. The hopper controls also passed with 456 denied searches in each direction.
 
 This demonstrates item frame protection in the stock fixture. It does not exercise real claim plugins, arbitrary entity interactions, death, powered-machine output, capacitor transfers, cross-world profile isolation or sustained server load.
+
+### Recovering the transfer slot from the receipt
+
+December 21, 2026. Ran the [two-client route tests](../scripts/coexistence/README.md#recover-the-slot-without-a-startup-hint) on disposable Paper 26.3 build 273, Java 25.0.5.1 and two protocol 777 clients. Previously the runner supplied the direction and slot again after restart and the fixture used the requested save order to check the cut before recovery. The recovery JVM now rejects those properties. The controller checks the reported state and owner after shutdown. The server uses the original [receipt and physical images](SLIMEWORKS-ELECTRICITY.md#identifying-a-transfer-after-restart).
+
+We ran six ordinary exchanges with the other storage slots full and glass in slot 1, then the same six with otherwise empty storage and glass in slot 8. Both sets produced these counts, shown as **peer / dispenser**.
+
+| Saved after click | Withdrawal, first → second restart | Deposit, first → second restart |
+| --- | --- | --- |
+| Player only | 8 / 8 → 8 / 0 | 0 / 0 → 0 / 8 |
+| World only | 0 / 0 → 0 / 8 | 8 / 8 → 8 / 0 |
+| Both | 8 / 0 → 8 / 0 | 0 / 8 → 0 / 8 |
+
+All 12 ordinary trials ended with exactly eight glass. In the two empty slot 8 splits the dispenser had no visible items anywhere on the first restart. Recovery returned escrow to slot 8 without changing the peer inventory. Five further trials used slot 8 with full surrounding storage. A cancelled deposit preserved the original owner. Missing confirmation, a competing write, a crash after claiming and a crash after correcting before the world save each left the transfer quarantined.
+
+The 17 trials covered 50 boots and 33 forced stops. All 33 recovery boots identified the expected direction and slot, denied the peer's item frame interaction and let the observer place one stone. The guard denied 792 hopper searches in each direction. These results cover ordinary glass only. The reserved peer, hotbar and dispenser remain fixed in advance. Discovery of arbitrary sites, real capacitor transfers, machine operation, claims, cross-world profiles and sustained load remain unqualified.

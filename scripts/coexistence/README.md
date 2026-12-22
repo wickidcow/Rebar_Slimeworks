@@ -131,3 +131,24 @@ python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock
 ```
 
 The controller enables the client frame probe only on stock recovery boots. The full machine and profile harness does not inject frames into its worlds.
+
+### Recover the slot without a startup hint
+
+Only the exchange boot receives the requested save order, dispenser slot and direction. A recovery boot rejects those JVM properties. It checks the saved intent against the two eligible slot images at the reserved site. The controller checks the reported slot, direction, initial state and final owner after the child stops. Missing, duplicate or unexpected evidence fails the trial.
+
+Exercise both slot indices with ordinary glass. The second set deliberately leaves every other slot empty. A world-only withdrawal or a player-only deposit then leaves no glass on either side on the first restart, so visible items cannot identify the slot.
+
+```sh
+for save in player world both; do
+    for direction in withdraw deposit; do
+        set -- "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save "$save"
+        if [ "$direction" = deposit ]; then set -- "$@" --deposit; fi
+        python3 -B scripts/coexistence/run.py "$@" --stock-slot 1 --full
+        python3 -B scripts/coexistence/run.py "$@" --stock-slot 8
+    done
+done
+```
+
+Expect `HANDOFF restored` on both restarts and one `RECOVER PASS` per ordinary trial. Compare the first and final counts with the [save-order table](../../docs/coexistence.md#full-storage-and-competing-writes). For negative controls, repeat the four item frame controls above with `--stock-slot 8 --full` and also test `--save player --deposit --stop-after-claim` with the same options.
+
+Slot 8 here contains ordinary glass when occupied. The separate `--capacitor` mode still requires the full fixture and a real discharged capacitor. Do not use a stock result to qualify it.

@@ -31,7 +31,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
     private Object generators;
     private Handoff handoff;
     private boolean held;
-    private final boolean capacitor = Boolean.getBoolean("sw.capacitor");
+    private boolean capacitor;
     private java.lang.reflect.Method toggle;
 
     @Override public void onEnable() {
@@ -40,6 +40,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
                 && !Bukkit.getOnlineMode() && Bukkit.hasWhitelist(), "fixture only");
         Bukkit.getPluginManager().registerEvents(this, this);
         handoff = new Handoff(this, false);
+        if (phase.equals("withdraw")) capacitor = handoff.slot() == 8;
     }
 
     private void later(int ticks, Runnable job) {
@@ -112,8 +113,8 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
             return;
         }
         if (reviewing()) {
-            handoff.restore(() -> {
-                handoff.requireCut(users[1], phase.equals("verify"));
+            handoff.restore(users[1], () -> {
+                capacitor = handoff.slot() == 8;
                 handoff.recover(users[1], result -> {
                     held = result;
                     continueStart();
@@ -126,8 +127,6 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
 
     private void continueStart() {
         if (reviewing()) {
-            check(held == (!"world".equals(System.getProperty("sw.save")) != Boolean.getBoolean("sw.deposit")),
-                    "wrong persisted owner");
             int bag = count(users[1].getInventory(), Material.GLASS);
             int tray = count(inventory(15,108,8), Material.GLASS);
             getLogger().info("Recovered glass player=" + bag + " dispenser=" + tray);
