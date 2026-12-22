@@ -28,6 +28,7 @@ public final class CoexistenceTransfer {
     }
 
     private final boolean deposit;
+    private final UUID operation;
     private final String commitment;
     private final byte[] escrow;
 
@@ -37,6 +38,7 @@ public final class CoexistenceTransfer {
             throw new IllegalArgumentException("Invalid escrow");
         escrow = stack.clone();
         deposit = route.deposit;
+        operation = route.operation;
         try {
             var digest = MessageDigest.getInstance("SHA-256");
             for (var id : new UUID[]{route.operation, route.world, route.player})
@@ -61,6 +63,8 @@ public final class CoexistenceTransfer {
         digest.update(data);
     }
 
+    UUID operation() { return operation; }
+    boolean deposit() { return deposit; }
     public String commitment() { return commitment; }
 
     public String stamp(boolean player, boolean after) {

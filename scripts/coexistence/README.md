@@ -56,12 +56,13 @@ Each command uses a fresh copy. Run one at a time and capture stdout. The two ex
 
 1. Two clients join the control world and cross into the lab. Bukkit supplies per-player markers. The fixture uses the plugin's internal toggle with the connected players to arm 32 networks across x=15/16. Each has a generator, 19 cable blocks and four furnace endpoints. The second player tries to stop the first player's network. The fixture measures Paper tick durations for 480 ticks with 512 hoppers and idle networks, then 960 ticks with the same hoppers and active networks. It verifies fuel, input, output, scheduling fairness and the one-batch-per-tick ceiling, then flushes and terminates the process.
 2. On three more boots both clients open a separate partially discharged generator. The first tries a number-key swap on the capacitor and the second tries the same on the glass. Require both denials, unchanged stock and distinct player markers. Save only players, only the world and then both, killing the child after each save. Recheck inventory on the following boot.
-3. On the fifth boot the clients leave and return. The peer runs the remaining 30 SW-EU through the furnace. The fixture checkpoints eight glass in slot 1 and a depleted capacitor in slot 8. For a deposit, the fixture first puts the selected stack in the empty peer hotbar slot instead. The peer uses a real number-key packet. Require a successful swap with the selected stack in only one location. The controller retains a commitment independently of Paper. The selected save mode controls which owner is saved after this swap.
-4. The last boot checks the two receipts and inventory images before any settlement. With player-only or joint persistence, require the new ownership. With world-only persistence, require the original ownership. Require exactly eight glass and the original empty capacitor. Recheck the other machines and both profiles including armor, offhands and ender chests after another round trip.
+3. On the fifth boot the clients leave and return. The peer runs the remaining 30 SW-EU through the furnace. The fixture checkpoints eight glass in slot 1 and a depleted capacitor in slot 8. For a deposit, the fixture first puts the selected stack in the empty peer hotbar slot instead. The peer uses a real number-key packet. Require a successful swap with the selected stack in only one location. Before the menu opens, the server stores an independent intent in the fixture plugin directory. The controller never passes the operation UUID or digest back to the server. The selected save mode controls which owner is saved after this swap.
+4. The sixth boot checks the server intent, both ownership stamps and both inventory images before claiming a decision. With player-only or joint persistence, require the new ownership. With world-only persistence, require the original ownership. Require exactly eight glass and the original empty capacitor. Save the world alone and kill the child again.
+5. The seventh boot must find the same durable decision with inventory images already in agreement. Recheck the other machines and both profiles including armor, offhands and ender chests after another round trip.
 
 ## Isolated ordinary stock regression
 
-This shorter path uses the same controller, two protocol clients, receipt comparison and dispenser adapter. Use a **different fresh seed** containing only Paper, its local dependencies, the lab server properties above with flat terrain, the two-client whitelist and the accepted lab EULA. No existing worlds, profiles or plugins. Use an empty plugins directory. The classpath needs the Paper API and dependencies. The controller compiles the ownership class directly from this checkout. The dash occupies the unused plugin argument.
+This shorter path uses the same controller, two protocol clients, receipt comparison and dispenser adapter. Use a **different fresh seed** containing only Paper, its local dependencies, the lab server properties above with flat terrain, the two-client whitelist and the accepted lab EULA. No existing worlds, profiles or plugins. Use an empty plugins directory. The classpath needs the Paper API and dependencies. The controller compiles the ownership and journal classes directly from this checkout. The dash occupies the unused plugin argument.
 
 ```sh
 for save in player world both; do
@@ -74,4 +75,15 @@ There are three boots and two abrupt stops per run. The first exercises an actua
 
 For the negative control add `--interrupt`. Stop before the fixture confirms the vanilla swap. The next boot must print `QUARANTINE PASS`, refuse both opens and preserve the conflicting images without settlement. This is a two-boot test of refusal only. Never count a quarantine as a recovered transfer.
 
-The fixture uses forced checkpoints only for fault injection in the disposable copy. The receipt comparison does no disk I/O. This path does not load Slimeworks gameplay, Rebar, Legacy or Multiverse. It cannot qualify a machine, profile switch, charged capacitor or staff deployment.
+To stop after the server claims a correction but before it writes the dispenser, use the following separate trials.
+
+```sh
+for save in player world; do
+    python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save "$save" --stop-after-claim
+    python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save "$save" --stop-after-claim --deposit
+done
+```
+
+These three-boot controls must print `QUARANTINE PASS`. The previous claim prevents a second attempt even when both stamps describe a plausible split. The controller checks the stopped server's files after each cut. An interrupted swap must retain the original intent alone. A decided transfer must retain both matching records unchanged across the final restart.
+
+The fixture uses forced checkpoints only for fault injection in the disposable copy. Journal I/O runs on a worker. Receipt comparison uses only in-memory data. This path does not load Slimeworks gameplay, Rebar, Legacy or Multiverse. It cannot qualify a machine, profile switch, charged capacitor or staff deployment.

@@ -1,24 +1,21 @@
 """Run against a temporary copy of a prepared disposable, isolated Paper fixture."""
 import argparse
 import json
-import os
-import re
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
-import uuid
 
 from client import HOST, PORT, PLAYER, PLAYER_ID, PEER, PEER_ID
 
 HERE = Path(__file__).resolve().parent
 
 
-def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, interrupt=False):
+def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, interrupt=False, stop_after_claim=False):
     target = "RECOVER PASS" if name == "verify" else "CRASH-LAB " + name
-    if interrupt and name == "verify":
+    if (interrupt or stop_after_claim) and name == "verify":
         target = "QUARANTINE PASS"
     log = root / (name + ".log")
     client = peer = None
@@ -26,11 +23,8 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
     with log.open("wb") as output:
         options = []
         if duo:
-            options = [f"-Dsw.operation={(root.parent / 'operation').read_text()}", f"-Dsw.deposit={str(deposit).lower()}",
-                       f"-Dsw.capacitor={str(capacitor).lower()}", f"-Dsw.interrupt={str(interrupt).lower()}"]
-            receipt = root.parent / "checkpoint"
-            if name in ("reconcile", "verify"):
-                options.append("-Dsw.commitment=" + receipt.read_text())
+            options = [f"-Dsw.deposit={str(deposit).lower()}", f"-Dsw.capacitor={str(capacitor).lower()}",
+                       f"-Dsw.interrupt={str(interrupt).lower()}", f"-Dsw.stopAfterClaim={str(stop_after_claim).lower()}"]
         server = subprocess.Popen(["java", "-XX:ActiveProcessorCount=3", "-Xmx1500M",
                                    "-Dsw.fixture=" + name, "-Dsw.save=" + save, "-Dterminal.jline=false",
                                    "-Dterminal.ansi=false", *options, "-jar", "paper.jar", "nogui"],
@@ -47,14 +41,6 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
                         time.sleep(0.025)
                         continue
                     line, pending = pending.rstrip(), ""
-                    if duo and name == "withdraw" and "[WorkshopCheck] HANDOFF " in line:
-                        token = line.split("[WorkshopCheck] HANDOFF ", 1)[1]
-                        if not re.fullmatch("sw1-[0-9a-f]{64}", token):
-                            raise RuntimeError("invalid handoff commitment")
-                        with receipt.open("x") as output_file:
-                            output_file.write(token)
-                            output_file.flush()
-                            os.fsync(output_file.fileno())
                     if "Done (" in line and client is None:
                         client = subprocess.Popen([sys.executable, HERE / "client.py", name])
                         if duo:
@@ -86,7 +72,7 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
                     child.wait()
 
 
-def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacitor=False, stock_only=False, interrupt=False):
+def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacitor=False, stock_only=False, interrupt=False, stop_after_claim=False):
     expected = {"server-ip": HOST, "server-port": str(PORT), "white-list": "true",
                 "online-mode": "false", "network-compression-threshold": "-1", "level-name": "slimeworks"}
     properties = dict(line.split("=", 1) for line in (seed / "server.properties").read_text().splitlines()
@@ -106,7 +92,6 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
         classes.mkdir()
         sources = [HERE / "WorkshopCheck.java"]
         if duo:
-            (root.parent / "operation").write_text(str(uuid.uuid4()))
             sources = [HERE / "duo" / "WorkshopCheck.java", HERE / "duo" / "Handoff.java"]
         if stock_only:
             (root / "plugins").mkdir(exist_ok=True)
@@ -115,18 +100,37 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
             (classes / "paper-plugin.yml").write_text(
                 "name: WorkshopCheck\nmain: check.StockCheck\napi-version: '26.3'\nversion: '1'\n")
             sources[0] = HERE / "duo" / "StockCheck.java"
-            sources.append(HERE.parents[1] / "src/main/java/com/wickidcow/slimeworks/CoexistenceTransfer.java")
+            package = HERE.parents[1] / "src/main/java/com/wickidcow/slimeworks"
+            sources.extend([package / "CoexistenceTransfer.java", package / "CoexistenceTransferJournal.java"])
         else:
             shutil.copy2(HERE / "paper-plugin.yml", classes)
             shutil.copy2(plugin, root / "plugins/Slimeworks.jar")
         subprocess.run(["javac", "-proc:none", "-cp", classpath, "-d", classes, *sources], check=True)
         subprocess.run(["jar", "cf", root / "plugins/WorkshopCheck.jar", "-C", classes, "."], check=True)
         if duo:
-            sequence = ("load", "player", "world", "flush", "withdraw", "verify")
+            sequence = ("load", "player", "world", "flush", "withdraw", "reconcile", "verify")
             if stock_only:
                 sequence = ("withdraw", "verify") if interrupt else ("withdraw", "reconcile", "verify")
+            folder = root / "plugins" / "WorkshopCheck"
+            intent, claim = folder / "transfer.intent", folder / "transfer.claim"
+            original = decided = None
             for name in sequence:
-                phase(root, name, True, save, deposit, capacitor, interrupt)
+                phase(root, name, True, save, deposit, capacitor, interrupt, stop_after_claim)
+                # Observe the stopped server only. Never supply recovery inputs to a later boot.
+                if name == "withdraw":
+                    original = intent.read_bytes()
+                    if len(original) != 85 or claim.exists():
+                        raise RuntimeError("Expected a pending server receipt")
+                elif name in ("reconcile", "verify"):
+                    image = intent.read_bytes()
+                    if interrupt:
+                        if image != original or claim.exists():
+                            raise RuntimeError("Unconfirmed transfer consumed authority")
+                    elif (len(image) != 118 or not image.startswith(original) or claim.read_bytes() != image
+                          or (decided is not None and image != decided)):
+                        raise RuntimeError("Missing or changed transfer decision")
+                    else:
+                        decided = image
             return
         for name in ("machine", "player", "world", "flush", "travel", "reverse", "verify"):
             if name != "world":
@@ -156,7 +160,10 @@ if __name__ == "__main__":
     parser.add_argument("--capacitor", action="store_true")
     parser.add_argument("--stock-only", action="store_true")
     parser.add_argument("--interrupt", action="store_true")
+    parser.add_argument("--stop-after-claim", action="store_true")
     args = parser.parse_args()
+    if args.stop_after_claim and (args.interrupt or not args.stock_only or args.save == "both"):
+        parser.error("--stop-after-claim requires an independent --stock-only save without --interrupt")
     if args.interrupt and not args.stock_only:
         parser.error("--interrupt needs --stock-only")
     if (args.stock_only or args.capacitor or args.deposit) and not args.duo:
@@ -165,4 +172,4 @@ if __name__ == "__main__":
         parser.error("capacitor requires the full fixture")
     if not args.duo and args.save != "both":
         parser.error("--save requires --duo")
-    run(args.seed, args.plugin, args.classpath, args.duo, args.save, args.deposit, args.capacitor, args.stock_only, args.interrupt)
+    run(args.seed, args.plugin, args.classpath, args.duo, args.save, args.deposit, args.capacitor, args.stock_only, args.interrupt, args.stop_after_claim)

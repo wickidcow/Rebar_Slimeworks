@@ -232,7 +232,7 @@ These are short stress samples. The second idle window overlapped another local 
 
 December 21, 2026. **AlbionMC testing remains blocked.** The [ordinary stock regression](../scripts/coexistence/README.md#isolated-ordinary-stock-regression) reproduced the two independent-save failures with real number-key packets. The new [ownership check](SLIMEWORKS-ELECTRICITY.md#independent-save-ownership-in-the-coexistence-lab) resolved confirmed transfers in an isolated lab. The live preview still lacks this custody mechanism.
 
-The final matrix used Java 25, Paper 26.3 build 273 and two simultaneous protocol 777 loopback clients. Each of the twelve runs began with a fresh flat world and fresh players. Six completed swaps used three boots each. Six interrupted swaps used two boots each. Together these exercised 30 boots and 18 forced JVM stops.
+The initial ordinary stock matrix used Java 25, Paper 26.3 build 273 and two simultaneous protocol 777 loopback clients. Each of the twelve runs began with a fresh flat world and fresh players. Six completed swaps used three boots each. Six interrupted swaps used two boots each. Together these exercised 30 boots and 18 forced JVM stops.
 
 The table counts physical glass in the peer hotbar and dispenser. The independent controller commitment, the two ownership stamps and the exact stack bytes determined the decision. The requested save mode was an assertion only. The peer's inventory was never rewritten during recovery. The second player could not open the reserved dispenser and the peer could not open the ender chest while awaiting review.
 
@@ -249,4 +249,20 @@ All six completed swaps retained exactly eight glass after another world save, t
 
 The six interruption controls stopped after the vanilla exchange but before the fixture wrote either confirmation. Both viewers were denied access to the dispenser on restart and the conflicting images stayed untouched. This included both coordinated saves with an apparently correct count. Duplicate or missing stock in these controls remains **unresolved**. Quarantine protects evidence and cannot count as a successful transfer.
 
-The reduced tests used the repository source directly. The full two-client harness compiled, including the new depleted-capacitor and deposit options. This workspace lacked a prepared isolated Multiverse and Legacy seed, so the candidate still needs the full six-boot runs with both inventory groups, real generator output, empty capacitors and charged-stock denials. The fixture assumes a single controlled transfer and a surviving controller. Live custody before login, hostile or external inventory edits, claim plugins, independent power loss and sustained representative MSPT/TPS remain open.
+The reduced tests used the repository source directly. The full two-client harness compiled, including the new depleted-capacitor and deposit options. This workspace lacked a prepared isolated Multiverse and Legacy seed, so the candidate still needs the full runs with both inventory groups, real generator output, empty capacitors and charged-stock denials. That first fixture assumed a single controlled transfer and a surviving controller. Live custody before login, hostile or external inventory edits, claim plugins, independent power loss and sustained representative MSPT/TPS remain open.
+
+### Server receipt restart tests
+
+December 21, 2026. The [single-use server receipt](SLIMEWORKS-ELECTRICITY.md#single-use-server-receipt) replaces the controller-provided operation and commitment. The controller now checks the stopped server's receipt files without supplying them to the next JVM. The test still reserves just one named peer, one dispenser and one whole-stack exchange in a fresh world.
+
+We ran [the ordinary stock commands](../scripts/coexistence/README.md#isolated-ordinary-stock-regression) with two simultaneous protocol 777 clients, Temurin 25.0.5.1 and Paper 26.3 build 273. Each direction used `--duo --stock-only` with `--save player`, `--save world` and `--save both`. The 16 runs used 42 boots and 26 forced JVM stops.
+
+| Stop point | Trials | Evidence after restart |
+| --- | ---: | --- |
+| Confirmed withdrawal or deposit, then a second stop after saving the dispenser | 6 | All six raw and final pairs matched the table above. The first review claimed the decision. The next found the same decision and eight glass total without another correction. |
+| After vanilla moved the items, before confirmation stamps | 6 | Both viewers were denied dispenser access. The intent remained unchanged and no claim appeared, even for joint saves. |
+| After claiming the correction, before changing the dispenser | 4 | Both independent saves in both directions remained quarantined. The saved files matched and neither conflicting image changed. |
+
+A stop after claiming a withdrawal left 8 / 8 with only the player saved and 0 / 0 with only the world saved. Deposits showed the inverse. These four cases establish refusal to replay a claim. **They do not resolve the missing or duplicate stock.** No player profile was restored by the adapter. The world and player saves in these trials inject faults only.
+
+The full seven-boot harness now checks the dispenser after a further world-only save and abrupt stop before the profile round trip. It compiled but did not run here because the isolated Multiverse and Legacy seed was unavailable. The ordinary stock result does not qualify generator output, real depleted capacitors, profile transitions, claim protection, sustained load or live custody. Keep AlbionMC testing on hold.

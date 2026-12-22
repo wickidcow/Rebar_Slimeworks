@@ -2,6 +2,11 @@ package check;
 
 import com.wickidcow.slimeworks.CoexistenceTransfer;
 import com.wickidcow.slimeworks.CoexistenceTransfer.Result;
+import com.wickidcow.slimeworks.CoexistenceTransferJournal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
 import java.util.Arrays;
 import java.util.UUID;
 import org.bukkit.*;
@@ -26,20 +31,45 @@ final class Handoff implements Listener {
     private static final NamespacedKey ARRIVAL = new NamespacedKey("slimeworks", "coexistence_arrival_v1");
     private final JavaPlugin plugin;
     private final boolean stockOnly;
-    private final UUID operation = UUID.fromString(System.getProperty("sw.operation"));
+    private final Thread owner = Thread.currentThread();
+    private final Path directory;
+    private CoexistenceTransferJournal journal;
+    private UUID operation;
     private final boolean deposit = Boolean.getBoolean("sw.deposit");
     private final int slot = Boolean.getBoolean("sw.capacitor") ? 8 : 1;
     private static final UUID PEER = UUID.fromString("ac53b321-a9f5-30cf-9f68-c560fbbfc429");
     private boolean settled;
     private Player peer;
     private boolean locked, accepting, clicked;
-    private String expected = System.getProperty("sw.commitment");
+    private String expected;
 
     Handoff(JavaPlugin plugin, boolean stockOnly) {
         this.plugin = plugin;
+        directory = plugin.getDataFolder().toPath();
         this.stockOnly = stockOnly;
         locked = "verify".equals(System.getProperty("sw.fixture")) || "reconcile".equals(System.getProperty("sw.fixture"));
         Bukkit.getPluginManager().registerEvents(this, plugin);
+    }
+
+    private void storage(Callable<CoexistenceTransferJournal> job, Consumer<CoexistenceTransferJournal> ready) {
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                var result = job.call();
+                Bukkit.getScheduler().runTask(plugin, () -> ready.accept(result));
+            } catch (Exception failure) {
+                plugin.getLogger().severe("Handoff quarantined on worker: " + failure);
+            }
+        });
+    }
+
+    void restore(Runnable ready) {
+        require(locked && journal == null, "unexpected restore");
+        storage(() -> CoexistenceTransferJournal.open(directory, owner), saved -> {
+            journal = saved;
+            operation = saved.operation();
+            expected = saved.commitment();
+            ready.run();
+        });
     }
 
     private static void require(boolean ok, String why) {
@@ -171,6 +201,7 @@ final class Handoff implements Listener {
                 && !d.getPersistentDataContainer().has(ESCROW)
                 && !original.getPersistentDataContainer().has(new NamespacedKey("slimeworks","grid_charge_v1")), "initial stock");
         locked = true;
+        operation = UUID.randomUUID();
         // Set up the inverse trial from the same already produced stack, before the checkpoint.
         if (deposit) {
             source.clear(slot);
@@ -181,8 +212,22 @@ final class Handoff implements Listener {
         expected = transfer.commitment();
         stamp(d, transfer, false);
         require(observe() == Result.UNCHANGED, "before");
-        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush");
-        plugin.getLogger().info("HANDOFF " + expected);
+        storage(() -> {
+            Files.createDirectories(directory);
+            return CoexistenceTransferJournal.prepare(directory, owner, transfer);
+        }, saved -> {
+            journal = saved;
+            require(expected.equals(saved.commitment()) && observe() == Result.UNCHANGED, "preparation changed");
+            // Lab fault injection only. Establish the two pre-swap images independently.
+            peer.saveData();
+            peer.getWorld().save();
+            Bukkit.getScheduler().runTaskLater(plugin, () -> openTransfer(transfer, done), 10);
+        });
+    }
+
+    private void openTransfer(CoexistenceTransfer transfer, Runnable done) {
+        var source = tile().getInventory();
+        require(source.getViewers().isEmpty() && observe() == Result.UNCHANGED, "stale preparation");
         accepting = true;
         peer.openInventory(source);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -207,7 +252,7 @@ final class Handoff implements Listener {
     Result inspect(Player player) {
         peer = player;
         require(locked && tile().getInventory().getViewers().isEmpty(), "observer");
-        return observe();
+        return journal.allow(observe());
     }
 
     // Assert the actual cut separately. Recovery must never consult the requested save mode.
@@ -221,13 +266,29 @@ final class Handoff implements Listener {
         require(inspect(player) == required, "unexpected save cut");
     }
 
-    boolean recover(Player player) {
-        peer = player;
-        var d = tile();
-        require(locked && d.getInventory().getViewers().isEmpty(), "exclusive access");
-        var decision = observe();
-        plugin.getLogger().info("HANDOFF review " + decision);
+    void recover(Player player, Consumer<Boolean> done) {
+        var decision = inspect(player);
         require(decision != Result.QUARANTINE, "conflict");
+        var authority = journal;
+        storage(() -> {
+            if (!authority.decided()) return authority.claim(decision);
+            authority.check();
+            return authority;
+        }, saved -> {
+            require(journal == authority && inspect(player) == decision, "changed while claiming");
+            journal = saved;
+            plugin.getLogger().info("HANDOFF review " + decision + " previousClaim=" + authority.decided());
+            if (stockOnly && Boolean.getBoolean("sw.stopAfterClaim")) {
+                require(!authority.decided(), "already claimed");
+                plugin.getLogger().info("CRASH-LAB reconcile");
+                return;
+            }
+            done.accept(settle(decision));
+        });
+    }
+
+    private boolean settle(Result decision) {
+        var d = tile();
         if (decision == Result.CLEAR_STALE_SLOT || decision == Result.RETURN_ESCROW) {
             var data = d.getPersistentDataContainer();
             var transfer = read(d);
@@ -240,7 +301,7 @@ final class Handoff implements Listener {
             require(d.update(false, false), "settlement");
         }
         var result = observe();
-        require((result == Result.UNCHANGED || result == Result.COMMITTED) && observe() == result, "repeat review");
+        require(journal.decided() && journal.allow(result) != Result.QUARANTINE && observe() == result, "repeat review");
         settled = true;
         return (result == Result.COMMITTED) != deposit;
     }

@@ -65,6 +65,10 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         if (users[0] != null && users[1] != null) later(40, this::start);
     }
 
+    private boolean reviewing() {
+        return phase.equals("reconcile") || phase.equals("verify");
+    }
+
     private void profiles(boolean mark, boolean inside) {
         for (int i = 0; i < users.length; i++) {
             var p = users[i];
@@ -79,7 +83,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
                 bag.setItemInOffHand(item.asQuantity(i + 1));
                 p.getEnderChest().setItem(7, item.asQuantity(i + 5));
             }
-            var cargo = inside && phase.equals("verify") && held && i == 1 ? cargo() : null;
+            var cargo = inside && reviewing() && held && i == 1 ? cargo() : null;
             check(java.util.Objects.equals(bag.getItem(7), cargo)
                     && count(bag, Material.GLASS) == (cargo == null || capacitor ? 0 : 8), "output destination " + i);
             check(item.equals(bag.getItem(4)) && helmet.equals(bag.getHelmet())
@@ -107,9 +111,21 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
             later(30, this::setup);
             return;
         }
-        if (phase.equals("verify")) {
-            handoff.requireCut(users[1], false);
-            held = handoff.recover(users[1]);
+        if (reviewing()) {
+            handoff.restore(() -> {
+                handoff.requireCut(users[1], phase.equals("verify"));
+                handoff.recover(users[1], result -> {
+                    held = result;
+                    continueStart();
+                });
+            });
+            return;
+        }
+        continueStart();
+    }
+
+    private void continueStart() {
+        if (reviewing()) {
             check(held == (!"world".equals(System.getProperty("sw.save")) != Boolean.getBoolean("sw.deposit")),
                     "wrong persisted owner");
             int bag = count(users[1].getInventory(), Material.GLASS);
@@ -119,7 +135,7 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
         }
         profiles(false, true);
         source = inventory(15,108,8);
-        if (phase.equals("verify")) verifySettlement();
+        if (reviewing()) verifySettlement();
         else verifySource();
         if (phase.equals("withdraw")) {
             warp(control);
@@ -130,8 +146,14 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
             });
             return;
         }
-        if (phase.equals("verify")) {
+        if (reviewing()) {
             verifyLoad();
+            if (phase.equals("reconcile")) {
+                // Prove the corrected dispenser survives independently of another player save.
+                world.save();
+                later(10, () -> getLogger().info("CRASH-LAB reconcile"));
+                return;
+            }
             warp(control);
             later(30, () -> {
                 profiles(false, false);
@@ -232,10 +254,10 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
                 switch (System.getProperty("sw.save", "both")) {
                     case "player" -> users[1].saveData();
                     case "world" -> world.save();
-                    case "both" -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush");
+                    case "both" -> { users[1].saveData(); world.save(); }
                     default -> throw new AssertionError("unknown save order");
                 }
-                getLogger().info("CRASH-LAB withdraw");
+                later(10, () -> getLogger().info("CRASH-LAB withdraw"));
             });
         });
     }

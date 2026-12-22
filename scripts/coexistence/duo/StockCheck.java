@@ -31,7 +31,10 @@ public final class StockCheck extends JavaPlugin implements Listener {
         else if (p.getName().equals("SWLabPlayer")) observer = p;
         else throw new AssertionError("Unknown player");
         p.setInvulnerable(true);
-        if (observer != null && peer != null) Bukkit.getScheduler().runTaskLater(this, this::test, 20);
+        if (observer != null && peer != null) Bukkit.getScheduler().runTaskLater(this, () -> {
+            if ("withdraw".equals(System.getProperty("sw.fixture"))) test();
+            else handoff.restore(this::test);
+        }, 20);
     }
 
     private void test() {
@@ -56,7 +59,7 @@ public final class StockCheck extends JavaPlugin implements Listener {
             check(peer.openInventory(peer.getEnderChest()) == null);
             boolean verifying = "verify".equals(System.getProperty("sw.fixture"));
             boolean deposit = Boolean.getBoolean("sw.deposit");
-            if (Boolean.getBoolean("sw.interrupt")) {
+            if (Boolean.getBoolean("sw.interrupt") || (verifying && Boolean.getBoolean("sw.stopAfterClaim"))) {
                 var save = System.getProperty("sw.save");
                 boolean playerGlass = deposit == save.equals("world");
                 boolean trayGlass = deposit != save.equals("player");
@@ -70,18 +73,20 @@ public final class StockCheck extends JavaPlugin implements Listener {
                 return;
             }
             handoff.requireCut(peer, verifying);
-            boolean held = handoff.recover(peer);
-            check(held == (!"world".equals(System.getProperty("sw.save")) != Boolean.getBoolean("sw.deposit")));
-            check(held ? glass.equals(peer.getInventory().getItem(7)) && tray.isEmpty()
-                    : peer.getInventory().isEmpty() && glass.equals(tray.getItem(1)));
-            check(observer.isOnline() && observer.getInventory().isEmpty() && observer.getItemOnCursor().isEmpty());
-            if (!verifying) {
-                w.save();
-                Bukkit.getScheduler().runTaskLater(this, () -> getLogger().info("CRASH-LAB reconcile"), 10);
-                return;
-            }
-            getLogger().info("RECOVER PASS");
-            Bukkit.shutdown();
+            handoff.recover(peer, held -> {
+                check(held == (!"world".equals(System.getProperty("sw.save")) != deposit));
+                var current = ((Dispenser) block.getState()).getInventory();
+                check(held ? glass.equals(peer.getInventory().getItem(7)) && current.isEmpty()
+                        : peer.getInventory().isEmpty() && glass.equals(current.getItem(1)));
+                check(observer.isOnline() && observer.getInventory().isEmpty() && observer.getItemOnCursor().isEmpty());
+                if (!verifying) {
+                    w.save();
+                    Bukkit.getScheduler().runTaskLater(this, () -> getLogger().info("CRASH-LAB reconcile"), 10);
+                    return;
+                }
+                getLogger().info("RECOVER PASS");
+                Bukkit.shutdown();
+            });
             return;
         }
         tray.setItem(1, glass);
@@ -90,10 +95,10 @@ public final class StockCheck extends JavaPlugin implements Listener {
             switch (System.getProperty("sw.save")) {
                 case "player" -> peer.saveData();
                 case "world" -> w.save();
-                case "both" -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush");
+                case "both" -> { peer.saveData(); w.save(); }
                 default -> throw new AssertionError("unknown cut");
             }
-            getLogger().info("CRASH-LAB withdraw");
+            Bukkit.getScheduler().runTaskLater(this, () -> getLogger().info("CRASH-LAB withdraw"), 10);
         }),20);
     }
 }
