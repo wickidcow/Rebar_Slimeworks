@@ -1,6 +1,7 @@
 """Run against a temporary copy of a prepared disposable, isolated Paper fixture."""
 import argparse
 import json
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,9 +14,11 @@ from client import HOST, PORT, PLAYER, PLAYER_ID, PEER, PEER_ID
 HERE = Path(__file__).resolve().parent
 
 
-def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, interrupt=False, stop_after_claim=False):
+def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, interrupt=False, stop_after_claim=False, stop_after_write=False):
     target = "RECOVER PASS" if name == "verify" else "CRASH-LAB " + name
-    if (interrupt or stop_after_claim) and name == "verify":
+    if stop_after_write and name == "reconcile":
+        target = "CRASH-LAB reconcile before world save"
+    if (interrupt or stop_after_claim or stop_after_write) and name == "verify":
         target = "QUARANTINE PASS"
     log = root / (name + ".log")
     client = peer = None
@@ -24,7 +27,8 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
         options = []
         if duo:
             options = [f"-Dsw.deposit={str(deposit).lower()}", f"-Dsw.capacitor={str(capacitor).lower()}",
-                       f"-Dsw.interrupt={str(interrupt).lower()}", f"-Dsw.stopAfterClaim={str(stop_after_claim).lower()}"]
+                       f"-Dsw.interrupt={str(interrupt).lower()}", f"-Dsw.stopAfterClaim={str(stop_after_claim).lower()}",
+                       f"-Dsw.stopAfterWrite={str(stop_after_write).lower()}"]
         server = subprocess.Popen(["java", "-XX:ActiveProcessorCount=3", "-Xmx1500M",
                                    "-Dsw.fixture=" + name, "-Dsw.save=" + save, "-Dterminal.jline=false",
                                    "-Dterminal.ansi=false", *options, "-jar", "paper.jar", "nogui"],
@@ -72,7 +76,7 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
                     child.wait()
 
 
-def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacitor=False, stock_only=False, interrupt=False, stop_after_claim=False):
+def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacitor=False, stock_only=False, interrupt=False, stop_after_claim=False, stop_after_write=False):
     expected = {"server-ip": HOST, "server-port": str(PORT), "white-list": "true",
                 "online-mode": "false", "network-compression-threshold": "-1", "level-name": "slimeworks"}
     properties = dict(line.split("=", 1) for line in (seed / "server.properties").read_text().splitlines()
@@ -101,7 +105,8 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
                 "name: WorkshopCheck\nmain: check.StockCheck\napi-version: '26.3'\nversion: '1'\n")
             sources[0] = HERE / "duo" / "StockCheck.java"
             package = HERE.parents[1] / "src/main/java/com/wickidcow/slimeworks"
-            sources.extend([package / "CoexistenceTransfer.java", package / "CoexistenceTransferJournal.java"])
+            sources.extend([package / "CoexistenceTransfer.java", package / "CoexistenceTransferJournal.java",
+                            package / "CoexistenceTransferGuard.java"])
         else:
             shutil.copy2(HERE / "paper-plugin.yml", classes)
             shutil.copy2(plugin, root / "plugins/Slimeworks.jar")
@@ -115,7 +120,8 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
             intent, claim = folder / "transfer.intent", folder / "transfer.claim"
             original = decided = None
             for name in sequence:
-                phase(root, name, True, save, deposit, capacitor, interrupt, stop_after_claim)
+                with suppressed_moves(root) if stock_only and name == "verify" else nullcontext():
+                    phase(root, name, True, save, deposit, capacitor, interrupt, stop_after_claim, stop_after_write)
                 # Observe the stopped server only. Never supply recovery inputs to a later boot.
                 if name == "withdraw":
                     original = intent.read_bytes()
@@ -136,17 +142,23 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
             if name != "world":
                 phase(root, name)
                 continue
-            # Suppress move notifications only on the disposable world-save boot.
-            defaults = root / "config" / "paper-world-defaults.yml"
-            original = defaults.read_bytes()
-            flag = b"disable-move-event: false"
-            if original.count(flag) != 1:
-                raise ValueError("Expected Paper's default hopper move setting")
-            defaults.write_bytes(original.replace(flag, b"disable-move-event: true"))
-            try:
+            with suppressed_moves(root):
                 phase(root, name)
-            finally:
-                defaults.write_bytes(original)
+
+
+@contextmanager
+def suppressed_moves(root):
+    # Change only a stopped, disposable server and restore its exact original bytes.
+    defaults = root / "config" / "paper-world-defaults.yml"
+    original = defaults.read_bytes()
+    flag = b"disable-move-event: false"
+    if original.count(flag) != 1:
+        raise ValueError("Expected Paper's default hopper move setting")
+    defaults.write_bytes(original.replace(flag, b"disable-move-event: true"))
+    try:
+        yield
+    finally:
+        defaults.write_bytes(original)
 
 
 if __name__ == "__main__":
@@ -160,10 +172,12 @@ if __name__ == "__main__":
     parser.add_argument("--capacitor", action="store_true")
     parser.add_argument("--stock-only", action="store_true")
     parser.add_argument("--interrupt", action="store_true")
-    parser.add_argument("--stop-after-claim", action="store_true")
+    stop = parser.add_mutually_exclusive_group()
+    stop.add_argument("--stop-after-claim", action="store_true")
+    stop.add_argument("--stop-after-write", action="store_true")
     args = parser.parse_args()
-    if args.stop_after_claim and (args.interrupt or not args.stock_only or args.save == "both"):
-        parser.error("--stop-after-claim requires an independent --stock-only save without --interrupt")
+    if (args.stop_after_claim or args.stop_after_write) and (args.interrupt or not args.stock_only or args.save == "both"):
+        parser.error("Stopping during reconciliation requires an independent --stock-only save without --interrupt")
     if args.interrupt and not args.stock_only:
         parser.error("--interrupt needs --stock-only")
     if (args.stock_only or args.capacitor or args.deposit) and not args.duo:
@@ -172,4 +186,4 @@ if __name__ == "__main__":
         parser.error("capacitor requires the full fixture")
     if not args.duo and args.save != "both":
         parser.error("--save requires --duo")
-    run(args.seed, args.plugin, args.classpath, args.duo, args.save, args.deposit, args.capacitor, args.stock_only, args.interrupt, args.stop_after_claim)
+    run(args.seed, args.plugin, args.classpath, args.duo, args.save, args.deposit, args.capacitor, args.stock_only, args.interrupt, args.stop_after_claim, args.stop_after_write)

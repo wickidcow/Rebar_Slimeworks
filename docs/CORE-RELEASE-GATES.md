@@ -155,3 +155,9 @@ Keep the staff deployment gate closed. The reduced lab did not run the candidate
 The [server receipt tests](coexistence.md#server-receipt-restart-tests) passed six confirmed ordinary stock exchanges and ten refusal controls across 42 disposable Paper boots. The four new stops between claiming and correcting a split kept the conflicting stock isolated. Those counts remain unresolved. No live transfer path was enabled.
 
 Clean Java 25 compilation against Paper 26.3 and Rebar 0.47.0 included both two-client fixtures. All 648 JUnit tests passed, including concurrent claims, torn writes, stale decisions and owner-thread I/O rejection. Python passed 23 tests with two optional pack inputs skipped. The full seven-boot trial still needs a prepared isolated seed. Neither staff testing nor release is approved. The Core branch CI above remains separate.
+
+### Coexistence dispenser custody, December 21, 2026
+
+The [latest stock recovery matrix](coexistence.md#custody-before-receipt-review) exercised real withdrawals and deposits with two connected clients. Six confirmed swaps conserved eight glass after a second restart. Fourteen refusal controls left uncertain stock isolated, including four crashes after a correction reached memory but before the world save. A second player, hoppers and droppers could not change the reserved dispenser during review. The unrelated control moved stock even with Paper move notifications suppressed.
+
+Java 25 compiled both test harnesses against Paper 26.3 and Rebar 0.47.0. All 648 JUnit tests passed. Python passed 23 tests and skipped two optional pack tests. The connected trials loaded only the stock fixture on Paper. The full candidate, depleted capacitor transfers, profile isolation in both directions, live custody, claims and representative sustained MSPT/TPS remain unqualified. No staff deployment or publication.

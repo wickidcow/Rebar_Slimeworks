@@ -266,3 +266,20 @@ We ran [the ordinary stock commands](../scripts/coexistence/README.md#isolated-o
 A stop after claiming a withdrawal left 8 / 8 with only the player saved and 0 / 0 with only the world saved. Deposits showed the inverse. These four cases establish refusal to replay a claim. **They do not resolve the missing or duplicate stock.** No player profile was restored by the adapter. The world and player saves in these trials inject faults only.
 
 The full seven-boot harness now checks the dispenser after a further world-only save and abrupt stop before the profile round trip. It compiled but did not run here because the isolated Multiverse and Legacy seed was unavailable. The ordinary stock result does not qualify generator output, real depleted capacitors, profile transitions, claim protection, sustained load or live custody. Keep AlbionMC testing on hold.
+
+### Custody before receipt review
+
+December 21, 2026. We repeated the [two-client stock tests](../scripts/coexistence/README.md#isolated-ordinary-stock-regression) with the [dispenser guard](SLIMEWORKS-ELECTRICITY.md#dispenser-custody-during-transfer-recovery) and added a stop after the correction but before a world save. Java 25.0.5.1 and Paper 26.3 build 273 ran two protocol 777 clients in each fresh loopback copy. The 20 trials required 54 boots and 34 forced JVM stops.
+
+| Last action before the tested stop | Save modes in each direction | Runs | Result |
+| --- | --- | ---: | --- |
+| Confirmed swap, correction if needed, then world save | Player, world, both | 6 | Eight glass total on the final boot, no second correction |
+| Swap without confirmation stamps | Player, world, both | 6 | Quarantined without a claim |
+| Claim before correction | Player, world | 4 | Split unchanged, no second claim |
+| Correction visible in memory, world still unsaved | Player, world | 4 | Old split returned and was quarantined without replay |
+
+On all 34 recovery boots, the second connected player's Paper API break attempt failed. All 17 occupied dispensers rejected ejection. A dropper above the site retained its dirt. The guard denied 816 hopper pull searches and 816 cross-chunk push searches before opening the journal. The test checked the actual contents at both ends. A separate unreserved dropper, dispenser and hopper transferred dirt on every boot. Its hopper produced one move event on each of the 14 reconciliation boots and zero on all 20 final boots with move notifications suppressed. The swaps used client packets. The fixture initiated the break and dispense attempts through the server API.
+
+The last four trials show why an in-memory correction cannot release the peer. Player-only withdrawal returned 8 / 8 after the second stop, and world-only withdrawal returned 0 / 0. Deposits reversed those counts. Access stayed blocked and the conflicting counts remain unresolved. The fixture did not grant a replacement or edit the saved player inventory. None of the fourteen refusals qualifies as a successful transfer.
+
+This trial used one known dispenser, a dedicated peer and no running machine. The reduced run does not exercise generator output, capacitors, live pre-login discovery, real claim plugins, explosions, Multiverse profiles or sustained load. The full harness compiled but the isolated Multiverse and Legacy seed was unavailable. Staff testing remains on hold.

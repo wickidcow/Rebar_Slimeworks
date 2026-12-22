@@ -1,7 +1,18 @@
 package check;
 
 import com.wickidcow.slimeworks.CoexistenceTransfer.Result;
+import io.papermc.paper.event.block.BlockPreDispenseEvent;
+import java.util.Arrays;
 import org.bukkit.*;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Dropper;
+import org.bukkit.block.Hopper;
+import org.bukkit.block.data.Directional;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.inventory.HopperInventorySearchEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.block.Dispenser;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
@@ -33,8 +44,106 @@ public final class StockCheck extends JavaPlugin implements Listener {
         p.setInvulnerable(true);
         if (observer != null && peer != null) Bukkit.getScheduler().runTaskLater(this, () -> {
             if ("withdraw".equals(System.getProperty("sw.fixture"))) test();
-            else handoff.restore(this::test);
+            else challenge();
         }, 20);
+    }
+
+    private int pulls, pushes, protectedBreaks, blockedEjections, controlMoves;
+    private Inventory controlTray;
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void moved(InventoryMoveItemEvent event) {
+        if (controlTray != null && controlTray.equals(event.getSource())) controlMoves++;
+    }
+
+    private boolean target(Block b) {
+        return b.getWorld().getName().equals("slimeworks") && b.getX() == 15 && b.getY() == 108 && b.getZ() == 8;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void search(HopperInventorySearchEvent event) {
+        if (!target(event.getSearchBlock()) || event.getInventory() != null) return;
+        if (event.getContainerType() == HopperInventorySearchEvent.ContainerType.SOURCE) pulls++;
+        else pushes++;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void breaking(BlockBreakEvent event) {
+        if (target(event.getBlock()) && event.isCancelled()) protectedBreaks++;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void dispensing(BlockPreDispenseEvent event) {
+        if (target(event.getBlock()) && event.isCancelled()) blockedEjections++;
+    }
+
+    private Block place(World world, int x, int y, Material type, BlockFace facing) {
+        var block = world.getBlockAt(x, y, 8);
+        check(block.isEmpty());
+        var data = (Directional) type.createBlockData();
+        data.setFacing(facing);
+        block.setBlockData(data, false);
+        return block;
+    }
+
+    private static boolean only(Inventory inventory, ItemStack item) {
+        var expected = new ItemStack[inventory.getSize()];
+        expected[0] = item;
+        return Arrays.equals(expected, inventory.getContents());
+    }
+
+    // Exercise native block operations while the two owners may disagree and
+    // before the worker even reads the receipt. Use only the fresh stock seed.
+    private void challenge() {
+        var world = Bukkit.getWorld("slimeworks");
+        check(world.isChunkLoaded(0, 0) && world.isChunkLoaded(1, 0));
+        var block = world.getBlockAt(15,108,8);
+        var dispenser = (Dispenser) block.getState();
+        var source = dispenser.getInventory();
+        var before = source.getContents();
+        check(!observer.breakBlock(block) && protectedBreaks == 1);
+        if (!source.isEmpty()) {
+            dispenser.dispense();
+            check(blockedEjections == 1);
+        }
+        var below = place(world, 15, 107, Material.HOPPER, BlockFace.DOWN);
+        var across = place(world, 16, 108, Material.HOPPER, BlockFace.WEST);
+        var above = place(world, 15, 109, Material.DROPPER, BlockFace.DOWN);
+        var pull = ((Hopper) below.getState()).getInventory();
+        var push = ((Hopper) across.getState()).getInventory();
+        var dropper = (Dropper) above.getState();
+        var stone = ItemStack.of(Material.STONE);
+        var dirt = ItemStack.of(Material.DIRT);
+        push.setItem(0, stone.clone());
+        dropper.getInventory().setItem(0, dirt.clone());
+        dropper.drop();
+        check(only(dropper.getInventory(), dirt));
+
+        // An unreserved dispenser must still receive a dropper insertion and feed a hopper.
+        var control = place(world, 12, 108, Material.DISPENSER, BlockFace.NORTH);
+        var sender = place(world, 12, 109, Material.DROPPER, BlockFace.DOWN);
+        var receiver = place(world, 12, 107, Material.HOPPER, BlockFace.DOWN);
+        controlTray = ((Dispenser) control.getState()).getInventory();
+        var input = (Dropper) sender.getState();
+        var sink = ((Hopper) receiver.getState()).getInventory();
+        input.getInventory().setItem(0, dirt.clone());
+        input.drop();
+        check(input.getInventory().isEmpty() && only(controlTray, dirt));
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            check(pulls > 0 && pushes > 0 && pull.isEmpty() && only(push, stone));
+            check(only(dropper.getInventory(), dirt) && controlTray.isEmpty() && only(sink, dirt));
+            check(Arrays.equals(before, ((Dispenser) block.getState()).getInventory().getContents()));
+            check(controlMoves == ("verify".equals(System.getProperty("sw.fixture")) ? 0 : 1));
+            controlTray = null;
+            getLogger().info("CUSTODY PASS controlMoves=" + controlMoves + " pulls=" + pulls + " pushes=" + pushes + " breaks=" + protectedBreaks
+                    + " ejections=" + blockedEjections);
+            push.clear();
+            sink.clear();
+            dropper.getInventory().clear();
+            for (var fixture : new Block[]{below, across, above, control, sender, receiver})
+                fixture.setType(Material.AIR, false);
+            handoff.restore(this::test);
+        }, 24);
     }
 
     private void test() {
@@ -59,7 +168,8 @@ public final class StockCheck extends JavaPlugin implements Listener {
             check(peer.openInventory(peer.getEnderChest()) == null);
             boolean verifying = "verify".equals(System.getProperty("sw.fixture"));
             boolean deposit = Boolean.getBoolean("sw.deposit");
-            if (Boolean.getBoolean("sw.interrupt") || (verifying && Boolean.getBoolean("sw.stopAfterClaim"))) {
+            boolean cutDuringReview = Boolean.getBoolean("sw.stopAfterClaim") || Boolean.getBoolean("sw.stopAfterWrite");
+            if (Boolean.getBoolean("sw.interrupt") || (verifying && cutDuringReview)) {
                 var save = System.getProperty("sw.save");
                 boolean playerGlass = deposit == save.equals("world");
                 boolean trayGlass = deposit != save.equals("player");
@@ -80,6 +190,12 @@ public final class StockCheck extends JavaPlugin implements Listener {
                         : peer.getInventory().isEmpty() && glass.equals(current.getItem(1)));
                 check(observer.isOnline() && observer.getInventory().isEmpty() && observer.getItemOnCursor().isEmpty());
                 if (!verifying) {
+                    check(peer.openInventory(peer.getEnderChest()) == null && observer.openInventory(current) == null);
+                    if (Boolean.getBoolean("sw.stopAfterWrite")) {
+                        // The correction is visible in memory. Leave the old chunk image on disk.
+                        getLogger().info("CRASH-LAB reconcile before world save");
+                        return;
+                    }
                     w.save();
                     Bukkit.getScheduler().runTaskLater(this, () -> getLogger().info("CRASH-LAB reconcile"), 10);
                     return;

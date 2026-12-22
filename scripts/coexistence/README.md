@@ -62,7 +62,7 @@ Each command uses a fresh copy. Run one at a time and capture stdout. The two ex
 
 ## Isolated ordinary stock regression
 
-This shorter path uses the same controller, two protocol clients, receipt comparison and dispenser adapter. Use a **different fresh seed** containing only Paper, its local dependencies, the lab server properties above with flat terrain, the two-client whitelist and the accepted lab EULA. No existing worlds, profiles or plugins. Use an empty plugins directory. The classpath needs the Paper API and dependencies. The controller compiles the ownership and journal classes directly from this checkout. The dash occupies the unused plugin argument.
+This shorter path uses the same controller, two protocol clients, receipt comparison and dispenser adapter. Use a **different fresh seed** containing only Paper, its local dependencies, the lab server properties above with flat terrain, the two-client whitelist and the accepted lab EULA. No existing worlds, profiles or plugins. Use an empty plugins directory. Leave Paper's default hopper move events enabled in the seed. The classpath needs the Paper API and dependencies. The controller compiles the ownership, guard and journal classes directly from this checkout. The dash occupies the unused plugin argument.
 
 ```sh
 for save in player world both; do
@@ -73,14 +73,18 @@ done
 
 There are three boots and two abrupt stops per run. The first exercises an actual whole-stack move. The next checks the **raw split before reconciliation**, rejects a second viewer and verifies the resulting stock. It saves the world and stops abruptly again. Final verification requires the saved result without a second correction. The controller rejects an unexpected cut even when it happens to conserve the total.
 
+On every recovery boot the test reserves the dispenser before reading the journal. A second connected player attempts a block break through Paper's player API. A dropper pushes from above, a hopper pushes from the next chunk and a hopper below tries to pull. The test invokes dispense on a nonempty source. In parallel a dropper must successfully send one dirt to an unrelated dispenser and its hopper must take it. Require `CUSTODY PASS` with nonzero denied searches in both directions and unchanged stock. The controller suppresses hopper move events only on the final verification boot of the temporary stock copy. The control hopper must still work and report zero move notifications on that boot.
+
 For the negative control add `--interrupt`. Stop before the fixture confirms the vanilla swap. The next boot must print `QUARANTINE PASS`, refuse both opens and preserve the conflicting images without settlement. This is a two-boot test of refusal only. Never count a quarantine as a recovered transfer.
 
-To stop after the server claims a correction but before it writes the dispenser, use the following separate trials.
+Exercise two separate failures after the server claims a correction. `--stop-after-claim` kills the child before changing the slot. `--stop-after-write` waits for the corrected in-memory count and denied player access, then kills the child before saving the world.
 
 ```sh
 for save in player world; do
-    python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save "$save" --stop-after-claim
-    python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save "$save" --stop-after-claim --deposit
+    for cut in --stop-after-claim --stop-after-write; do
+        python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save "$save" "$cut"
+        python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save "$save" "$cut" --deposit
+    done
 done
 ```
 

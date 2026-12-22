@@ -3,6 +3,7 @@ package check;
 import com.wickidcow.slimeworks.CoexistenceTransfer;
 import com.wickidcow.slimeworks.CoexistenceTransfer.Result;
 import com.wickidcow.slimeworks.CoexistenceTransferJournal;
+import com.wickidcow.slimeworks.CoexistenceTransferGuard;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
@@ -38,17 +39,26 @@ final class Handoff implements Listener {
     private final boolean deposit = Boolean.getBoolean("sw.deposit");
     private final int slot = Boolean.getBoolean("sw.capacitor") ? 8 : 1;
     private static final UUID PEER = UUID.fromString("ac53b321-a9f5-30cf-9f68-c560fbbfc429");
-    private boolean settled;
+    private boolean restoredDecision, settled;
     private Player peer;
-    private boolean locked, accepting, clicked;
+    private CoexistenceTransferGuard guard;
+    private boolean accepting, clicked;
     private String expected;
 
     Handoff(JavaPlugin plugin, boolean stockOnly) {
         this.plugin = plugin;
         directory = plugin.getDataFolder().toPath();
         this.stockOnly = stockOnly;
-        locked = "verify".equals(System.getProperty("sw.fixture")) || "reconcile".equals(System.getProperty("sw.fixture"));
+        if ("verify".equals(System.getProperty("sw.fixture")) || "reconcile".equals(System.getProperty("sw.fixture")))
+            reserve();
         Bukkit.getPluginManager().registerEvents(this, plugin);
+    }
+
+    private void reserve() {
+        var world = Bukkit.getWorld("slimeworks");
+        require(guard == null && world != null, "missing or duplicate site");
+        guard = new CoexistenceTransferGuard(world.getUID(), 15, 108, 8);
+        Bukkit.getPluginManager().registerEvents(guard, plugin);
     }
 
     private void storage(Callable<CoexistenceTransferJournal> job, Consumer<CoexistenceTransferJournal> ready) {
@@ -63,9 +73,10 @@ final class Handoff implements Listener {
     }
 
     void restore(Runnable ready) {
-        require(locked && journal == null, "unexpected restore");
+        require(guard != null && journal == null, "unexpected restore");
         storage(() -> CoexistenceTransferJournal.open(directory, owner), saved -> {
             journal = saved;
+            restoredDecision = saved.decided();
             operation = saved.operation();
             expected = saved.commitment();
             ready.run();
@@ -78,7 +89,7 @@ final class Handoff implements Listener {
 
     // Match the UUID even before both clients have rejoined. A player-side copy can be stale too.
     private boolean pending(org.bukkit.entity.Entity actor) {
-        return locked && !settled && PEER.equals(actor.getUniqueId());
+        return guard != null && !settled && PEER.equals(actor.getUniqueId());
     }
 
     @EventHandler public void drop(PlayerDropItemEvent e) {
@@ -103,20 +114,8 @@ final class Handoff implements Listener {
     }
 
     private boolean target(Inventory inventory) {
-        if (!locked || inventory == null || inventory.getType() != InventoryType.DISPENSER) return false;
-        var p = inventory.getLocation();
-        return p != null && p.getWorld().getName().equals("slimeworks")
-                && p.getBlockX() == 15 && p.getBlockY() == 108 && p.getBlockZ() == 8;
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void search(HopperInventorySearchEvent e) {
-        if (target(e.getInventory())) e.setInventory(null);
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void move(InventoryMoveItemEvent e) {
-        if (target(e.getSource()) || target(e.getDestination())) e.setCancelled(true);
+        return guard != null && inventory != null && inventory.getType() == InventoryType.DISPENSER
+                && guard.protects(inventory);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -154,7 +153,8 @@ final class Handoff implements Listener {
                 && peer.isOnline() && peer.getWorld() == w && peer.getItemOnCursor().isEmpty()
                 && peer.getUniqueId().equals(PEER), "owner unavailable");
         var dispenser = (Dispenser) w.getBlockAt(15,108,8).getState(false);
-        require(dispenser.getLootTable() == null && !dispenser.isLocked(), "unavailable dispenser");
+        require((guard == null || target(dispenser.getInventory()))
+                && dispenser.getLootTable() == null && !dispenser.isLocked(), "unavailable dispenser");
         return dispenser;
     }
 
@@ -195,12 +195,12 @@ final class Handoff implements Listener {
         peer = player;
         var d = tile();
         var source = d.getInventory();
-        require(!locked && expected == null && source.getViewers().isEmpty()
+        require(guard == null && expected == null && source.getViewers().isEmpty()
                 && original.equals(source.getItem(slot)) && peer.getInventory().getItem(7) == null
                 && !peer.getPersistentDataContainer().has(STAMP) && !d.getPersistentDataContainer().has(STAMP)
                 && !d.getPersistentDataContainer().has(ESCROW)
                 && !original.getPersistentDataContainer().has(new NamespacedKey("slimeworks","grid_charge_v1")), "initial stock");
-        locked = true;
+        reserve();
         operation = UUID.randomUUID();
         // Set up the inverse trial from the same already produced stack, before the checkpoint.
         if (deposit) {
@@ -251,7 +251,7 @@ final class Handoff implements Listener {
 
     Result inspect(Player player) {
         peer = player;
-        require(locked && tile().getInventory().getViewers().isEmpty(), "observer");
+        require(guard != null && tile().getInventory().getViewers().isEmpty(), "observer");
         return journal.allow(observe());
     }
 
@@ -302,7 +302,9 @@ final class Handoff implements Listener {
         }
         var result = observe();
         require(journal.decided() && journal.allow(result) != Result.QUARANTINE && observe() == result, "repeat review");
-        settled = true;
+        // A claim proves exclusive authority, not persistence of a correction.
+        // Keep the player isolated until a subsequent boot sees the aligned result.
+        settled = restoredDecision;
         return (result == Result.COMMITTED) != deposit;
     }
 }
