@@ -10,6 +10,8 @@ import org.bukkit.block.Dropper;
 import org.bukkit.block.Hopper;
 import org.bukkit.block.data.Directional;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.HopperInventorySearchEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -50,6 +52,44 @@ public final class StockCheck extends JavaPlugin implements Listener {
             if ("withdraw".equals(System.getProperty("sw.fixture"))) test();
             else frames();
         }, 20);
+    }
+
+    private Player challenged;
+    private int deaths, spawns;
+    private boolean prevented, controlDeath;
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void death(PlayerDeathEvent event) {
+        if (event.getEntity() != challenged) return;
+        deaths++;
+        prevented = event.isCancelled();
+        // Rescue the control after measuring the guard. Never restore any items.
+        if (controlDeath) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void spawn(ItemSpawnEvent event) {
+        if (challenged != null) spawns++;
+    }
+
+    private void lethal(Player user, boolean pending) {
+        check(user.isOnline() && !user.isDead() && user.isInvulnerable() && user.getGameMode() == GameMode.SURVIVAL);
+        var before = ItemStack.serializeItemsAsBytes(user.getInventory().getContents());
+        challenged = user;
+        controlDeath = !pending;
+        deaths = spawns = 0;
+        try {
+            user.setInvulnerable(false);
+            user.setHealth(0);
+        } finally {
+            user.setInvulnerable(true);
+            challenged = null;
+        }
+        getLogger().info("DEATH actor=" + user.getName() + " events=" + deaths + " prevented=" + prevented
+                + " spawns=" + spawns + " health=" + user.getHealth());
+        check(deaths == 1 && prevented == pending && spawns == 0 && !user.isDead() && user.getHealth() > 0);
+        if (pending) check(user.getHealth() == 1.0);
+        check(Arrays.equals(before, ItemStack.serializeItemsAsBytes(user.getInventory().getContents())));
     }
 
     private ItemFrame reserved, control;
@@ -99,6 +139,8 @@ public final class StockCheck extends JavaPlugin implements Listener {
             control.remove();
             world.getBlockAt(15,111,7).setType(Material.AIR, false);
             world.getBlockAt(14,111,7).setType(Material.AIR, false);
+            lethal(peer, true);
+            lethal(observer, false);
             challenge();
         }, 24);
     }
@@ -310,6 +352,7 @@ public final class StockCheck extends JavaPlugin implements Listener {
                 }
                 // The peer may use unrelated storage again only after this boot
                 // confirmed the aligned pair against the existing decision.
+                lethal(peer, false);
                 check(peer.openInventory(peer.getEnderChest()) != null);
                 peer.closeInventory();
                 surrounding(current, false);
@@ -333,13 +376,11 @@ public final class StockCheck extends JavaPlugin implements Listener {
         tray.setItem(slot, glass);
         Bukkit.getScheduler().runTaskLater(this, () -> handoff.begin(peer, glass, () -> {
             check(observer.isOnline() && observer.openInventory(tray) == null && observer.getInventory().isEmpty());
-            switch (System.getProperty("sw.save")) {
-                case "player" -> peer.saveData();
-                case "world" -> w.save();
-                case "both" -> { peer.saveData(); w.save(); }
-                default -> throw new AssertionError("unknown cut");
-            }
-            Bukkit.getScheduler().runTaskLater(this, () -> getLogger().info("CRASH-LAB withdraw"), 10);
+            handoff.checkpoint(() -> {
+                check(observer.isOnline() && observer.openInventory(tray) == null);
+                check(peer.openInventory(peer.getEnderChest()) == null);
+                lethal(peer, true);
+            });
         }),20);
     }
 }

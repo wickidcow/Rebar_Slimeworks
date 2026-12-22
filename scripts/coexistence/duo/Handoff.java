@@ -89,7 +89,8 @@ final class Handoff implements Listener {
     void restore(Player player, Runnable ready) {
         require(guard != null && journal == null, "unexpected restore");
         require(System.getProperty("sw.deposit") == null && System.getProperty("sw.slot") == null
-                && System.getProperty("sw.save") == null && System.getProperty("sw.capacitor") == null, "route hint");
+                && System.getProperty("sw.save") == null && System.getProperty("sw.worldFirst") == null
+                && System.getProperty("sw.capacitor") == null, "route hint");
         storage(() -> CoexistenceTransferJournal.open(directory, owner), saved -> {
             journal = saved;
             restoredDecision = saved.decided();
@@ -201,6 +202,34 @@ final class Handoff implements Listener {
         require(observe() == required, "changed after notification");
         plugin.getLogger().info("HANDOFF checkpoint tick=" + Bukkit.getCurrentTick() + " state=" + required);
         done.run();
+    }
+
+    // Disposable server fault injection only. Keep the same gap before a
+    // one-sided crash as before the second save of the corresponding pair.
+    void checkpoint(Runnable challenge) {
+        String save = System.getProperty("sw.save");
+        boolean both = "both".equals(save);
+        boolean worldFirst = Boolean.getBoolean("sw.worldFirst");
+        require(both || (!worldFirst && ("player".equals(save) || "world".equals(save))), "save order");
+        boolean world = worldFirst || "world".equals(save);
+        var state = observe();
+        saveOwner(world);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            challenge.run();
+            require(observe() == state, "changed between saves");
+            plugin.getLogger().info("HANDOFF gap tick=" + Bukkit.getCurrentTick());
+            if (both) saveOwner(!world);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                require(observe() == state, "changed before stop");
+                plugin.getLogger().info("CRASH-LAB withdraw");
+            }, 10);
+        }, 10);
+    }
+
+    private void saveOwner(boolean world) {
+        if (world) peer.getWorld().save();
+        else peer.saveData();
+        plugin.getLogger().info("HANDOFF saved=" + (world ? "world" : "player") + " tick=" + Bukkit.getCurrentTick());
     }
 
     private Dispenser tile() {

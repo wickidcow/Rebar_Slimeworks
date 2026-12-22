@@ -185,3 +185,9 @@ All 658 JUnit tests passed. Python passed 26 tests with two optional pack checks
 The [connected route tests](coexistence.md#recovering-the-transfer-slot-from-the-receipt) restored the expected transfer slot and direction on 33 recovery boots without passing the requested save order or route into the recovery JVM. Twelve ordinary exchanges conserved eight glass after two restarts. One veto preserved ownership and four interrupted or conflicting transfers remained quarantined.
 
 Java 25 compiled both adapters. All 662 JUnit tests passed. Python passed 29 tests and skipped two optional pack checks. Slot 8 held ordinary glass for this test. The full isolated Multiverse and Legacy seed was unavailable. The original powered discharge, actual capacitor transfers, profile isolation, claims and representative sustained MSPT/TPS still require full-candidate testing. No staff deployment or publication.
+
+### Death and independent saves, December 22, 2026
+
+The [two-client death regression](coexistence.md#death-during-independent-saves-and-recovery) reproduced a drop of eight pending glass on the previous guard. On disposable Paper 26.3 build 273 the guard prevented drops in 38 pending death attempts. Eight ordinary withdrawals and deposits conserved the stack across player-only, world-only and both joint save orders. One cancelled click preserved ownership. Four uncertain transfers stayed quarantined.
+
+Java 25 compiled the stock and full adapters. All 662 JUnit tests passed. Python passed 32 tests with two optional pack checks skipped. Only the ordinary stock fixture ran. The isolated Multiverse and Legacy seed was unavailable. Staff testing remains blocked on full discharge, capacitor transfers, profile isolation in both directions, claims and representative sustained MSPT/TPS. No live enrollment or publication.

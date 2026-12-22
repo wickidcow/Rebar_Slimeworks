@@ -74,3 +74,33 @@ class RecoveryEvidenceTests(unittest.TestCase):
             run.check_recovery(lines, "verify", "world", False, 1, stopped_write=True)
         with self.assertRaises(RuntimeError):
             run.check_recovery(lines, "verify", "player", False, 1)
+
+
+class CheckpointEvidenceTests(unittest.TestCase):
+    player = "[WorkshopCheck] HANDOFF saved=player tick=100"
+    world = "[WorkshopCheck] HANDOFF saved=world tick=110"
+    gap = "[WorkshopCheck] HANDOFF gap tick=110"
+
+    def test_two_owner_orders_and_single_saves(self):
+        for reverse in (False, True):
+            first, second = ("world", "player") if reverse else ("player", "world")
+            lines = [self.player.replace("player", first), self.gap, self.world.replace("world", second)]
+            run.check_checkpoint(lines, "both", reverse)
+            run.check_checkpoint(lines[:2], first, False)
+            with self.assertRaises(RuntimeError):
+                run.check_checkpoint(lines, "both", not reverse)
+            with self.assertRaises(RuntimeError):
+                run.check_checkpoint(lines, first, False)
+
+    def test_missing_duplicate_early_and_malformed_markers_fail(self):
+        for gap in ([], [self.gap] * 2, [self.gap.replace("110", "109")], [self.gap + " extra"]):
+            with self.assertRaises(RuntimeError):
+                run.check_checkpoint([self.player, *gap, self.world], "both", False)
+        for last in ([], [self.world] * 2, [self.world.replace("110", "109")]):
+            with self.assertRaises(RuntimeError):
+                run.check_checkpoint([self.player, self.gap, *last], "both", False)
+
+    def test_world_first_is_exclusive_to_two_owner_duo_runs(self):
+        for duo, save in ((False, "both"), (True, "player"), (True, "world")):
+            with self.assertRaisesRegex(ValueError, "--world-first"):
+                run.run(None, None, None, duo=duo, save=save, world_first=True)

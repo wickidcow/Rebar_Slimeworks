@@ -250,13 +250,10 @@ public final class WorkshopCheck extends JavaPlugin implements Listener {
                 check(attempts.equals(Set.of(users[1])), "no positive transfer");
                 held = !Boolean.getBoolean("sw.deposit");
                 verifySettlement();
-                switch (System.getProperty("sw.save", "both")) {
-                    case "player" -> users[1].saveData();
-                    case "world" -> world.save();
-                    case "both" -> { users[1].saveData(); world.save(); }
-                    default -> throw new AssertionError("unknown save order");
-                }
-                later(10, () -> getLogger().info("CRASH-LAB withdraw"));
+                handoff.checkpoint(() -> {
+                    check(users[0].isOnline() && users[0].openInventory(source) == null, "second viewer");
+                    verifySettlement();
+                });
             });
         });
     }

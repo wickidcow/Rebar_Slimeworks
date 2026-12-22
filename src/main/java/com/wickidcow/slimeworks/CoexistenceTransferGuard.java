@@ -18,6 +18,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.HopperInventorySearchEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
@@ -72,6 +73,16 @@ public final class CoexistenceTransferGuard implements Listener {
         @EventHandler(priority = EventPriority.LOWEST)
         public void use(PlayerInteractEvent event) {
             if (pending(event.getPlayer().getUniqueId())) event.setCancelled(true);
+        }
+
+        // Death drops bypass PlayerDropItemEvent. Cancel the death itself so
+        // Paper retains ownership without us changing the drop list or inventory.
+        @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+        public void death(PlayerDeathEvent event) {
+            if (!pending(event.getEntity().getUniqueId())) return;
+            event.setCancelled(true);
+            // Avoid Paper's default full heal during quarantine.
+            if (event.getReviveHealth() > 1.0) event.setReviveHealth(1.0);
         }
 
         @EventHandler public void drop(PlayerDropItemEvent event) {

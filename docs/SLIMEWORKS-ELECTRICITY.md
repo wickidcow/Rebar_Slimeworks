@@ -620,3 +620,9 @@ The [journal](../src/main/java/com/wickidcow/slimeworks/CoexistenceTransferJourn
 The [adapter](../scripts/coexistence/duo/Handoff.java) still reserves a known player and site before login. It checks the loaded dispenser and player availability before constructing the candidates. It never searches chunks or disk for matching items. A missing or ambiguous match leaves both reservations in place before any claim. Identifying the slot confers no credit. The stamps, actual slots, durable decision and one-use correction checks still govern settlement.
 
 The [controller](../scripts/coexistence/run.py) supplies the save order only for fault injection on the exchange boot. It compares the recovery evidence after each child exits. See [the connected route trials](coexistence.md#recovering-the-transfer-slot-from-the-receipt) for coverage and limitations.
+
+### Death drops while a transfer is pending
+
+A player can die with an unreviewed copy of a stack. Paper can spawn the drops without a player drop action. In the [two-client lab](../scripts/coexistence/README.md#death-during-a-split-save), the [custody listener](../src/main/java/com/wickidcow/slimeworks/CoexistenceTransferGuard.java) cancels an uncancelled player death at LOWEST priority only for the pending UUID. It caps the revive health at one point, leaves earlier cancellations alone and never edits the drop list, inventory or saved profile. The same reservation covers the gap between saves and the period before journal review. Only an aligned pair validated against a prior claim releases the player.
+
+This guard has no live registration. A prolonged reservation could keep a player alive indefinitely. A live design needs isolation outside ordinary gameplay, including protection against other death handlers and a way to review unresolved claims. The delayed save calls and forced deaths belong only to disposable tests. No new game tick scan or forced gameplay save is involved.

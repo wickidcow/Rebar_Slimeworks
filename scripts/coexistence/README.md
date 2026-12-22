@@ -47,12 +47,13 @@ The runner requires a stale login veto during both travel recoveries. Repeat if 
 For this separate mode, add `SWLabPeer` with offline UUID `ac53b321-a9f5-30cf-9f68-c560fbbfc429` after `SWLabPlayer` in the allowlist. Prepare both accounts in the control world as above. Keep both profiles free of glass. The flat lab needs open air at x=2–30, y=88–152, z=1–12. Use an otherwise empty area. The two-client fixture places blocks throughout that volume. The run reported in the coexistence notes used Paper's `hopper.disable-move-event: true` throughout this mode. The original one-client mode still requires the normal default of false.
 
 ```sh
-python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo
+python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo --save both
+python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo --save both --world-first
 python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo --save player
 python3 -B scripts/coexistence/run.py "$SEED" "$CANDIDATE" "$CLASSPATH" --duo --save world
 ```
 
-Each command uses a fresh copy. Run one at a time and capture stdout. The two extra save orders challenge independent saves. Repeat each command with `--deposit` to move the stack in the opposite direction. Add `--capacitor` to either direction to test the depleted capacitor instead of the glass. Charged transfers must still be denied. A conservation assertion failure blocks rollout. Never use the fixture's forced saves or server kills on a real server.
+Each command uses a fresh copy. Run one at a time and capture stdout. The joint runs request the two saves ten ticks apart, first in player then world order and then in reverse. The single saves omit the second call. Repeat each command with `--deposit` to move the stack in the opposite direction. Add `--capacitor` to either direction to test the depleted capacitor instead of the glass. Charged transfers must still be denied. A conservation assertion failure blocks rollout. Never use the fixture's forced saves or server kills on a real server.
 
 1. Two clients join the control world and cross into the lab. Bukkit supplies per-player markers. The fixture uses the plugin's internal toggle with the connected players to arm 32 networks across x=15/16. Each has a generator, 19 cable blocks and four furnace endpoints. The second player tries to stop the first player's network. The fixture measures Paper tick durations for 480 ticks with 512 hoppers and idle networks, then 960 ticks with the same hoppers and active networks. It verifies fuel, input, output, scheduling fairness and the one-batch-per-tick ceiling, then flushes and terminates the process.
 2. On three more boots both clients open a separate partially discharged generator. The first tries a number-key swap on the capacitor and the second tries the same on the glass. Require both denials, unchanged stock and distinct player markers. Save only players, only the world and then both, killing the child after each save. Recheck inventory on the following boot.
@@ -152,3 +153,35 @@ done
 Expect `HANDOFF restored` on both restarts and one `RECOVER PASS` per ordinary trial. Compare the first and final counts with the [save-order table](../../docs/coexistence.md#full-storage-and-competing-writes). For negative controls, repeat the four item frame controls above with `--stock-slot 8 --full` and also test `--save player --deposit --stop-after-claim` with the same options.
 
 Slot 8 here contains ordinary glass when occupied. The separate `--capacitor` mode still requires the full fixture and a real discharged capacitor. Do not use a stock result to qualify it.
+
+### Death during a split save
+
+The ordinary stock fixture now removes test invulnerability briefly and sets the connected peer's health to zero through Paper. Run only against the fresh disposable seed. The first challenge occurs ten ticks after the first save, before any second save. A second viewer must still be denied. Repeat the death challenge before the receipt is read on each recovery boot. Require one cancelled death, one health point, no item spawns during the call and byte-identical inventory contents. The guard must leave the observer and the released peer alone. A separate test listener cancels those control deaths after measuring them so the clients can finish the trial.
+
+Run the following with full surrounding storage and the normal output slot. Each command makes its own copy.
+
+```sh
+for direction in withdraw deposit; do
+    set -- "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --full
+    if [ "$direction" = deposit ]; then set -- "$@" --deposit; fi
+    for save in player world both; do
+        python3 -B scripts/coexistence/run.py "$@" --save "$save"
+    done
+    python3 -B scripts/coexistence/run.py "$@" --save both --world-first
+done
+```
+
+The controller checks the sequence of `HANDOFF saved` and `HANDOFF gap` messages after the first abrupt stop. Only the exchange boot receives the order. Save calls alone cannot prove what reached disk. Inspect the restored ownership on both subsequent boots. Every ordinary run must reach `RECOVER PASS`.
+
+For the separate refusal and veto controls use the same fresh seed with the following arguments.
+
+```sh
+set -- "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --stock-slot 8
+python3 -B scripts/coexistence/run.py "$@" --save player --interfere
+python3 -B scripts/coexistence/run.py "$@" --save world --deposit --stop-after-write
+python3 -B scripts/coexistence/run.py "$@" --save player --deposit --stop-after-claim
+python3 -B scripts/coexistence/run.py "$@" --save both --world-first --interrupt
+python3 -B scripts/coexistence/run.py "$@" --save player --deposit --cancel-click
+```
+
+The first four must stay quarantined. Only the last should release the peer after verifying the original ownership. Death injection is confined to stock tests. The full fixture checks viewer exclusion and inventory contents in the same gap without changing health.

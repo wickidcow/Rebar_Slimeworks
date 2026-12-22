@@ -1,6 +1,7 @@
 """Run against a temporary copy of a prepared disposable, isolated Paper fixture."""
 import argparse
 import json
+import re
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import shutil
@@ -19,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 
 def phase(root, name, *, duo=False, save="both", deposit=False, slot=1, interrupt=False,
           stop_after_claim=False, stop_after_write=False, cancel_click=False, full=False,
-          interfere=False, frames=False):
+          interfere=False, frames=False, world_first=False):
     target = "RECOVER PASS" if name == "verify" else "CRASH-LAB " + name
     if cancel_click and name == "verify":
         target = "VETO PASS"
@@ -38,7 +39,8 @@ def phase(root, name, *, duo=False, save="both", deposit=False, slot=1, interrup
                        f"-Dsw.full={str(full).lower()}", f"-Dsw.interfere={str(interfere).lower()}",
                        f"-Dsw.cancelClick={str(cancel_click).lower()}"]
             if name == "withdraw":
-                options.extend([f"-Dsw.deposit={str(deposit).lower()}", f"-Dsw.slot={slot}", "-Dsw.save=" + save])
+                options.extend([f"-Dsw.worldFirst={str(world_first).lower()}",
+                                f"-Dsw.deposit={str(deposit).lower()}", f"-Dsw.slot={slot}", "-Dsw.save=" + save])
         server = subprocess.Popen(["java", "-XX:ActiveProcessorCount=3", "-Xmx1500M",
                                    "-Dsw.fixture=" + name, "-Dterminal.jline=false",
                                    "-Dterminal.ansi=false", *options, "-jar", "paper.jar", "nogui"],
@@ -87,6 +89,26 @@ def phase(root, name, *, duo=False, save="both", deposit=False, slot=1, interrup
                     child.wait()
 
 
+def check_checkpoint(lines, save, world_first):
+    """Verify actual save calls and their order independently of the recovered counts."""
+    expected = [save, "gap"]
+    if save == "both":
+        expected = ["world", "gap", "player"] if world_first else ["player", "gap", "world"]
+    events = []
+    ticks = []
+    for line in lines:
+        message = line.partition("[WorkshopCheck] ")[2].strip()
+        if not message.startswith(("HANDOFF saved", "HANDOFF gap")):
+            continue
+        match = re.fullmatch(r"HANDOFF (?:saved=(player|world)|(gap)) tick=(\d+)", message)
+        if not match:
+            raise RuntimeError("Malformed checkpoint evidence: " + message)
+        events.append(match[1] or match[2])
+        ticks.append(int(match[3]))
+    if events != expected or ticks[1] - ticks[0] < 10 or (save == "both" and ticks[2] < ticks[1]):
+        raise RuntimeError(f"Unexpected checkpoint events {events} at {ticks}, expected {expected}")
+
+
 def check_recovery(lines, name, save, deposit, slot, *, cancelled=False, interrupted=False,
                    stopped_claim=False, stopped_write=False, conflict=False):
     """Compare the stopped child's evidence without supplying its expected outcome."""
@@ -118,7 +140,9 @@ def check_recovery(lines, name, save, deposit, slot, *, cancelled=False, interru
 
 def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacitor=False,
         stock_only=False, interrupt=False, stop_after_claim=False, stop_after_write=False,
-        cancel_click=False, full=False, interfere=False, *, stock_slot=None):
+        cancel_click=False, full=False, interfere=False, *, stock_slot=None, world_first=False):
+    if world_first and (not duo or save != "both"):
+        raise ValueError("--world-first requires --duo --save both")
     expected = {"server-ip": HOST, "server-port": str(PORT), "white-list": "true",
                 "online-mode": "false", "network-compression-threshold": "-1", "level-name": "slimeworks"}
     properties = dict(line.split("=", 1) for line in (seed / "server.properties").read_text().splitlines()
@@ -167,9 +191,11 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
                     phase(root, name, duo=True, save=save, deposit=deposit, slot=slot,
                           interrupt=interrupt, stop_after_claim=stop_after_claim,
                           stop_after_write=stop_after_write, cancel_click=cancel_click,
-                          full=full, interfere=interfere, frames=stock_only)
+                          full=full, interfere=interfere, frames=stock_only, world_first=world_first)
                 # Observe the stopped server only. Never supply recovery inputs to a later boot.
                 if name == "withdraw":
+                    with (root / "withdraw.log").open(errors="replace") as lines:
+                        check_checkpoint(lines, save, world_first)
                     original = intent.read_bytes()
                     if len(original) != 85 or claim.exists():
                         raise RuntimeError("Expected a pending server receipt")
@@ -218,6 +244,7 @@ if __name__ == "__main__":
     parser.add_argument("classpath")
     parser.add_argument("--duo", action="store_true")
     parser.add_argument("--save", choices=("both", "player", "world"), default="both")
+    parser.add_argument("--world-first", action="store_true", help="save world before player with --duo --save both")
     parser.add_argument("--deposit", action="store_true")
     parser.add_argument("--capacitor", action="store_true")
     parser.add_argument("--stock-only", action="store_true")

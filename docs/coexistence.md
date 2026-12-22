@@ -357,3 +357,26 @@ We ran six ordinary exchanges with the other storage slots full and glass in slo
 All 12 ordinary trials ended with exactly eight glass. In the two empty slot 8 splits the dispenser had no visible items anywhere on the first restart. Recovery returned escrow to slot 8 without changing the peer inventory. Five further trials used slot 8 with full surrounding storage. A cancelled deposit preserved the original owner. Missing confirmation, a competing write, a crash after claiming and a crash after correcting before the world save each left the transfer quarantined.
 
 The 17 trials covered 50 boots and 33 forced stops. All 33 recovery boots identified the expected direction and slot, denied the peer's item frame interaction and let the observer place one stone. The guard denied 792 hopper searches in each direction. These results cover ordinary glass only. The reserved peer, hotbar and dispenser remain fixed in advance. Discovery of arbitrary sites, real capacitor transfers, machine operation, claims, cross-world profiles and sustained load remain unqualified.
+
+### Death during independent saves and recovery
+
+December 22, 2026. On [864e33b](https://github.com/wickidcow/Rebar_Slimeworks/commit/864e33b45758d112cfefba24ab3d76309f33dde6), a player-only withdrawal left the second player holding eight glass on the first restart. Before reading the receipt, the disposable test removed invulnerability and set that player's health to zero. Paper spawned an item entity containing all eight glass. The existing player drop guard missed it.
+
+We repeated the [stock tests](../scripts/coexistence/README.md#death-during-a-split-save) with the [death guard](SLIMEWORKS-ELECTRICITY.md#death-drops-while-a-transfer-is-pending) on Paper 26.3 build 273 and Java 25.0.5.1. Two loopback protocol 777 clients connected on each boot. The peer exchanged eight glass using a number key with the other storage slots full. The observer tried to open the dispenser ten ticks after the first save. The fixture then triggered a Paper death for the peer, before the second save if requested. The controller killed its own JVM ten ticks later. It repeated the death challenge before receipt review on each restart.
+
+The table shows **peer / dispenser** counts before review on the first restart, followed by the counts on a new boot after saving the dispenser world and killing the process again. The paired saves ran ten ticks apart in both orders.
+
+| Saved after click | Withdrawal | Deposit |
+| --- | --- | --- |
+| Player only | 8 / 8 → 8 / 0 | 0 / 0 → 0 / 8 |
+| World only | 0 / 0 → 0 / 8 | 8 / 8 → 8 / 0 |
+| Player then world | 8 / 0 → 8 / 0 | 0 / 8 → 0 / 8 |
+| World then player | 8 / 0 → 8 / 0 | 0 / 8 → 0 / 8 |
+
+All eight allowed exchanges ended with eight glass. Recovery corrected only the dispenser in the four independent saves. Both paired orders already agreed on ownership. The controller verified the save sequence from the stopped exchange log and checked the decisions independently of the recovery process.
+
+Five controls used ordinary glass in slot 8 with otherwise empty storage. A vetoed deposit kept the glass with the peer. A competing dispenser edit, a stop immediately after claiming, a stop after correction before saving the world and a missing confirmation all remained quarantined. Those four cases still require review.
+
+Across the 13 trials, 38 boots and 25 abrupt stops, the guard cancelled all 38 pending death attempts with one health point remaining, no observed item spawn during the call and byte-identical player inventory contents. It left 25 observer attempts and nine post-release peer attempts uncancelled. The test listener then cancelled the control deaths to keep both clients connected. All 25 recovery boots passed the frame and hopper checks, including 600 denied hopper searches in each direction.
+
+This is a server-triggered death in a disposable stock test. It leaves other death handlers, combat equipment effects, arbitrary profile writers and prolonged isolation untested. The fixed reservation must stay out of live gameplay. A prepared isolated Multiverse and Legacy seed was unavailable. The original full-discharge and capacitor trials, cross-world isolation, claim plugins and sustained load measurements remain open.
