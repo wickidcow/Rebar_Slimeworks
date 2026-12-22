@@ -91,6 +91,68 @@ class CoexistenceTransferJournalTest {
         });
     }
 
+    private static Result consume(CoexistenceTransferJournal journal, CoexistenceTransfer tx, Result action) {
+        boolean occupied = action == CLEAR_STALE_SLOT;
+        boolean after = occupied != tx.deposit();
+        byte[] stock = occupied ? new byte[]{8, 11} : null;
+        return journal.consumeCorrection(tx, tx.stamp(true, after), stock, tx.stamp(false, !after), stock);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onlyTheClaimWinnerCanUseTheExactSplitOnce(boolean deposit) throws Exception {
+        for (var action : new Result[]{CLEAR_STALE_SLOT, RETURN_ESCROW, COMMITTED, UNCHANGED}) {
+            var root = Files.createDirectory(folder.resolve(action.name()));
+            var tx = transfer(deposit);
+            var initial = worker(() -> CoexistenceTransferJournal.prepare(root, owner, tx));
+            var claimed = worker(() -> initial.claim(action));
+            var reopened = worker(() -> CoexistenceTransferJournal.open(root, owner));
+            var split = action == CLEAR_STALE_SLOT || action == RETURN_ESCROW ? action
+                    : (action == COMMITTED) == deposit ? RETURN_ESCROW : CLEAR_STALE_SLOT;
+            assertEquals(QUARANTINE, consume(initial, tx, split));
+            assertEquals(QUARANTINE, consume(reopened, tx, split));
+            assertEquals(action == split ? split : QUARANTINE, consume(claimed, tx, split));
+            assertEquals(QUARANTINE, consume(claimed, tx, split));
+            assertEquals(QUARANTINE, claimed.allow(split));
+            worker(() -> { claimed.check(); return null; });
+        }
+    }
+
+    private enum Conflict { THREAD, MISSING, ROUTE, PROFILE, TRAY, HELD, SLOT, STAMP, OPPOSITE }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aFailedLastComparisonCannotBeRetriedAfterRestoringTheOldView(boolean deposit) throws Exception {
+        var route = new Route(UUID.randomUUID(), UUID.randomUUID(), 15, 108, 8, 1,
+                UUID.randomUUID(), 7, "dedicated", deposit);
+        byte[] stack = {8, 11}, bag = {1}, tray = {2}, changed = {8, 12};
+        var tx = new CoexistenceTransfer(route, stack, bag, tray);
+        for (var action : new Result[]{CLEAR_STALE_SLOT, RETURN_ESCROW}) {
+            boolean occupied = action == CLEAR_STALE_SLOT;
+            var held = occupied ? stack : null;
+            var playerStamp = tx.stamp(true, occupied != deposit);
+            var tileStamp = tx.stamp(false, occupied == deposit);
+            for (var fault : Conflict.values()) {
+                var root = Files.createDirectory(folder.resolve(action.name() + fault));
+                var journal = worker(() -> CoexistenceTransferJournal.prepare(root, owner, tx).claim(action));
+                var result = switch (fault) {
+                    case THREAD -> worker(() -> consume(journal, tx, action));
+                    case MISSING -> journal.consumeCorrection(null, playerStamp, held, tileStamp, held);
+                    case ROUTE -> consume(journal, transfer(deposit), action);
+                    case PROFILE -> consume(journal, new CoexistenceTransfer(route, stack, changed, tray), action);
+                    case TRAY -> consume(journal, new CoexistenceTransfer(route, stack, bag, changed), action);
+                    case HELD -> journal.consumeCorrection(tx, playerStamp, changed, tileStamp, held);
+                    case SLOT -> journal.consumeCorrection(tx, playerStamp, held, tileStamp, changed);
+                    case STAMP -> journal.consumeCorrection(tx, playerStamp, held, null, held);
+                    case OPPOSITE -> consume(journal, tx, occupied ? RETURN_ESCROW : CLEAR_STALE_SLOT);
+                };
+                assertEquals(QUARANTINE, result, fault.name());
+                assertEquals(QUARANTINE, consume(journal, tx, action), fault.name());
+                assertEquals(QUARANTINE, consume(worker(() -> CoexistenceTransferJournal.open(root, owner)), tx, action));
+            }
+        }
+    }
+
     @Test
     void unconfirmedEvidenceNeverCreatesOrReplacesAuthority() throws Exception {
         worker(() -> {

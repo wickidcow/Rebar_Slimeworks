@@ -323,6 +323,11 @@ final class Handoff implements Listener {
     }
 
     void recover(Player player, Consumer<Boolean> done) {
+        recover(player, done, () -> {}, () -> { throw new AssertionError("Handoff quarantined: stale claim"); });
+    }
+
+    // Test-only interleaving between the durable decision and the physical comparison.
+    void recover(Player player, Consumer<Boolean> done, Runnable afterClaim, Runnable rejected) {
         var decision = inspect(player);
         require(decision != Result.QUARANTINE, "conflict");
         var authority = journal;
@@ -331,7 +336,7 @@ final class Handoff implements Listener {
             authority.check();
             return authority;
         }, saved -> {
-            require(journal == authority && inspect(player) == decision, "changed while claiming");
+            require(journal == authority, "changed journal");
             journal = saved;
             plugin.getLogger().info("HANDOFF review " + decision + " previousClaim=" + authority.decided());
             if (stockOnly && Boolean.getBoolean("sw.stopAfterClaim")) {
@@ -339,23 +344,41 @@ final class Handoff implements Listener {
                 plugin.getLogger().info("CRASH-LAB reconcile");
                 return;
             }
-            done.accept(settle(decision));
+            afterClaim.run();
+            if (decision == Result.CLEAR_STALE_SLOT || decision == Result.RETURN_ESCROW) {
+                if (!correct(decision)) {
+                    rejected.run();
+                    return;
+                }
+            } else {
+                require(inspect(player) == decision, "changed while claiming");
+            }
+            done.accept(settle());
         });
     }
 
-    private boolean settle(Result decision) {
+    private boolean correct(Result decision) {
         var d = tile();
-        if (decision == Result.CLEAR_STALE_SLOT || decision == Result.RETURN_ESCROW) {
-            var data = d.getPersistentDataContainer();
-            var transfer = read(d);
-            var item = decision == Result.RETURN_ESCROW
-                    ? ItemStack.deserializeBytes(data.get(ESCROW, PersistentDataType.BYTE_ARRAY)) : null;
-            require(observe() == decision, "stale review");
-            d.getInventory().setItem(slot, item);
-            boolean after = transfer.stamp(true, true).equals(peer.getPersistentDataContainer().get(STAMP, PersistentDataType.STRING));
-            data.set(STAMP, PersistentDataType.STRING, transfer.stamp(false, after));
-            require(d.update(false, false), "settlement");
-        }
+        var data = d.getPersistentDataContainer();
+        var transfer = read(d);
+        var tray = d.getInventory();
+        var playerStamp = peer.getPersistentDataContainer().get(STAMP, PersistentDataType.STRING);
+        var action = journal.consumeCorrection(transfer, playerStamp, bytes(peer.getInventory().getItem(7)),
+                data.get(STAMP, PersistentDataType.STRING), bytes(tray.getItem(slot)));
+        if (action != decision || !tray.getViewers().isEmpty()) return false;
+        var item = decision == Result.RETURN_ESCROW
+                ? ItemStack.deserializeBytes(data.get(ESCROW, PersistentDataType.BYTE_ARRAY)) : null;
+        if (item != null && (item.isEmpty() || item.getAmount() > Math.min(item.getMaxStackSize(), tray.getMaxStackSize())
+                || !Arrays.equals(bytes(item), data.get(ESCROW, PersistentDataType.BYTE_ARRAY)))) return false;
+        if (observe() != action) return false;
+        tray.setItem(slot, item);
+        boolean after = transfer.stamp(true, true).equals(playerStamp);
+        data.set(STAMP, PersistentDataType.STRING, transfer.stamp(false, after));
+        require(d.update(false, false), "settlement");
+        return true;
+    }
+
+    private boolean settle() {
         var result = observe();
         require(journal.decided() && journal.allow(result) != Result.QUARANTINE && observe() == result, "repeat review");
         // A claim proves exclusive authority, not persistence of a correction.

@@ -32,6 +32,9 @@ public final class CoexistenceTransferJournal {
     private final UUID operation;
     private final boolean deposit;
     private final String commitment;
+    // Granted only to the worker that created and verified both records.
+    // Neither the action nor write authority can be reconstructed from disk.
+    private volatile Result correction;
 
     private CoexistenceTransferJournal(Path directory, Thread owner, byte[] image) throws IOException {
         this.directory = directory;
@@ -129,7 +132,25 @@ public final class CoexistenceTransferJournal {
         }
         var saved = open(directory, owner);
         if (!Arrays.equals(next.array(), saved.image)) throw new IOException("Transfer decision changed");
+        if (observed == Result.CLEAR_STALE_SLOT || observed == Result.RETURN_ESCROW)
+            saved.correction = observed;
         return saved;
+    }
+
+    /**
+     * Spend the sole correction attempt against a fresh pair on the owning thread.
+     * A failed comparison consumes the attempt too. The caller must apply the
+     * returned slot action immediately, without yielding or updating the player.
+     */
+    public synchronized Result consumeCorrection(CoexistenceTransfer current, String playerStamp, byte[] held,
+            String tileStamp, byte[] slot) {
+        var action = correction;
+        correction = null;
+        if (action == null || Thread.currentThread() != owner || current == null
+                || current.deposit() != deposit || !operation.equals(current.operation())
+                || current.review(commitment, playerStamp, held, tileStamp, slot) != action)
+            return Result.QUARANTINE;
+        return action;
     }
 
     public void check() throws IOException {

@@ -167,3 +167,9 @@ Java 25 compiled both test harnesses against Paper 26.3 and Rebar 0.47.0. All 64
 The [two-client click tests](coexistence.md#confirming-real-clicks-and-rejecting-late-cancellations) recorded 20 same-tick slot changes and six late cancellations. Six ordinary exchanges conserved the stack after two restarts. Six cancelled clicks preserved the original owner. Fourteen interrupted cases denied access without issuing another credit. This only qualifies the fixture's observation and refusal behavior for the tested cuts.
 
 All 654 Java tests passed, including rejection of stale checkpoints, changed contexts, delayed notifications, mismatched stacks and reused confirmations. Python passed 23 tests and skipped two optional pack checks. The coexistence adapter stays out of live registration. Staff testing and release remain blocked pending full-machine, cross-world, claim and load qualification.
+
+### Coexistence dispenser corrections, December 21, 2026
+
+The [two-client full storage trials](coexistence.md#full-storage-and-competing-writes) reproduced the 16-glass and zero-glass splits in both transfer directions on Paper 26.3 build 273. Six ordinary exchanges ended with eight glass after two restarts. Four competing writes preserved the changed dispenser contents under quarantine. Those refusals do not count as conservation successes.
+
+Java 25 compiled the plugin and both two-client adapters. All 658 JUnit tests passed, including single-use correction authority and stale evidence after a claim. Python passed 23 tests and skipped two optional resource-pack checks. The native runs used the isolated stock fixture only. The [correction protocol](SLIMEWORKS-ELECTRICITY.md#authority-for-one-dispenser-correction) remains outside live registration. The original post-discharge case, capacitor transfers, bidirectional profile isolation, protection plugins and sustained MSPT/TPS still need evidence on the full candidate before staff testing.

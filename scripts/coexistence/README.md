@@ -93,3 +93,24 @@ done
 These three-boot controls must print `QUARANTINE PASS`. The previous claim prevents a second attempt even when both stamps describe a plausible split. The controller checks the stopped server's files after each cut. An interrupted swap must retain the original intent alone. A decided transfer must retain both matching records unchanged across the final restart.
 
 The fixture uses forced checkpoints only for fault injection in the disposable copy. Journal I/O runs on a worker. Receipt comparison uses only in-memory data. This path does not load Slimeworks gameplay, Rebar, Legacy or Multiverse. It cannot qualify a machine, profile switch, charged capacitor or staff deployment.
+
+### Full storage and competing dispenser writes
+
+Use the same fresh stock seed. These tests need two whitelisted protocol clients. The fixture fills all 35 other player storage slots, the offhand, the ender chest and all eight other dispenser slots with stacks of 64. Only the receiving slot starts empty. Each restart checks the surrounding stacks, the transfer slots and the expected journal state.
+
+```sh
+for save in player world both; do
+    for direction in withdraw deposit; do
+        set -- "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --full --save "$save"
+        if [ "$direction" = deposit ]; then set -- "$@" --deposit; fi
+        python3 -B scripts/coexistence/run.py "$@"
+        if [ "$save" != both ]; then
+            python3 -B scripts/coexistence/run.py "$@" --interfere
+        fi
+    done
+done
+```
+
+Require six ordinary `RECOVER PASS` results. Record the two counts on each restart. A successful correction must leave exactly eight glass with the owner selected by the restored player state. Check the [expected counts](../../docs/coexistence.md#full-storage-and-competing-writes).
+
+The four `--interfere` controls deliberately change the dispenser after the worker commits its claim and before the server thread may act. For a stale copy the fixture adds an item tag without changing material or count. For an empty destination it inserts a tagged stack of gravel. Require `CONFLICT PASS metadata` or `CONFLICT PASS occupied` before the second abrupt stop, then `QUARANTINE PASS` with the competing stack intact. The test uses the stock seed only. Never use this injection on a real inventory or treat a refusal as restored stock.

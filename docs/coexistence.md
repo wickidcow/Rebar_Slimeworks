@@ -300,3 +300,26 @@ For all 20 exchanges, Paper reported the exact hotbar change in the click tick. 
 The 72 boots included 46 forced stops. The custody checks on the 46 recovery boots denied 1,104 hopper searches in each direction, 46 break attempts and 23 ejections. The independent control moved stock on every recovery boot. Only the six ordinary trials demonstrate successful reconciliation. Quarantine still leaves the conflicting counts unresolved. No transfer was inferred from the notification after restart.
 
 The full harness compiled but lacked an isolated Multiverse and Legacy seed. These results cover ordinary stock in the lab. The candidate still needs actual generator output and capacitor tests, both profile directions, claims, repeated live transfers and sustained load evidence before staff testing.
+
+### Full storage and competing writes
+
+December 21, 2026. Ran the [full storage matrix](../scripts/coexistence/README.md#full-storage-and-competing-dispenser-writes) on disposable Paper 26.3 build 273 with Java 25.0.5.1 and two connected protocol 777 clients. The peer used a real number-key exchange with one empty receiving slot. All other storage slots in the dispenser and player inventory, the offhand and ender chest were full. The observer and peer remained connected until each forced stop.
+
+The six ordinary trials below confirmed the slot change in the click tick. The selected save began one tick later. Each pair shows **player / dispenser** glass counts before review after the first abrupt stop and on a separate boot after the second stop. The restored player state selected the outcome. Only the dispenser was eligible for correction.
+
+| Exchange | Saved after click | First restart | Decision | Second restart |
+| --- | --- | --- | --- | --- |
+| Withdraw | Player | 8 / 8 | Clear stale copy | 8 / 0 |
+| Withdraw | World | 0 / 0 | Return escrow | 0 / 8 |
+| Withdraw | Both | 8 / 0 | Already committed | 8 / 0 |
+| Deposit | Player | 0 / 0 | Return escrow | 0 / 8 |
+| Deposit | World | 8 / 8 | Clear stale copy | 8 / 0 |
+| Deposit | Both | 0 / 8 | Already committed | 0 / 8 |
+
+Four more trials repeated the independent cuts with a competing write after the durable decision. In both 8 / 8 cases, the fixture tagged the dispenser glass without changing its count. In both 0 / 0 cases, it filled the empty slot with tagged gravel. Each comparison refused the write. After saving the competing change and killing the JVM, both viewers remained blocked and the exact competing stack survived. The claims stayed unchanged. These **four conflicts remain unresolved** and require review. No stock was issued to the player.
+
+Across these ten trials there were 30 boots and 20 abrupt stops. On the 20 recovery boots the reserved site denied 480 hopper searches in each direction, 20 break attempts and 20 ejections. The unrelated control moved stock each time, including all ten boots with hopper move events disabled. The harness checked the surrounding inventory contents on restart. It verified both journal records on the stopped copy.
+
+Five separate regression trials checked earlier failure paths. With full surrounding storage a world-only withdrawal stopped after the correction but before saving it, and a world-only deposit stopped immediately after claiming. Both denied a second correction on restart. A player-only deposit interrupted before confirmation remained quarantined. A cancelled joint-save withdrawal kept the glass in the dispenser. With otherwise empty storage, a player-only deposit recovered the eight glass into the dispenser and passed another restart.
+
+This covers ordinary stock in one reserved dispenser with an exclusive claim. The competing writes were controlled injections. They do not establish protection against arbitrary plugins or a power failure. The stock runs omit Rebar gameplay, full discharge, capacitor transfers, Multiverse profile transitions, real claims plugins and representative sustained load. The isolated full-stack seed was unavailable. Staff testing stays blocked.
