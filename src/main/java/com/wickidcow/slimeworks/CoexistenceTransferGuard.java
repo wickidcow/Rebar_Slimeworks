@@ -4,6 +4,7 @@ import io.papermc.paper.event.block.BlockPreDispenseEvent;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.Directional;
@@ -16,16 +17,81 @@ import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.HopperInventorySearchEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.Inventory;
 
 /**
  * Reserve one physical address independently of the saved contents. In particular,
  * an empty or discharged dispenser can still be one side of a split save.
- * The caller must also control player access and machine work. Lab enrollment only.
+ * The caller must also control menus and machine work. Lab enrollment only.
  */
 public final class CoexistenceTransferGuard implements Listener {
+    /**
+     * Reserve the peer before login, including when a stale stack is the only
+     * surviving copy. Do not depend on a particular session or selected slot.
+     */
+    public static final class PlayerCustody implements Listener {
+        private final UUID peer;
+        private final BooleanSupplier settled;
+
+        public PlayerCustody(UUID peer, BooleanSupplier settled) {
+            this.peer = Objects.requireNonNull(peer);
+            this.settled = Objects.requireNonNull(settled);
+        }
+
+        public boolean pending(UUID actor) {
+            return peer.equals(actor) && !settled.getAsBoolean();
+        }
+
+        // Paper 26.3 dispatches targeted interactions to this same handler list.
+        // Ordinary block interaction cancellation alone does not cover frames.
+        @EventHandler(priority = EventPriority.LOWEST)
+        public void interact(PlayerInteractEntityEvent event) {
+            if (pending(event.getPlayer().getUniqueId())) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        public void equip(PlayerArmorStandManipulateEvent event) {
+            interact(event);
+        }
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        public void consume(PlayerItemConsumeEvent event) {
+            if (pending(event.getPlayer().getUniqueId())) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        public void use(PlayerInteractEvent event) {
+            if (pending(event.getPlayer().getUniqueId())) event.setCancelled(true);
+        }
+
+        @EventHandler public void drop(PlayerDropItemEvent event) {
+            if (pending(event.getPlayer().getUniqueId())) event.setCancelled(true);
+        }
+
+        @EventHandler public void pickup(EntityPickupItemEvent event) {
+            if (pending(event.getEntity().getUniqueId())) event.setCancelled(true);
+        }
+
+        @EventHandler public void swap(PlayerSwapHandItemsEvent event) {
+            if (pending(event.getPlayer().getUniqueId())) event.setCancelled(true);
+        }
+
+        @EventHandler public void travel(PlayerTeleportEvent event) {
+            if (pending(event.getPlayer().getUniqueId()) && event.getTo() != null
+                    && event.getFrom().getWorld() != event.getTo().getWorld()) event.setCancelled(true);
+        }
+    }
+
     private static final int MAX_BLAST_BLOCKS = 4096;
     private final UUID world;
     private final int x, y, z;

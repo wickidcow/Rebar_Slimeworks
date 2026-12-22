@@ -14,7 +14,7 @@ from client import HOST, PORT, PLAYER, PLAYER_ID, PEER, PEER_ID
 HERE = Path(__file__).resolve().parent
 
 
-def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, interrupt=False, stop_after_claim=False, stop_after_write=False, cancel_click=False, full=False, interfere=False):
+def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, interrupt=False, stop_after_claim=False, stop_after_write=False, cancel_click=False, full=False, interfere=False, *, frames=False):
     target = "RECOVER PASS" if name == "verify" else "CRASH-LAB " + name
     if cancel_click and name == "verify":
         target = "VETO PASS"
@@ -50,10 +50,11 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
                         continue
                     line, pending = pending.rstrip(), ""
                     if "Done (" in line and client is None:
-                        client = subprocess.Popen([sys.executable, HERE / "client.py", name])
+                        probe = ["--frames"] if frames and name in ("reconcile", "verify") else []
+                        client = subprocess.Popen([sys.executable, HERE / "client.py", name, *probe])
                         if duo:
                             role = "cap" if capacitor and name == "withdraw" else "peer"
-                            peer = subprocess.Popen([sys.executable, HERE / "client.py", name, role])
+                            peer = subprocess.Popen([sys.executable, HERE / "client.py", name, role, *probe])
                     if "Slimeworks prevented a stale login inventory transfer" in line:
                         replay_observed = True
                     if "WorkshopCheck]" in line or "AssertionError" in line or "stale login inventory" in line:
@@ -125,7 +126,7 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
             original = decided = None
             for name in sequence:
                 with suppressed_moves(root) if stock_only and name == "verify" else nullcontext():
-                    phase(root, name, True, save, deposit, capacitor, interrupt, stop_after_claim, stop_after_write, cancel_click, full, interfere)
+                    phase(root, name, True, save, deposit, capacitor, interrupt, stop_after_claim, stop_after_write, cancel_click, full, interfere, frames=stock_only)
                 # Observe the stopped server only. Never supply recovery inputs to a later boot.
                 if name == "withdraw":
                     original = intent.read_bytes()

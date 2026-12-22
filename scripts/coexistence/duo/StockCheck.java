@@ -15,7 +15,10 @@ import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.block.Dispenser;
+import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.event.*;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.ItemStack;
@@ -45,8 +48,59 @@ public final class StockCheck extends JavaPlugin implements Listener {
         p.setInvulnerable(true);
         if (observer != null && peer != null) Bukkit.getScheduler().runTaskLater(this, () -> {
             if ("withdraw".equals(System.getProperty("sw.fixture"))) test();
-            else challenge();
+            else frames();
         }, 20);
+    }
+
+    private ItemFrame reserved, control;
+    private int denied, allowed;
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void interact(PlayerInteractEntityEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getPlayer() == peer && event.getRightClicked() == reserved && event.isCancelled()) denied++;
+        if (event.getPlayer() == observer && event.getRightClicked() == control && !event.isCancelled()) allowed++;
+    }
+
+    private ItemFrame frame(World world, int x, Player user) {
+        var wall = world.getBlockAt(x,111,7);
+        check(wall.isEmpty() && world.getBlockAt(x,111,8).isEmpty());
+        wall.setType(Material.STONE, false);
+        check(user.teleport(new Location(world, x + .5, 110, 9.5, 180, 0)));
+        return world.spawn(new Location(world, x + .5, 111.5, 8.5), ItemFrame.class,
+                entity -> check(entity.setFacingDirection(BlockFace.SOUTH, true)));
+    }
+
+    // Both clients try a real use-on-entity action before reading the receipt.
+    // Only the observer gets a fresh control stack. Never set the peer's items.
+    private void frames() {
+        var world = Bukkit.getWorld("slimeworks");
+        check(world.isChunkLoaded(0, 0) && observer.getInventory().isEmpty());
+        var before = ItemStack.serializeItemsAsBytes(peer.getInventory().getContents());
+        var held = peer.getInventory().getItem(7);
+        int count = held == null ? 0 : held.getAmount();
+        reserved = frame(world, 15, peer);
+        control = frame(world, 14, observer);
+        var stone = ItemStack.of(Material.STONE);
+        observer.getInventory().setItem(7, stone.clone());
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            peer.sendActionBar(net.kyori.adventure.text.Component.text("sw-frame-" + reserved.getEntityId()));
+            observer.sendActionBar(net.kyori.adventure.text.Component.text("sw-frame-" + control.getEntityId()));
+        }, 5);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            getLogger().info("FRAME held=" + count + " denied=" + denied + " allowed=" + allowed
+                    + " reserved=" + reserved.getItem() + " control=" + control.getItem());
+            check(peer.isOnline() && observer.isOnline() && denied == 1 && allowed == 1);
+            check(peer.getInventory().getHeldItemSlot() == 7 && reserved.getItem().isEmpty());
+            check(Arrays.equals(before, ItemStack.serializeItemsAsBytes(peer.getInventory().getContents())));
+            check(stone.equals(control.getItem()) && observer.getInventory().isEmpty());
+            getLogger().info("FRAME PASS");
+            reserved.remove();
+            control.remove();
+            world.getBlockAt(15,111,7).setType(Material.AIR, false);
+            world.getBlockAt(14,111,7).setType(Material.AIR, false);
+            challenge();
+        }, 24);
     }
 
     private int pulls, pushes, protectedBreaks, blockedEjections, controlMoves;
@@ -258,6 +312,11 @@ public final class StockCheck extends JavaPlugin implements Listener {
                     Bukkit.getScheduler().runTaskLater(this, () -> getLogger().info("CRASH-LAB reconcile"), 10);
                     return;
                 }
+                // The peer may use unrelated storage again only after this boot
+                // confirmed the aligned pair against the existing decision.
+                check(peer.openInventory(peer.getEnderChest()) != null);
+                peer.closeInventory();
+                surrounding(current, false);
                 getLogger().info(Boolean.getBoolean("sw.cancelClick") ? "VETO PASS" : "RECOVER PASS");
                 Bukkit.shutdown();
             }, () -> {

@@ -1,5 +1,6 @@
 """Minimal Paper 26.3 protocol 777 player for the private loopback fixture."""
 import io
+import re
 import socket
 import struct
 import sys
@@ -42,7 +43,9 @@ def play(sock):
         sock.sendall(varint(len(body)) + body)
 
     send(0, varint(777) + string(HOST) + struct.pack(">H", PORT) + varint(2))
-    peer = sys.argv[2:] in (["peer"], ["cap"])
+    frames = sys.argv[-1] == "--frames"
+    role = sys.argv[2:-1] if frames else sys.argv[2:]
+    peer = role in (["peer"], ["cap"])
     send(0, string(PEER if peer else PLAYER) + (PEER_ID if peer else PLAYER_ID).bytes)
     state = "login"
     opened = None
@@ -74,6 +77,14 @@ def play(sock):
                     send(1, body + b"\0")
                 elif packet == 2:
                     raise ValueError(body)
+            elif packet == 89 and frames:  # Action bar
+                # Only the isolated stock fixture sends this literal NBT text.
+                if body[:1] == b"\x08" and len(body) >= 3 and int.from_bytes(body[1:3], "big") == len(body) - 3:
+                    cue = re.fullmatch(rb"sw-frame-([0-9]{1,9})", body[3:])
+                    if cue:
+                        frames = False  # One attempt per recovery connection.
+                        send(54, struct.pack(">h", 7))  # Select the transfer hotbar slot
+                        send(26, varint(int(cue[1])) + bytes(3))  # Main hand, centre, no sneak
             elif packet == 60:  # Open screen
                 opened = number(io.BytesIO(body))
             elif packet == 18 and opened is not None:  # Initial container contents
@@ -81,7 +92,7 @@ def play(sock):
                 menu, revision = number(payload), number(payload)
                 if menu == opened and number(payload) == 45:
                     # Peer attempts to take output while the first player takes the capacitor.
-                    slot = 1 if sys.argv[2:] == ["peer"] else 8
+                    slot = 1 if role == ["peer"] else 8
                     # Send no predicted slot changes. The fixture checks authoritative state.
                     send(18, varint(menu) + varint(revision) + struct.pack(">hB", slot, 7)
                          + varint(2) + varint(0) + bytes([0]))

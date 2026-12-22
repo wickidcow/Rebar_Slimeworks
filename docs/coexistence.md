@@ -323,3 +323,21 @@ Across these ten trials there were 30 boots and 20 abrupt stops. On the 20 recov
 Five separate regression trials checked earlier failure paths. With full surrounding storage a world-only withdrawal stopped after the correction but before saving it, and a world-only deposit stopped immediately after claiming. Both denied a second correction on restart. A player-only deposit interrupted before confirmation remained quarantined. A cancelled joint-save withdrawal kept the glass in the dispenser. With otherwise empty storage, a player-only deposit recovered the eight glass into the dispenser and passed another restart.
 
 This covers ordinary stock in one reserved dispenser with an exclusive claim. The competing writes were controlled injections. They do not establish protection against arbitrary plugins or a power failure. The stock runs omit Rebar gameplay, full discharge, capacitor transfers, Multiverse profile transitions, real claims plugins and representative sustained load. The isolated full-stack seed was unavailable. Staff testing stays blocked.
+
+### Item frame use before reconciliation
+
+December 21, 2026. With the custody code from `876b37a8` and a new connected-client probe, a player-only withdrawal restored eight glass to the peer. Before the fixture read the transfer journal, the peer put one of those glass into an item frame. The other client successfully inserted its control stone. The test stopped at the failed custody assertion. A block interaction veto and a locked dispenser did not prevent the separate entity action.
+
+After adding [player custody](SLIMEWORKS-ELECTRICITY.md#player-custody-during-a-split-save), the [stock matrix](../scripts/coexistence/README.md#item-frames-during-recovery) ran on disposable Paper 26.3 build 273 with Java 25.0.5.1 and two concurrent protocol 777 clients. On each recovery boot the clients selected hotbar slot 7 and interacted with separate real frames before journal review. The test checked the peer's serialized inventory before and after the attempt.
+
+| Trial | Runs | Result after restart |
+| --- | ---: | --- |
+| Withdraw and deposit with all other storage full, saving player, world or both | 6 | The first and second restart counts matched the [full storage table](#full-storage-and-competing-writes). Each final pair owned eight glass total. |
+| Competing tagged glass after the withdrawal claim | 1 | Quarantined with both copies isolated |
+| Abrupt stop after clearing a stale deposit but before saving the chunk | 1 | Restored split quarantined without a second correction |
+| Withdrawal without confirmation stamps | 1 | Unclaimed and quarantined |
+| Late veto of a deposit | 1 | Peer kept all eight glass |
+
+These ten trials used 29 boots and 19 forced stops. The guard denied all 19 peer interactions, including 13 with eight glass and six with an empty slot. Every peer frame stayed empty, every peer inventory matched its original bytes and every observer moved one stone into the control frame. The six ordinary trials and the veto restored ender chest access after validation on the final boot. The three quarantines remain unresolved. The hopper controls also passed with 456 denied searches in each direction.
+
+This demonstrates item frame protection in the stock fixture. It does not exercise real claim plugins, arbitrary entity interactions, death, powered-machine output, capacitor transfers, cross-world profile isolation or sustained server load.

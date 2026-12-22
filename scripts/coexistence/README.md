@@ -114,3 +114,20 @@ done
 Require six ordinary `RECOVER PASS` results. Record the two counts on each restart. A successful correction must leave exactly eight glass with the owner selected by the restored player state. Check the [expected counts](../../docs/coexistence.md#full-storage-and-competing-writes).
 
 The four `--interfere` controls deliberately change the dispenser after the worker commits its claim and before the server thread may act. For a stale copy the fixture adds an item tag without changing material or count. For an empty destination it inserts a tagged stack of gravel. Require `CONFLICT PASS metadata` or `CONFLICT PASS occupied` before the second abrupt stop, then `QUARANTINE PASS` with the competing stack intact. The test uses the stock seed only. Never use this injection on a real inventory or treat a refusal as restored stock.
+
+### Item frames during recovery
+
+The two-client stock test now checks player custody on every recovery boot before reading the journal. The fixture needs empty space at x=14–15, y=111, z=7–8 for two temporary walls and frames. Each client receives its own frame ID, selects hotbar slot 7 and sends one main-hand interaction. The observer starts with one stone in that slot. The peer uses its actual restored inventory.
+
+Require `FRAME PASS` before each `CUSTODY PASS`. The peer must receive one cancellation, retain identical inventory bytes and leave the frame empty. The observer must put one stone in the other frame and have an empty inventory. A failed control invalidates the trial. The fixture removes the frames and their supports before the dispenser checks. On a verified settlement the peer must regain ender chest access.
+
+Run the six ordinary `--full` commands above. To exercise the same probe with a competing writer, a second crash during correction, missing stamps and a late veto, run these separately on fresh temporary copies.
+
+```sh
+python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save player --interfere
+python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save world --deposit --stop-after-write
+python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save both --interrupt
+python3 -B scripts/coexistence/run.py "$FRESH_SEED" - "$CLASSPATH" --duo --stock-only --save player --deposit --cancel-click
+```
+
+The controller enables the client frame probe only on stock recovery boots. The full machine and profile harness does not inject frames into its worlds.

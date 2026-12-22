@@ -16,11 +16,6 @@ import org.bukkit.block.Dispenser;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.inventory.*;
-import org.bukkit.event.player.PlayerDropItemEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.event.player.PlayerSwapHandItemsEvent;
-import org.bukkit.event.player.PlayerTeleportEvent;
-import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
@@ -43,6 +38,7 @@ final class Handoff implements Listener {
     private boolean restoredDecision, settled;
     private Player peer;
     private CoexistenceTransferGuard guard;
+    private CoexistenceTransferGuard.PlayerCustody custody;
     private boolean accepting;
     private InventoryClickEvent candidate;
     private CoexistenceTransfer.PendingSwap swap;
@@ -64,6 +60,8 @@ final class Handoff implements Listener {
         var world = Bukkit.getWorld("slimeworks");
         require(guard == null && world != null, "missing or duplicate site");
         guard = new CoexistenceTransferGuard(world.getUID(), 15, 108, 8);
+        custody = new CoexistenceTransferGuard.PlayerCustody(PEER, () -> settled);
+        Bukkit.getPluginManager().registerEvents(custody, plugin);
         Bukkit.getPluginManager().registerEvents(guard, plugin);
     }
 
@@ -95,28 +93,7 @@ final class Handoff implements Listener {
 
     // Match the UUID even before both clients have rejoined. A player-side copy can be stale too.
     private boolean pending(org.bukkit.entity.Entity actor) {
-        return guard != null && !settled && PEER.equals(actor.getUniqueId());
-    }
-
-    @EventHandler public void drop(PlayerDropItemEvent e) {
-        if (pending(e.getPlayer())) e.setCancelled(true);
-    }
-
-    @EventHandler public void pickup(EntityPickupItemEvent e) {
-        if (pending(e.getEntity())) e.setCancelled(true);
-    }
-
-    @EventHandler public void swap(PlayerSwapHandItemsEvent e) {
-        if (pending(e.getPlayer())) e.setCancelled(true);
-    }
-
-    @EventHandler public void use(PlayerInteractEvent e) {
-        if (pending(e.getPlayer())) e.setCancelled(true);
-    }
-
-    @EventHandler public void travel(PlayerTeleportEvent e) {
-        if (pending(e.getPlayer()) && e.getTo() != null && e.getFrom().getWorld() != e.getTo().getWorld())
-            e.setCancelled(true);
+        return custody != null && custody.pending(actor.getUniqueId());
     }
 
     private boolean target(Inventory inventory) {
