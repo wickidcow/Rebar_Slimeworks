@@ -12,6 +12,7 @@ import org.bukkit.block.data.Directional;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.inventory.HopperInventorySearchEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.block.Dispenser;
 import org.bukkit.entity.Player;
@@ -146,6 +147,16 @@ public final class StockCheck extends JavaPlugin implements Listener {
         }, 24);
     }
 
+    // Registered after Handoff at the same priority. Exercise a downstream veto
+    // of a real number-key click after the before images have already passed.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void veto(InventoryClickEvent event) {
+        if (!Boolean.getBoolean("sw.cancelClick") || event.getWhoClicked() != peer) return;
+        check(event.getRawSlot() == 1 && event.getHotbarButton() == 7);
+        event.setCancelled(true);
+        getLogger().info("HANDOFF veto");
+    }
+
     private void test() {
         var w = Bukkit.getWorld("slimeworks");
         boolean start = "withdraw".equals(System.getProperty("sw.fixture"));
@@ -184,7 +195,8 @@ public final class StockCheck extends JavaPlugin implements Listener {
             }
             handoff.requireCut(peer, verifying);
             handoff.recover(peer, held -> {
-                check(held == (!"world".equals(System.getProperty("sw.save")) != deposit));
+                boolean completed = !Boolean.getBoolean("sw.cancelClick") && !"world".equals(System.getProperty("sw.save"));
+                check(held == (completed != deposit));
                 var current = ((Dispenser) block.getState()).getInventory();
                 check(held ? glass.equals(peer.getInventory().getItem(7)) && current.isEmpty()
                         : peer.getInventory().isEmpty() && glass.equals(current.getItem(1)));
@@ -200,7 +212,7 @@ public final class StockCheck extends JavaPlugin implements Listener {
                     Bukkit.getScheduler().runTaskLater(this, () -> getLogger().info("CRASH-LAB reconcile"), 10);
                     return;
                 }
-                getLogger().info("RECOVER PASS");
+                getLogger().info(Boolean.getBoolean("sw.cancelClick") ? "VETO PASS" : "RECOVER PASS");
                 Bukkit.shutdown();
             });
             return;

@@ -1,6 +1,7 @@
 package check;
 
 import com.wickidcow.slimeworks.CoexistenceTransfer;
+import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
 import com.wickidcow.slimeworks.CoexistenceTransfer.Result;
 import com.wickidcow.slimeworks.CoexistenceTransferJournal;
 import com.wickidcow.slimeworks.CoexistenceTransferGuard;
@@ -42,7 +43,12 @@ final class Handoff implements Listener {
     private boolean restoredDecision, settled;
     private Player peer;
     private CoexistenceTransferGuard guard;
-    private boolean accepting, clicked;
+    private boolean accepting;
+    private InventoryClickEvent candidate;
+    private CoexistenceTransfer.PendingSwap swap;
+    private int clickTick;
+    private boolean witnessed, cancelled;
+    private Runnable finish;
     private String expected;
 
     Handoff(JavaPlugin plugin, boolean stockOnly) {
@@ -136,15 +142,68 @@ final class Handoff implements Listener {
             return;
         }
         if (!accepting || e.getWhoClicked() != peer || e.getClick() != ClickType.NUMBER_KEY
+                || e.getAction() != InventoryAction.HOTBAR_SWAP
                 || e.getHotbarButton() != 7 || e.getRawSlot() != slot || e.getInventory().getViewers().size() != 1) {
             e.setCancelled(true);
             return;
         }
         accepting = false;
         e.setCancelled(true);
-        require(observe() == Result.UNCHANGED, "changed checkpoint");
-        clicked = true;
+        var d = tile();
+        clickTick = Bukkit.getCurrentTick();
+        swap = read(d).arm(clickTick, expected, peer.getPersistentDataContainer().get(STAMP, PersistentDataType.STRING),
+                bytes(peer.getInventory().getItem(7)), d.getPersistentDataContainer().get(STAMP, PersistentDataType.STRING),
+                bytes(d.getInventory().getItem(slot)));
+        candidate = e;
         e.setCancelled(false);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void decision(InventoryClickEvent event) {
+        if (candidate != event) return;
+        candidate = null;
+        cancelled = event.isCancelled();
+        if (cancelled) swap = null;
+        Bukkit.getScheduler().runTask(plugin, this::finishClick);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void changed(PlayerInventorySlotChangeEvent event) {
+        if (swap == null || event.getPlayer() != peer || event.getSlot() != 7) return;
+        var pending = swap;
+        swap = null;
+        require(candidate == null && target(peer.getOpenInventory().getTopInventory()), "unexpected menu");
+        var d = tile();
+        var current = read(d);
+        require(pending.confirm(Bukkit.getCurrentTick(), peer.getUniqueId(), event.getSlot(),
+                bytes(event.getOldItemStack()), bytes(event.getNewItemStack()), current,
+                peer.getPersistentDataContainer().get(STAMP, PersistentDataType.STRING), bytes(peer.getInventory().getItem(7)),
+                d.getPersistentDataContainer().get(STAMP, PersistentDataType.STRING), bytes(d.getInventory().getItem(slot))),
+                "unconfirmed exchange");
+        // No slot or menu mutation inside Paper's inventory notification.
+        if (!interrupted()) stamp(d, current, true);
+        witnessed = true;
+        plugin.getLogger().info("HANDOFF slot click=" + clickTick + " change=" + Bukkit.getCurrentTick()
+                + " confirmed=" + !interrupted());
+    }
+
+    private boolean interrupted() {
+        return stockOnly && Boolean.getBoolean("sw.interrupt");
+    }
+
+    // Menu close and fault injection run outside the inventory callback.
+    // Neither can create missing confirmation stamps.
+    private void finishClick() {
+        var done = finish;
+        finish = null;
+        swap = null;
+        require(done != null && cancelled == (stockOnly && Boolean.getBoolean("sw.cancelClick")), "click decision");
+        require(cancelled != witnessed, "missing or unexpected slot notification");
+        peer.closeInventory();
+        var required = cancelled ? Result.UNCHANGED : interrupted() ? Result.QUARANTINE : Result.COMMITTED;
+        require(observe() == required, "changed after notification");
+        plugin.getLogger().info("HANDOFF checkpoint tick=" + Bukkit.getCurrentTick() + " state=" + required);
+        done.run();
     }
 
     private Dispenser tile() {
@@ -221,32 +280,25 @@ final class Handoff implements Listener {
             // Lab fault injection only. Establish the two pre-swap images independently.
             peer.saveData();
             peer.getWorld().save();
-            Bukkit.getScheduler().runTaskLater(plugin, () -> openTransfer(transfer, done), 10);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> openTransfer(done), 10);
         });
     }
 
-    private void openTransfer(CoexistenceTransfer transfer, Runnable done) {
+    private void openTransfer(Runnable done) {
         var source = tile().getInventory();
         require(source.getViewers().isEmpty() && observe() == Result.UNCHANGED, "stale preparation");
+        finish = done;
         accepting = true;
-        peer.openInventory(source);
+        require(peer.openInventory(source) != null, "open denied");
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            require(clicked && !accepting, "no click");
+            if (finish == null) return;
+            accepting = false;
+            finish = null;
+            swap = null;
+            candidate = null;
             peer.closeInventory();
-            var current = tile();
-            require(transfer.review(expected, transfer.stamp(true, true), bytes(peer.getInventory().getItem(7)),
-                    transfer.stamp(false, true), bytes(current.getInventory().getItem(slot))) == Result.COMMITTED
-                    && read(current).commitment().equals(expected), "vanilla swap");
-            if (stockOnly && Boolean.getBoolean("sw.interrupt")) {
-                // Vanilla has moved the stack but neither post-transfer stamp exists.
-                require(observe() == Result.QUARANTINE, "unconfirmed movement");
-                done.run();
-                return;
-            }
-            stamp(current, transfer, true);
-            require(observe() == Result.COMMITTED, "after");
-            done.run();
-        },24);
+            throw new AssertionError("Handoff quarantined: no click");
+        }, 24);
     }
 
     Result inspect(Player player) {
@@ -257,6 +309,10 @@ final class Handoff implements Listener {
 
     // Assert the actual cut separately. Recovery must never consult the requested save mode.
     void requireCut(Player player, boolean verifying) {
+        if (stockOnly && Boolean.getBoolean("sw.cancelClick")) {
+            require(inspect(player) == Result.UNCHANGED, "cancelled exchange moved stock");
+            return;
+        }
         Result required = switch (System.getProperty("sw.save")) {
             case "player" -> verifying ? Result.COMMITTED : deposit ? Result.RETURN_ESCROW : Result.CLEAR_STALE_SLOT;
             case "world" -> verifying ? Result.UNCHANGED : deposit ? Result.CLEAR_STALE_SLOT : Result.RETURN_ESCROW;

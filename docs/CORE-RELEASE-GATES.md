@@ -161,3 +161,9 @@ Clean Java 25 compilation against Paper 26.3 and Rebar 0.47.0 included both two-
 The [latest stock recovery matrix](coexistence.md#custody-before-receipt-review) exercised real withdrawals and deposits with two connected clients. Six confirmed swaps conserved eight glass after a second restart. Fourteen refusal controls left uncertain stock isolated, including four crashes after a correction reached memory but before the world save. A second player, hoppers and droppers could not change the reserved dispenser during review. The unrelated control moved stock even with Paper move notifications suppressed.
 
 Java 25 compiled both test harnesses against Paper 26.3 and Rebar 0.47.0. All 648 JUnit tests passed. Python passed 23 tests and skipped two optional pack tests. The connected trials loaded only the stock fixture on Paper. The full candidate, depleted capacitor transfers, profile isolation in both directions, live custody, claims and representative sustained MSPT/TPS remain unqualified. No staff deployment or publication.
+
+### Coexistence click confirmation, December 21, 2026
+
+The [two-client click tests](coexistence.md#confirming-real-clicks-and-rejecting-late-cancellations) recorded 20 same-tick slot changes and six late cancellations. Six ordinary exchanges conserved the stack after two restarts. Six cancelled clicks preserved the original owner. Fourteen interrupted cases denied access without issuing another credit. This only qualifies the fixture's observation and refusal behavior for the tested cuts.
+
+All 654 Java tests passed, including rejection of stale checkpoints, changed contexts, delayed notifications, mismatched stacks and reused confirmations. Python passed 23 tests and skipped two optional pack checks. The coexistence adapter stays out of live registration. Staff testing and release remain blocked pending full-machine, cross-world, claim and load qualification.

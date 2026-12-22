@@ -14,8 +14,10 @@ from client import HOST, PORT, PLAYER, PLAYER_ID, PEER, PEER_ID
 HERE = Path(__file__).resolve().parent
 
 
-def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, interrupt=False, stop_after_claim=False, stop_after_write=False):
+def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, interrupt=False, stop_after_claim=False, stop_after_write=False, cancel_click=False):
     target = "RECOVER PASS" if name == "verify" else "CRASH-LAB " + name
+    if cancel_click and name == "verify":
+        target = "VETO PASS"
     if stop_after_write and name == "reconcile":
         target = "CRASH-LAB reconcile before world save"
     if (interrupt or stop_after_claim or stop_after_write) and name == "verify":
@@ -28,7 +30,8 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
         if duo:
             options = [f"-Dsw.deposit={str(deposit).lower()}", f"-Dsw.capacitor={str(capacitor).lower()}",
                        f"-Dsw.interrupt={str(interrupt).lower()}", f"-Dsw.stopAfterClaim={str(stop_after_claim).lower()}",
-                       f"-Dsw.stopAfterWrite={str(stop_after_write).lower()}"]
+                       f"-Dsw.stopAfterWrite={str(stop_after_write).lower()}",
+                       f"-Dsw.cancelClick={str(cancel_click).lower()}"]
         server = subprocess.Popen(["java", "-XX:ActiveProcessorCount=3", "-Xmx1500M",
                                    "-Dsw.fixture=" + name, "-Dsw.save=" + save, "-Dterminal.jline=false",
                                    "-Dterminal.ansi=false", *options, "-jar", "paper.jar", "nogui"],
@@ -76,7 +79,7 @@ def phase(root, name, duo=False, save="both", deposit=False, capacitor=False, in
                     child.wait()
 
 
-def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacitor=False, stock_only=False, interrupt=False, stop_after_claim=False, stop_after_write=False):
+def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacitor=False, stock_only=False, interrupt=False, stop_after_claim=False, stop_after_write=False, cancel_click=False):
     expected = {"server-ip": HOST, "server-port": str(PORT), "white-list": "true",
                 "online-mode": "false", "network-compression-threshold": "-1", "level-name": "slimeworks"}
     properties = dict(line.split("=", 1) for line in (seed / "server.properties").read_text().splitlines()
@@ -121,7 +124,7 @@ def run(seed, plugin, classpath, duo=False, save="both", deposit=False, capacito
             original = decided = None
             for name in sequence:
                 with suppressed_moves(root) if stock_only and name == "verify" else nullcontext():
-                    phase(root, name, True, save, deposit, capacitor, interrupt, stop_after_claim, stop_after_write)
+                    phase(root, name, True, save, deposit, capacitor, interrupt, stop_after_claim, stop_after_write, cancel_click)
                 # Observe the stopped server only. Never supply recovery inputs to a later boot.
                 if name == "withdraw":
                     original = intent.read_bytes()
@@ -171,13 +174,16 @@ if __name__ == "__main__":
     parser.add_argument("--deposit", action="store_true")
     parser.add_argument("--capacitor", action="store_true")
     parser.add_argument("--stock-only", action="store_true")
-    parser.add_argument("--interrupt", action="store_true")
     stop = parser.add_mutually_exclusive_group()
+    stop.add_argument("--interrupt", action="store_true")
+    stop.add_argument("--cancel-click", action="store_true")
     stop.add_argument("--stop-after-claim", action="store_true")
     stop.add_argument("--stop-after-write", action="store_true")
     args = parser.parse_args()
     if (args.stop_after_claim or args.stop_after_write) and (args.interrupt or not args.stock_only or args.save == "both"):
         parser.error("Stopping during reconciliation requires an independent --stock-only save without --interrupt")
+    if args.cancel_click and not args.stock_only:
+        parser.error("--cancel-click needs --stock-only")
     if args.interrupt and not args.stock_only:
         parser.error("--interrupt needs --stock-only")
     if (args.stock_only or args.capacitor or args.deposit) and not args.duo:
@@ -186,4 +192,4 @@ if __name__ == "__main__":
         parser.error("capacitor requires the full fixture")
     if not args.duo and args.save != "both":
         parser.error("--save requires --duo")
-    run(args.seed, args.plugin, args.classpath, args.duo, args.save, args.deposit, args.capacitor, args.stock_only, args.interrupt, args.stop_after_claim, args.stop_after_write)
+    run(args.seed, args.plugin, args.classpath, args.duo, args.save, args.deposit, args.capacitor, args.stock_only, args.interrupt, args.stop_after_claim, args.stop_after_write, args.cancel_click)

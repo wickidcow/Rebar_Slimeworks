@@ -21,6 +21,81 @@ class CoexistenceTransferTest {
         return new CoexistenceTransfer(route(deposit), stock, bag, tray);
     }
 
+    private CoexistenceTransfer.PendingSwap arm(CoexistenceTransfer tx, boolean deposit) {
+        return tx.arm(91, tx.commitment(), tx.stamp(true, false), deposit ? stock : null,
+                tx.stamp(false, false), deposit ? null : stock);
+    }
+
+    private boolean confirm(CoexistenceTransfer.PendingSwap swap, CoexistenceTransfer tx, boolean deposit) {
+        return swap.confirm(91, player, 7, deposit ? stock : null, deposit ? null : stock, tx,
+                tx.stamp(true, false), deposit ? null : stock, tx.stamp(false, false), deposit ? stock : null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aSlotChangeCanConfirmOneExchangeButCannotAuthorizeRestart(boolean deposit) {
+        var tx = create(deposit);
+        var pending = arm(tx, deposit);
+        assertTrue(confirm(pending, create(deposit), deposit));
+        assertFalse(confirm(pending, tx, deposit));
+        // A transient observation is never a substitute for the persisted after stamps.
+        assertEquals(QUARANTINE, tx.review(tx.commitment(), tx.stamp(true, false), deposit ? null : stock,
+                tx.stamp(false, false), deposit ? stock : null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onlyThePairedOriginalCheckpointCanArm(boolean deposit) {
+        var tx = create(deposit);
+        var p = tx.stamp(true, false);
+        var t = tx.stamp(false, false);
+        var oldHand = deposit ? stock : null;
+        var oldSlot = deposit ? null : stock;
+        assertThrows(IllegalStateException.class, () -> tx.arm(91, "another", p, oldHand, t, oldSlot));
+        assertThrows(IllegalStateException.class, () -> tx.arm(91, tx.commitment(), p, oldSlot, t, oldHand));
+        assertThrows(IllegalStateException.class, () -> tx.arm(91, tx.commitment(),
+                tx.stamp(true, true), oldSlot, t, oldSlot));
+        assertThrows(IllegalStateException.class, () -> tx.arm(91, tx.commitment(),
+                p, oldHand, tx.stamp(false, true), oldHand));
+        assertThrows(IllegalStateException.class, () -> tx.arm(91, tx.commitment(),
+                tx.stamp(true, true), oldSlot, tx.stamp(false, true), oldHand));
+    }
+
+    private enum Fault {
+        LATE, PLAYER, SLOT, PREVIOUS, REPLACEMENT, PROFILE, UNAVAILABLE, PLAYER_STAMP, HAND, TILE_STAMP, TRAY
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aConflictingNotificationOrOwnerConsumesTheAttempt(boolean deposit) {
+        var tx = create(deposit);
+        var p = tx.stamp(true, false);
+        var t = tx.stamp(false, false);
+        var oldHand = deposit ? stock : null;
+        var newHand = deposit ? null : stock;
+        byte[] wrong = {8, 14, 32};
+        var changed = new CoexistenceTransfer(route(deposit), stock, new byte[]{9}, tray);
+        for (var fault : Fault.values()) {
+            var pending = arm(tx, deposit);
+            var current = switch (fault) {
+                case PROFILE -> changed;
+                case UNAVAILABLE -> null;
+                default -> tx;
+            };
+            assertFalse(pending.confirm(fault == Fault.LATE ? 92 : 91,
+                    fault == Fault.PLAYER ? UUID.randomUUID() : player,
+                    fault == Fault.SLOT ? 6 : 7,
+                    fault == Fault.PREVIOUS ? wrong : oldHand,
+                    fault == Fault.REPLACEMENT ? wrong : newHand,
+                    current,
+                    fault == Fault.PLAYER_STAMP ? tx.stamp(true, true) : p,
+                    fault == Fault.HAND ? wrong : newHand,
+                    fault == Fault.TILE_STAMP ? null : t,
+                    fault == Fault.TRAY ? wrong : oldHand), "accepted fault " + fault);
+            assertFalse(confirm(pending, tx, deposit), "accepted retry after fault " + fault);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void independentSavesAndSecondRestartUseOnlyTheConfirmedPlayerSide(boolean deposit) {

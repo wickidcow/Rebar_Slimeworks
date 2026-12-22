@@ -283,3 +283,20 @@ On all 34 recovery boots, the second connected player's Paper API break attempt 
 The last four trials show why an in-memory correction cannot release the peer. Player-only withdrawal returned 8 / 8 after the second stop, and world-only withdrawal returned 0 / 0. Deposits reversed those counts. Access stayed blocked and the conflicting counts remain unresolved. The fixture did not grant a replacement or edit the saved player inventory. None of the fourteen refusals qualifies as a successful transfer.
 
 This trial used one known dispenser, a dedicated peer and no running machine. The reduced run does not exercise generator output, capacitors, live pre-login discovery, real claim plugins, explosions, Multiverse profiles or sustained load. The full harness compiled but the isolated Multiverse and Legacy seed was unavailable. Staff testing remains on hold.
+
+### Confirming real clicks and rejecting late cancellations
+
+December 21, 2026. The [two-client stock fixture](../scripts/coexistence/README.md#isolated-ordinary-stock-regression) now checks the exact Paper slot notification [during the click tick](SLIMEWORKS-ELECTRICITY.md#confirming-a-dispenser-swap-on-the-click-tick). We ran 26 trials on disposable Paper 26.3 build 273 with Java 25.0.5.1 and two connected protocol 777 clients. Each direction covered player-only, world-only and joint saves. Stops during correction used only the two independent save modes.
+
+| Trial | Runs | Observed outcome |
+| --- | ---: | --- |
+| Ordinary number-key exchange | 6 | Eight glass total after the second restart. Player-only and joint saves completed the exchange. World-only saves retained the original ownership. |
+| A later listener cancelled the click | 6 | No swap notification. Both restarts saw the original player and dispenser images. No correction occurred. |
+| Suppress both confirmation stamps | 6 | The exchange occurred but the journal stayed unclaimed. Both viewers were denied access. |
+| Stop after claiming or after writing without a world save | 8 | The previous split stayed quarantined without a second correction. |
+
+For all 20 exchanges, Paper reported the exact hotbar change in the click tick. The lab checked both owners and initiated the requested save one tick later. Fourteen exchanges wrote confirmation stamps and six deliberately omitted them. The six cancelled clicks were separate negative controls. These cancellations were imposed by the test listener, not a claims plugin.
+
+The 72 boots included 46 forced stops. The custody checks on the 46 recovery boots denied 1,104 hopper searches in each direction, 46 break attempts and 23 ejections. The independent control moved stock on every recovery boot. Only the six ordinary trials demonstrate successful reconciliation. Quarantine still leaves the conflicting counts unresolved. No transfer was inferred from the notification after restart.
+
+The full harness compiled but lacked an isolated Multiverse and Legacy seed. These results cover ordinary stock in the lab. The candidate still needs actual generator output and capacitor tests, both profile directions, claims, repeated live transfers and sustained load evidence before staff testing.

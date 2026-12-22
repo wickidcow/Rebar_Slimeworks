@@ -27,6 +27,8 @@ public final class CoexistenceTransfer {
         }
     }
 
+    private final UUID player;
+    private final int hotbar;
     private final boolean deposit;
     private final UUID operation;
     private final String commitment;
@@ -37,6 +39,8 @@ public final class CoexistenceTransfer {
         if (stack == null || stack.length == 0 || stack.length > 32768)
             throw new IllegalArgumentException("Invalid escrow");
         escrow = stack.clone();
+        player = route.player;
+        hotbar = route.hotbar;
         deposit = route.deposit;
         operation = route.operation;
         try {
@@ -74,6 +78,39 @@ public final class CoexistenceTransfer {
     private boolean matches(boolean player, boolean after, byte[] item) {
         boolean occupied = player == (after != deposit);
         return occupied ? Arrays.equals(item, escrow) : item == null;
+    }
+
+    /**
+     * Arm only for the accepted number-key click, with the original independent
+     * commitment and both physical owners still at the before checkpoint.
+     */
+    public PendingSwap arm(int tick, String expected, String playerStamp, byte[] held, String tileStamp, byte[] slot) {
+        if (review(expected, playerStamp, held, tileStamp, slot) != Result.UNCHANGED)
+            throw new IllegalStateException("Stale swap checkpoint");
+        return new PendingSwap(tick);
+    }
+
+    /** An in-memory observation for a single click. Never reconstructed on restart. */
+    public final class PendingSwap {
+        private final int tick;
+        private boolean consumed;
+
+        private PendingSwap(int tick) {
+            this.tick = tick;
+        }
+
+        // The Paper notification and the live hotbar must independently agree.
+        // Both original stamps must still be present. Never revive a failed comparison.
+        public synchronized boolean confirm(int now, UUID actor, int changedSlot, byte[] previous, byte[] replacement,
+                CoexistenceTransfer current, String playerStamp, byte[] held, String tileStamp, byte[] slot) {
+            if (consumed) return false;
+            consumed = true;
+            return tick == now && player.equals(actor) && changedSlot == hotbar
+                    && current != null && commitment.equals(current.commitment)
+                    && stamp(true, false).equals(playerStamp) && stamp(false, false).equals(tileStamp)
+                    && matches(true, false, previous) && matches(true, true, replacement)
+                    && matches(true, true, held) && matches(false, true, slot);
+        }
     }
 
     /**
