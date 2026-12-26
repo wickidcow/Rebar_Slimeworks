@@ -8,7 +8,7 @@
 [![Releases](https://img.shields.io/github/v/release/wickidcow/Rebar_Slimeworks?color=57a957)](https://github.com/wickidcow/Rebar_Slimeworks/releases)
 [![Issues](https://img.shields.io/github/issues/wickidcow/Rebar_Slimeworks)](https://github.com/wickidcow/Rebar_Slimeworks/issues)
 
-[Downloads](https://github.com/wickidcow/Rebar_Slimeworks/releases) · [Report a bug](https://github.com/wickidcow/Rebar_Slimeworks/issues/new) · [Development](https://github.com/wickidcow/Rebar_Slimeworks/pulls)
+[Downloads](https://github.com/wickidcow/Rebar_Slimeworks/releases) · [Report a bug](https://github.com/wickidcow/Rebar_Slimeworks/issues/new) · [Development](https://github.com/wickidcow/Rebar_Slimeworks/pulls) · [bStats](#bstats)
 
 </div>
 
@@ -32,6 +32,14 @@ Slimeworks is an independent Minecraft addon built from the ground up for the Re
 4. Restart the server and explore Slimeworks through the Rebar guide.
 
 > **Early development:** Features, recipes and compatibility may change. Test on a separate server before deploying to production.
+
+## bStats
+
+The [Slimeworks dashboard](https://bstats.org/plugin/bukkit/Slimeworks/36286) shows how many servers report Slimeworks usage and how many players are online across those servers.
+
+[![Slimeworks server and player counts on bStats](https://bstats.org/signatures/bukkit/Slimeworks.svg)](https://bstats.org/plugin/bukkit/Slimeworks/36286)
+
+To disable bStats for the whole server, set `enabled: false` in `plugins/bStats/config.yml` and restart the server.
 
 ## Feedback & contributions
 
