@@ -1,0 +1,71 @@
+name: Slimeworks rainbow shape preview (test servers only)
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: slimeworks-rainbow-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    name: Opt-in paired preview / Paper 26.3
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.1.0'
+      - name: Build preview pair and native fixture
+        run: |
+          python -m unittest discover -s scripts/tests -v
+          gradle --no-daemon clean test rainbowPreviewDistribution nativeTestJar
+      - name: Verify paired digest and expanded mapping
+        id: pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^slimeworks.version=//p' gradle.properties)"
+          JAR="build/rainbow-preview/Slimeworks-$VERSION-rainbow-preview.jar"
+          PACK="build/rainbow-preview/SlimeworksResourcepack.zip"
+          test -s "$JAR" && test -s "$PACK"
+          printf 'jar=%s\n' "$JAR" >> "$GITHUB_OUTPUT"
+          python3 - "$JAR" "$PACK" <<'PY'
+          import hashlib, sys
+          from pathlib import Path
+          from zipfile import ZipFile
+          jar, pack = map(Path, sys.argv[1:])
+          with ZipFile(jar) as z:
+              assert z.testzip() is None
+              assert z.read("META-INF/slimeworks/rainbow-preview.sha256").decode().strip() == hashlib.sha256(pack.read_bytes()).hexdigest()
+              assert not any("/nativetest/" in p for p in z.namelist())
+          with ZipFile(pack) as z:
+              Path("build/preview-mapping.csv").write_bytes(z.read("docs/Slimeworks-Item-ID-Mapping.csv"))
+          PY
+          python3 scripts/verify_resource_pack.py --rainbow-shapes build/preview-mapping.csv "$PACK"
+      - name: Verify opt-in actual startup and saved-world restart
+        env:
+          SLIMEWORKS_RAINBOW_PREVIEW: '1'
+        run: bash scripts/native-startup-smoke.sh
+      - name: Upload standalone preview JAR
+        uses: actions/upload-artifact@v7
+        with:
+          name: Slimeworks-rainbow-preview-JAR
+          path: ${{ steps.pair.outputs.jar }}
+          archive: false
+          if-no-files-found: error
+      - name: Upload matching standalone preview resource pack
+        uses: actions/upload-artifact@v7
+        with:
+          name: Slimeworks-rainbow-preview-resourcepack
+          path: build/rainbow-preview/SlimeworksResourcepack.zip
+          archive: false
+          if-no-files-found: error

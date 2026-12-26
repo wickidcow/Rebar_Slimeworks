@@ -1,0 +1,62 @@
+# Slimeworks settings. Read at startup; restart after editing.
+drops:
+  # Player-credited Iron Golem death: chance of one native Basic Circuit Board.
+  # Valid range 0..100 (values outside the range are clamped).
+  basic-circuit-board-percent: 75
+  # Bonus on a completed plain-gold piglin barter; 0 disables it. Range 0..100.
+  strange-nether-goo-percent: 5
+
+rainbow:
+  # One shared round-robin queue; disabled entirely when false.
+  animate: true
+  # Max loaded blocks examined per 5-tick update, clamped to 1..256.
+  blocks-per-update: 32
+  # Hard admission limit, clamped to 1..16384; excess blocks remain native but static.
+  # A skipped block can join on a later load/place if there is room. No overflow queue.
+  max-tracked-blocks: 4096
+  # Shared color phase duration in ticks, clamped to 5..1200.
+  color-interval-ticks: 20
+
+  # Test-server only: requires the separate preview JAR and its exact expanded
+  # pack in plugins/Slimeworks/SlimeworksResourcepack.zip. Never use this in a
+  # production world or downgrade a world containing experimental shapes.
+  preview-shapes: false
+
+# Experimental destructive career reset. Requires an external, live protection
+# service and explicit permission. Restart to enable; remove outstanding Runes
+# before disabling the registry in a persistent world. Never bypass the provider.
+villagers-rune:
+  enabled: false
+
+# Experimental controlled hostile damage; no real lightning entity. Requires
+# explicit permission, Rebar research and a live area/victim protection bridge.
+# Restart to enable; remove outstanding Staves before disabling registration.
+storm-staff:
+  enabled: false
+
+# Experimental pre-break tool repair; test only until connected-player
+# durability and plugin ordering are verified. Requires explicit permission
+# and Rebar research. Restart to enable. Remove outstanding talismans before
+# disabling registration in a persistent world.
+anvil-talismans:
+  enabled: false
+
+# Experimental enchantment and natural XP bonuses; test only until native
+# connected-player enchanting/pickup and plugin ordering are verified.
+# Wise needs Magician as an ingredient, so both families share admission.
+# Explicit permissions and research required. Restart to enable; remove
+# outstanding items before disabling their registration in persistent worlds.
+magician-wise-talismans:
+  enabled: false
+
+# Experimental ore bonus; connected-player mining and plugin ordering not verified.
+# Explicit permission and research required. Restart to enable; remove outstanding
+# talismans before disabling their registration in a persistent world.
+miner-talismans:
+  enabled: false
+
+# Experimental remaining core pairs; depends on both Miner and Magician/Wise.
+# No automatic permission grants. Test-only until connected-player behavior
+# and representative server performance are measured. Restart to change.
+remaining-talismans:
+  enabled: false
